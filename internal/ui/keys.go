@@ -157,6 +157,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m.confirmLANDiscovery()
 	case actRescanNetwork:
 		return m.confirmLANDiscovery()
+	case actCompareRetest:
+		return m.openRetestCompare()
 	case actExpand:
 		// Presentation only: what the Checks panel draws, never
 		// what ran, what the diagnosis concluded, or what the report carries.
@@ -883,6 +885,7 @@ func (m *model) resetPresentation() {
 	m.svc = serviceChoice{}
 	m.detailsViewing = false
 	m.retestResult = nil
+	m.retestView = nil
 	m.notice = ""
 }
 

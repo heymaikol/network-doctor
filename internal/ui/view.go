@@ -148,6 +148,9 @@ func (m model) View() string {
 	if m.incidentViewing {
 		return m.incidentView()
 	}
+	if m.retestView != nil {
+		return m.retestCompareView()
+	}
 	if m.detailsViewing {
 		return m.detailsView()
 	}

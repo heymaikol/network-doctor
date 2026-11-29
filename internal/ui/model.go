@@ -364,6 +364,10 @@ type model struct {
 	// manual retest with the run it repeats. Both are nil outside that story.
 	retesting    *retestIntent
 	retestResult *retestPair
+	// retestView is the open full comparison, holding the pair it was opened with,
+	// and retestVP its scroll. Nil while the comparison is closed.
+	retestView *retestPair
+	retestVP   viewport.Model
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool
@@ -718,6 +722,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.incidentViewing {
 			m.refreshIncidentViewport(false)
 		}
+		if m.retestView != nil {
+			m.refreshRetestCompare()
+		}
 		if m.viewing {
 			m.refreshViewport()
 		}
@@ -770,6 +777,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.incidentViewing {
 			return m.handleIncidentKey(msg)
+		}
+		if m.retestView != nil {
+			return m.handleRetestViewKey(msg)
 		}
 		if m.detailsViewing {
 			return m.handleDetailsKey(msg)

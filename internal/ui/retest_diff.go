@@ -98,7 +98,7 @@ func classifyRetest(before, after *acceptedRun) (rows []retestRow, ok bool) {
 			Name:   p.Name,
 			Before: b,
 			After:  a,
-			Kind:   rowKind(id, byCheck[id], b, a),
+			Kind:   rowKind(id, byCheck[id], b, a, before.results[p.ID].DetailKey != after.results[p.ID].DetailKey),
 		})
 	}
 	return rows, true
@@ -137,7 +137,7 @@ func semanticChanges(changes []compare.Change, accepted map[diagnostic.ProbeID]d
 // rowKind reads one row's kind from its remaining changes. A status change is
 // the strongest and decides the kind on its own; a cause change comes next, then
 // a detail change, then any other evidence.
-func rowKind(id string, changes []compare.Change, before, after string) retestKind {
+func rowKind(id string, changes []compare.Change, before, after string, detail bool) retestKind {
 	var status, cause, other bool
 	var direction string
 	for _, c := range changes {
@@ -155,6 +155,8 @@ func rowKind(id string, changes []compare.Change, before, after string) retestKi
 		return statusKind(direction, before, after)
 	case cause:
 		return retestCauseChanged
+	case detail:
+		return retestDetailChanged
 	case other:
 		return retestEvidenceChanged
 	}

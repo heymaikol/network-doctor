@@ -290,6 +290,60 @@ func TestClassifyRetestKeepsRanChangeOnMeasuredBaseline(t *testing.T) {
 	}
 }
 
+// TestClassifyRetestDetailKeyIsAMeaningfulChange: a responding HTTPS row keeps
+// PASS for any status code, so only its key says the answer moved from 503 to
+// 200. That is a change a reader needs, and it is found without parsing Detail.
+func TestClassifyRetestDetailKeyIsAMeaningfulChange(t *testing.T) {
+	probes := retestTestProbes()
+	before := retestCompleteRun(probes)
+	after := retestCompleteRun(probes)
+	before[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, Detail: "HTTPS 503 (responded)", DetailKey: "503"}
+	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
+
+	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestDetailChanged {
+		t.Errorf("HTTPS 503 to 200 kind = %v, want detail changed", got)
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != retestUnchanged {
+		t.Errorf("unrelated row kind = %v, want unchanged", got)
+	}
+}
+
+// TestClassifyRetestIncidentalDetailIsNotAChange: a sentence that differs with
+// no key behind it, and a duration that differs, are not facts a comparison
+// reads. A status move still outranks a key change on the same row.
+func TestClassifyRetestIncidentalDetailIsNotAChange(t *testing.T) {
+	probes := retestTestProbes()
+	before := retestCompleteRun(probes)
+	after := retestCompleteRun(probes)
+	before[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 30 * time.Millisecond, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
+	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 44 * time.Millisecond, Detail: "HTTPS 200 (responded), second request in 44ms", DetailKey: "200"}
+	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Detail: "no TLS response from 192.0.2.1: i/o timeout"}
+	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Detail: "no TLS response from 192.0.2.1: timed out after 5s"}
+
+	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	for _, id := range []diagnostic.ProbeID{diagnostic.ProbeHTTPS, diagnostic.ProbeTLS} {
+		if got := retestRowFor(t, rows, id).Kind; got != retestUnchanged {
+			t.Errorf("%s kind = %v, want unchanged: only the key and the status are compared", id, got)
+		}
+	}
+
+	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond, Detail: "HTTPS 503 (responded)", DetailKey: "503"}
+	rows, ok = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestRegressed {
+		t.Errorf("status moved and key moved: kind = %v, want regressed", got)
+	}
+}
+
 // TestRetestKindLabelsAreUnique keeps the words on screen distinct, so two
 // kinds can never read the same.
 func TestRetestKindLabelsAreUnique(t *testing.T) {

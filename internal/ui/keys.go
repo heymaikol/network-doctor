@@ -692,9 +692,13 @@ func (m model) retest() (tea.Model, tea.Cmd) {
 	if !ok {
 		return next, cmd
 	}
-	if !deferred {
-		// The restart has launched, so this retest is bound to the generation it
-		// started. A deferred retest is bound when its restart runs instead.
+	if deferred {
+		// restartWithTarget queued the restart, so the retest is bound when that
+		// restart runs (see runPending).
+		p := *restarted.pending
+		p.retest = true
+		restarted.pending = &p
+	} else {
 		restarted.retesting = &retestIntent{gen: restarted.generation, base: base}
 	}
 	what := "the general checks"
@@ -806,7 +810,13 @@ func (m model) runPending(p *pendingAction) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case pendRestart:
 		m.applyTarget(p.target, p.newQuestion)
-		return m, m.doRestart()
+		cmd := m.doRestart()
+		if p.retest {
+			// Read here, when the retest actually launches: a run accepted while
+			// the retest waited is the run it repeats.
+			m.retesting = &retestIntent{gen: m.generation, base: m.accepted}
+		}
+		return m, cmd
 	}
 	return m, nil
 }

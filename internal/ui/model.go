@@ -117,6 +117,9 @@ type pendingAction struct {
 	// intent, not a property of the target: a retest and a restart prompt
 	// holding the same target want opposite things from the watch session.
 	newQuestion bool
+	// retest marks a deferred restart that a manual R asked for. Its intent is
+	// created when the restart runs, not when R was pressed.
+	retest bool
 }
 
 // jobState is one tool run's process and display state. The selected run is

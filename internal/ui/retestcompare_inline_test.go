@@ -22,6 +22,18 @@ func TestCompletedRetestShowsItsSummaryOnScreen(t *testing.T) {
 	}
 }
 
+// A screen whose size is not known yet still shows the summary, since the layout
+// clamps nothing until it knows the height.
+func TestTheSummaryShowsOnAnUnsizedScreen(t *testing.T) {
+	got := retestOf(t, completePlainRun(t, &tuiLink{}))
+	if got.height != 0 {
+		t.Fatalf("the screen has height %d, the test needs an unsized one", got.height)
+	}
+	if !strings.Contains(onScreen(got), retestInlineTitle) {
+		t.Errorf("the summary is hidden on an unsized screen")
+	}
+}
+
 // An automatic Watch pass that starts after the retest hides the summary from
 // the screen, while the pair stays for the Actions menu.
 func TestAnAutomaticPassHidesTheSummaryOnScreen(t *testing.T) {

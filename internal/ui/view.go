@@ -232,8 +232,14 @@ func (m model) layout(elaborate bool) (string, bool) {
 	// it yields before the path does.
 	inline := ""
 	if m.retestInlineShown() {
-		if room := m.height - strings.Count(answer+gap+header+path, "\n") - bodyFloor - 3; room >= 2 {
-			inline = strings.Join(m.retestInlineLines(m.width, min(room, retestInlineMaxRows)), "\n") + "\n"
+		// A height of 0 means the size is not known yet, and the layout clamps nothing
+		// then, so the summary takes its full budget.
+		room := retestInlineMaxRows
+		if m.height > 0 {
+			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-bodyFloor-3)
+		}
+		if room >= 2 {
+			inline = strings.Join(m.retestInlineLines(m.width, room), "\n") + "\n"
 		}
 	}
 	var fixed string

@@ -128,6 +128,21 @@ func requireTargetFlipped(t *testing.T, m model) {
 // wording exists. The summary and rows on screen belong to presentation and fail
 // until it lands. A failure names the half that is missing.
 
+// checkStatus is the status the frozen record gives a probe's row, or "" when
+// the record has no such row. The lifecycle tests read a recorded run only
+// through its snapshot, so the record's storage can change under them.
+func checkStatus(run *acceptedRun, id diagnostic.ProbeID) string {
+	if run == nil {
+		return ""
+	}
+	for _, c := range run.snap.Checks {
+		if c.ID == string(id) {
+			return c.Status
+		}
+	}
+	return ""
+}
+
 // expectRecordedPair asserts the state contract alone: the completed manual
 // retest records the run it repeats and the run it produced, and the probe has
 // the given statuses in each.
@@ -138,11 +153,11 @@ func expectRecordedPair(t *testing.T, m model, id diagnostic.ProbeID, before, af
 		t.Error("the completed retest records no before and after pair")
 		return
 	}
-	if got := p.before.results[id].Status; got != before {
-		t.Errorf("recorded before %s = %v, want %v", id, got, before)
+	if got := checkStatus(p.before, id); got != before.String() {
+		t.Errorf("recorded before %s = %q, want %q", id, got, before.String())
 	}
-	if got := p.after.results[id].Status; got != after {
-		t.Errorf("recorded after %s = %v, want %v", id, got, after)
+	if got := checkStatus(p.after, id); got != after.String() {
+		t.Errorf("recorded after %s = %q, want %q", id, got, after.String())
 	}
 }
 

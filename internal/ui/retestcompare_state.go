@@ -30,10 +30,27 @@ type retestPair struct {
 	before, after *acceptedRun
 }
 
+// anyFailed reports whether a finished run has a failing row.
+func anyFailed(results map[diagnostic.ProbeID]diagnostic.ProbeResult) bool {
+	for _, r := range results {
+		if r.Status == diagnostic.StatusFail {
+			return true
+		}
+	}
+	return false
+}
+
 // acceptRun keeps the run that just completed as the last accepted one. It is
 // reached only from the accepted branch of probeDoneMsg, so a rejected or held
 // pass never gets here.
 func (m *model) acceptRun() {
+	if m.pass != nil && m.pass.Straddled() && !anyFailed(m.results) {
+		// A healthy pass that straddles a route change can hold rows from before
+		// and after the change, so it is no single network state to compare with.
+		// A failing one is still recorded, as the diagnostic layer records it.
+		m.retesting = nil
+		return
+	}
 	rec := &acceptedRun{
 		at:      m.incidentNow(),
 		target:  m.target,

@@ -753,6 +753,8 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	m.selected = 0
 	m.runHistory = map[diagnostic.ProbeID][]diagnostic.Status{}
 	m.incidents = incident.Timeline{}
+	// A new session observes nothing yet, so no earlier gap or last pass carries over.
+	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
 	m.incidentViewing, m.incidentSelected = false, 0
 }
 

@@ -119,7 +119,7 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	}
 	offset := m.incidentVP.YOffset
 	m.incidentVP.Width, m.incidentVP.Height = width, height
-	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.incidentNow())
+	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow())
 	m.incidentVP.SetContent(wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
@@ -192,7 +192,7 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.incidentVP.GotoBottom()
 	case "y":
 		selected, _ := m.selectedIncident()
-		text := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.incidentNow())
+		text := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow())
 		notice, ok := requestCopy(text, "incident", "w", "an .ndoc")
 		return m, m.setNotice(notice, ok)
 	case "w":

@@ -29,8 +29,9 @@ type updateMsg struct{ res update.Result }
 // gen. A stale gen is ignored.
 type scheduleMsg struct{ gen int }
 
-// watchMsg starts the next pass after a completed watched run.
-type watchMsg struct{ gen int }
+// watchMsg starts the next pass after a completed watched run. seq must be the
+// session's current tickSeq, so a tick armed before a pause or resume is dropped.
+type watchMsg struct{ gen, seq int }
 
 type noticeDoneMsg struct{ deadline time.Time }
 
@@ -337,8 +338,20 @@ type model struct {
 	// outside a Watch run.
 	watchSession *diagnostic.WatchSession
 	pass         *diagnostic.WatchPass
-	runHistory   map[diagnostic.ProbeID][]diagnostic.Status
-	incidents    incident.Timeline
+	// paused holds a Watch session between passes: no pass starts and no tick is
+	// armed until resume. pausedAt is when it was requested. lastPassAt is when
+	// the last published pass completed, the newest moment observed.
+	paused     bool
+	pausedAt   time.Time
+	lastPassAt time.Time
+	// gapFrom and gapTo bound the most recent span a pause left unobserved. gapTo
+	// stays zero until the first pass after resume completes.
+	gapFrom, gapTo time.Time
+	// tickSeq names the watch tick still wanted. Pause and resume bump it, so a
+	// tick armed before either is dropped when it fires.
+	tickSeq    int
+	runHistory map[diagnostic.ProbeID][]diagnostic.Status
+	incidents  incident.Timeline
 	// Incident inspection is a small read-only viewer alongside the existing
 	// job-output viewer. The timeline itself remains owned by Update.
 	incidentViewing  bool
@@ -776,7 +789,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case watchMsg:
-		if !m.watch || msg.gen != m.generation || !m.allDone() {
+		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || !m.allDone() {
 			return m, nil
 		}
 		if m.jobsRunning() {
@@ -841,6 +854,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// and appending this pass's statuses is what makes the two
 			// comparable.
 			if m.watch {
+				m.lastPassAt = m.incidentNow()
+				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
+					m.gapTo = m.lastPassAt
+				}
 				cmds = append(cmds, m.recordRun(), m.watchCmd())
 			}
 			if !m.selMoved && !m.viewing && !m.detailsViewing {
@@ -1046,9 +1063,14 @@ func (m *model) buildPass() {
 	m.probes = probes
 }
 
+// watchCmd arms the next pass's tick. Nothing is armed while paused, so every
+// path that arms one (completion, scheduling, the jobs retry) is gated here.
 func (m model) watchCmd() tea.Cmd {
-	gen := m.generation
-	return tea.Tick(m.watchInterval(), func(time.Time) tea.Msg { return watchMsg{gen: gen} })
+	if m.paused {
+		return nil
+	}
+	gen, seq := m.generation, m.tickSeq
+	return tea.Tick(m.watchInterval(), func(time.Time) tea.Msg { return watchMsg{gen: gen, seq: seq} })
 }
 
 // watchInterval is the gap this run waits after a completed pass.

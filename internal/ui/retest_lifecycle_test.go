@@ -420,3 +420,59 @@ func TestDeferredRetestOverwrittenByATargetRestart(t *testing.T) {
 		})
 	}
 }
+
+// commitTarget types line at the restart prompt and commits it, the way a user
+// asks a different question. A blank line is a targetless run.
+func commitTarget(t *testing.T, m model, line string) model {
+	t.Helper()
+	u, _ := m.Update(keyMsg("r"))
+	prompt := asModel(t, u)
+	if !prompt.entering {
+		t.Fatal("r did not open the restart prompt")
+	}
+	prompt.input.SetValue(line)
+	u, cmd := prompt.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	return settleWatch(t, asModel(t, u), cmd)
+}
+
+// TestRetestNeverComparesAcrossATargetSwitch: a target switch starts a new
+// question, and so does typing the same host and port again at the restart
+// prompt. Neither may compare against the run before it. The control is a retest
+// of the new target, which compares within its own question.
+func TestRetestNeverComparesAcrossATargetSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line string
+	}{
+		{"another target", "other.example:443"},
+		{"same host and port typed again", "example.com:443"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link := &tuiLink{}
+			link.down.Store(true)
+			m := lifecycleModel(t, link)
+			link.down.Store(false)
+
+			switched := commitTarget(t, m, tc.line)
+			if !switched.allDone() || switched.target == nil {
+				t.Fatalf("the switch did not finish a run against %q", tc.line)
+			}
+			if screen := screenText(switched); showsChange(screen, "FAIL", "PASS") || strings.Contains(screen, retestHeading) {
+				t.Error("a target switch compared against the run before it")
+			}
+
+			// The new question's own retest compares within that question.
+			before := switched.generation
+			link.down.Store(true)
+			u, cmd := switched.Update(keyMsg("R"))
+			ran := settleWatch(t, asModel(t, u), cmd)
+			requireRetestRan(t, ran, before)
+			if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+				t.Fatalf("retest target connect = %v, want FAIL", got)
+			}
+			if !showsChange(screenText(ran), "PASS", "FAIL") {
+				t.Error("the new target's retest shows no PASS -> FAIL change")
+			}
+		})
+	}
+}

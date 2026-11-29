@@ -35,8 +35,12 @@ func retestlayoutManyChanged(t *testing.T, m model) model {
 }
 
 // retestlayoutSummaryCounts reads the summary's own counts from the screen: the
-// rows it names, and the changed rows it says it hides. ok is false when no
-// summary is drawn.
+// rows it names, and the changed rows it says it hides. It reads both forms: the
+// multi-line summary, where each named row is a line of its own and the count is
+// "N more changed, see Actions", and the one-line form, where the one named row
+// and the count share a line, as in "..., 12 more changed, see Actions". The
+// one-line form may be cut at a narrow width, so the count is read up to "more
+// changed". ok is false when no summary is drawn.
 func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
 	if !strings.Contains(screen, retestInlineTitle) {
 		return 0, 0, false
@@ -45,10 +49,11 @@ func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
 		if strings.Contains(line, " -> ") {
 			named++
 		}
-		if i := strings.Index(line, " more changed, see Actions"); i >= 0 {
-			fields := strings.Fields(line[:i])
-			if n, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
-				hidden = n
+		if i := strings.Index(line, " more changed"); i >= 0 {
+			if fields := strings.Fields(line[:i]); len(fields) > 0 {
+				if n, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
+					hidden = n
+				}
 			}
 		}
 	}

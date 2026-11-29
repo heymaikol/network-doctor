@@ -18,8 +18,8 @@ func retestlayoutPress(t *testing.T, m model, keys ...string) model {
 // TestRetestlayoutViewerHonoursPresetEndAndTop: the comparison opened from
 // Actions reaches its last line and its first line with each preset's own
 // keys, as the Check details viewer does. Default uses end and home, vim uses G
-// and g g. Red today: the comparison handles only the arrows, j/k, page keys,
-// esc and q.
+// and g g. A comparison that handled only the arrows, j/k, page keys, esc and q
+// would fail here.
 func TestRetestlayoutViewerHonoursPresetEndAndTop(t *testing.T) {
 	cases := []struct {
 		preset       string

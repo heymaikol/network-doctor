@@ -347,6 +347,9 @@ type model struct {
 	// gapFrom and gapTo bound the most recent span a pause left unobserved. gapTo
 	// stays zero until the first pass after resume completes.
 	gapFrom, gapTo time.Time
+	// unobserved keeps every closed gap of this session, so an incident that
+	// spans one can say so.
+	unobserved []unobservedSpan
 	// tickSeq names the watch tick still wanted. Pause and resume bump it, so a
 	// tick armed before either is dropped when it fires.
 	tickSeq    int
@@ -861,6 +864,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.lastPassAt = m.incidentNow()
 				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
 					m.gapTo = m.lastPassAt
+					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})
 				}
 				cmds = append(cmds, m.recordRun(), m.watchCmd())
 			}

@@ -610,7 +610,7 @@ func TestVolatileAttemptMembership(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			b, a := observedPair(answers, ndoc.Observed{Attempts: tc.before}, ndoc.Observed{Attempts: tc.after}, ndoc.StatusPass)
+			b, a := observedPair(answers, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.before}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.after}, ndoc.StatusPass)
 			if got := tlsKind(t, b, a); got != tc.want {
 				t.Errorf("kind = %v, want %v", got, tc.want)
 			}
@@ -705,6 +705,44 @@ func TestVolatileNeedsPassingDNS(t *testing.T) {
 			observe(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
 			if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != tc.want {
 				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRegressionAddressFamilySwitchIsEvidence: a row that moves between IPv4 and
+// IPv6 has changed how it reaches the target, in either direction, and the
+// attempts that moved with it are part of that change. None of it is noise.
+func TestRegressionAddressFamilySwitchIsEvidence(t *testing.T) {
+	probes := retestTestProbes()
+	shared := []string{"192.0.2.1", "192.0.2.2", "2001:db8::1", "2001:db8::2"}
+	v4 := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}}
+	v6 := []ndoc.Attempt{{IP: "2001:db8::1", DurationMs: 3}}
+	cases := []struct {
+		name          string
+		before, after ndoc.Observed
+	}{
+		{"IPv4 to IPv6", ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: v4}, ndoc.Observed{SelectedIP: "2001:db8::1", Attempts: v6}},
+		{"IPv6 to IPv4", ndoc.Observed{SelectedIP: "2001:db8::1", Attempts: v6}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: v4}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after := sameConfigSides(probes)
+			observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
+			observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
+			observe(t, &before.snap, "tls", ndoc.StatusPass, tc.before)
+			observe(t, &after.snap, "tls", ndoc.StatusPass, tc.after)
+			if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestEvidenceChanged {
+				t.Errorf("kind = %v, want evidence changed", got)
+			}
+			kept := 0
+			for _, c := range semanticChanges(compare.Snapshots(before.snap, after.snap).Changes, before.snap, after.snap, map[string]bool{}) {
+				if strings.HasPrefix(c.Path, "checks.tls.observed.attempts.") {
+					kept++
+				}
+			}
+			if kept < 2 {
+				t.Errorf("the attempts that moved with the switch were suppressed: %d kept, want both sides", kept)
 			}
 		})
 	}

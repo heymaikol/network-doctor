@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -253,6 +254,8 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 		return offsetsClose(before, after, c.Check)
 	case !isTargetEndpoint(c.Check) || !bothPassed(before, after, c.Check):
 		return false
+	case !rowKeepsFamily(before, after, c.Check):
+		return false
 	case c.Path == prefix+"selected_ip" && c.Kind == compare.KindChanged:
 		return answers[ndoc.RecordedAddressIdentity(c.Before)] && answers[ndoc.RecordedAddressIdentity(c.After)]
 	case strings.HasPrefix(c.Path, prefix+"attempts."):
@@ -264,6 +267,28 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 		}
 	}
 	return false
+}
+
+// rowKeepsFamily reports whether a row dialed an address of the same IP family in
+// both runs. A row that moved between IPv4 and IPv6 has changed how it reaches the
+// target, and every address it recorded is evidence of that, so none of them is
+// noise. A row with no selected address on either side is not known to keep its
+// family, so it keeps its changes too.
+func rowKeepsFamily(before, after ndoc.Snapshot, id string) bool {
+	b, okB := checkByID(before, id)
+	a, okA := checkByID(after, id)
+	if !okB || !okA || b.Observed == nil || a.Observed == nil {
+		return false
+	}
+	return sameFamily(b.Observed.SelectedIP, a.Observed.SelectedIP)
+}
+
+// sameFamily reports whether two recorded addresses are of the same IP family. An
+// address that does not parse is not known to match anything.
+func sameFamily(a, b string) bool {
+	x, errA := netip.ParseAddr(a)
+	y, errB := netip.ParseAddr(b)
+	return errA == nil && errB == nil && x.Unmap().Is4() == y.Unmap().Is4()
 }
 
 // offsetsClose reports whether one check's clock offset is the same to within a

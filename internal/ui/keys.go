@@ -121,6 +121,9 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 	case actQuit:
 		return m.quit()
 	case actRestart:
+		if m.paused {
+			return m, m.refusePaused()
+		}
 		// Open the restart prompt; an active job keeps streaming until Enter commits.
 		m.entering, m.inputErr = true, ""
 		ti := textinput.New()
@@ -676,6 +679,9 @@ func (m model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // its way out, and it is the only thing on screen that says a second run
 // started: the checks it reruns are the same ones that were already listed.
 func (m model) retest() (tea.Model, tea.Cmd) {
+	if m.paused {
+		return m, m.refusePaused()
+	}
 	if m.watchSession != nil {
 		// A retest asks for fresh evidence, not the last pass again.
 		m.watchSession.Force()
@@ -697,6 +703,10 @@ func (m model) retest() (tea.Model, tea.Cmd) {
 // is a different diagnostic question than the one on screen, which is the only
 // thing separating a retest from a target switch: see applyTarget.
 func (m model) restartWithTarget(t *diagnostic.Target, newQuestion bool) (tea.Model, tea.Cmd) {
+	if m.paused {
+		// A restart starts a pass, and no pass starts while paused.
+		return m, m.refusePaused()
+	}
 	if m.jobsRunning() {
 		m.cancelJobs()
 		m.pending = &pendingAction{kind: pendRestart, target: t, newQuestion: newQuestion}

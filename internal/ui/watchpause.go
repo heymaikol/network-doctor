@@ -30,7 +30,19 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 	m.paused, m.pausedAt = true, m.incidentNow()
 	// A tick armed before the pause must not start a pass after it.
 	m.tickSeq++
+	// A restart queued behind a running job would start a pass while paused, so
+	// it is dropped here with a notice. A queued quit is kept: quitting starts nothing.
+	if m.pending != nil && m.pending.kind == pendRestart {
+		m.pending = nil
+		return m, m.setNotice("paused: the queued restart was dropped", false)
+	}
 	return m, nil
+}
+
+// refusePaused is the notice for a restart asked for while paused. The session
+// holds until it is resumed, so the restart is refused rather than queued.
+func (m *model) refusePaused() tea.Cmd {
+	return m.setNotice("paused: resume first", false)
 }
 
 // resumeWatch ends a pause. A pass still running was started before the pause:

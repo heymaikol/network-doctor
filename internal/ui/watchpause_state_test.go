@@ -194,9 +194,10 @@ func TestResumeDuringAPassOpensNoGapAndForcesTheNextPass(t *testing.T) {
 	}
 }
 
-// TestTargetSwitchWhilePausedKeepsPauseAndClearsTheGap: a new session stays
-// paused, since the pause was the user's wish, and it observes nothing yet.
-func TestTargetSwitchWhilePausedKeepsPauseAndClearsTheGap(t *testing.T) {
+// TestTargetSwitchWhilePausedIsRefused: a switch starts a pass for the new
+// target, and no pass starts while paused. It is refused with a notice, and the
+// target, the pause and the last observed pass stay as they were.
+func TestTargetSwitchWhilePausedIsRefused(t *testing.T) {
 	clock := newFakeWatchClock()
 	link := &tuiLink{}
 	m := tuiWatchSetup(t, clock, link)
@@ -205,13 +206,23 @@ func TestTargetSwitchWhilePausedKeepsPauseAndClearsTheGap(t *testing.T) {
 	u, cmd := m.toggleWatchPause()
 	m = resumeWatchPass(t, asModel(t, u), cmd)
 	m = togglePause(t, m)
+	target, last, gen := m.target, m.lastPassAt, m.generation
 
-	m.applyTarget(mustTarget(t, "example.org:443"), true)
-	if !m.paused {
-		t.Fatal("a target switch resumed a paused session")
+	u, _ = m.restartWithTarget(mustTarget(t, "example.org:443"), true)
+	got := asModel(t, u)
+	if !got.paused {
+		t.Fatal("a refused target switch resumed the session")
 	}
-	if !m.lastPassAt.IsZero() || !m.gapFrom.IsZero() || !m.gapTo.IsZero() {
-		t.Fatalf("a new session carried a last pass or gap over: last=%v from=%v to=%v",
-			m.lastPassAt, m.gapFrom, m.gapTo)
+	if got.target != target {
+		t.Fatal("a refused target switch changed the target")
+	}
+	if got.generation != gen {
+		t.Fatal("a refused target switch restarted the run while paused")
+	}
+	if !got.lastPassAt.Equal(last) {
+		t.Fatalf("a refused target switch moved the last pass to %v, want %v", got.lastPassAt, last)
+	}
+	if got.notice != "paused: resume first" {
+		t.Fatalf("a refused target switch gave notice %q", got.notice)
 	}
 }

@@ -102,6 +102,10 @@ var evidenceProjection = map[string]decision{
 		"diagnosis rule reads it, and restoring it would let a snapshot rebuilt from a replay claim a probe body ran."},
 	"diagnostic.ProbeResult.Detail": {category: prose, why: "a derived sentence the format documents as never parsed back"},
 	"diagnostic.ProbeResult.Fix":    {category: prose, why: "a derived sentence the format documents as never parsed back"},
+	"diagnostic.ProbeResult.DetailKey": {category: transient, why: "the HTTP status a responding row answered with, " +
+		"which the TUI retest diff compares for equality. The same number is already in Detail's sentence, and the format " +
+		"never parses that back, so the key is neither written nor rebuilt. Replay leaves it empty, which is right: no " +
+		"diagnosis rule reads it."},
 
 	"diagnostic.Attempt.IP":      {category: replayed},
 	"diagnostic.Attempt.Cause":   {category: replayed},
@@ -335,6 +339,7 @@ func maximalResult() ProbeResult {
 		reusedFrom:       time.Date(2026, 10, 9, 11, 59, 0, 0, time.UTC),
 		Detail:           "the second opinion disagreed",
 		Fix:              "check the configured resolver",
+		DetailKey:        "503",
 		ConnectCleartext: true,
 		timedOut:         true,
 		clockOffset:      90 * time.Second,

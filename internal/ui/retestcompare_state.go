@@ -40,12 +40,15 @@ type retestIntent struct {
 	carried bool         // already carried once into the remeasurement of a rejected pass
 }
 
-// retestPair is an accepted manual retest with the run it repeats, and the rows
-// classifyRetest found between them. A pair exists only when that comparison is
-// valid.
+// retestPair is an accepted manual retest with the run it repeats, the rows
+// classifyRetest found between them, and the generation that produced the retest.
+// A pair exists only when that comparison is valid. The generation is what keeps
+// the inline summary to the retest's own run: a later automatic pass moves the
+// generation on and leaves the pair in place for the Actions menu.
 type retestPair struct {
 	before, after *acceptedRun
 	rows          []retestRow
+	gen           int
 }
 
 // anyFailed reports whether a finished run has a failing row.
@@ -132,7 +135,7 @@ func (m *model) acceptRun() {
 		m.retesting = nil
 		if r.gen == m.generation && r.base != nil && r.base.zone == rec.zone {
 			if rows, ok := classifyRetest(r.base, rec); ok {
-				m.retestResult = &retestPair{before: r.base, after: rec, rows: rows}
+				m.retestResult = &retestPair{before: r.base, after: rec, rows: rows, gen: m.generation}
 			}
 		}
 	}

@@ -162,6 +162,8 @@ it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across
 it rather than starting over.
 
+In Watch Mode, `p` pauses the session, and pressing it again resumes it. While paused no new pass starts and no timer is armed. A pass already running when you pause finishes and is recorded as observed. Results that are not yet confirmed stay on screen while paused, and only a resume confirms them: no pass runs during the pause, including the confirmation of a pass that was discarded. Resuming starts a fresh pass that measures every check. If the last published pass finished before the pause, the span from that pass to the resume is recorded as not observed, and an open incident's duration stops at that last published pass for the length of the pause, so no recovery or uninterrupted uptime is claimed across it. If a pass was still running at the resume, no gap opens and the pass after it is the forced one. A target switch while paused keeps the pause and clears the gap. `R` and `r` while paused each run one pass, stay paused, and arm no timer. The cheatsheet, the restart prompt and the output viewer keep `p` for themselves while they are open, and the Actions menu runs it as it runs every other shortcut. Outside Watch Mode `p` runs the ping drill-down. `--json --watch` has no keyboard, so it is unchanged.
+
 The onset and recovery views use the same canonical snapshot conversion and
 semantic comparison as `--save` and `--compare`. A path change observed in the
 same pass as a failure is reported as a temporal coincidence. It is not called
@@ -810,7 +812,7 @@ cannot make dispatch and help disagree.
 Each diagnosis row is *evidence*; when you want proof beyond the built-in observations, run the real tools as cancellable streaming jobs: several run at once, and `tab` switches between the live ones. The Actions menu shows the tools available for the current target with their hotkeys and omits missing binaries. Output is bounded and sanitized (no terminal-escape injection from a hostile server); reports include version/OS metadata plus each job's command, status, duration, and last 15 output lines.
 Review your local copy before sharing, since tool evidence may contain sensitive data.
 
-The same hotkeys map to each OS's built-in tools:
+The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses instead, so there ping is run from the Actions menu:
 
 | Key | Linux | macOS | Windows |
 |-----|-------|-------|---------|

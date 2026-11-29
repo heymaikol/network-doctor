@@ -34,12 +34,30 @@ func watchClock(t time.Time) string {
 }
 
 // unobserved is the span no pass observed. The start is zero when nothing was
-// observed yet, and the end is zero while the span is still open.
+// observed yet, and the end is zero while the span is still open. A pause
+// that began before any pass completed opens its span at pausedAt.
 func (w watchPause) unobserved() (from, to time.Time) {
 	if w.paused {
+		if w.lastPassAt.IsZero() {
+			return w.pausedAt, time.Time{}
+		}
 		return w.lastPassAt, time.Time{}
 	}
 	return w.gapFrom, w.gapTo
+}
+
+// watchPauseState reads the presentation state off the model. Durations use
+// observedNow, which stops at the last published pass while paused.
+func (m model) watchPauseState() watchPause {
+	return watchPause{
+		paused:     m.paused,
+		pausedAt:   m.pausedAt,
+		lastPassAt: m.lastPassAt,
+		gapFrom:    m.gapFrom,
+		gapTo:      m.gapTo,
+		finishing:  m.paused && !m.allDone(),
+		asOf:       m.observedNow(),
+	}
 }
 
 // overlapsUnobserved reports whether an incident's time span includes any of
@@ -55,9 +73,8 @@ func (w watchPause) overlapsUnobserved(started, ended time.Time) bool {
 }
 
 // watchSessionChips are the session-group chips of the Watch header: the pause
-// state, the interval, the last completed pass and the unobserved span. They
-// are not optional, so they survive the header's three-row budget that drops
-// the optional chips on a narrow terminal.
+// state and the interval. They are not optional, so they survive the header's
+// row budget that drops the optional chips on a narrow terminal.
 func watchSessionChips(w watchPause, interval time.Duration) []string {
 	var chips []string
 	if w.paused {
@@ -66,8 +83,15 @@ func watchSessionChips(w watchPause, interval time.Duration) []string {
 			chips = append(chips, "finishing the current pass")
 		}
 	}
-	chips = append(chips, "watch "+interval.String())
-	if !w.lastPassAt.IsZero() {
+	return append(chips, "watch "+interval.String())
+}
+
+// watchRecordChips say which observations the screen is based on: the last
+// completed pass while paused, and the span no pass observed. They form a
+// header group of their own, so a span wraps at its boundary, not mid-phrase.
+func watchRecordChips(w watchPause) []string {
+	var chips []string
+	if w.paused && !w.lastPassAt.IsZero() {
 		chips = append(chips, "last pass "+watchClock(w.lastPassAt))
 	}
 	if from, to := w.unobserved(); !from.IsZero() {
@@ -104,11 +128,12 @@ func watchIncidentChip(latest incident.Incident, w watchPause) string {
 }
 
 // watchHeaderChips splits the Watch header's chips the way headerView keeps
-// them. The session chips always stay. An active incident joins them, while a
-// recovered one and the incident count are optional and drop first on a narrow
-// terminal. count is the number of incidents recorded.
-func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Incident, hasLatest bool, count int) (session, optional []string) {
+// them. The session and record groups always stay. An active incident joins the
+// session group, while a recovered one and the incident count are optional and
+// drop first on a narrow terminal. count is the number of incidents recorded.
+func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Incident, hasLatest bool, count int) (session, record, optional []string) {
 	session = watchSessionChips(w, interval)
+	record = watchRecordChips(w)
 	if hasLatest {
 		if latest.Active() {
 			session = append(session, watchIncidentChip(latest, w))
@@ -119,7 +144,7 @@ func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Inci
 			optional = append(optional, fmt.Sprintf("%d incidents recorded", count))
 		}
 	}
-	return session, optional
+	return session, record, optional
 }
 
 // watchVerdictNote qualifies the verdict under the banner while paused. The

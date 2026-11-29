@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
 )
 
 var (
 	pauseBase   = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
-	pauseLast   = pauseBase.Add(0)               // 10:00:00, last completed pass
+	pauseLast   = pauseBase                      // 10:00:00, last completed pass
 	pausedAt    = pauseBase.Add(2 * time.Minute) // 10:02:00
 	pauseResume = pauseBase.Add(9 * time.Minute) // 10:09:00
 	pauseFresh  = pauseBase.Add(9*time.Minute + 7*time.Second)
@@ -20,26 +21,27 @@ var (
 
 func TestWatchSessionChipsOutsidePause(t *testing.T) {
 	if got := watchSessionChips(watchPause{}, 5*time.Second); !reflect.DeepEqual(got, []string{"watch 5s"}) {
-		t.Errorf("no pass yet: chips = %q, want only the interval", got)
+		t.Errorf("no pass yet: session = %q, want only the interval", got)
 	}
+	// A live run keeps its header rows: the last pass is shown only while paused.
 	w := watchPause{lastPassAt: pauseLast, asOf: pausedAt}
-	want := []string{"watch 5s", "last pass 10:00:00 UTC"}
-	if got := watchSessionChips(w, 5*time.Second); !reflect.DeepEqual(got, want) {
-		t.Errorf("watching: chips = %q, want %q", got, want)
+	if got := watchSessionChips(w, 5*time.Second); !reflect.DeepEqual(got, []string{"watch 5s"}) {
+		t.Errorf("watching: session = %q, want only the interval", got)
+	}
+	if got := watchRecordChips(w); len(got) != 0 {
+		t.Errorf("watching: record = %q, want none", got)
 	}
 }
 
-func TestWatchSessionChipsWhilePaused(t *testing.T) {
+func TestWatchChipsWhilePaused(t *testing.T) {
 	w := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
-	got := watchSessionChips(w, 5*time.Second)
-	want := []string{
-		"PAUSED since 10:02:00 UTC",
-		"watch 5s",
-		"last pass 10:00:00 UTC",
-		"paused, not observed from 10:00:00 UTC",
+	wantSession := []string{"PAUSED since 10:02:00 UTC", "watch 5s"}
+	if got := watchSessionChips(w, 5*time.Second); !reflect.DeepEqual(got, wantSession) {
+		t.Errorf("paused: session = %q, want %q", got, wantSession)
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("paused: chips = %q, want %q", got, want)
+	wantRecord := []string{"last pass 10:00:00 UTC", "paused, not observed from 10:00:00 UTC"}
+	if got := watchRecordChips(w); !reflect.DeepEqual(got, wantRecord) {
+		t.Errorf("paused: record = %q, want %q", got, wantRecord)
 	}
 }
 
@@ -47,24 +49,33 @@ func TestWatchSessionChipsNameAPassStillFinishing(t *testing.T) {
 	w := watchPause{paused: true, finishing: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
 	got := watchSessionChips(w, 5*time.Second)
 	if len(got) < 2 || got[0] != "PAUSED since 10:02:00 UTC" || got[1] != "finishing the current pass" {
-		t.Errorf("finishing pass: chips = %q, want the pause then the pass still finishing", got)
+		t.Errorf("finishing pass: session = %q, want the pause then the pass still finishing", got)
 	}
 }
 
-func TestWatchSessionChipsAfterResume(t *testing.T) {
+func TestWatchRecordChipsAfterResume(t *testing.T) {
 	pending := watchPause{lastPassAt: pauseLast, gapFrom: pauseLast, asOf: pauseResume}
-	got := watchSessionChips(pending, 5*time.Second)
-	if last := got[len(got)-1]; last != "not observed from 10:00:00 UTC, until the next pass" {
-		t.Errorf("resumed, fresh pass pending: last chip = %q", last)
+	got := watchRecordChips(pending)
+	if want := []string{"not observed from 10:00:00 UTC, until the next pass"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("resumed, fresh pass pending: record = %q, want %q", got, want)
 	}
 
 	done := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
-	got = watchSessionChips(done, 5*time.Second)
-	if last := got[len(got)-1]; last != "not observed 10:00:00 UTC to 10:09:07 UTC" {
-		t.Errorf("fresh pass done: last chip = %q", last)
+	got = watchRecordChips(done)
+	if want := []string{"not observed 10:00:00 UTC to 10:09:07 UTC"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fresh pass done: record = %q, want %q", got, want)
 	}
-	if strings.Contains(strings.Join(got, " "), "PAUSED") {
-		t.Errorf("resumed run still says PAUSED: %q", got)
+	if strings.Contains(strings.Join(watchSessionChips(done, 5*time.Second), " "), "PAUSED") {
+		t.Errorf("resumed run still says PAUSED")
+	}
+}
+
+// A pause that began before any pass completed opens its span at pausedAt,
+// since nothing was observed before it.
+func TestWatchRecordChipsPauseBeforeFirstPass(t *testing.T) {
+	w := watchPause{paused: true, pausedAt: pausedAt, asOf: pausedAt}
+	if got := watchRecordChips(w); !reflect.DeepEqual(got, []string{"paused, not observed from 10:02:00 UTC"}) {
+		t.Errorf("pause before any pass: record = %q", got)
 	}
 }
 
@@ -134,16 +145,16 @@ func TestWatchPausedBannerOnlyWhilePassFinishes(t *testing.T) {
 func TestWatchHeaderChipsKeepSessionAndDropOptional(t *testing.T) {
 	w := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
 	recovered := incident.Incident{Started: pauseBase.Add(-2 * time.Minute), Ended: pauseBase.Add(-time.Minute)}
-	session, optional := watchHeaderChips(w, 5*time.Second, recovered, true, 3)
-	if last := session[len(session)-1]; last != "paused, not observed from 10:00:00 UTC" {
-		t.Errorf("session chips = %q, want the unobserved span last", session)
+	_, record, optional := watchHeaderChips(w, 5*time.Second, recovered, true, 3)
+	if want := []string{"last pass 10:00:00 UTC", "paused, not observed from 10:00:00 UTC"}; !reflect.DeepEqual(record, want) {
+		t.Errorf("record = %q, want %q", record, want)
 	}
 	if want := []string{"last incident recovered after 1m0s", "3 incidents recorded"}; !reflect.DeepEqual(optional, want) {
 		t.Errorf("optional chips = %q, want %q", optional, want)
 	}
 
 	active := incident.Incident{Started: pauseBase}
-	session, optional = watchHeaderChips(w, 5*time.Second, active, true, 1)
+	session, _, optional := watchHeaderChips(w, 5*time.Second, active, true, 1)
 	if got := session[len(session)-1]; got != "incident active at last pass 10:00:00 UTC" {
 		t.Errorf("active incident: session = %q, want the incident chip with the session", session)
 	}
@@ -152,24 +163,64 @@ func TestWatchHeaderChipsKeepSessionAndDropOptional(t *testing.T) {
 	}
 }
 
-// TestWatchHeaderSessionFitsNarrowWidths renders the session chips through
-// joinChips at terminal widths down to 40 columns. Each row must fit the width,
-// and no chip may be cut: the reader is shown the whole pause state.
+// TestWatchHeaderSessionFitsNarrowWidths renders the session and record groups
+// through joinChips at terminal widths down to 40 columns. Each row must fit the
+// width, and no chip may be cut: the reader is shown the whole pause state.
 func TestWatchHeaderSessionFitsNarrowWidths(t *testing.T) {
 	w := watchPause{paused: true, finishing: true, pausedAt: pausedAt, lastPassAt: pauseLast, gapFrom: pauseLast, asOf: pauseLast}
-	session, _ := watchHeaderChips(w, 5*time.Second, incident.Incident{}, false, 0)
+	session, record, _ := watchHeaderChips(w, 5*time.Second, incident.Incident{}, false, 0)
+	groups := []string{strings.Join(session, "  ·  "), strings.Join(record, "  ·  ")}
 	for _, width := range []int{40, 60, 80, 120} {
-		out := joinChips(width, "  ·  ", []string{strings.Join(session, "  ·  ")})
+		out := joinChips(width, "  │  ", groups)
 		for _, line := range strings.Split(out, "\n") {
 			if got := lipgloss.Width(line); got > width {
 				t.Errorf("width %d: row %q is %d columns", width, line, got)
 			}
 		}
 		flat := strings.Join(strings.Fields(out), " ")
-		for _, chip := range session {
+		for _, chip := range append(append([]string(nil), session...), record...) {
 			if !strings.Contains(flat, strings.Join(strings.Fields(chip), " ")) {
 				t.Errorf("width %d: chip %q is cut in %q", width, chip, out)
 			}
 		}
+	}
+}
+
+// TestWatchPauseThroughTheModel drives pause and resume through the real model
+// and reads the screen back. The header must say PAUSED with the observed span,
+// the verdict must be qualified, and after the fresh pass the span must close.
+func TestWatchPauseThroughTheModel(t *testing.T) {
+	clock := newFakeWatchClock() // 12:00:00 UTC
+	m := watchModelOn(t, clock)
+	m = watchRun(t, m, nil)
+	clock.advance(2 * time.Minute)
+	u, _ := m.toggleWatchPause()
+	m = asModel(t, u)
+	clock.advance(7 * time.Minute)
+	m.width, m.height = 100, 40
+
+	header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
+	for _, want := range []string{"PAUSED since 12:02:00 UTC", "watch 5s", "last pass 12:00:00 UTC", "paused, not observed from 12:00:00 UTC"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("paused header lacks %q:\n%s", want, header)
+		}
+	}
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Verdict from the pass at 12:00:00 UTC") {
+		t.Errorf("paused verdict is not qualified:\n%s", view)
+	}
+
+	u, _ = m.resumeWatch()
+	m = asModel(t, u)
+	clock.advance(7 * time.Second)
+	u, _ = m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+	m = asModel(t, u)
+	m = watchRun(t, m, nil)
+	header = strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
+	if strings.Contains(header, "PAUSED") {
+		t.Errorf("resumed header still says PAUSED:\n%s", header)
+	}
+	if !strings.Contains(header, "not observed 12:00:00 UTC to 12:09:07 UTC") {
+		t.Errorf("resumed header does not close the unobserved span:\n%s", header)
 	}
 }

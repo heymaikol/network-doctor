@@ -417,18 +417,13 @@ func (m model) headerView() string {
 		groups = append(groups, m.targetHP())
 	}
 	if m.watch {
-		session := []string{"watch " + m.watchInterval().String()}
-		if latest, ok := m.incidents.Latest(); ok {
-			if latest.Active() {
-				session = append(session, "incident active for "+durationText(latest.Duration(m.incidentNow())))
-			} else {
-				optional = append(optional, "last incident recovered after "+durationText(latest.Duration(m.incidentNow())))
-			}
-			if count := len(m.incidents.Incidents()); count > 1 {
-				optional = append(optional, fmt.Sprintf("%d incidents recorded", count))
-			}
-		}
+		latest, hasLatest := m.incidents.Latest()
+		session, record, incidentOptional := watchHeaderChips(m.watchPauseState(), m.watchInterval(), latest, hasLatest, len(m.incidents.Incidents()))
+		optional = append(optional, incidentOptional...)
 		groups = append(groups, strings.Join(session, "  ·  "))
+		if len(record) > 0 {
+			groups = append(groups, strings.Join(record, "  ·  "))
+		}
 	}
 	// Progress is about the pass in flight, so it goes away with the pass: a
 	// finished run says so with its verdict, and "12/12 complete" under it
@@ -2436,6 +2431,11 @@ func (m model) bannerFor(elaborate bool) string {
 		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
 	}
 	if !m.allDone() {
+		// A paused run's last pass is still finishing. The spinner would read as
+		// an active check, and no new pass will start while paused.
+		if line := watchPausedBanner(m.watchPauseState()); line != "" {
+			return m.st.faint.Render(line)
+		}
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
 	summary, verdict := m.diagnose()
@@ -2451,6 +2451,11 @@ func (m model) bannerFor(elaborate bool) string {
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
 	lines := []string{m.st.status[st].Bold(true).Render(probeGlyph(st) + " " + plain.Headline)}
+	// The verdict is from the last completed pass while paused, so the note sits
+	// under the headline where it qualifies that verdict in every layout.
+	if note := watchVerdictNote(m.watchPauseState()); note != "" {
+		lines = append(lines, "  "+m.st.faint.Render(note))
+	}
 	if elaborate {
 		meaning := plain.Meaning
 		switch n := plain.Unexplained; {

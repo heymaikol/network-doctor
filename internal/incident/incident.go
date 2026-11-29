@@ -42,10 +42,14 @@ import (
 // Only four runs are ever retained per incident, and only one outside of them:
 // the last pass that was not failing, which is the state an incident is opened
 // against.
+// MaxIncidents is the session's incident bound. Callers that keep their own
+// per-session history use it, so their retention matches this one.
+const MaxIncidents = 10
+
 const (
 	// maxIncidents caps the session's list. Each one retains up to four runs,
 	// so this is the ceiling on everything the timeline holds.
-	maxIncidents = 10
+	maxIncidents = MaxIncidents
 	// maxSteps caps the recorded moves within one incident. A failure that
 	// keeps changing shape is exactly the case that would otherwise grow
 	// without limit, so the newest are kept and the rest are counted.

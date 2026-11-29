@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,15 +15,31 @@ import (
 
 // fakeWatchClock is the clock a TUI Watch test runs on. The session and the
 // incident timeline both read it, so a reused row's age is decided by the test.
-type fakeWatchClock struct{ now time.Time }
+// step, when set, moves the clock on every read, so two reads in one update
+// get different times. The session reads it from probe goroutines, so it locks.
+type fakeWatchClock struct {
+	mu   sync.Mutex
+	now  time.Time
+	step time.Duration
+}
 
 func newFakeWatchClock() *fakeWatchClock {
 	return &fakeWatchClock{now: time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)}
 }
 
-func (c *fakeWatchClock) Now() time.Time { return c.now }
+func (c *fakeWatchClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := c.now
+	c.now = c.now.Add(c.step)
+	return t
+}
 
-func (c *fakeWatchClock) advance(d time.Duration) { c.now = c.now.Add(d) }
+func (c *fakeWatchClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 // watchModelOn is watchModel on a clock the test controls.
 func watchModelOn(t *testing.T, clock *fakeWatchClock) model {

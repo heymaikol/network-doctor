@@ -162,6 +162,8 @@ it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across
 it rather than starting over.
 
+In Watch Mode, `p` pauses the session, and pressing it again resumes it. Pause is offered once a check has started. In a `--toolbox` session that is after `r`: before then `p` is refused with a notice that names `r`, and the Actions menu and the cheatsheet do not list it. While paused no new pass starts and no timer is armed. A pass already running when you pause finishes and is recorded as observed, unless a status change leaves it unconfirmed. While paused, the banner shows the last confirmed verdict with the time of the pass that made it, and the exit code reports that verdict. While a pass that was already running when you paused is still finishing, the banner says so and keeps that verdict. A pass that a status change left unconfirmed is not shown, and no pass runs during the pause to confirm it: the next resume confirms the next pass. Resuming starts a fresh pass that measures every check. If the last published pass finished before the pause, the span from that pass to the resume is recorded as not observed, and an open incident's duration stops at that last published pass for the length of the pause, so no recovery or uninterrupted uptime is claimed across it. If a pass was still running at the resume, no gap opens and the pass after it is the forced one. While paused, `R` and `r` are refused with a notice, so a retest or a switch to another target waits for the resume, which keeps the pause and its gap as they are. A restart queued behind a running tool is dropped when you pause, with a notice. The cheatsheet, the restart prompt and the output viewer keep `p` for themselves while they are open, and the Actions menu runs it as it runs every other shortcut. Outside Watch Mode `p` runs the ping drill-down. `--json --watch` has no keyboard, so it is unchanged.
+
 The onset and recovery views use the same canonical snapshot conversion and
 semantic comparison as `--save` and `--compare`. A path change observed in the
 same pass as a failure is reported as a temporal coincidence. It is not called
@@ -205,6 +207,7 @@ The TUI's default key bindings:
 | `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
 | `D` | open the selected check's complete evidence; `q` or `esc` returns to the same check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
+| `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
 | `enter` | open the selected map device, then diagnose one of the services it answers on, or open the current tool job's output |
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
@@ -809,7 +812,7 @@ cannot make dispatch and help disagree.
 Each diagnosis row is *evidence*; when you want proof beyond the built-in observations, run the real tools as cancellable streaming jobs: several run at once, and `tab` switches between the live ones. The Actions menu shows the tools available for the current target with their hotkeys and omits missing binaries. Output is bounded and sanitized (no terminal-escape injection from a hostile server); reports include version/OS metadata plus each job's command, status, duration, and last 15 output lines.
 Review your local copy before sharing, since tool evidence may contain sensitive data.
 
-The same hotkeys map to each OS's built-in tools:
+The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses instead, so there ping is run from the Actions menu:
 
 | Key | Linux | macOS | Windows |
 |-----|-------|-------|---------|

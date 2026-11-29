@@ -519,7 +519,10 @@ func TestListBindingsDoNotCollideWithToolHotkeys(t *testing.T) {
 		km := newKeymap(preset.preset)
 		for _, goos := range []string{"linux", "darwin", "windows"} {
 			for _, tool := range toolsFor(tgt, goos, toolBind{}) {
-				if act, ok := km.lookup(ctxList, []string{tool.Key}); ok {
+				// The one allowed sharer is the Watch-only pause on p: lookupKey
+				// hides it outside Watch Mode, where the second half of this test
+				// proves ping still answers. Any other shared key still fails.
+				if act, ok := km.lookup(ctxList, []string{tool.Key}); ok && (act != actPause || tool.Key != "p") {
 					t.Errorf("%s/%s: tool %q is shadowed by action %d", preset.name, goos, tool.Key, act)
 				}
 				if km.isPrefix(ctxList, []string{tool.Key}) {

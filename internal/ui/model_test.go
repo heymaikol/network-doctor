@@ -217,7 +217,7 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 			}
 			for _, def := range actionDefs {
 				for ctx, help := range def.help {
-					if km.bound(ctx, def.act) {
+					if m.helpBound(ctx, def.act) {
 						expect(km.label(ctx, def.act), help.details)
 					}
 				}

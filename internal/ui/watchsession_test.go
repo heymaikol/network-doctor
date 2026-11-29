@@ -103,7 +103,9 @@ func startWatchPass(t *testing.T, m model) model {
 	if !m.allDone() {
 		t.Fatal("previous pass is still running")
 	}
-	u, cmd := m.Update(watchMsg{gen: m.generation})
+	// The tick it sends is the one currently wanted, so a pause before this call
+	// does not make the helper drop it.
+	u, cmd := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
 	return settleWatch(t, asModel(t, u), cmd)
 }
 

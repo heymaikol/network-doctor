@@ -37,6 +37,7 @@ const (
 	actExplain
 	actCheckDetails
 	actIncidents
+	actPause
 	actActions
 	actTheme
 	actVerifySSH
@@ -119,6 +120,8 @@ var actionDefs = []actionDef{
 	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},
 	{actIncidents, "incidents", "Incidents", groupRun, map[keyContext]actionHelp{ctxList: {"incidents", "inspect failures recorded during this watch session"}}},
 	{actRestart, "restart", "Restart", groupSession, map[keyContext]actionHelp{ctxList: {"restart", "restart with a new target"}}},
+	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
+	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},
 	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target, after acting on the remediation"}}},
 	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear the filter, or back when none is set"}}},
 	{actBack, "back", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"back", "back"}}},
@@ -169,6 +172,7 @@ var defaultPreset = keyPreset{
 		actExplain:      {"e"},
 		actCheckDetails: {"D"},
 		actIncidents:    {"i"},
+		actPause:        {"p"},
 		actActions:      {" "},
 		actTheme:        {"T"},
 		actVerifySSH:    {"S"},

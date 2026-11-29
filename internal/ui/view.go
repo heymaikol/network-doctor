@@ -417,18 +417,13 @@ func (m model) headerView() string {
 		groups = append(groups, m.targetHP())
 	}
 	if m.watch {
-		session := []string{"watch " + m.watchInterval().String()}
-		if latest, ok := m.incidents.Latest(); ok {
-			if latest.Active() {
-				session = append(session, "incident active for "+durationText(latest.Duration(m.incidentNow())))
-			} else {
-				optional = append(optional, "last incident recovered after "+durationText(latest.Duration(m.incidentNow())))
-			}
-			if count := len(m.incidents.Incidents()); count > 1 {
-				optional = append(optional, fmt.Sprintf("%d incidents recorded", count))
-			}
-		}
+		latest, hasLatest := m.incidents.Latest()
+		session, record, incidentOptional := watchHeaderChips(m.watchPauseState(), m.watchInterval(), latest, hasLatest, len(m.incidents.Incidents()))
+		optional = append(optional, incidentOptional...)
 		groups = append(groups, strings.Join(session, "  ·  "))
+		if len(record) > 0 {
+			groups = append(groups, strings.Join(record, "  ·  "))
+		}
 	}
 	// Progress is about the pass in flight, so it goes away with the pass: a
 	// finished run says so with its verdict, and "12/12 complete" under it
@@ -2213,6 +2208,22 @@ func (m model) chordHint(help string) string {
 	return m.st.key.Render(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.faint.Render("  ·  ") + help
 }
 
+// helpBound reports whether a key in this mode resolves to act. A binding that
+// only one mode answers, such as pause in Watch Mode, is not listed elsewhere.
+func (m model) helpBound(ctx keyContext, act keyAction) bool {
+	// Pause is listed only once a check can be paused, so the sheet never names a
+	// key that the session would refuse.
+	if act == actPause && !m.pauseAvailable() {
+		return false
+	}
+	for _, seq := range m.keys.keysFor(ctx, act) {
+		if got, ok := m.lookupKey(ctx, splitSeq(seq)); ok && got == act {
+			return true
+		}
+	}
+	return false
+}
+
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m model) helpContent() string {
 	keyWidth := 8
@@ -2239,7 +2250,7 @@ func (m model) helpContent() string {
 	// Both sections are generated from the same table dispatch indexes.
 	listed := func(ctx keyContext, def actionDef) (actionHelp, bool) {
 		help, ok := def.help[ctx]
-		if !ok || !m.keys.bound(ctx, def.act) {
+		if !ok || !m.helpBound(ctx, def.act) {
 			return actionHelp{}, false
 		}
 		return help, true
@@ -2262,6 +2273,12 @@ func (m model) helpContent() string {
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
+				// In Watch Mode a built-in key resolves before a tool hotkey, so
+				// the tool has no key there and only the Actions menu reaches it.
+				if _, builtIn := m.lookupKey(ctxList, []string{tool.Key}); builtIn {
+					rows.WriteString(row("", "run "+tool.Name+" (Actions menu only in Watch Mode)"))
+					continue
+				}
 				rows.WriteString(row(tool.Key, "run "+tool.Name))
 			}
 		}
@@ -2435,9 +2452,37 @@ func (m model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
 		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
 	}
+	// A paused run never shows the spinner: no new pass starts while paused. A
+	// run with no confirmed pass has no verdict to show. A pass that started
+	// before the pause and is still finishing gets its finishing line above the
+	// last confirmed verdict, drawn from m.published and never from the partial
+	// results of the pass in flight.
+	w := m.watchPauseState()
+	if m.paused {
+		if w.lastPassAt.IsZero() {
+			return m.st.faint.Render(watchPausedBanner(w))
+		}
+		if !m.allDone() {
+			finishing := m.st.faint.Render(watchPausedBanner(w))
+			if !m.confirmedPlan() {
+				return finishing
+			}
+			done := m
+			done.results = m.published
+			done.refreshAnalysis()
+			return finishing + "\n" + done.verdictBanner(elaborate, w)
+		}
+	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
+	return m.verdictBanner(elaborate, w)
+}
+
+// verdictBanner is the banner for a run whose verdict is shown: the answer, the
+// note that qualifies it while paused, and the guidance under it. w is the pause
+// state the note is drawn from.
+func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	summary, verdict := m.diagnose()
 	st := verdictStatus(verdict)
 	plain := m.currentAnalysis().explanation
@@ -2451,6 +2496,11 @@ func (m model) bannerFor(elaborate bool) string {
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
 	lines := []string{m.st.status[st].Bold(true).Render(probeGlyph(st) + " " + plain.Headline)}
+	// The verdict is from the last completed pass while paused, so the note sits
+	// under the headline where it qualifies that verdict in every layout.
+	if note := watchVerdictNote(w); note != "" {
+		lines = append(lines, "  "+m.st.faint.Render(note))
+	}
 	if elaborate {
 		meaning := plain.Meaning
 		switch n := plain.Unexplained; {
@@ -2832,17 +2882,27 @@ var probeNextTool = map[diagnostic.ProbeID]string{
 }
 
 // nextStep suggests the tool key worth pressing after a failure, e.g.
-// "Next: press d for DNS lookup (dig)". Empty when no tool applies or the
-// binary is missing.
+// "Next: press d for DNS lookup (dig)". Where a built-in action owns the tool's
+// key in this mode, the key cannot run the tool: in Watch Mode p pauses, so the
+// hint names the Actions menu instead. Empty when no tool applies, the binary
+// is missing, or the menu has no key to name.
 func (m model) nextStep(id diagnostic.ProbeID) string {
 	key, ok := probeNextTool[id]
 	if !ok {
 		return ""
 	}
 	for _, t := range m.tools {
-		if t.Key == key && t.Available {
-			return "Next: press " + m.st.sel.Render(key) + " for " + t.Name + " (" + t.Bin + ")"
+		if t.Key != key || !t.Available {
+			continue
 		}
+		if _, builtIn := m.lookupKey(ctxList, []string{key}); builtIn {
+			menu := m.keys.label(ctxList, actActions)
+			if menu == "" {
+				return ""
+			}
+			return "Next: press " + m.st.sel.Render(menu) + " for the Actions menu, then run " + t.Name + " (" + t.Bin + ")"
+		}
+		return "Next: press " + m.st.sel.Render(key) + " for " + t.Name + " (" + t.Bin + ")"
 	}
 	return ""
 }

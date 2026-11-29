@@ -29,8 +29,9 @@ type updateMsg struct{ res update.Result }
 // gen. A stale gen is ignored.
 type scheduleMsg struct{ gen int }
 
-// watchMsg starts the next pass after a completed watched run.
-type watchMsg struct{ gen int }
+// watchMsg starts the next pass after a completed watched run. seq must be the
+// session's current tickSeq, so a tick armed before a pause or resume is dropped.
+type watchMsg struct{ gen, seq int }
 
 type noticeDoneMsg struct{ deadline time.Time }
 
@@ -337,8 +338,33 @@ type model struct {
 	// outside a Watch run.
 	watchSession *diagnostic.WatchSession
 	pass         *diagnostic.WatchPass
-	runHistory   map[diagnostic.ProbeID][]diagnostic.Status
-	incidents    incident.Timeline
+	// paused holds a Watch session between passes: no pass starts and no tick is
+	// armed until resume. pausedAt is when it was requested. lastPassAt is when
+	// the last published pass completed, the newest moment observed.
+	paused     bool
+	pausedAt   time.Time
+	lastPassAt time.Time
+	// gapFrom and gapTo bound the most recent span a pause left unobserved. gapTo
+	// stays zero until the first pass after resume completes.
+	gapFrom, gapTo time.Time
+	// unobserved keeps every closed gap of this session, so an incident that
+	// spans one can say so.
+	unobserved []unobservedSpan
+	// published is the results of the last pass a Watch session confirmed. A pass
+	// held while paused is not confirmed, so the screen and the exit code show
+	// these instead until a resume confirms the next pass.
+	published map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// starting says a restart was issued and its scheduleMsg has not run yet. The
+	// pass is in flight from then, even before any probe is dispatched.
+	starting bool
+	// begun says a scheduleMsg has run, so the chain has been started at least
+	// once. A toolbox session is not begun until r starts it.
+	begun bool
+	// tickSeq names the watch tick still wanted. Pause and resume bump it, so a
+	// tick armed before either is dropped when it fires.
+	tickSeq    int
+	runHistory map[diagnostic.ProbeID][]diagnostic.Status
+	incidents  incident.Timeline
 	// Incident inspection is a small read-only viewer alongside the existing
 	// job-output viewer. The timeline itself remains owned by Update.
 	incidentViewing  bool
@@ -437,13 +463,16 @@ func NewWithSelection(t *diagnostic.Target, sources *diagnostic.SourceAddresses,
 		tools:         toolsFor(t, runtime.GOOS, bindFor(sources)),
 		spinner:       sp,
 		toolbox:       toolbox,
-		watch:         watch,
-		runHistory:    map[diagnostic.ProbeID][]diagnostic.Status{},
-		histPath:      histFile,
-		version:       version,
-		probeTimeout:  diagnostic.DefaultProbeTimeout,
-		now:           time.Now,
-		width:         100, // placeholder until the terminal introduces itself (WindowSizeMsg)
+		// Init queues the first scheduleMsg, so the first pass is in flight from the
+		// start, unless a toolbox chain waits for r.
+		starting:     !toolbox,
+		watch:        watch,
+		runHistory:   map[diagnostic.ProbeID][]diagnostic.Status{},
+		histPath:     histFile,
+		version:      version,
+		probeTimeout: diagnostic.DefaultProbeTimeout,
+		now:          time.Now,
+		width:        100, // placeholder until the terminal introduces itself (WindowSizeMsg)
 	}
 	for _, opt := range opts {
 		opt(&m)
@@ -584,7 +613,7 @@ func (m model) chainInit() tea.Cmd {
 }
 
 // chainRan reports whether the diagnostic chain has been started this session.
-func (m model) chainRan() bool { return len(m.started) > 0 }
+func (m model) chainRan() bool { return m.chainStarted() }
 
 func (m model) allDone() bool { return len(m.results) == len(m.probes) }
 
@@ -627,7 +656,11 @@ func (m model) sshDetected() bool {
 // spinnerActive reports whether the spinner tick chain should keep running for
 // probes, jobs, name lookups, or a device's service check.
 func (m model) spinnerActive() bool {
-	if ((!m.toolbox || m.generation > 0 || m.chainRan()) && !m.allDone()) ||
+	// A paused session with no pass in flight is idle, so nothing is being checked
+	// and the probe spinner stops. resume starts the next pass, and restartRun
+	// re-seeds the spinner then.
+	checking := (!m.toolbox || m.generation > 0 || m.chainRan()) && !m.allDone() && (!m.paused || m.passRunning())
+	if checking ||
 		m.jobsRunning() || m.svcPending() || (m.verifying && m.verify.busy) {
 		return true
 	}
@@ -763,6 +796,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.generation {
 			return m, nil
 		}
+		m.starting, m.begun = false, true
 		if m.ctx == nil {
 			m.ctx, m.cancel = context.WithCancel(context.Background())
 		}
@@ -776,7 +810,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case watchMsg:
-		if !m.watch || msg.gen != m.generation || !m.allDone() {
+		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || m.passRunning() || (m.toolbox && !m.chainStarted()) {
 			return m, nil
 		}
 		if m.jobsRunning() {
@@ -831,7 +865,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.allDone() && m.pass != nil && !m.pass.Publish(m.results) {
 			// The pass reused a row and changed a status or cause, so it is
 			// evidence to confirm, not a result: it is not recorded. The next
-			// pass runs fresh at once.
+			// pass runs fresh at once. While paused no pass may start, so the
+			// confirmation waits for resume, which forces it.
+			if m.paused {
+				m.holdUnconfirmed()
+				if m.detailsViewing {
+					m.refreshDetailsViewport(false)
+				}
+				return m, tea.Batch(cmds...)
+			}
 			m.applyTarget(m.target, false)
 			return m, tea.Batch(append(cmds, m.restartRun())...)
 		}
@@ -841,7 +883,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// and appending this pass's statuses is what makes the two
 			// comparable.
 			if m.watch {
-				cmds = append(cmds, m.recordRun(), m.watchCmd())
+				// One observation time for the pass. The last-pass clock and
+				// the incident timeline must agree, or a recovery just before
+				// a pause would read as having happened during it.
+				at := m.incidentNow()
+				m.lastPassAt = at
+				m.published = maps.Clone(m.results)
+				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
+					m.gapTo = at
+					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})
+				}
+				cmds = append(cmds, m.recordRunAt(at), m.watchCmd())
+				// After the record: a pass may open the incident that now keeps a span.
+				m.pruneUnobservedSpans()
 			}
 			if !m.selMoved && !m.viewing && !m.detailsViewing {
 				if i := m.focusTarget(); i >= 0 {
@@ -1008,7 +1062,11 @@ func (m *model) clearCancel() {
 // Before, During, and Recovered, so a reused row there would be an earlier
 // measurement presented as this pass's. A pass with a reused row is still shown
 // and still counts in the history. It is just not evidence of the whole graph.
-func (m *model) recordRun() tea.Cmd {
+func (m *model) recordRun() tea.Cmd { return m.recordRunAt(m.incidentNow()) }
+
+// recordRunAt is recordRun at the pass's own observation time. A published pass
+// passes the one time it was given to its last-pass clock too.
+func (m *model) recordRunAt(at time.Time) tea.Cmd {
 	for _, p := range m.probes {
 		history := append(m.runHistory[p.ID], m.results[p.ID].Status)
 		if len(history) > watchRuns {
@@ -1019,7 +1077,7 @@ func (m *model) recordRun() tea.Cmd {
 	if m.pass != nil && !m.pass.Fresh() {
 		return nil
 	}
-	return m.recordIncident(m.incidentNow())
+	return m.recordIncident(at)
 }
 
 // newWatchSession starts a Watch session for the current target. With route
@@ -1046,9 +1104,14 @@ func (m *model) buildPass() {
 	m.probes = probes
 }
 
+// watchCmd arms the next pass's tick. Nothing is armed while paused, so every
+// path that arms one (completion, scheduling, the jobs retry) is gated here.
 func (m model) watchCmd() tea.Cmd {
-	gen := m.generation
-	return tea.Tick(m.watchInterval(), func(time.Time) tea.Msg { return watchMsg{gen: gen} })
+	if m.paused {
+		return nil
+	}
+	gen, seq := m.generation, m.tickSeq
+	return tea.Tick(m.watchInterval(), func(time.Time) tea.Msg { return watchMsg{gen: gen, seq: seq} })
 }
 
 // watchInterval is the gap this run waits after a completed pass.

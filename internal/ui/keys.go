@@ -27,7 +27,7 @@ import (
 // prefix still waiting for its next key.
 func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 	seq := append(slices.Clone(m.pendingKeys), key)
-	if act, ok := m.keys.lookup(ctx, seq); ok {
+	if act, ok := m.lookupKey(ctx, seq); ok {
 		return act, nil
 	}
 	if m.keys.isPrefix(ctx, seq) {
@@ -35,7 +35,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 	}
 	// The key that killed a chord still gets the turn it would have had alone.
 	if len(m.pendingKeys) > 0 {
-		if act, ok := m.keys.lookup(ctx, []string{key}); ok {
+		if act, ok := m.lookupKey(ctx, []string{key}); ok {
 			return act, nil
 		}
 		if m.keys.isPrefix(ctx, []string{key}) {
@@ -43,6 +43,17 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 		}
 	}
 	return actNone, nil
+}
+
+// lookupKey is the keymap as dispatch sees it. Pause exists only in Watch Mode,
+// so outside it the key is left unbound and falls through to the drill-down
+// tool that owns it (ping on p), exactly as it did before the binding existed.
+func (m model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
+	act, ok := m.keys.lookup(ctx, seq)
+	if act == actPause && !m.watch {
+		return actNone, false
+	}
+	return act, ok
 }
 
 // quit is the stop-everything path, reached by its binding and by the second
@@ -110,6 +121,9 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 	case actQuit:
 		return m.quit()
 	case actRestart:
+		if m.paused {
+			return m, m.refusePaused()
+		}
 		// Open the restart prompt; an active job keeps streaming until Enter commits.
 		m.entering, m.inputErr = true, ""
 		ti := textinput.New()
@@ -175,6 +189,13 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		}
 		m.openIncidentViewer()
 		return m, nil
+	case actPause:
+		// lookupKey never resolves pause outside Watch Mode, so this guard is
+		// only for the Actions menu's own route into runAction.
+		if !m.watch {
+			return m, nil
+		}
+		return m.toggleWatchPause()
 	case actCancelJob:
 		// On an opened device, esc is the way back to the device list before
 		// it is anything else: the job it would otherwise cancel is the
@@ -658,6 +679,9 @@ func (m model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // its way out, and it is the only thing on screen that says a second run
 // started: the checks it reruns are the same ones that were already listed.
 func (m model) retest() (tea.Model, tea.Cmd) {
+	if m.paused {
+		return m, m.refusePaused()
+	}
 	if m.watchSession != nil {
 		// A retest asks for fresh evidence, not the last pass again.
 		m.watchSession.Force()
@@ -679,6 +703,10 @@ func (m model) retest() (tea.Model, tea.Cmd) {
 // is a different diagnostic question than the one on screen, which is the only
 // thing separating a retest from a target switch: see applyTarget.
 func (m model) restartWithTarget(t *diagnostic.Target, newQuestion bool) (tea.Model, tea.Cmd) {
+	if m.paused {
+		// A restart starts a pass, and no pass starts while paused.
+		return m, m.refusePaused()
+	}
 	if m.jobsRunning() {
 		m.cancelJobs()
 		m.pending = &pendingAction{kind: pendRestart, target: t, newQuestion: newQuestion}
@@ -753,6 +781,11 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	m.selected = 0
 	m.runHistory = map[diagnostic.ProbeID][]diagnostic.Status{}
 	m.incidents = incident.Timeline{}
+	// A new session observes nothing yet, so no earlier gap, pause span or last
+	// pass carries over. The spans name the old target's incidents, which are gone.
+	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
+	m.unobserved = nil
+	m.published = nil
 	m.incidentViewing, m.incidentSelected = false, 0
 }
 
@@ -807,6 +840,7 @@ func (m *model) restartRun() tea.Cmd {
 	m.refreshAnalysis()
 	m.started = map[diagnostic.ProbeID]bool{}
 	m.scheduler = nil
+	m.starting = true
 	for job := range m.jobs {
 		job.lanPending = nil
 	}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,11 +36,11 @@ func TestWatchSessionChipsOutsidePause(t *testing.T) {
 
 func TestWatchChipsWhilePaused(t *testing.T) {
 	w := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
-	wantSession := []string{"PAUSED since 10:02:00 UTC", "watch 5s"}
+	wantSession := []string{"PAUSED since 10:02:00\u00a0UTC", "watch 5s"}
 	if got := watchSessionChips(w, 5*time.Second); !reflect.DeepEqual(got, wantSession) {
 		t.Errorf("paused: session = %q, want %q", got, wantSession)
 	}
-	wantRecord := []string{"last pass 10:00:00 UTC", "paused, not observed from 10:00:00 UTC"}
+	wantRecord := []string{"last pass 10:00:00\u00a0UTC", "paused, not observed from 10:00:00\u00a0UTC"}
 	if got := watchRecordChips(w); !reflect.DeepEqual(got, wantRecord) {
 		t.Errorf("paused: record = %q, want %q", got, wantRecord)
 	}
@@ -48,7 +49,7 @@ func TestWatchChipsWhilePaused(t *testing.T) {
 func TestWatchSessionChipsNameAPassStillFinishing(t *testing.T) {
 	w := watchPause{paused: true, finishing: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
 	got := watchSessionChips(w, 5*time.Second)
-	if len(got) < 2 || got[0] != "PAUSED since 10:02:00 UTC" || got[1] != "finishing the current pass" {
+	if len(got) < 2 || got[0] != "PAUSED since 10:02:00\u00a0UTC" || got[1] != "finishing the current pass" {
 		t.Errorf("finishing pass: session = %q, want the pause then the pass still finishing", got)
 	}
 }
@@ -56,13 +57,13 @@ func TestWatchSessionChipsNameAPassStillFinishing(t *testing.T) {
 func TestWatchRecordChipsAfterResume(t *testing.T) {
 	pending := watchPause{lastPassAt: pauseLast, gapFrom: pauseLast, asOf: pauseResume}
 	got := watchRecordChips(pending)
-	if want := []string{"not observed from 10:00:00 UTC, until the next pass"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"not observed from 10:00:00\u00a0UTC, until the next pass"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("resumed, fresh pass pending: record = %q, want %q", got, want)
 	}
 
 	done := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
 	got = watchRecordChips(done)
-	if want := []string{"not observed 10:00:00 UTC to 10:09:07 UTC"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"not observed 10:00:00\u00a0UTC to 10:09:07\u00a0UTC"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("fresh pass done: record = %q, want %q", got, want)
 	}
 	if strings.Contains(strings.Join(watchSessionChips(done, 5*time.Second), " "), "PAUSED") {
@@ -74,7 +75,7 @@ func TestWatchRecordChipsAfterResume(t *testing.T) {
 // since nothing was observed before it.
 func TestWatchRecordChipsPauseBeforeFirstPass(t *testing.T) {
 	w := watchPause{paused: true, pausedAt: pausedAt, asOf: pausedAt}
-	if got := watchRecordChips(w); !reflect.DeepEqual(got, []string{"paused, not observed from 10:02:00 UTC"}) {
+	if got := watchRecordChips(w); !reflect.DeepEqual(got, []string{"paused, not observed from 10:02:00\u00a0UTC"}) {
 		t.Errorf("pause before any pass: record = %q", got)
 	}
 }
@@ -82,14 +83,14 @@ func TestWatchRecordChipsPauseBeforeFirstPass(t *testing.T) {
 func TestWatchIncidentChipNeverCountsPausedTime(t *testing.T) {
 	open := incident.Incident{Started: pauseBase}
 	paused := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast, gapFrom: pauseLast, asOf: pauseLast}
-	if got := watchIncidentChip(open, paused); got != "incident active at last pass 10:00:00 UTC" {
+	if got := watchIncidentChip(open, paused); got != "incident active at last pass 10:00:00\u00a0UTC" {
 		t.Errorf("active while paused: chip = %q; a duration here would count paused time", got)
 	}
 
 	// The incident opened before the gap and is still active after the resume,
 	// so the duration would include time nobody observed.
 	afterResume := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
-	if got := watchIncidentChip(open, afterResume); got != "incident active since 10:00:00 UTC, includes time not observed" {
+	if got := watchIncidentChip(open, afterResume); got != "incident active since 10:00:00\u00a0UTC, includes time not observed" {
 		t.Errorf("active across the gap: chip = %q", got)
 	}
 }
@@ -110,7 +111,7 @@ func TestWatchIncidentChipOutsideTheGap(t *testing.T) {
 	// A recovery inside the unobserved span has an end time we did not watch.
 	inGap := incident.Incident{Started: pauseBase.Add(-time.Minute), Ended: pauseBase.Add(5 * time.Minute)}
 	gapped := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
-	if got := watchIncidentChip(inGap, gapped); got != "last incident recovered at 10:05:00 UTC, includes time not observed" {
+	if got := watchIncidentChip(inGap, gapped); got != "last incident recovered at 10:05:00\u00a0UTC, includes time not observed" {
 		t.Errorf("recovered across the gap: chip = %q", got)
 	}
 }
@@ -123,7 +124,7 @@ func TestWatchVerdictNoteQualifiesOnlyWhilePaused(t *testing.T) {
 		t.Errorf("paused before any pass: note = %q, want none", got)
 	}
 	w := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast}
-	want := "Verdict from the pass at 10:00:00 UTC. Paused since 10:02:00 UTC, so nothing is observed now."
+	want := "Verdict from the pass at 10:00:00\u00a0UTC. Paused since 10:02:00\u00a0UTC, so nothing is observed now."
 	if got := watchVerdictNote(w); got != want {
 		t.Errorf("paused: note = %q, want %q", got, want)
 	}
@@ -146,7 +147,7 @@ func TestWatchHeaderChipsKeepSessionAndDropOptional(t *testing.T) {
 	w := watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast, asOf: pauseLast}
 	recovered := incident.Incident{Started: pauseBase.Add(-2 * time.Minute), Ended: pauseBase.Add(-time.Minute)}
 	_, record, optional := watchHeaderChips(w, 5*time.Second, recovered, true, 3)
-	if want := []string{"last pass 10:00:00 UTC", "paused, not observed from 10:00:00 UTC"}; !reflect.DeepEqual(record, want) {
+	if want := []string{"last pass 10:00:00\u00a0UTC", "paused, not observed from 10:00:00\u00a0UTC"}; !reflect.DeepEqual(record, want) {
 		t.Errorf("record = %q, want %q", record, want)
 	}
 	if want := []string{"last incident recovered after 1m0s", "3 incidents recorded"}; !reflect.DeepEqual(optional, want) {
@@ -155,7 +156,7 @@ func TestWatchHeaderChipsKeepSessionAndDropOptional(t *testing.T) {
 
 	active := incident.Incident{Started: pauseBase}
 	session, _, optional := watchHeaderChips(w, 5*time.Second, active, true, 1)
-	if got := session[len(session)-1]; got != "incident active at last pass 10:00:00 UTC" {
+	if got := session[len(session)-1]; got != "incident active at last pass 10:00:00\u00a0UTC" {
 		t.Errorf("active incident: session = %q, want the incident chip with the session", session)
 	}
 	if len(optional) != 0 {
@@ -190,7 +191,7 @@ func TestWatchHeaderSessionFitsNarrowWidths(t *testing.T) {
 // and reads the screen back. The header must say PAUSED with the observed span,
 // the verdict must be qualified, and after the fresh pass the span must close.
 func TestWatchPauseThroughTheModel(t *testing.T) {
-	clock := newFakeWatchClock() // 12:00:00 UTC
+	clock := newFakeWatchClock() // 12:00:00\u00a0UTC
 	m := watchModelOn(t, clock)
 	m = watchRun(t, m, nil)
 	clock.advance(2 * time.Minute)
@@ -200,13 +201,15 @@ func TestWatchPauseThroughTheModel(t *testing.T) {
 	m.width, m.height = 100, 40
 
 	header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
-	for _, want := range []string{"PAUSED since 12:02:00 UTC", "watch 5s", "last pass 12:00:00 UTC", "paused, not observed from 12:00:00 UTC"} {
+	// The header is normalised to ASCII spaces, so the expectations are too.
+	for _, want := range []string{"PAUSED since 12:02:00\u00a0UTC", "watch 5s", "last pass 12:00:00\u00a0UTC", "paused, not observed from 12:00:00\u00a0UTC"} {
+		want = strings.ReplaceAll(want, "\u00a0", " ")
 		if !strings.Contains(header, want) {
 			t.Errorf("paused header lacks %q:\n%s", want, header)
 		}
 	}
 	view := ansi.Strip(m.View())
-	if !strings.Contains(view, "Verdict from the pass at 12:00:00 UTC") {
+	if !strings.Contains(view, "Verdict from the pass at 12:00:00\u00a0UTC") {
 		t.Errorf("paused verdict is not qualified:\n%s", view)
 	}
 
@@ -222,5 +225,24 @@ func TestWatchPauseThroughTheModel(t *testing.T) {
 	}
 	if !strings.Contains(header, "not observed 12:00:00 UTC to 12:09:07 UTC") {
 		t.Errorf("resumed header does not close the unobserved span:\n%s", header)
+	}
+}
+
+// TestWatchZoneStaysWithItsTime: a wrapped closed span never leaves a time at
+// the end of a row with its zone alone on the next, at any narrow width.
+func TestWatchZoneStaysWithItsTime(t *testing.T) {
+	closed := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
+	group := strings.Join(watchRecordChips(closed), "  ·  ")
+	bareTime := regexp.MustCompile(`\d\d:\d\d:\d\d\s*$`)
+	for _, width := range []int{40, 50, 60} {
+		out := joinChips(width, "  │  ", []string{group})
+		for _, line := range strings.Split(out, "\n") {
+			if bareTime.MatchString(line) {
+				t.Errorf("width %d: row ends with a time whose zone wrapped away: %q", width, line)
+			}
+		}
+		if strings.Contains(out, "\nUTC") {
+			t.Errorf("width %d: zone starts a row:\n%s", width, out)
+		}
 	}
 }

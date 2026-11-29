@@ -26,11 +26,15 @@ type watchPause struct {
 	asOf      time.Time
 }
 
+// watchZone joins the UTC label to its time with a non-breaking space, so a
+// wrapped header never leaves the zone alone at the start of a row.
+const watchZone = "\u00a0UTC"
+
 // watchClock is the time form every Watch pause line uses. UTC with a label,
 // the same form the reused-measurement line uses, so a reader can line the
 // times up against an exported report.
 func watchClock(t time.Time) string {
-	return t.UTC().Format("15:04:05") + " UTC"
+	return t.UTC().Format("15:04:05") + watchZone
 }
 
 // unobserved is the span no pass observed. The start is zero when nothing was

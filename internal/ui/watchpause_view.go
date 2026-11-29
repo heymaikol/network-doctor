@@ -164,11 +164,19 @@ func watchVerdictNote(w watchPause) string {
 		". Paused since " + watchClock(w.pausedAt) + ", so nothing is observed now."
 }
 
-// watchPausedBanner is the banner line while a paused run's last pass is still
-// finishing. It replaces the spinner, which would read as an active check.
+// watchPausedBanner is the banner line for a paused run whose verdict cannot be
+// shown as current. It replaces the spinner, which would read as an active
+// check. Before any pass is confirmed there is no verdict, so the line says so
+// and claims nothing else. Empty when the run is not paused.
 func watchPausedBanner(w watchPause) string {
-	if !w.paused || !w.finishing {
+	switch {
+	case !w.paused:
 		return ""
+	case w.lastPassAt.IsZero():
+		return "Paused before any pass was confirmed, so there is no verdict yet. No new pass starts until you resume."
+	case w.finishing:
+		return "Paused. Finishing the current pass; no new pass starts until you resume."
+	default:
+		return "Paused. No new pass starts until you resume."
 	}
-	return "Paused. Finishing the current pass; no new pass starts until you resume."
 }

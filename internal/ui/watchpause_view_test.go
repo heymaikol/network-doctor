@@ -133,16 +133,53 @@ func TestWatchVerdictNoteQualifiesOnlyWhilePaused(t *testing.T) {
 	}
 }
 
-func TestWatchPausedBannerOnlyWhilePassFinishes(t *testing.T) {
-	if got := watchPausedBanner(watchPause{paused: true, pausedAt: pausedAt}); got != "" {
-		t.Errorf("paused with nothing running: banner = %q, want none", got)
-	}
+func TestWatchPausedBannerNamesWhatIsKnown(t *testing.T) {
 	if got := watchPausedBanner(watchPause{finishing: true}); got != "" {
 		t.Errorf("finishing but not paused: banner = %q, want none", got)
 	}
-	got := watchPausedBanner(watchPause{paused: true, finishing: true, pausedAt: pausedAt})
-	if !strings.HasPrefix(got, "Paused. Finishing the current pass") {
-		t.Errorf("paused, pass finishing: banner = %q", got)
+	// No confirmed pass: there is no verdict, and nothing running is claimed.
+	none := watchPausedBanner(watchPause{paused: true, pausedAt: pausedAt, finishing: true})
+	if !strings.HasPrefix(none, "Paused before any pass was confirmed") || strings.Contains(none, "Finishing") {
+		t.Errorf("paused before any confirmed pass: banner = %q", none)
+	}
+	finishing := watchPausedBanner(watchPause{paused: true, finishing: true, pausedAt: pausedAt, lastPassAt: pauseLast})
+	if !strings.HasPrefix(finishing, "Paused. Finishing the current pass") {
+		t.Errorf("paused, pass finishing: banner = %q", finishing)
+	}
+	idle := watchPausedBanner(watchPause{paused: true, pausedAt: pausedAt, lastPassAt: pauseLast})
+	if idle != "Paused. No new pass starts until you resume." {
+		t.Errorf("paused, nothing running, confirmed pass: banner = %q", idle)
+	}
+}
+
+// TestPausedBeforeAnyPassShowsNoSpinner: a run paused before any pass is
+// confirmed has no verdict to show. Its banner says so, even while a probe is in
+// flight, and never shows a spinner, "Finishing" or a verdict.
+func TestPausedBeforeAnyPassShowsNoSpinner(t *testing.T) {
+	m := press(t, watchModelOn(t, newFakeWatchClock()), "p")
+	m.started[m.probes[0].ID] = true // a probe of the held pass is in flight
+	banner := ansi.Strip(m.banner())
+	if !strings.HasPrefix(banner, "Paused before any pass was confirmed") {
+		t.Errorf("paused before any confirmed pass: banner = %q", banner)
+	}
+	for _, wrong := range []string{"Checking your connection", "Finishing", "Verdict from the pass"} {
+		if strings.Contains(banner, wrong) {
+			t.Errorf("banner contains %q:\n%s", wrong, banner)
+		}
+	}
+}
+
+// TestPausedAfterAConfirmedPassKeepsItsVerdict: with a confirmed pass and
+// nothing running, the paused banner still shows that pass's verdict, qualified
+// by when it was taken, and does not replace it with the neutral line.
+func TestPausedAfterAConfirmedPassKeepsItsVerdict(t *testing.T) {
+	m := press(t, watchRun(t, watchModelOn(t, newFakeWatchClock()), nil), "p")
+	banner := ansi.Strip(m.banner())
+	if strings.HasPrefix(banner, "Paused") {
+		t.Errorf("paused after a confirmed pass lost its verdict:\n%s", banner)
+	}
+	if !strings.Contains(banner, "Verdict from the pass at 12:00:00\u00a0UTC") {
+		t.Errorf("verdict is not qualified by its pass time:\n%s", banner)
 	}
 }
 

@@ -2447,12 +2447,15 @@ func (m model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
 		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
 	}
-	if !m.allDone() {
-		// A paused run's last pass is still finishing. The spinner would read as
-		// an active check, and no new pass will start while paused.
-		if line := watchPausedBanner(m.watchPauseState()); line != "" {
-			return m.st.faint.Render(line)
+	// A paused run never shows the spinner: no new pass starts while paused. A
+	// run with no confirmed pass has no verdict, and one with a pass still
+	// running cannot show its verdict as current, so the banner says which.
+	if m.paused {
+		if w := m.watchPauseState(); w.lastPassAt.IsZero() || !m.allDone() {
+			return m.st.faint.Render(watchPausedBanner(w))
 		}
+	}
+	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
 	summary, verdict := m.diagnose()

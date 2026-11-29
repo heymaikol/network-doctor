@@ -53,12 +53,13 @@ func TestAcceptedRetestClassifiesAFailureAsRegressed(t *testing.T) {
 	}
 }
 
-// A baseline whose probe graph differs from the retest's cannot be compared, so
-// the retest keeps no pair at all.
+// A baseline whose check graph differs from the retest's cannot be compared, so
+// the retest keeps no pair at all. The cut is on the copy's snapshot, the only
+// source the comparison reads, so the original run is left as it was.
 func TestARetestWithAnIncomparableBaselineKeepsNoPair(t *testing.T) {
 	m := completePlainRun(t, &tuiLink{})
 	cut := *m.accepted
-	cut.probes = cut.probes[:1]
+	cut.snap.Checks = cut.snap.Checks[:1]
 	m.accepted = &cut
 	got := retestOf(t, m)
 	if got.retestResult != nil {

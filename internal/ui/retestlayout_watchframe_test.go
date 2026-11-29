@@ -56,3 +56,32 @@ func TestRetestlayoutClosingTheComparisonRestoresTheScreen(t *testing.T) {
 		}
 	}
 }
+
+// TestRetestlayoutOpenViewerHoldsStillThroughARealRecovery: the comparison is
+// opened over a real regression, then the link recovers and a Watch pass changes
+// what the live screen says. The open comparison still draws the same frame.
+func TestRetestlayoutOpenViewerHoldsStillThroughARealRecovery(t *testing.T) {
+	link := &tuiLink{}
+	base := retestOf(t, tuiWatchSetup(t, newFakeWatchClock(), link))
+	link.down.Store(true)
+	base = retestOf(t, base)
+	link.down.Store(false)
+	for _, w := range retestlayoutWidths {
+		for _, h := range retestlayoutHeights {
+			t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
+				m := retestlayoutOpened(t, base, w, h)
+				m = sendKey(t, m, "pgdown")
+				before := m.View()
+				answerBefore := m.answerBlockFor(false)
+
+				after := startWatchPass(t, m)
+				if after.answerBlockFor(false) == answerBefore {
+					t.Fatal("the recovery pass changed nothing the answer says, so the frame proves nothing")
+				}
+				if got := after.View(); got != before {
+					t.Errorf("the open comparison changed during the recovery pass:\nbefore:\n%s\nafter:\n%s", before, got)
+				}
+			})
+		}
+	}
+}

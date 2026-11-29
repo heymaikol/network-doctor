@@ -490,3 +490,29 @@ func TestInlineSummaryUsesTheShortTitleBelowThirtyEightColumns(t *testing.T) {
 		t.Errorf("37 columns: %q, want the short title with the transition and kind", got)
 	}
 }
+
+// TestInlineSummaryAllUnchangedKeepsItsCountAtNarrowWidths: a retest that moved
+// nothing still says how many checks it kept, at every width. The title drops
+// first and then the pointer to the Actions menu, so the count is the last thing
+// to go, and it is never cut in the middle of a word.
+func TestInlineSummaryAllUnchangedKeepsItsCountAtNarrowWidths(t *testing.T) {
+	var rows []retestRow
+	for _, id := range []diagnostic.ProbeID{
+		diagnostic.ProbeIface, diagnostic.ProbeSSID, diagnostic.ProbeDNS,
+		diagnostic.ProbeDNSPublic, diagnostic.ProbeDNSEncrypted, diagnostic.ProbeTargetTCP,
+		diagnostic.ProbeTLS, diagnostic.ProbeHTTPS, diagnostic.ProbePMTU,
+	} {
+		rows = append(rows, inlineRow(id, string(id), "PASS", "PASS", retestUnchanged))
+	}
+	m := inlineModel(rows...)
+	for width, want := range map[int]string{
+		80: "Retest complete: 9 checks unchanged, see Actions",
+		40: "Retest complete: 9 checks unchanged",
+		30: "9 checks unchanged",
+		12: "9 unchanged",
+	} {
+		if got := m.retestInlineLines(width, 1); !slices.Equal(got, []string{want}) {
+			t.Errorf("%d columns: %q, want %q", width, got, want)
+		}
+	}
+}

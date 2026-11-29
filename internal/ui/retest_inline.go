@@ -143,7 +143,7 @@ var retestInlineOneLineSteps = []retestInlineOneLineStep{
 // title is used, and the title goes before the count does.
 func retestInlineOneLine(moved []retestRow, rest, width int) string {
 	if len(moved) == 0 {
-		return retestInlineFit(retestInlineTitle+": "+retestInlineChecks(rest)+" unchanged, see Actions", width)
+		return retestInlineUnchangedLine(rest, width)
 	}
 	top := moved[retestInlineTop(moved)]
 	move := top.Before + " -> " + top.After + " " + top.Kind.String()
@@ -181,6 +181,26 @@ func retestInlineOneLine(moved []retestRow, rest, width int) string {
 		}
 	}
 	return retestInlineFit(line, width)
+}
+
+// retestInlineUnchangedLine is the one-line form of a retest that moved nothing:
+// how many checks it kept. The title drops first, then the pointer to the Actions
+// menu, and the count stays whole for as long as a short form of it fits.
+func retestInlineUnchangedLine(total, width int) string {
+	checks := retestInlineChecks(total)
+	candidates := []string{
+		retestInlineTitle + ": " + checks + " unchanged, see Actions",
+		retestInlineTitle + ": " + checks + " unchanged",
+		checks + " unchanged, see Actions",
+		checks + " unchanged",
+		fmt.Sprintf("%d unchanged", total),
+	}
+	for _, c := range candidates {
+		if width <= 0 || lipgloss.Width(c) <= width {
+			return c
+		}
+	}
+	return retestInlineFit(candidates[len(candidates)-1], width)
 }
 
 // retestInlineTop is the index of the most significant move. Among equal ranks

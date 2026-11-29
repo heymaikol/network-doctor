@@ -613,7 +613,7 @@ func (m model) chainInit() tea.Cmd {
 }
 
 // chainRan reports whether the diagnostic chain has been started this session.
-func (m model) chainRan() bool { return len(m.started) > 0 }
+func (m model) chainRan() bool { return m.chainStarted() }
 
 func (m model) allDone() bool { return len(m.results) == len(m.probes) }
 

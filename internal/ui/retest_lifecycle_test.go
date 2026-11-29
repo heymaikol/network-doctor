@@ -655,3 +655,52 @@ func TestRejectedWatchRetestIsRemeasuredBeforeItCompares(t *testing.T) {
 	requireTargetFlipped(t, m)
 	expectComparison(t, m)
 }
+
+// TestRepeatedRejectionsSuppressTheComparison: each rejected pass is shown as
+// nothing, and the one accepted after a single rejection compares. A second
+// rejection of the same retest drops the manual intent, so the pass accepted
+// after two rejections does not compare. That second rule is the reading the
+// implementation takes of the owner's "only"; the owner has not ruled on it.
+func TestRepeatedRejectionsSuppressTheComparison(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		rejections int
+		compares   bool
+	}{
+		{"one rejection, then accepted: compares", 1, true},
+		{"two rejections, then accepted: the intent is dropped", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newFakeWatchClock()
+			link := &tuiLink{}
+			m := failedWatchBaseline(t, clock, link)
+			before := m.generation
+
+			u, _ := m.Update(keyMsg("R"))
+			m = asModel(t, u)
+			var remeasure tea.Cmd
+			for i := range tc.rejections {
+				clock.advance(2 * time.Minute)
+				m, remeasure = finishWatchPass(t, m)
+				if m.generation != before+2+i {
+					t.Fatalf("rejection %d left generation %d, want %d", i+1, m.generation, before+2+i)
+				}
+				if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+					t.Fatalf("rejection %d is shown as a comparison", i+1)
+				}
+			}
+
+			// No clock advance: this pass is inside its window and is accepted.
+			m = settleWatch(t, m, remeasure)
+			requireRetestRan(t, m, before+tc.rejections)
+			requireTargetFlipped(t, m)
+			if tc.compares {
+				expectComparison(t, m)
+				return
+			}
+			if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+				t.Error("a pass accepted after two rejections still compares against the baseline")
+			}
+		})
+	}
+}

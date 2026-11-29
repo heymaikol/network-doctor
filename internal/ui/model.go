@@ -861,12 +861,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// and appending this pass's statuses is what makes the two
 			// comparable.
 			if m.watch {
-				m.lastPassAt = m.incidentNow()
+				// One observation time for the pass. The last-pass clock and
+				// the incident timeline must agree, or a recovery just before
+				// a pause would read as having happened during it.
+				at := m.incidentNow()
+				m.lastPassAt = at
 				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
-					m.gapTo = m.lastPassAt
+					m.gapTo = at
 					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})
 				}
-				cmds = append(cmds, m.recordRun(), m.watchCmd())
+				cmds = append(cmds, m.recordRunAt(at), m.watchCmd())
 			}
 			if !m.selMoved && !m.viewing && !m.detailsViewing {
 				if i := m.focusTarget(); i >= 0 {
@@ -1033,7 +1037,11 @@ func (m *model) clearCancel() {
 // Before, During, and Recovered, so a reused row there would be an earlier
 // measurement presented as this pass's. A pass with a reused row is still shown
 // and still counts in the history. It is just not evidence of the whole graph.
-func (m *model) recordRun() tea.Cmd {
+func (m *model) recordRun() tea.Cmd { return m.recordRunAt(m.incidentNow()) }
+
+// recordRunAt is recordRun at the pass's own observation time. A published pass
+// passes the one time it was given to its last-pass clock too.
+func (m *model) recordRunAt(at time.Time) tea.Cmd {
 	for _, p := range m.probes {
 		history := append(m.runHistory[p.ID], m.results[p.ID].Status)
 		if len(history) > watchRuns {
@@ -1044,7 +1052,7 @@ func (m *model) recordRun() tea.Cmd {
 	if m.pass != nil && !m.pass.Fresh() {
 		return nil
 	}
-	return m.recordIncident(m.incidentNow())
+	return m.recordIncident(at)
 }
 
 // newWatchSession starts a Watch session for the current target. With route

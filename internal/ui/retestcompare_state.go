@@ -26,9 +26,12 @@ type retestIntent struct {
 	carried bool         // already carried once into the remeasurement of a rejected pass
 }
 
-// retestPair is an accepted manual retest with the run it repeats.
+// retestPair is an accepted manual retest with the run it repeats, and the rows
+// classifyRetest found between them. A pair exists only when that comparison is
+// valid.
 type retestPair struct {
 	before, after *acceptedRun
+	rows          []retestRow
 }
 
 // anyFailed reports whether a finished run has a failing row.
@@ -61,7 +64,9 @@ func (m *model) acceptRun() {
 	if r := m.retesting; r != nil {
 		m.retesting = nil
 		if r.gen == m.generation && r.base != nil {
-			m.retestResult = &retestPair{before: r.base, after: rec}
+			if rows, ok := classifyRetest(r.base, rec); ok {
+				m.retestResult = &retestPair{before: r.base, after: rec, rows: rows}
+			}
 		}
 	}
 	m.accepted = rec

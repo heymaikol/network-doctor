@@ -878,6 +878,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// pass runs fresh at once. While paused no pass may start, so the
 			// confirmation waits for resume, which forces it.
 			if m.paused {
+				// Nothing is accepted for the retest while it is held, so its intent ends.
+				m.retesting = nil
 				m.holdUnconfirmed()
 				if m.detailsViewing {
 					m.refreshDetailsViewport(false)

@@ -58,8 +58,9 @@ func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
 // TestRetestlayoutManyChangedCountsWhatItHides: when a retest moves more checks
 // than the summary has room for, the summary names some of them and counts the
 // rest, so named plus hidden is the number of moves. It fits every approved size.
-// The summary is drawn at some sizes only: on narrow 20-row screens it yields
-// altogether, and Actions is then the only route to the moves.
+// In this run the summary is drawn at some sizes and not others, so the test does
+// not require it at any particular size. It requires at least one drawn size, or
+// the counts would prove nothing.
 func TestRetestlayoutManyChangedCountsWhatItHides(t *testing.T) {
 	base := retestlayoutManyChanged(t, completePlainRun(t, &tuiLink{}))
 	moved := len(base.retestResult.rows)

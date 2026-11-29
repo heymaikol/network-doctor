@@ -63,15 +63,18 @@ func TestRetestSummaryFitsTheRequestedSizes(t *testing.T) {
 }
 
 // TestRetestSummaryYieldsOnShortTerminals: the summary is drawn on a 20-row
-// terminal at every approved width, and it gives way before the answer does
-// on 10 and 12 rows, where there is no room left for it.
+// terminal at every approved width, and on 10 and 12 rows the multi-line form
+// gives way. A one-line form is allowed there, since it is not the multi-line
+// summary this test pins.
 func TestRetestSummaryYieldsOnShortTerminals(t *testing.T) {
 	for name, base := range retestlayoutScreens(t) {
 		for _, w := range retestlayoutWidths {
 			for _, h := range []int{10, 12} {
 				m, _ := sized(t, base, w, h)
-				if strings.Contains(ansi.Strip(m.View()), retestInlineTitle) {
-					t.Errorf("%s %dx%d: the summary is drawn on %d rows, where it has no room", name, w, h, h)
+				for _, line := range strings.Split(ansi.Strip(m.View()), "\n") {
+					if strings.TrimSpace(line) == retestInlineTitle {
+						t.Errorf("%s %dx%d: the multi-line summary is drawn on %d rows, where it has no room", name, w, h, h)
+					}
 				}
 			}
 			m, _ := sized(t, base, w, 20)

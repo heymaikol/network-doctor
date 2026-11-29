@@ -1,6 +1,13 @@
 package ui
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
 
 // frameModel is a finished comparison open in the viewer at a height that makes
 // it scroll, under one key preset.
@@ -53,6 +60,58 @@ func TestRetestViewerHonorsItsKeyBindings(t *testing.T) {
 			}
 			if press(actBack).retestView != nil {
 				t.Errorf("back binding %v did not close the comparison", km.keysFor(ctxViewer, actBack))
+			}
+		})
+	}
+}
+
+// frameSized is a finished comparison open in the viewer at one terminal size,
+// under the default preset.
+func frameSized(t *testing.T, width, height int) model {
+	t.Helper()
+	km, err := PresetKeymap("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := viewerFlip()
+	m := model{
+		retestResult: viewerPair(t, before, after, viewerBeforeAt, viewerAfterAt),
+		width:        width,
+		height:       height,
+		keys:         km,
+	}
+	u, _ := m.openRetestCompare()
+	return asModel(t, u)
+}
+
+// TestRetestCompareFillsTheTerminal: the viewport takes exactly the rows the
+// title, the position line and the wrapped footer leave, so the frame is as tall
+// as the terminal and no taller.
+func TestRetestCompareFillsTheTerminal(t *testing.T) {
+	for _, size := range [][2]int{{80, 20}, {120, 40}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := frameSized(t, size[0], size[1])
+			if got := lipgloss.Height(m.retestCompareView()); got != size[1] {
+				t.Errorf("frame is %d rows on a %d-row terminal", got, size[1])
+			}
+		})
+	}
+}
+
+// TestRetestCompareFitsNarrowTerminals: on terminals as small as 30x12, no line
+// is wider than the terminal and the frame is no taller than it.
+func TestRetestCompareFitsNarrowTerminals(t *testing.T) {
+	for _, size := range [][2]int{{30, 12}, {24, 10}, {20, 8}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := frameSized(t, size[0], size[1])
+			view := m.retestCompareView()
+			if got := lipgloss.Height(view); got > size[1] {
+				t.Errorf("frame is %d rows on a %d-row terminal:\n%s", got, size[1], ansi.Strip(view))
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if w := lipgloss.Width(line); w > size[0] {
+					t.Errorf("line is %d columns on a %d-column terminal: %q", w, size[0], ansi.Strip(line))
+				}
 			}
 		})
 	}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -21,7 +22,7 @@ func (m model) openRetestCompare() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.retestView = m.retestResult
-	m.retestVP = viewport.New(max(m.width, 1), max(m.height-4, 1))
+	m.retestVP = viewport.New(max(m.width, 1), 20)
 	m.retestVP.KeyMap = viewport.KeyMap{}
 	m.refreshRetestCompare()
 	return m, nil
@@ -36,7 +37,7 @@ func (m *model) refreshRetestCompare() {
 	offset := m.retestVP.YOffset
 	m.retestVP.Width = max(m.width, 1)
 	if m.height > 0 {
-		m.retestVP.Height = max(m.height-4, 1)
+		m.retestVP.Height = m.retestCompareRows()
 	}
 	m.retestVP.SetContent(retestViewerOf(m.retestView, m.retestVP.Width))
 	m.retestVP.SetYOffset(offset)
@@ -90,10 +91,29 @@ func (m model) retestCompareFooter() string {
 	return m.chordHint(helpKeys(m.st, m.width, kv...))
 }
 
+// retestCompareChrome is what frames the scrolled text at the current size: the
+// title and the key footer as they render. The position line between them is
+// always one row.
+func (m model) retestCompareChrome() (header, footer string) {
+	header = m.st.title.Render("Retest comparison")
+	if m.width > 0 {
+		header = ansi.Truncate(header, m.width, "")
+	}
+	return header, m.retestCompareFooter()
+}
+
+// retestCompareRows is how many rows the scrolled text may take: the terminal less
+// the measured title, position line and footer, so the frame is as tall as the
+// terminal.
+func (m model) retestCompareRows() int {
+	header, footer := m.retestCompareChrome()
+	return max(m.height-lipgloss.Height(header)-1-lipgloss.Height(footer), 1)
+}
+
 // retestCompareView is the comparison's frame: its title, the scrolled text, the
 // position and the keys.
 func (m model) retestCompareView() string {
-	header := m.st.title.Render("Retest comparison")
+	header, footer := m.retestCompareChrome()
 	top, bottom, lines := m.retestVP.YOffset+1, m.retestVP.YOffset+m.retestVP.Height, m.retestVP.TotalLineCount()
 	if bottom > lines {
 		bottom = lines
@@ -102,9 +122,7 @@ func (m model) retestCompareView() string {
 		top = bottom
 	}
 	context := m.st.faint.Render(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
-	footer := m.retestCompareFooter()
 	if m.width > 0 {
-		header = ansi.Truncate(header, m.width, "")
 		context = ansi.Truncate(context, m.width, "")
 	}
 	return header + "\n" + m.retestVP.View() + "\n" + context + "\n" + footer

@@ -1,0 +1,132 @@
+// The inline summary of a completed manual retest. It reads only the frozen
+// retest pair, so no later Watch pass changes what it says. Callers show it
+// while retestInlineShown holds, and the Actions menu opens the full comparison
+// for as long as the pair exists.
+
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// retestInlineTitle opens the summary. The screen and the lifecycle tests both
+// name it, so its wording is part of the contract.
+const retestInlineTitle = "Retest complete"
+
+// retestInlineNameWidth caps the check-name column, so a long name cannot push
+// the status pair and the kind off a row.
+const retestInlineNameWidth = 16
+
+// retestInlineShown reports whether the inline summary may be drawn. A pair
+// stays in place for the Actions menu, but once the generation moves on (an
+// automatic Watch pass, a restart, a target switch or a newer retest) its run is
+// no longer the one on screen, so the inline summary steps aside.
+func (m model) retestInlineShown() bool {
+	return m.retestResult != nil && m.retestResult.gen == m.generation
+}
+
+// retestInlineLines is the summary of the retest pair in at most maxRows lines,
+// each at most width columns (width <= 0 means no limit). It names only the rows
+// that moved, in check order, and counts the rest. At one row it collapses to a
+// single line. It returns nil when there is no pair or no room.
+func (m model) retestInlineLines(width, maxRows int) []string {
+	p := m.retestResult
+	if p == nil || maxRows <= 0 {
+		return nil
+	}
+	var moved []retestRow
+	for _, r := range p.rows {
+		if r.Kind != retestUnchanged {
+			moved = append(moved, r)
+		}
+	}
+	rest := len(p.rows) - len(moved)
+
+	if maxRows == 1 {
+		return []string{retestInlineFit(retestInlineOneLine(len(moved), rest), width)}
+	}
+
+	nameWidth := 0
+	for _, r := range moved {
+		nameWidth = max(nameWidth, min(lipgloss.Width(r.Name), retestInlineNameWidth))
+	}
+	rowLines := make([]string, len(moved))
+	for i, r := range moved {
+		rowLines[i] = retestInlineRow(r, nameWidth, width)
+	}
+	tail := ""
+	if rest > 0 {
+		tail = retestInlineFit("  "+retestInlineChecks(rest)+" unchanged", width)
+	}
+
+	body := rowLines
+	if tail != "" {
+		body = append(body, tail)
+	}
+	if 1+len(body) <= maxRows {
+		return append([]string{retestInlineFit(retestInlineTitle, width)}, body...)
+	}
+
+	// Too many rows for the budget. The last line says how many changed rows it
+	// hides, and the unchanged count keeps its own line whenever there is room.
+	keepTail := tail != "" && maxRows >= 3
+	shown := maxRows - 2
+	if keepTail {
+		shown = maxRows - 3
+	}
+	more := retestInlineFit(fmt.Sprintf("  %d more changed, see Actions", len(rowLines)-shown), width)
+	out := append([]string{retestInlineFit(retestInlineTitle, width)}, rowLines[:shown]...)
+	out = append(out, more)
+	if keepTail {
+		out = append(out, tail)
+	}
+	return out
+}
+
+// retestInlineRow is one moved row: name, status pair and kind. On a row too
+// narrow for the name, the name is dropped first, since the pair and the kind
+// are what the row says.
+func retestInlineRow(r retestRow, nameWidth, width int) string {
+	pair := r.Before + " -> " + r.After
+	kind := r.Kind.String()
+	name := ansi.Truncate(r.Name, nameWidth, "")
+	line := "  " + name + strings.Repeat(" ", nameWidth-lipgloss.Width(name)) + "  " + pair + "  " + kind
+	if width > 0 && lipgloss.Width(line) > width {
+		line = "  " + pair + "  " + kind
+	}
+	return retestInlineFit(line, width)
+}
+
+// retestInlineOneLine is the single line a one-row budget gets. It keeps the
+// title, the counts and a pointer to the full comparison.
+func retestInlineOneLine(moved, rest int) string {
+	if moved == 0 {
+		return retestInlineTitle + ": " + retestInlineChecks(rest) + " unchanged, see Actions"
+	}
+	s := fmt.Sprintf("%s: %d changed", retestInlineTitle, moved)
+	if rest > 0 {
+		s += ", " + retestInlineChecks(rest) + " unchanged"
+	}
+	return s + ", see Actions"
+}
+
+// retestInlineChecks is a count of checks with the noun in the right number.
+func retestInlineChecks(n int) string {
+	if n == 1 {
+		return "1 check"
+	}
+	return fmt.Sprintf("%d checks", n)
+}
+
+// retestInlineFit cuts a line to width columns, and leaves it whole when width is
+// unknown.
+func retestInlineFit(s string, width int) string {
+	if width <= 0 {
+		return s
+	}
+	return ansi.Truncate(s, width, "")
+}

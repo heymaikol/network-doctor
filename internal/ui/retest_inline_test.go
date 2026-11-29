@@ -1,0 +1,259 @@
+package ui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+)
+
+// inlineRow is one row of a retest pair, as classifyRetest would record it.
+func inlineRow(id diagnostic.ProbeID, name, before, after string, kind retestKind) retestRow {
+	return retestRow{ID: id, Name: name, Before: before, After: after, Kind: kind}
+}
+
+// inlineModel is a model whose current retest pair has these rows.
+func inlineModel(rows ...retestRow) model {
+	return model{retestResult: &retestPair{rows: rows}}
+}
+
+// TestInlineSummaryNamesOnlyTheRowsThatMoved pins the layout of a typical retest:
+// the title, one line per moved row in check order, and the unchanged count.
+func TestInlineSummaryNamesOnlyTheRowsThatMoved(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestUnchanged),
+	)
+	want := []string{
+		"Retest complete",
+		"  DNS  FAIL -> PASS  improved",
+		"  TLS  PASS -> FAIL  regressed",
+		"  1 check unchanged",
+	}
+	if got := m.retestInlineLines(80, 10); !slices.Equal(got, want) {
+		t.Errorf("summary =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestInlineSummaryWordsEveryKind checks the wording of each kind the rows can
+// hold. The words come from retestKind, and none of them claims a repair.
+func TestInlineSummaryWordsEveryKind(t *testing.T) {
+	cases := []struct {
+		kind          retestKind
+		before, after string
+		wantRowSuffix string
+	}{
+		{retestImproved, "FAIL", "PASS", "FAIL -> PASS  improved"},
+		{retestRegressed, "PASS", "FAIL", "PASS -> FAIL  regressed"},
+		{retestNewlyObservable, "SKIP", "PASS", "SKIP -> PASS  newly observable"},
+		{retestNoLongerObservable, "PASS", "SKIP", "PASS -> SKIP  no longer observable"},
+		{retestStatusChanged, "N/A", "SKIP", "N/A -> SKIP  changed"},
+		{retestCauseChanged, "FAIL", "FAIL", "FAIL -> FAIL  cause changed"},
+		{retestDetailChanged, "FAIL", "FAIL", "FAIL -> FAIL  detail changed"},
+		{retestEvidenceChanged, "PASS", "PASS", "PASS -> PASS  evidence changed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind.String(), func(t *testing.T) {
+			m := inlineModel(inlineRow(diagnostic.ProbeDNS, "DNS", tc.before, tc.after, tc.kind))
+			lines := m.retestInlineLines(80, 10)
+			if want := "  DNS  " + tc.wantRowSuffix; len(lines) < 2 || lines[1] != want {
+				t.Fatalf("row = %q, want %q", lines, want)
+			}
+			for _, banned := range []string{"fixed", "repaired", "resolved", "caused", "because"} {
+				if strings.Contains(strings.Join(lines, "\n"), banned) {
+					t.Errorf("summary says %q, which claims more than the observation shows:\n%s", banned, strings.Join(lines, "\n"))
+				}
+			}
+		})
+	}
+}
+
+// TestInlineSummaryFromClassifiedRuns uses the real comparison rather than
+// hand-built rows, so the status pair and the kind come from the frozen runs.
+func TestInlineSummaryFromClassifiedRuns(t *testing.T) {
+	probes := retestTestProbes()
+	pass := retestCompleteRun(probes)
+	fail := retestCompleteRun(probes)
+	fail[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: pass[diagnostic.ProbeDNS].Dur}
+
+	for _, tc := range []struct {
+		name          string
+		before, after map[diagnostic.ProbeID]diagnostic.ProbeResult
+		wantDNSRow    string
+	}{
+		{"FAIL to PASS", fail, pass, "  DNS  FAIL -> PASS  improved"},
+		{"PASS to FAIL", pass, fail, "  DNS  PASS -> FAIL  regressed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, ok := classifyRetest(acceptedOf(probes, tc.before), acceptedOf(probes, tc.after))
+			if !ok {
+				t.Fatal("the two runs did not compare")
+			}
+			m := model{retestResult: &retestPair{rows: rows}}
+			got := m.retestInlineLines(80, 10)
+			if len(got) < 2 || got[1] != tc.wantDNSRow {
+				t.Errorf("summary = %q, want row %q", got, tc.wantDNSRow)
+			}
+			if !slices.Contains(got, "  2 checks unchanged") {
+				t.Errorf("summary does not count the two unchanged checks: %q", got)
+			}
+		})
+	}
+}
+
+// TestInlineSummaryAllUnchanged covers a retest that moved nothing: there is no
+// row to name, so the title and the count are the whole summary.
+func TestInlineSummaryAllUnchanged(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestUnchanged),
+		inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "PASS", retestUnchanged),
+	)
+	want := []string{"Retest complete", "  2 checks unchanged"}
+	if got := m.retestInlineLines(80, 10); !slices.Equal(got, want) {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+	want1 := []string{"Retest complete: 2 checks unchanged, see Actions"}
+	if got := m.retestInlineLines(80, 1); !slices.Equal(got, want1) {
+		t.Errorf("one-line summary = %q, want %q", got, want1)
+	}
+}
+
+// TestInlineSummaryNarrowWidths shows that the name goes first on a narrow row,
+// and that the status pair and the kind survive until the row cannot hold them.
+func TestInlineSummaryNarrowWidths(t *testing.T) {
+	m := inlineModel(inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "FAIL", "PASS", retestImproved))
+
+	if got := m.retestInlineLines(80, 10)[1]; got != "  Target TCP  FAIL -> PASS  improved" {
+		t.Errorf("wide row = %q", got)
+	}
+	// 24 columns is exactly the pair and the kind with their indent.
+	if got := m.retestInlineLines(24, 10)[1]; got != "  FAIL -> PASS  improved" {
+		t.Errorf("24-column row = %q, want the name dropped and the pair and kind kept", got)
+	}
+	for _, width := range []int{12, 16} {
+		got := m.retestInlineLines(width, 10)
+		if w := lipgloss.Width(got[1]); w > width {
+			t.Errorf("%d-column row is %d columns wide: %q", width, w, got[1])
+		}
+		if !strings.Contains(got[1], "FAIL") {
+			t.Errorf("%d-column row lost the status: %q", width, got[1])
+		}
+	}
+}
+
+// TestInlineSummaryFitsEveryShortTerminal sweeps widths and row budgets. No line
+// may be wider than the width, no summary may exceed its row budget, and a
+// budget of one must give exactly one line.
+func TestInlineSummaryFitsEveryShortTerminal(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "SKIP", "PASS", retestNewlyObservable),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "FAIL", "FAIL", retestCauseChanged),
+		inlineRow(diagnostic.ProbeSSID, "Wi-Fi", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeHTTP, "HTTP", "PASS", "PASS", retestUnchanged),
+	)
+	for _, width := range []int{120, 80, 40, 24, 16, 10} {
+		for maxRows := 1; maxRows <= 9; maxRows++ {
+			got := m.retestInlineLines(width, maxRows)
+			if len(got) > maxRows {
+				t.Errorf("%dx%d: %d lines, budget %d:\n%s", width, maxRows, len(got), maxRows, strings.Join(got, "\n"))
+			}
+			if maxRows == 1 && len(got) != 1 {
+				t.Errorf("%dx%d: one-row budget gave %d lines", width, maxRows, len(got))
+			}
+			for _, line := range got {
+				if w := lipgloss.Width(line); w > width {
+					t.Errorf("%dx%d: line is %d columns: %q", width, maxRows, w, line)
+				}
+			}
+			if maxRows >= 2 && width >= 15 && got[0] != "Retest complete" {
+				t.Errorf("%dx%d: title lost: %q", width, maxRows, got)
+			}
+		}
+	}
+}
+
+// TestInlineSummaryCollapsesToItsBudget checks the overflow lines: the first
+// changed rows that fit, a count of what is hidden, and the unchanged count kept
+// when the budget allows it.
+func TestInlineSummaryCollapsesToItsBudget(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "SKIP", "PASS", retestNewlyObservable),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "FAIL", "FAIL", retestCauseChanged),
+		inlineRow(diagnostic.ProbeSSID, "Wi-Fi", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeHTTP, "HTTP", "PASS", "PASS", retestUnchanged),
+		inlineRow(diagnostic.ProbePMTU, "Path MTU", "PASS", "PASS", retestUnchanged),
+	)
+	// col is a row's name column, padded to the widest moved name.
+	col := func(name string) string {
+		return "  " + name + strings.Repeat(" ", len("Target TCP")-len(name)) + "  "
+	}
+	cases := []struct {
+		maxRows int
+		want    []string
+	}{
+		// The name column is as wide as "Target TCP", the widest moved name.
+		{5, []string{
+			"Retest complete",
+			col("DNS") + "FAIL -> PASS  improved",
+			col("TLS") + "PASS -> FAIL  regressed",
+			"  3 more changed, see Actions",
+			"  2 checks unchanged",
+		}},
+		{4, []string{
+			"Retest complete",
+			col("DNS") + "FAIL -> PASS  improved",
+			"  4 more changed, see Actions",
+			"  2 checks unchanged",
+		}},
+		{3, []string{
+			"Retest complete",
+			"  5 more changed, see Actions",
+			"  2 checks unchanged",
+		}},
+		{2, []string{
+			"Retest complete",
+			"  5 more changed, see Actions",
+		}},
+		{1, []string{"Retest complete: 5 changed, 2 checks unchanged, see Actions"}},
+	}
+	for _, tc := range cases {
+		if got := m.retestInlineLines(80, tc.maxRows); !slices.Equal(got, tc.want) {
+			t.Errorf("budget %d:\n%s\nwant\n%s", tc.maxRows, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
+	}
+}
+
+// TestInlineSummaryNeedsAPair: with no completed retest there is nothing to show.
+func TestInlineSummaryNeedsAPair(t *testing.T) {
+	var m model
+	if got := m.retestInlineLines(80, 10); got != nil {
+		t.Errorf("no pair gave %q", got)
+	}
+	if m.retestInlineShown() {
+		t.Error("no pair reports the inline summary as shown")
+	}
+}
+
+// TestInlineSummaryHidesWhenTheGenerationMoves: the pair stays for the Actions
+// menu, but the inline summary steps aside as soon as the screen is a different
+// generation, such as an automatic Watch pass.
+func TestInlineSummaryHidesWhenTheGenerationMoves(t *testing.T) {
+	m := model{retestResult: &retestPair{gen: 3}, generation: 3}
+	if !m.retestInlineShown() {
+		t.Fatal("the retest's own generation does not show its summary")
+	}
+	m.generation++
+	if m.retestInlineShown() {
+		t.Error("a newer generation still shows the stale summary")
+	}
+	if m.retestResult == nil {
+		t.Error("moving the generation dropped the pair the Actions menu needs")
+	}
+}

@@ -704,6 +704,9 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 	if m.viewing {
 		m.refreshViewport()
 	}
+	if m.retestView != nil {
+		m.refreshRetestCompare()
+	}
 	return tea.Tick(window, func(time.Time) tea.Msg { return noticeDoneMsg{deadline: deadline} })
 }
 
@@ -808,6 +811,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 			if m.viewing {
 				m.refreshViewport()
+			}
+			if m.retestView != nil {
+				m.refreshRetestCompare()
 			}
 		}
 		return m, nil

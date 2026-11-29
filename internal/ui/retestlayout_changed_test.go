@@ -12,8 +12,10 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
-// retestlayoutManyChanged is the screen after a retest that moved every check
-// on the real probe plan from pass to fail. It has more moves than any short
+// retestlayoutManyChanged is the screen with a retest pair that moved every check
+// on the real probe plan from pass to fail. The live screen under it is still the
+// healthy plain run, so only the pair is constructed; the layout invariants checked
+// here do not depend on the live answer. The pair has more moves than any short
 // screen can name, so the summary has to count what it hides.
 func retestlayoutManyChanged(t *testing.T, m model) model {
 	t.Helper()

@@ -252,7 +252,7 @@ The TUI saves up to 50 recent targets between sessions in `$XDG_CONFIG_HOME/netd
 A retest produces a comparison only when all of these hold:
 
 - The retest finished as a run that is accepted (see [Runs that are left out](#runs-that-are-left-out)).
-- The run it repeats was accepted earlier in the same session, for the same question. That run is kept until something starts a different question. That includes `r`, even when you type the same target again, and diagnosing a service picked on the network map. A retest started before any run had finished has nothing to compare with, so it shows its result without a summary.
+- The run it repeats was accepted earlier in the same session, for the same question. That run is kept until something starts a different question. That includes `r`, even when you type the same target again, and diagnosing a service picked on the network map. Publishing a healthy straddled pass also clears it, as [Runs that are left out](#runs-that-are-left-out) describes. A retest started before any run had finished has nothing to compare with, so it shows its result without a summary.
 - Both runs are for the same target, including the same IPv6 zone.
 - Both runs list the same checks in the same order, every check finished in both, and the run settings match.
 
@@ -265,7 +265,7 @@ A baseline or a retest has to be a finished, confirmed state. These never become
 - **Incomplete runs.** A run that ends before every check reports, for example one that was cancelled, is not accepted. Its unfinished checks have no status to compare with, and the comparison refuses a row recorded as `INCOMPLETE`.
 - **Rejected Watch passes.** Two rules can refuse a Watch pass. The first applies only to a pass that answered some checks from an earlier pass: it is published, and so can become a baseline, only when each check has the same status and cause as in the last published pass, and the network path is the same. The second applies to every pass: a pass that outlived its window, for example after a suspend or a clock step during the pass, is refused. A refused pass is discarded, and the next pass measures every check. A retest's own pass is forced and reuses nothing, so only the second rule can refuse it. A refused retest is measured again with its intent carried over once. If that measurement is refused too, the retest ends without a comparison.
 - **Held passes.** While Watch is paused, a pass that a status change left unconfirmed is not accepted, and a retest waiting on it is dropped.
-- **Straddled healthy runs.** A healthy run that straddled a network change Watch observed, such as a route or address change during the run, is not accepted, because its checks could come from before and after the change. A failing run is still recorded as the diagnostic layer records it, but a healthy straddled retest gives no comparison.
+- **Straddled healthy passes.** A healthy pass that straddled a network change Watch observed, such as a route or address change during the pass, may still be published and shown. It is not accepted as a run, because its observations span the change and it is not a trustworthy baseline. Publishing it also invalidates the previous baseline rather than keeping an older run, so a retest pressed straight after it gets an ordinary result with no comparison. Once another complete run is accepted, that run can serve as the baseline for a later retest. A failing straddled pass keeps its existing behavior: it is accepted, and it can serve as a baseline.
 
 #### What each kind means
 
@@ -297,7 +297,7 @@ Once a comparison exists, `space` opens the Actions menu, which lists `Compare w
 
 #### Watch Mode and the inline summary
 
-Only a manual retest compares. Automatic Watch passes never produce a comparison, but each accepted automatic pass becomes the baseline for the next retest.
+Only a manual retest compares. Automatic Watch passes never produce a comparison, but each accepted automatic pass becomes the baseline for the next retest. A healthy straddled pass is the exception: it is published but not accepted, and it clears the baseline without replacing it.
 
 The inline summary sits under the answer. It is drawn only for a completed run, only while the screen still shows the retest's own run, and never over the Network Map. It takes at most six rows. The next automatic pass starts a new run, so the summary steps aside then. The comparison is not lost: it stays in the Actions menu as `Compare with last retest`, which opens the same frozen pair, and pausing and resuming do not clear it. A new `R`, a restart from `r`, or diagnosing a service from the network map clears it as that run starts. A new `R` therefore never leaves the old comparison behind, and the next comparison appears only if that retest completes and compares. On a short screen the summary is the first thing to give way. It is given only the rows left after the answer, the path and the Checks section's minimum, which is its heading, its rule and one probe row, and it is dropped entirely when the rest of the screen does not fit. The answer keeps its place at the top. With a one-row budget the summary shows the title, the most significant move, a count of the others and a pointer to Actions. A two-row budget keeps that top move as well.
 

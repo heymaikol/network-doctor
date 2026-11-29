@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,7 +56,13 @@ func TestOneLineSummaryKeepsItsCountOrMeaningAtNarrowWidths(t *testing.T) {
 			if w := lipgloss.Width(line); w > width {
 				t.Errorf("the one-line summary is %d columns on a %d-column terminal: %q", w, width, line)
 			}
-			if !strings.Contains(line, "PASS -> FAIL") {
+			// Below 22 columns the arrow may drop its spaces, "PASS->FAIL", so that the
+			// kind still fits. At and above 22 the spaced arrow is required.
+			arrows := []string{"PASS -> FAIL"}
+			if width < 22 {
+				arrows = append(arrows, "PASS->FAIL")
+			}
+			if !slices.ContainsFunc(arrows, func(a string) bool { return strings.Contains(line, a) }) {
 				t.Errorf("the transition did not survive at %d columns: %q", width, line)
 			}
 			if !strings.Contains(line, "regressed") {

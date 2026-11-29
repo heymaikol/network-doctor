@@ -618,7 +618,7 @@ func TestPausedWatchDropsADeferredRetest(t *testing.T) {
 			clock := newFakeWatchClock()
 			link := &tuiLink{}
 			link.down.Store(true)
-			m := tuiWatchSetup(t, clock, link)
+			m := sizedWatch(t, clock, link)
 			before := m.generation
 			m.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
 
@@ -662,13 +662,23 @@ func TestPausedWatchDropsADeferredRetest(t *testing.T) {
 	}
 }
 
+// sizedWatch is a Watch run after its first pass, sized like the other
+// lifecycle screens. The inline summary is drawn only with room below the
+// answer, so an unsized Watch screen would hide a summary that is recorded.
+func sizedWatch(t *testing.T, clock *fakeWatchClock, link *tuiLink) model {
+	t.Helper()
+	m := tuiWatchSetup(t, clock, link)
+	m.width, m.height = 120, 40
+	return m
+}
+
 // failedWatchBaseline is a Watch session whose first pass failed, which makes
 // it the accepted baseline a retest compares against. The link is back up when
 // it returns.
 func failedWatchBaseline(t *testing.T, clock *fakeWatchClock, link *tuiLink) model {
 	t.Helper()
 	link.down.Store(true)
-	m := tuiWatchSetup(t, clock, link)
+	m := sizedWatch(t, clock, link)
 	if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 		t.Fatalf("baseline target connect = %v, want FAIL", got)
 	}
@@ -754,7 +764,7 @@ func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
 	t.Run("automatic failure and recovery never compare", func(t *testing.T) {
 		clock := newFakeWatchClock()
 		link := &tuiLink{}
-		m := tuiWatchSetup(t, clock, link)
+		m := sizedWatch(t, clock, link)
 		m = watchRun(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
 		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 			t.Fatalf("automatic pass target connect = %v, want FAIL", got)
@@ -770,7 +780,7 @@ func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
 	t.Run("control: the same change, retested by hand, compares", func(t *testing.T) {
 		clock := newFakeWatchClock()
 		link := &tuiLink{}
-		m := tuiWatchSetup(t, clock, link)
+		m := sizedWatch(t, clock, link)
 		before := m.generation
 		link.down.Store(true)
 		u, cmd := m.Update(keyMsg("R"))
@@ -797,7 +807,7 @@ func TestAcceptedReusedWatchPassIsTheBaseline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			clock := newFakeWatchClock()
 			link := &tuiLink{}
-			m := tuiWatchSetup(t, clock, link)
+			m := sizedWatch(t, clock, link)
 			if tc.reused {
 				m = startWatchPass(t, m)
 				if m.pass.Fresh() {
@@ -854,7 +864,7 @@ func TestWatchBaselineSkipsOnlyHealthyStraddledPasses(t *testing.T) {
 	t.Run("failing straddled pass is the baseline", func(t *testing.T) {
 		clock := newFakeWatchClock()
 		link := &tuiLink{}
-		m := tuiWatchSetup(t, clock, link)
+		m := sizedWatch(t, clock, link)
 		m = straddled(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
 		before := m.generation
 

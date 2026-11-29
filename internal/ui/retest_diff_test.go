@@ -33,7 +33,11 @@ func retestCompleteRun(probes []diagnostic.Probe) map[diagnostic.ProbeID]diagnos
 
 // acceptedOf is an accepted run over these probes and results, with no target.
 func acceptedOf(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) *acceptedRun {
-	return &acceptedRun{at: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC), probes: probes, results: results}
+	return &acceptedRun{
+		at:    time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
+		snap:  diagnostic.BuildSnapshotWithDiagnosis(nil, probes, results, diagnostic.Diagnosis{}),
+		facts: runFacts(results),
+	}
 }
 
 // retestRowFor returns the row for id, failing the test when the diff has none.
@@ -177,6 +181,22 @@ func TestClassifyRetestRefusesUnfinishedRuns(t *testing.T) {
 	}
 }
 
+// TestClassifyRetestRefusesAnotherIPv6Zone: a retest on another zone of the
+// same address is another target, so its pair is refused before any row is read.
+func TestClassifyRetestRefusesAnotherIPv6Zone(t *testing.T) {
+	probes := retestTestProbes()
+	before := acceptedOf(probes, retestCompleteRun(probes))
+	after := acceptedOf(probes, retestCompleteRun(probes))
+	before.zone, after.zone = "eth0", "eth1"
+	if rows, ok := classifyRetest(before, after); ok || rows != nil {
+		t.Errorf("zones eth0 and eth1: got ok=%v rows=%v, want a refused comparison", ok, rows)
+	}
+	after.zone = "eth0"
+	if _, ok := classifyRetest(before, after); !ok {
+		t.Error("the same zone was refused")
+	}
+}
+
 // TestClassifyRetestLeavesInputsUnchanged: the classification reads both runs
 // and writes neither. The snapshots it compares are built inside it, so the
 // check is that the artifacts a caller would save are the same before and after.
@@ -200,7 +220,7 @@ func TestClassifyRetestLeavesInputsUnchanged(t *testing.T) {
 	if got := snapshotJSON(t, probes, after); got != afterJSON {
 		t.Errorf("retest snapshot changed:\nbefore %s\nafter  %s", afterJSON, got)
 	}
-	if a.probes[0].Name != "DNS" || b.results[diagnostic.ProbeDNS].Status != diagnostic.StatusFail {
+	if a.snap.Checks[0].Name != "DNS" || b.snap.Checks[0].Name != "DNS" {
 		t.Error("the accepted runs were modified")
 	}
 }

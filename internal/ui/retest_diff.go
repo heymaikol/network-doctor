@@ -75,23 +75,24 @@ type retestSide struct {
 // false, with no rows, when either run is missing or cannot be compared: see
 // compareRetest.
 func classifyRetest(before, after *acceptedRun) (rows []retestRow, ok bool) {
-	if before == nil || after == nil {
+	if before == nil || after == nil || before.zone != after.zone {
 		return nil, false
 	}
 	return compareRetest(sideOf(before), sideOf(after))
 }
 
-// sideOf reads the comparison facts of an accepted run. The snapshot is built
-// from the run's own copies, so nothing the live run does later can change it.
+// sideOf reads the comparison facts of an accepted run: the frozen snapshot as
+// it was taken, the checks that run reused from an earlier pass, and the detail
+// key of each check that carries one.
 func sideOf(run *acceptedRun) retestSide {
 	side := retestSide{
-		snap:   diagnostic.BuildSnapshotWithDiagnosis(run.target, run.probes, run.results, diagnostic.Diagnosis{}),
+		snap:   run.snap,
 		reused: make(map[string]bool),
-		keys:   make(map[string]string, len(run.results)),
+		keys:   make(map[string]string, len(run.facts)),
 	}
-	for id, r := range run.results {
-		side.keys[string(id)] = r.DetailKey
-		if _, ok := r.ReusedFrom(); ok {
+	for id, f := range run.facts {
+		side.keys[string(id)] = f.detailKey
+		if !f.reusedFrom.IsZero() {
 			side.reused[string(id)] = true
 		}
 	}

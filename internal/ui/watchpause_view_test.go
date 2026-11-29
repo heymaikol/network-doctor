@@ -275,3 +275,24 @@ func TestPauseIsListedOnlyInWatchMode(t *testing.T) {
 		}
 	}
 }
+
+// TestPKeyPausesAndResumesWatchThroughTheKeymap drives the pause through the
+// real key path, not the toggle, and reads the header back after each press.
+func TestPKeyPausesAndResumesWatchThroughTheKeymap(t *testing.T) {
+	clock := newFakeWatchClock() // 12:00:00 UTC
+	m := watchModelOn(t, clock)
+	m = watchRun(t, m, nil)
+	clock.advance(2 * time.Minute)
+	m = press(t, m, "p")
+	if !m.paused {
+		t.Fatal("p did not pause the Watch run")
+	}
+	if header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " "); !strings.Contains(header, "PAUSED since 12:02:00 UTC") {
+		t.Errorf("p paused the run but the header does not say so:\n%s", header)
+	}
+	clock.advance(time.Minute)
+	m = press(t, m, "p")
+	if m.paused {
+		t.Fatal("p did not resume the Watch run")
+	}
+}

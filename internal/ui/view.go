@@ -158,10 +158,13 @@ func (m model) View() string {
 		return m.outputView()
 	}
 	// The plain-language elaboration yields to the Actions menu while it is
-	// open, and to the Checks section when keeping both would push that
-	// section off the screen: the headline and the technical answer under it
-	// stay either way.
-	if out, bodyKept := m.layout(!m.actionsOpen); bodyKept {
+	// open, to the inline summary of a completed retest, and to the Checks
+	// section when keeping both would push that section off the screen: the
+	// headline and the technical answer under it stay either way. The summary
+	// yields to nothing but the answer, so the elaboration never decides whether
+	// it shows.
+	elaborate := !m.actionsOpen && !m.retestInlineShown()
+	if out, bodyKept := m.layout(elaborate); bodyKept {
 		return out
 	}
 	out, _ := m.layout(false)
@@ -218,30 +221,33 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if m.verifying {
 		help = m.verifyView()
 	}
+	// The inline summary of a completed manual retest sits under the answer. It is
+	// shown only for a finished run, never over the Network Map, and only with the
+	// rows the body floor and the help line leave free. It yields before the path
+	// does, and the Actions menu is budgeted around it.
+	inline := ""
+	if m.retestInlineShown() && m.allDone() && !m.networkMap {
+		// A height of 0 means the size is not known yet, and the layout clamps nothing
+		// then, so the summary takes its full budget.
+		room := retestInlineMaxRows
+		if m.height > 0 {
+			// The summary takes only the rows left once the answer, the Checks section
+			// at its floor and the help line are placed.
+			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-bodyFloor-3)
+		}
+		if room >= 1 {
+			inline = strings.Join(m.retestInlineLines(m.width, room), "\n") + "\n"
+		}
+	}
 	if m.actionsOpen {
 		// The answer and the header outrank the menu, so it is given the rows
 		// they leave rather than pushing them off the top of the screen.
-		help = m.actionsView(m.height - strings.Count(answer+gap+header+path, "\n"))
+		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
 	tail := help + "\n"
 	// Adaptive tail: the job pane gets whatever rows the rest doesn't use.
 	// avail is a budget in newlines: jobView's output must add at most avail
 	// of them, or the view exceeds the terminal and the renderer cuts the top.
-	// The inline summary of a completed manual retest sits under the answer. It is
-	// offered only the rows that the body floor and the help line leave free, and
-	// it yields before the path does.
-	inline := ""
-	if m.retestInlineShown() {
-		// A height of 0 means the size is not known yet, and the layout clamps nothing
-		// then, so the summary takes its full budget.
-		room := retestInlineMaxRows
-		if m.height > 0 {
-			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-bodyFloor-3)
-		}
-		if room >= 2 {
-			inline = strings.Join(m.retestInlineLines(m.width, room), "\n") + "\n"
-		}
-	}
 	var fixed string
 	var avail int
 	budget := func() {
@@ -295,7 +301,9 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if m.height > 0 && avail < minAvail && body != "" {
 		shrinkBody()
 	}
-	// The inline summary of a retest is supporting detail, so it yields first.
+	// The inline summary of a retest is supporting detail. It yields once the
+	// Checks section is at its floor, so it never costs the section its heading
+	// and its first row.
 	if m.height > 0 && avail < minAvail && inline != "" {
 		inline = ""
 		budget()

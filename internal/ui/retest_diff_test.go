@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
@@ -211,6 +212,82 @@ func snapshotJSON(t *testing.T, probes []diagnostic.Probe, results map[diagnosti
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestClassifyRetestIgnoresReusedBaselineRanOnly is the reuse contract, run
+// through the real Watch path: a row the baseline pass reused has no duration,
+// so the retest that measures it again shows ran no -> yes. That is not a
+// change in the network, and it must not reach the classification. Without the
+// filter the same comparison reports it, which is checked here too, so the
+// test cannot pass by never producing the difference.
+func TestClassifyRetestIgnoresReusedBaselineRanOnly(t *testing.T) {
+	clock := newFakeWatchClock()
+	link := &tuiLink{}
+	m := tuiWatchSetup(t, clock, link)
+
+	clock.advance(5 * time.Second)
+	m = startWatchPass(t, m)
+	if !anyReused(m) {
+		t.Fatal("stable pass reused no row, so there is no baseline to test")
+	}
+	baseline := maps.Clone(m.results)
+
+	m.watchSession.Force()
+	m = startWatchPass(t, m)
+	retest := maps.Clone(m.results)
+
+	var reused diagnostic.ProbeID
+	for id, r := range baseline {
+		if _, ok := r.ReusedFrom(); ok {
+			reused = id
+			break
+		}
+	}
+	if reused == "" {
+		t.Fatal("baseline has no reused row")
+	}
+
+	raw := compare.Snapshots(
+		diagnostic.BuildSnapshot(nil, m.probes, baseline),
+		diagnostic.BuildSnapshot(nil, m.probes, retest))
+	sawSynthetic := false
+	for _, c := range raw.Changes {
+		if c.Path == "checks."+string(reused)+".ran" {
+			sawSynthetic = true
+		}
+	}
+	if !sawSynthetic {
+		t.Fatalf("raw comparison shows no ran change for reused %s; the filter is not exercised", reused)
+	}
+
+	rows, ok := classifyRetest(acceptedOf(m.probes, baseline), acceptedOf(m.probes, retest))
+	if !ok {
+		t.Fatal("a complete Watch baseline and a retest were refused")
+	}
+	for _, r := range rows {
+		if r.Kind != retestUnchanged {
+			t.Errorf("%s kind = %v, want unchanged: a reused baseline row is not a difference", r.ID, r.Kind)
+		}
+	}
+}
+
+// TestClassifyRetestKeepsRanChangeOnMeasuredBaseline: the filter drops only the
+// ran change that a reused baseline row causes. A baseline that measured its
+// row and a retest that did not run it is a difference the classification
+// keeps, so the filter cannot hide real evidence.
+func TestClassifyRetestKeepsRanChangeOnMeasuredBaseline(t *testing.T) {
+	probes := retestTestProbes()
+	before := retestCompleteRun(probes)
+	after := retestCompleteRun(probes)
+	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+
+	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got == retestUnchanged {
+		t.Error("a measured row that stopped running reads as unchanged")
+	}
 }
 
 // TestRetestKindLabelsAreUnique keeps the words on screen distinct, so two

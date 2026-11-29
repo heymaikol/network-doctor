@@ -81,7 +81,7 @@ func classifyRetest(before, after *acceptedRun) (rows []retestRow, ok bool) {
 	if !cmp.SameTarget {
 		return nil, false
 	}
-	changes := cmp.Changes
+	changes := semanticChanges(cmp.Changes, before.results)
 
 	byCheck := make(map[string][]compare.Change)
 	for _, c := range changes {
@@ -114,6 +114,24 @@ func finished(s ndoc.Snapshot) bool {
 		}
 	}
 	return true
+}
+
+// semanticChanges drops the one difference that reuse causes without any change
+// in the network: a row that the accepted run took from an earlier Watch pass
+// has no duration, so it reads as not having run, and the retest that measured
+// it again reads as having run. Only that no -> yes ran change, on a row the
+// accepted run reused, is dropped. Every other change stays.
+func semanticChanges(changes []compare.Change, accepted map[diagnostic.ProbeID]diagnostic.ProbeResult) []compare.Change {
+	out := make([]compare.Change, 0, len(changes))
+	for _, c := range changes {
+		if c.Section == compare.SectionCheck && c.Path == "checks."+c.Check+".ran" && c.Before == "no" && c.After == "yes" {
+			if _, reused := accepted[diagnostic.ProbeID(c.Check)].ReusedFrom(); reused {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // rowKind reads one row's kind from its remaining changes. A status change is

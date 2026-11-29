@@ -9,6 +9,7 @@ import (
 
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	ndoc "github.com/heymaikol/network-doctor/v2/internal/snapshot"
 )
 
 // retestTestProbes is a small graph: enough rows to show that unchanged rows
@@ -342,6 +343,179 @@ func TestClassifyRetestIncidentalDetailIsNotAChange(t *testing.T) {
 	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestRegressed {
 		t.Errorf("status moved and key moved: kind = %v, want regressed", got)
 	}
+}
+
+// frozenSide is a finished run as an accepted run holds it: its snapshot, with
+// no reused checks and no detail keys until a test says otherwise.
+func frozenSide(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) retestSide {
+	return retestSide{
+		snap:   diagnostic.BuildSnapshotWithDiagnosis(nil, probes, results, diagnostic.Diagnosis{}),
+		reused: map[string]bool{},
+		keys:   map[string]string{},
+	}
+}
+
+// sameConfigSides is a baseline and a retest of the same target and options.
+func sameConfigSides(probes []diagnostic.Probe) (before, after retestSide) {
+	results := retestCompleteRun(probes)
+	before, after = frozenSide(probes, results), frozenSide(probes, results)
+	for _, s := range []*retestSide{&before, &after} {
+		s.snap.Target = &ndoc.Target{Raw: "example.com:443", Host: "example.com", Port: 443, Protocol: "https"}
+		s.snap.Options.ProbeTimeoutMs = 5000
+	}
+	return before, after
+}
+
+// TestCompareRetestRefusesUnreadableRuns: an empty, foreign, incomplete or
+// mismatched run gets no comparison at all, and the same pair without the fault
+// is accepted, so the refusals are the fault and not the fixture.
+func TestCompareRetestRefusesUnreadableRuns(t *testing.T) {
+	probes := retestTestProbes()
+	if _, ok := compareRetest(sameConfigSides(probes)); !ok {
+		t.Fatal("a valid pair of runs was refused")
+	}
+	cases := []struct {
+		name   string
+		mutate func(before, after *retestSide)
+	}{
+		{"empty snapshot", func(b, _ *retestSide) { b.snap = ndoc.Snapshot{} }},
+		{"foreign schema", func(b, _ *retestSide) { b.snap.Schema = "netdoc.other.v9" }},
+		{"no rows", func(_, a *retestSide) { a.snap.Checks = nil }},
+		{"row never finished", func(b, _ *retestSide) { b.snap.Checks[1].Status = ndoc.StatusIncomplete }},
+		{"checks in another order", func(_, a *retestSide) { a.snap.Checks[0], a.snap.Checks[1] = a.snap.Checks[1], a.snap.Checks[0] }},
+		{"another target", func(_, a *retestSide) { a.snap.Target.Host = "other.example" }},
+		{"target on one side only", func(_, a *retestSide) { a.snap.Target = nil }},
+		{"another probe timeout", func(_, a *retestSide) { a.snap.Options.ProbeTimeoutMs = 9000 }},
+		{"another check selection", func(_, a *retestSide) { a.snap.Options.Check = []string{"dns"} }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after := sameConfigSides(probes)
+			tc.mutate(&before, &after)
+			rows, ok := compareRetest(before, after)
+			if ok || rows != nil {
+				t.Errorf("got ok=%v rows=%v, want a refused comparison", ok, rows)
+			}
+		})
+	}
+}
+
+// TestCompareRetestZoneIdentityIsAChange: the same IPv6 address on another zone,
+// or a zone that appears or disappears, is a different observation. A bare
+// link-local address that moved to another interface is one too.
+func TestCompareRetestZoneIdentityIsAChange(t *testing.T) {
+	probes := retestTestProbes()
+	cases := []struct {
+		name          string
+		before, after ndoc.Observed
+		want          retestKind
+	}{
+		{"same zone", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestUnchanged},
+		{"zone moved", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth1"}, retestEvidenceChanged},
+		{"zone added", ndoc.Observed{SelectedIP: "fe80::1"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestEvidenceChanged},
+		{"bare address on another interface", ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth0"}, ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth1"}, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before, after := sameConfigSides(probes)
+			b, a := tc.before, tc.after
+			before.snap.Checks[1].Observed = &b
+			after.snap.Checks[1].Observed = &a
+			rows, ok := compareRetest(before, after)
+			if !ok {
+				t.Fatal("a valid pair of runs was refused")
+			}
+			if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCompareRetestDropsOnlyExplicitlyReusedRan: a baseline row with no duration
+// is not, by that alone, a reused row. The ran change stays unless the accepted
+// run recorded that the row came from an earlier pass.
+func TestCompareRetestDropsOnlyExplicitlyReusedRan(t *testing.T) {
+	probes := retestTestProbes()
+	before := retestCompleteRun(probes)
+	after := retestCompleteRun(probes)
+	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+
+	b, a := frozenSide(probes, before), frozenSide(probes, after)
+	rows, ok := compareRetest(b, a)
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got == retestUnchanged {
+		t.Error("an unrecorded baseline that did not run reads as unchanged")
+	}
+
+	b.reused["tls"] = true
+	rows, _ = compareRetest(b, a)
+	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != retestUnchanged {
+		t.Errorf("an explicitly reused baseline row reads as %v, want unchanged", got)
+	}
+}
+
+// TestCompareRetestDetailKeysAreCompared: the key is compared and the sentence
+// is not, so 503 to 200 is a change and a differing sentence under one key is
+// not.
+func TestCompareRetestDetailKeysAreCompared(t *testing.T) {
+	probes := retestTestProbes()
+	results := retestCompleteRun(probes)
+	b, a := frozenSide(probes, results), frozenSide(probes, results)
+
+	b.keys["https"], a.keys["https"] = "503", "200"
+	rows, ok := compareRetest(b, a)
+	if !ok {
+		t.Fatal("two complete runs were refused")
+	}
+	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestDetailChanged {
+		t.Errorf("503 to 200 kind = %v, want detail changed", got)
+	}
+
+	b.keys["https"], a.keys["https"] = "200", "200"
+	sentenceBefore := retestCompleteRun(probes)
+	sentenceBefore[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
+	sentenceAfter := retestCompleteRun(probes)
+	sentenceAfter[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Detail: "HTTPS 200 (responded), second request in 44ms", DetailKey: "200"}
+	b, a = frozenSide(probes, sentenceBefore), frozenSide(probes, sentenceAfter)
+	b.keys["https"], a.keys["https"] = "200", "200"
+	rows, _ = compareRetest(b, a)
+	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestUnchanged {
+		t.Errorf("same key, different sentence: kind = %v, want unchanged", got)
+	}
+}
+
+// TestCompareRetestLeavesSnapshotsUnchanged: both frozen snapshots read the same
+// after a comparison as before it, including on a row that changed.
+func TestCompareRetestLeavesSnapshotsUnchanged(t *testing.T) {
+	probes := retestTestProbes()
+	before, after := sameConfigSides(probes)
+	after.snap.Checks[0].Status = ndoc.StatusFail
+	after.snap.Checks[0].Cause = "timeout"
+	b, a := snapJSON(t, before.snap), snapJSON(t, after.snap)
+
+	if _, ok := compareRetest(before, after); !ok {
+		t.Fatal("two complete runs were refused")
+	}
+
+	if got := snapJSON(t, before.snap); got != b {
+		t.Errorf("baseline snapshot changed:\nbefore %s\nafter  %s", b, got)
+	}
+	if got := snapJSON(t, after.snap); got != a {
+		t.Errorf("retest snapshot changed:\nbefore %s\nafter  %s", a, got)
+	}
+}
+
+// snapJSON is one snapshot as text, for comparing it before and after.
+func snapJSON(t *testing.T, s ndoc.Snapshot) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // TestRetestKindLabelsAreUnique keeps the words on screen distinct, so two

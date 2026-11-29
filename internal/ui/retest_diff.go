@@ -61,27 +61,61 @@ type retestRow struct {
 	Kind          retestKind
 }
 
+// retestSide is one accepted run as the comparison reads it: its snapshot, the
+// checks it answered from an earlier Watch pass, and the runtime detail key of
+// each check. The snapshot carries everything compare reads. The other two are
+// facts a snapshot does not hold.
+type retestSide struct {
+	snap   ndoc.Snapshot
+	reused map[string]bool
+	keys   map[string]string
+}
+
 // classifyRetest compares a retest with the accepted run it repeats. ok is
-// false, with no rows, when either run is missing, the probe graphs differ,
-// either run has a row it did not finish, or the runs are not for the same
-// target.
+// false, with no rows, when either run is missing or cannot be compared: see
+// compareRetest.
 func classifyRetest(before, after *acceptedRun) (rows []retestRow, ok bool) {
 	if before == nil || after == nil {
 		return nil, false
 	}
-	if !slices.Equal(diagnostic.ProbeOrder(before.probes), diagnostic.ProbeOrder(after.probes)) {
+	return compareRetest(sideOf(before), sideOf(after))
+}
+
+// sideOf reads the comparison facts of an accepted run. The snapshot is built
+// from the run's own copies, so nothing the live run does later can change it.
+func sideOf(run *acceptedRun) retestSide {
+	side := retestSide{
+		snap:   diagnostic.BuildSnapshotWithDiagnosis(run.target, run.probes, run.results, diagnostic.Diagnosis{}),
+		reused: make(map[string]bool),
+		keys:   make(map[string]string, len(run.results)),
+	}
+	for id, r := range run.results {
+		side.keys[string(id)] = r.DetailKey
+		if _, ok := r.ReusedFrom(); ok {
+			side.reused[string(id)] = true
+		}
+	}
+	return side
+}
+
+// compareRetest classifies a retest against the accepted run it repeats. It
+// reads both sides and changes neither. ok is false, with no rows, when either
+// side is empty, of another schema, or holds a row that did not finish; when the
+// two sides do not have the same checks in the same order; when they are not for
+// the same target; or when their configuration differs.
+func compareRetest(before, after retestSide) (rows []retestRow, ok bool) {
+	bs, as := before.snap, after.snap
+	if !readableSnapshot(bs) || !readableSnapshot(as) {
 		return nil, false
 	}
-	bs := diagnostic.BuildSnapshotWithDiagnosis(before.target, before.probes, before.results, diagnostic.Diagnosis{})
-	as := diagnostic.BuildSnapshotWithDiagnosis(after.target, after.probes, after.results, diagnostic.Diagnosis{})
-	if !finished(bs) || !finished(as) {
+	if !slices.Equal(snapshotCheckIDs(bs), snapshotCheckIDs(as)) {
 		return nil, false
 	}
 	cmp := compare.Snapshots(bs, as)
-	if !cmp.SameTarget {
+	if !cmp.SameTarget || anyChange(cmp.Changes, compare.SectionOptions) {
 		return nil, false
 	}
-	changes := semanticChanges(cmp.Changes, before.results)
+	changes := semanticChanges(cmp.Changes, before.reused)
 
 	byCheck := make(map[string][]compare.Change)
 	for _, c := range changes {
@@ -89,25 +123,27 @@ func classifyRetest(before, after *acceptedRun) (rows []retestRow, ok bool) {
 			byCheck[c.Check] = append(byCheck[c.Check], c)
 		}
 	}
-	rows = make([]retestRow, 0, len(after.probes))
-	for i, p := range before.probes {
-		id := string(p.ID)
-		b, a := bs.Checks[i].Status, as.Checks[i].Status
+	rows = make([]retestRow, 0, len(bs.Checks))
+	for i, c := range bs.Checks {
+		b, a := c.Status, as.Checks[i].Status
 		rows = append(rows, retestRow{
-			ID:     p.ID,
-			Name:   p.Name,
+			ID:     diagnostic.ProbeID(c.ID),
+			Name:   c.Name,
 			Before: b,
 			After:  a,
-			Kind:   rowKind(id, byCheck[id], b, a, before.results[p.ID].DetailKey != after.results[p.ID].DetailKey),
+			Kind:   rowKind(c.ID, byCheck[c.ID], b, a, before.keys[c.ID] != after.keys[c.ID]),
 		})
 	}
 	return rows, true
 }
 
-// finished reports whether every row of the snapshot holds a result. A row a
-// run never reported is recorded as INCOMPLETE, and that is not a status to
-// compare.
-func finished(s ndoc.Snapshot) bool {
+// readableSnapshot reports whether a snapshot can be compared at all: it has the
+// schema this package reads, it has rows, and every row finished. A row a run
+// never reported is recorded as INCOMPLETE, and that is not a status to compare.
+func readableSnapshot(s ndoc.Snapshot) bool {
+	if s.Schema != ndoc.Schema || len(s.Checks) == 0 {
+		return false
+	}
 	for _, c := range s.Checks {
 		if c.Status == ndoc.StatusIncomplete {
 			return false
@@ -116,18 +152,37 @@ func finished(s ndoc.Snapshot) bool {
 	return true
 }
 
+// snapshotCheckIDs lists the check IDs of a snapshot in its own order.
+func snapshotCheckIDs(s ndoc.Snapshot) []string {
+	ids := make([]string, len(s.Checks))
+	for i, c := range s.Checks {
+		ids[i] = c.ID
+	}
+	return ids
+}
+
+// anyChange reports whether a change falls in one section.
+func anyChange(changes []compare.Change, section string) bool {
+	for _, c := range changes {
+		if c.Section == section {
+			return true
+		}
+	}
+	return false
+}
+
 // semanticChanges drops the one difference that reuse causes without any change
 // in the network: a row that the accepted run took from an earlier Watch pass
 // has no duration, so it reads as not having run, and the retest that measured
-// it again reads as having run. Only that no -> yes ran change, on a row the
-// accepted run reused, is dropped. Every other change stays.
-func semanticChanges(changes []compare.Change, accepted map[diagnostic.ProbeID]diagnostic.ProbeResult) []compare.Change {
+// it again reads as having run. Only that no -> yes ran change, on a check the
+// accepted run explicitly reused, is dropped. A baseline that did not run a row
+// for any other reason keeps its change. The input slice is not modified.
+func semanticChanges(changes []compare.Change, reused map[string]bool) []compare.Change {
 	out := make([]compare.Change, 0, len(changes))
 	for _, c := range changes {
-		if c.Section == compare.SectionCheck && c.Path == "checks."+c.Check+".ran" && c.Before == "no" && c.After == "yes" {
-			if _, reused := accepted[diagnostic.ProbeID(c.Check)].ReusedFrom(); reused {
-				continue
-			}
+		if c.Section == compare.SectionCheck && c.Path == "checks."+c.Check+".ran" &&
+			c.Before == "no" && c.After == "yes" && reused[c.Check] {
+			continue
 		}
 		out = append(out, c)
 	}

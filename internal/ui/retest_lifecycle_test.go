@@ -786,3 +786,48 @@ func TestAcceptedReusedWatchPassIsTheBaseline(t *testing.T) {
 		})
 	}
 }
+
+// TestWatchBaselineSkipsOnlyHealthyStraddledPasses: a pass whose route changed
+// mid-flight is not a baseline when it is healthy, since its rows describe two
+// network states. A failing one still counts. Each subtest compares the retest
+// against a baseline that only the right rule picks: the wrong one shows no change.
+func TestWatchBaselineSkipsOnlyHealthyStraddledPasses(t *testing.T) {
+	straddled := func(t *testing.T, m model, status map[diagnostic.ProbeID]diagnostic.Status) model {
+		t.Helper()
+		u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+		m = asModel(t, u)
+		m.watchSession.Invalidate()
+		if !m.pass.Straddled() {
+			t.Fatal("the route change did not straddle the pass")
+		}
+		return watchRun(t, m, status)
+	}
+
+	t.Run("healthy straddled pass is not the baseline", func(t *testing.T) {
+		clock := newFakeWatchClock()
+		link := &tuiLink{}
+		m := failedWatchBaseline(t, clock, link)
+		m = straddled(t, m, nil)
+		before := m.generation
+
+		u, cmd := m.Update(keyMsg("R"))
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		requireTargetFlipped(t, ran)
+		expectComparison(t, ran)
+	})
+
+	t.Run("failing straddled pass is the baseline", func(t *testing.T) {
+		clock := newFakeWatchClock()
+		link := &tuiLink{}
+		m := tuiWatchSetup(t, clock, link)
+		m = straddled(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		before := m.generation
+
+		u, cmd := m.Update(keyMsg("R"))
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		requireTargetFlipped(t, ran)
+		expectComparison(t, ran)
+	})
+}

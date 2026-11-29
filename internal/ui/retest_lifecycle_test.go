@@ -8,8 +8,10 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -475,4 +477,76 @@ func TestRetestNeverComparesAcrossATargetSwitch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// genericFakeProbes is the targetless plan with every row replaced by a fake
+// that passes, except the system DNS row while link is down. There is no target
+// connect in a targetless run, so DNS is the row that can change.
+func genericFakeProbes(link *tuiLink) []diagnostic.Probe {
+	probes := diagnostic.ProbePlan(nil, diagnostic.DefaultPublicDNS, true)
+	for i := range probes {
+		id := probes[i].ID
+		probes[i].Run = func(_ context.Context, _ map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
+			if id == diagnostic.ProbeDNS && link.down.Load() {
+				return diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond}
+			}
+			return diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond}
+		}
+	}
+	return probes
+}
+
+// genericModel is a finished targetless run whose DNS row fails while link is down.
+func genericModel(t *testing.T, link *tuiLink) model {
+	t.Helper()
+	m := newModel(nil, false)
+	m.width, m.height = 120, 40
+	m.graph = func(*diagnostic.Target) []diagnostic.Probe { return genericFakeProbes(link) }
+	m.buildPass()
+	m = settleWatch(t, m, m.Init())
+	if !m.allDone() {
+		t.Fatal("the targetless run did not finish")
+	}
+	if got := m.results[diagnostic.ProbeDNS].Status; got != diagnostic.StatusFail {
+		t.Fatalf("baseline system DNS = %v, want FAIL", got)
+	}
+	return m
+}
+
+// TestTargetlessRetestComparesOnlyWithATargetless: a targetless run compares
+// with another targetless run, since both ask the same general question. A
+// targeted run never compares with a targetless one, in either direction.
+func TestTargetlessRetestComparesOnlyWithATargetless(t *testing.T) {
+	t.Run("targetless to targetless compares", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m := genericModel(t, link)
+		before := m.generation
+		link.down.Store(false)
+
+		u, cmd := m.Update(keyMsg("R"))
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		if got := ran.results[diagnostic.ProbeDNS].Status; got != diagnostic.StatusPass {
+			t.Fatalf("retest system DNS = %v, want PASS", got)
+		}
+		if !showsChange(screenText(ran), "FAIL", "PASS") {
+			t.Error("the targetless retest shows no FAIL -> PASS change")
+		}
+	})
+
+	t.Run("targeted to targetless never compares", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m := lifecycleModel(t, link)
+		link.down.Store(false)
+
+		general := commitTarget(t, m, "")
+		if general.target != nil || !general.allDone() {
+			t.Fatalf("a blank prompt did not finish a targetless run: target %v, done %v", general.target, general.allDone())
+		}
+		if screen := screenText(general); showsChange(screen, "FAIL", "PASS") || strings.Contains(screen, retestHeading) {
+			t.Error("a targetless run compared against a targeted run before it")
+		}
+	})
 }

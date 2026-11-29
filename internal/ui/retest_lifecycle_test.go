@@ -123,16 +123,64 @@ func requireTargetFlipped(t *testing.T, m model) {
 	}
 }
 
-// expectComparison is the feature assertion: the completed retest shows its
-// summary and the target connect's FAIL -> PASS change.
-func expectComparison(t *testing.T, m model) {
+// The two halves of a comparison are checked apart. The recorded pair is the
+// lifecycle contract, so it is asserted from state, and it can pass before any
+// wording exists. The summary and rows on screen belong to presentation and fail
+// until it lands. A failure names the half that is missing.
+
+// expectRecordedPair asserts the state contract alone: the completed manual
+// retest records the run it repeats and the run it produced, and the probe has
+// the given statuses in each.
+func expectRecordedPair(t *testing.T, m model, id diagnostic.ProbeID, before, after diagnostic.Status) {
 	t.Helper()
+	p := m.retestResult
+	if p == nil || p.before == nil || p.after == nil {
+		t.Error("the completed retest records no before and after pair")
+		return
+	}
+	if got := p.before.results[id].Status; got != before {
+		t.Errorf("recorded before %s = %v, want %v", id, got, before)
+	}
+	if got := p.after.results[id].Status; got != after {
+		t.Errorf("recorded after %s = %v, want %v", id, got, after)
+	}
+}
+
+// expectComparisonOf is the positive assertion for one check: the state pair
+// and the screen's summary and before -> after row.
+func expectComparisonOf(t *testing.T, m model, id diagnostic.ProbeID, before, after diagnostic.Status) {
+	t.Helper()
+	expectRecordedPair(t, m, id, before, after)
 	screen := screenText(m)
 	if !strings.Contains(screen, retestHeading) {
 		t.Errorf("the completed retest shows no %q summary", retestHeading)
 	}
-	if !showsChange(screen, "FAIL", "PASS") {
-		t.Errorf("the completed retest shows no FAIL -> PASS change")
+	if !showsChange(screen, before.String(), after.String()) {
+		t.Errorf("the completed retest shows no %s -> %s change", before, after)
+	}
+}
+
+// expectComparison is the positive assertion for the target connect's FAIL to
+// PASS change, the case most tests here turn on.
+func expectComparison(t *testing.T, m model) {
+	t.Helper()
+	expectComparisonOf(t, m, diagnostic.ProbeTargetTCP, diagnostic.StatusFail, diagnostic.StatusPass)
+}
+
+// noComparisonShown is the negative assertion: nothing in this session may
+// compare. No pair is recorded, and the screen shows no summary and no
+// before -> after row in either direction.
+func noComparisonShown(t *testing.T, m model) {
+	t.Helper()
+	if m.retestResult != nil {
+		t.Error("a comparison was recorded where none may compare")
+	}
+	screen := screenText(m)
+	if strings.Contains(screen, retestHeading) {
+		t.Error("the screen shows a comparison summary where none may compare")
+	}
+	if showsChange(screen, "FAIL", "PASS") || showsChange(screen, "PASS", "FAIL") {
+		t.Error("the screen shows a before -> after row where none may compare")
 	}
 }
 
@@ -199,9 +247,7 @@ func TestRetestBeforeTheInitialRunCompletes(t *testing.T) {
 		m = settleWatch(t, m, cmd)
 		requireRetestRan(t, m, before)
 		requireTargetFlipped(t, m)
-		if screen := screenText(m); showsChange(screen, "FAIL", "PASS") {
-			t.Errorf("a retest with no accepted baseline shows a comparison: %q", screen)
-		}
+		noComparisonShown(t, m)
 	})
 
 	t.Run("control: a complete first run is the baseline", func(t *testing.T) {
@@ -315,8 +361,9 @@ func TestStaleProbeResultsNeverEnterARetest(t *testing.T) {
 		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 			t.Fatalf("retest target connect = %v, want FAIL: the stale PASS was kept", got)
 		}
-		if screen := screenText(m); showsChange(screen, "FAIL", "PASS") {
-			t.Errorf("a stale PASS produced a FAIL -> PASS change: %q", screen)
+		expectRecordedPair(t, m, diagnostic.ProbeTargetTCP, diagnostic.StatusFail, diagnostic.StatusFail)
+		if showsChange(screenText(m), "FAIL", "PASS") {
+			t.Error("a stale PASS produced a FAIL -> PASS change")
 		}
 	})
 
@@ -404,7 +451,6 @@ func TestDeferredRetestOverwrittenByATargetRestart(t *testing.T) {
 			u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
 			ran := settleWatch(t, asModel(t, u), cmd)
 			requireRetestRan(t, ran, before)
-			screen := screenText(ran)
 			if tc.overwrite {
 				if ran.target == nil || ran.target.Host != "other.example" {
 					t.Fatalf("the run started against %v, want other.example", ran.target)
@@ -412,9 +458,7 @@ func TestDeferredRetestOverwrittenByATargetRestart(t *testing.T) {
 				if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
 					t.Fatalf("other target connect = %v, want PASS", got)
 				}
-				if strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-					t.Errorf("a target that replaced the held retest compared against the old target: %q", screen)
-				}
+				noComparisonShown(t, ran)
 				return
 			}
 			requireTargetFlipped(t, ran)
@@ -459,9 +503,7 @@ func TestRetestNeverComparesAcrossATargetSwitch(t *testing.T) {
 			if !switched.allDone() || switched.target == nil {
 				t.Fatalf("the switch did not finish a run against %q", tc.line)
 			}
-			if screen := screenText(switched); showsChange(screen, "FAIL", "PASS") || strings.Contains(screen, retestHeading) {
-				t.Error("a target switch compared against the run before it")
-			}
+			noComparisonShown(t, switched)
 
 			// The new question's own retest compares within that question.
 			before := switched.generation
@@ -472,9 +514,7 @@ func TestRetestNeverComparesAcrossATargetSwitch(t *testing.T) {
 			if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 				t.Fatalf("retest target connect = %v, want FAIL", got)
 			}
-			if !showsChange(screenText(ran), "PASS", "FAIL") {
-				t.Error("the new target's retest shows no PASS -> FAIL change")
-			}
+			expectComparisonOf(t, ran, diagnostic.ProbeTargetTCP, diagnostic.StatusPass, diagnostic.StatusFail)
 		})
 	}
 }
@@ -530,9 +570,7 @@ func TestTargetlessRetestComparesOnlyWithATargetless(t *testing.T) {
 		if got := ran.results[diagnostic.ProbeDNS].Status; got != diagnostic.StatusPass {
 			t.Fatalf("retest system DNS = %v, want PASS", got)
 		}
-		if !showsChange(screenText(ran), "FAIL", "PASS") {
-			t.Error("the targetless retest shows no FAIL -> PASS change")
-		}
+		expectComparisonOf(t, ran, diagnostic.ProbeDNS, diagnostic.StatusFail, diagnostic.StatusPass)
 	})
 
 	t.Run("targeted to targetless never compares", func(t *testing.T) {
@@ -545,9 +583,7 @@ func TestTargetlessRetestComparesOnlyWithATargetless(t *testing.T) {
 		if general.target != nil || !general.allDone() {
 			t.Fatalf("a blank prompt did not finish a targetless run: target %v, done %v", general.target, general.allDone())
 		}
-		if screen := screenText(general); showsChange(screen, "FAIL", "PASS") || strings.Contains(screen, retestHeading) {
-			t.Error("a targetless run compared against a targeted run before it")
-		}
+		noComparisonShown(t, general)
 	})
 }
 
@@ -606,10 +642,7 @@ func TestPausedWatchDropsADeferredRetest(t *testing.T) {
 			if got := resumed.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
 				t.Fatalf("resumed target connect = %v, want PASS", got)
 			}
-			screen := screenText(resumed)
-			if strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-				t.Error("an automatic pass after a dropped retest shows a manual comparison")
-			}
+			noComparisonShown(t, resumed)
 		})
 	}
 }
@@ -646,9 +679,7 @@ func TestRejectedWatchRetestIsRemeasuredBeforeItCompares(t *testing.T) {
 		t.Fatalf("generation = %d after the rejection, want %d: the pass was not rejected and remeasured",
 			rejected.generation, before+2)
 	}
-	if screen := screenText(rejected); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-		t.Error("a rejected retest pass is shown as a comparison")
-	}
+	noComparisonShown(t, rejected)
 
 	m = settleWatch(t, rejected, remeasure)
 	requireRetestRan(t, m, before+1)
@@ -685,9 +716,7 @@ func TestRepeatedRejectionsSuppressTheComparison(t *testing.T) {
 				if m.generation != before+2+i {
 					t.Fatalf("rejection %d left generation %d, want %d", i+1, m.generation, before+2+i)
 				}
-				if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-					t.Fatalf("rejection %d is shown as a comparison", i+1)
-				}
+				noComparisonShown(t, m)
 			}
 
 			// No clock advance: this pass is inside its window and is accepted.
@@ -698,9 +727,7 @@ func TestRepeatedRejectionsSuppressTheComparison(t *testing.T) {
 				expectComparison(t, m)
 				return
 			}
-			if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-				t.Error("a pass accepted after two rejections still compares against the baseline")
-			}
+			noComparisonShown(t, m)
 		})
 	}
 }
@@ -717,16 +744,12 @@ func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
 		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 			t.Fatalf("automatic pass target connect = %v, want FAIL", got)
 		}
-		if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "PASS", "FAIL") {
-			t.Error("an automatic failing pass is shown as a manual comparison")
-		}
+		noComparisonShown(t, m)
 		m = watchRun(t, m, nil)
 		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
 			t.Fatalf("automatic recovery target connect = %v, want PASS", got)
 		}
-		if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
-			t.Error("an automatic recovering pass is shown as a manual comparison")
-		}
+		noComparisonShown(t, m)
 	})
 
 	t.Run("control: the same change, retested by hand, compares", func(t *testing.T) {
@@ -741,9 +764,7 @@ func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
 		if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 			t.Fatalf("retest target connect = %v, want FAIL", got)
 		}
-		if !strings.Contains(screenText(ran), retestHeading) || !showsChange(screenText(ran), "PASS", "FAIL") {
-			t.Error("the retest by hand shows no PASS -> FAIL comparison")
-		}
+		expectComparisonOf(t, ran, diagnostic.ProbeTargetTCP, diagnostic.StatusPass, diagnostic.StatusFail)
 	})
 }
 
@@ -780,9 +801,7 @@ func TestAcceptedReusedWatchPassIsTheBaseline(t *testing.T) {
 			if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
 				t.Fatalf("retest target connect = %v, want FAIL", got)
 			}
-			if !strings.Contains(screenText(ran), retestHeading) || !showsChange(screenText(ran), "PASS", "FAIL") {
-				t.Error("the retest shows no PASS -> FAIL comparison against its baseline")
-			}
+			expectComparisonOf(t, ran, diagnostic.ProbeTargetTCP, diagnostic.StatusPass, diagnostic.StatusFail)
 		})
 	}
 }

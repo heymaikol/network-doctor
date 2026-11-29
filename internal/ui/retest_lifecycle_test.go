@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -131,4 +132,87 @@ func expectComparison(t *testing.T, m model) {
 	if !showsChange(screen, "FAIL", "PASS") {
 		t.Errorf("the completed retest shows no FAIL -> PASS change for the target connect")
 	}
+}
+
+// startPartialRun starts a fresh non-Watch run and completes only the first
+// done probes it dispatches. The rest come back unrun, so the test decides
+// whether they land, and when. The run is incomplete: it has no accepted result.
+func startPartialRun(t *testing.T, link *tuiLink, done int) (model, []tea.Cmd) {
+	t.Helper()
+	target := mustTarget(t, "example.com:443")
+	m := newModel(target, false)
+	m.width, m.height = 120, 40
+	m.graph = func(*diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(target, link) }
+	m.buildPass()
+	u, cmd := m.Update(scheduleMsg{gen: m.generation})
+	m = asModel(t, u)
+	// A batch of one probe comes back as that probe, already run, so the
+	// queue is walked by message type rather than by shape.
+	queue, fed := []tea.Cmd{cmd}, 0
+	for fed < done && len(queue) > 0 {
+		c := queue[0]
+		queue = queue[1:]
+		if c == nil {
+			continue
+		}
+		switch msg := runCmd(c).(type) {
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+		case probeDoneMsg:
+			u, next := m.Update(msg)
+			m = asModel(t, u)
+			queue = append(queue, next)
+			fed++
+		}
+	}
+	if fed != done || m.allDone() {
+		t.Fatalf("the run completed %d probes and finished=%v, want %d and still running", fed, m.allDone(), done)
+	}
+	return m, queue
+}
+
+// TestRetestBeforeTheInitialRunCompletes: a retest pressed while the first run
+// is still incomplete has no accepted baseline to compare against. Its
+// evidence has to stand alone, and the initial run's probes that land after the
+// retest started must not be counted toward it.
+func TestRetestBeforeTheInitialRunCompletes(t *testing.T) {
+	t.Run("no baseline, no change row", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m, held := startPartialRun(t, link, 1)
+		before := m.generation
+		link.down.Store(false)
+
+		u, cmd := m.Update(keyMsg("R"))
+		m = asModel(t, u)
+		if m.generation != before+1 {
+			t.Fatalf("generation = %d, want %d after the retest", m.generation, before+1)
+		}
+		// The initial run's probes land now, after the retest began. Their
+		// generation is stale, so none of them may enter the retest's results.
+		m = settleWatch(t, m, held...)
+		if len(m.results) != 0 {
+			t.Fatalf("%d results from the initial run landed in the retest", len(m.results))
+		}
+		m = settleWatch(t, m, cmd)
+		requireRetestRan(t, m, before)
+		requireTargetFlipped(t, m)
+		if screen := screenText(m); showsChange(screen, "FAIL", "PASS") {
+			t.Errorf("a retest with no accepted baseline shows a comparison: %q", screen)
+		}
+	})
+
+	t.Run("control: a complete first run is the baseline", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m := lifecycleModel(t, link)
+		before := m.generation
+		link.down.Store(false)
+
+		u, cmd := m.Update(keyMsg("R"))
+		m = settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, m, before)
+		requireTargetFlipped(t, m)
+		expectComparison(t, m)
+	})
 }

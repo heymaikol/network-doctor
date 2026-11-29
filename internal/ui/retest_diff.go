@@ -196,20 +196,42 @@ func semanticChanges(changes []compare.Change, before, after ndoc.Snapshot, reus
 }
 
 // resolvedAnswers is the set of addresses the system resolver answered with in
-// either run, keyed by identity. A target that load-balances names one of these
-// per run, so which one a row dialed means nothing outside the set.
+// both runs: the intersection, and only when DNS passed on both sides. A changed
+// answer set is a cutover to other addresses, not a choice among the same ones,
+// so anything outside the shared answers is evidence.
 func resolvedAnswers(before, after ndoc.Snapshot) map[string]bool {
 	answers := make(map[string]bool)
-	for _, s := range []ndoc.Snapshot{before, after} {
-		c, ok := checkByID(s, string(diagnostic.ProbeDNS))
-		if !ok || c.Observed == nil {
-			continue
-		}
-		for _, a := range c.Observed.Addresses {
-			answers[ndoc.RecordedAddressIdentity(a)] = true
+	id := string(diagnostic.ProbeDNS)
+	if !bothPassed(before, after, id) {
+		return answers
+	}
+	b, _ := checkByID(before, id)
+	a, _ := checkByID(after, id)
+	if b.Observed == nil || a.Observed == nil {
+		return answers
+	}
+	inAfter := make(map[string]bool, len(a.Observed.Addresses))
+	for _, addr := range a.Observed.Addresses {
+		inAfter[ndoc.RecordedAddressIdentity(addr)] = true
+	}
+	for _, addr := range b.Observed.Addresses {
+		if key := ndoc.RecordedAddressIdentity(addr); inAfter[key] {
+			answers[key] = true
 		}
 	}
 	return answers
+}
+
+// isTargetEndpoint reports whether a probe dials the target's own endpoint. Only
+// those rows choose an address for the target, so only they can change address
+// for that reason.
+func isTargetEndpoint(id string) bool {
+	switch diagnostic.ProbeID(id) {
+	case diagnostic.ProbeTargetTCP, diagnostic.ProbePMTU, diagnostic.ProbeTLS,
+		diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS, diagnostic.ProbeSSH, diagnostic.ProbeSMTP:
+		return true
+	}
+	return false
 }
 
 // volatileChange names the differences a healthy repeat produces with no change
@@ -229,7 +251,7 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 	switch {
 	case c.Path == prefix+"clock_offset_ms":
 		return offsetsClose(before, after, c.Check)
-	case !bothPassed(before, after, c.Check):
+	case !isTargetEndpoint(c.Check) || !bothPassed(before, after, c.Check):
 		return false
 	case c.Path == prefix+"selected_ip" && c.Kind == compare.KindChanged:
 		return answers[ndoc.RecordedAddressIdentity(c.Before)] && answers[ndoc.RecordedAddressIdentity(c.After)]

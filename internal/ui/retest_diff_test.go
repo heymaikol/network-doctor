@@ -618,6 +618,98 @@ func TestVolatileAttemptMembership(t *testing.T) {
 	}
 }
 
+// observe sets one row's status and observation on a snapshot, in place.
+func observe(t *testing.T, s *ndoc.Snapshot, id, status string, o ndoc.Observed) {
+	t.Helper()
+	for i := range s.Checks {
+		if s.Checks[i].ID == id {
+			s.Checks[i].Status = status
+			s.Checks[i].Observed = &o
+			return
+		}
+	}
+	t.Fatalf("no row %s in the snapshot", id)
+}
+
+// rowKindOf classifies one row of a baseline and a retest.
+func rowKindOf(t *testing.T, before, after retestSide, id diagnostic.ProbeID) retestKind {
+	t.Helper()
+	rows, ok := compareRetest(before, after)
+	if !ok {
+		t.Fatal("a valid pair of runs was refused")
+	}
+	return retestRowFor(t, rows, id).Kind
+}
+
+// TestRegressionDisjointDNSCutoverIsEvidence: the answers moved to other addresses
+// between the runs. A row that now dials one of the new addresses has changed, even
+// though the old answers were also addresses of the target. Only addresses both
+// runs answered with are a choice the target made.
+func TestRegressionDisjointDNSCutoverIsEvidence(t *testing.T) {
+	probes := retestTestProbes()
+	before, after := sameConfigSides(probes)
+	observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"192.0.2.1", "192.0.2.2"}})
+	observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"198.51.100.1", "198.51.100.2"}})
+	observe(t, &before.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+	observe(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "198.51.100.1"})
+	if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestEvidenceChanged {
+		t.Errorf("cutover to other addresses: kind = %v, want evidence changed", got)
+	}
+}
+
+// TestRegressionUnrelatedCheckAddressIsEvidence: a row that does not dial the
+// target keeps its address change even when both runs answered with that address.
+// The same change on a target row is the noise the filter is for.
+func TestRegressionUnrelatedCheckAddressIsEvidence(t *testing.T) {
+	probes := []diagnostic.Probe{
+		{ID: diagnostic.ProbeDNS, Name: "DNS"},
+		{ID: diagnostic.ProbeInternet, Name: "internet"},
+		{ID: diagnostic.ProbeTLS, Name: "TLS"},
+	}
+	before, after := sameConfigSides(probes)
+	shared := []string{"192.0.2.1", "192.0.2.2"}
+	observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
+	observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
+	for _, id := range []string{"internet_tcp", "tls"} {
+		observe(t, &before.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+		observe(t, &after.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
+	}
+	if got := rowKindOf(t, before, after, diagnostic.ProbeInternet); got != retestEvidenceChanged {
+		t.Errorf("address change on an unrelated check: kind = %v, want evidence changed", got)
+	}
+	if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestUnchanged {
+		t.Errorf("the same change on a target row: kind = %v, want unchanged", got)
+	}
+}
+
+// TestVolatileNeedsPassingDNS: the shared answers are only a basis for noise when
+// DNS passed in both runs.
+func TestVolatileNeedsPassingDNS(t *testing.T) {
+	cases := []struct {
+		name          string
+		before, after string
+		want          retestKind
+	}{
+		{"DNS passed in both runs", ndoc.StatusPass, ndoc.StatusPass, retestUnchanged},
+		{"DNS failed in the retest", ndoc.StatusPass, ndoc.StatusFail, retestEvidenceChanged},
+		{"DNS failed in the baseline", ndoc.StatusFail, ndoc.StatusPass, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			probes := retestTestProbes()
+			before, after := sameConfigSides(probes)
+			shared := []string{"192.0.2.1", "192.0.2.2"}
+			observe(t, &before.snap, "dns", tc.before, ndoc.Observed{Addresses: shared})
+			observe(t, &after.snap, "dns", tc.after, ndoc.Observed{Addresses: shared})
+			observe(t, &before.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+			observe(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
+			if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestVolatileClockOffset: the offset comes from a Date header with one-second
 // resolution, so two offsets less than a second apart are the same reading. A
 // second or more apart is a change.

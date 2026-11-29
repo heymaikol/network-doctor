@@ -21,8 +21,9 @@ type acceptedRun struct {
 // retestIntent is a manual retest the user asked for. It is bound to the
 // generation it launched, so only the run that launch started can answer it.
 type retestIntent struct {
-	gen  int
-	base *acceptedRun // nil when no run was accepted at launch
+	gen     int
+	base    *acceptedRun // nil when no run was accepted at launch
+	carried bool         // already carried once into the remeasurement of a rejected pass
 }
 
 // retestPair is an accepted manual retest with the run it repeats.

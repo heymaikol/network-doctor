@@ -887,7 +887,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			m.applyTarget(m.target, false)
-			return m, tea.Batch(append(cmds, m.restartRun())...)
+			// The remeasurement of a rejected manual retest is still that retest, so
+			// its intent is carried into it once. A second rejection ends the retest.
+			r := m.retesting
+			m.retesting = nil
+			rejected := m.generation
+			restart := m.restartRun()
+			if r != nil && !r.carried && r.gen == rejected {
+				m.retesting = &retestIntent{gen: m.generation, base: r.base, carried: true}
+			}
+			return m, tea.Batch(append(cmds, restart)...)
 		}
 		if m.allDone() {
 			m.acceptRun()

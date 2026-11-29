@@ -36,7 +36,7 @@ func lifecycleModel(t *testing.T, link *tuiLink) model {
 	target := mustTarget(t, "example.com:443")
 	m := newModel(target, false)
 	m.width, m.height = 120, 40
-	m.graph = func(*diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(target, link) }
+	m.graph = func(tg *diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(tg, link) }
 	m.buildPass()
 	m = settleWatch(t, m, m.Init())
 	if !m.allDone() {
@@ -130,7 +130,7 @@ func expectComparison(t *testing.T, m model) {
 		t.Errorf("the completed retest shows no %q summary", retestHeading)
 	}
 	if !showsChange(screen, "FAIL", "PASS") {
-		t.Errorf("the completed retest shows no FAIL -> PASS change for the target connect")
+		t.Errorf("the completed retest shows no FAIL -> PASS change")
 	}
 }
 
@@ -142,7 +142,7 @@ func startPartialRun(t *testing.T, link *tuiLink, done int) (model, []tea.Cmd) {
 	target := mustTarget(t, "example.com:443")
 	m := newModel(target, false)
 	m.width, m.height = 120, 40
-	m.graph = func(*diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(target, link) }
+	m.graph = func(tg *diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(tg, link) }
 	m.buildPass()
 	u, cmd := m.Update(scheduleMsg{gen: m.generation})
 	m = asModel(t, u)
@@ -358,4 +358,65 @@ func staleRetest(t *testing.T, link *tuiLink) (model, int, model, tea.Cmd) {
 		t.Fatalf("generation = %d after R, want %d", running.generation, before+1)
 	}
 	return m, before, running, cmd
+}
+
+// TestDeferredRetestOverwrittenByATargetRestart: a retest held behind a tool is
+// replaced when another target is committed at the restart prompt. The target
+// changes the question, so the run that starts has no baseline from the old
+// target. The control is the same deferral with nothing typed over it.
+func TestDeferredRetestOverwrittenByATargetRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		overwrite bool
+	}{
+		{"overwritten by another target", true},
+		{"control: the deferred retest runs alone", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link := &tuiLink{}
+			link.down.Store(true)
+			m := lifecycleModel(t, link)
+			before := m.generation
+			m.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
+
+			held := asModel(t, must(m.Update(keyMsg("R"))))
+			if held.pending == nil || held.pending.kind != pendRestart {
+				t.Fatal("a retest with a tool running must be deferred, not dropped")
+			}
+			link.down.Store(false)
+
+			if tc.overwrite {
+				u, _ := held.Update(keyMsg("r"))
+				prompt := asModel(t, u)
+				if !prompt.entering {
+					t.Fatal("r did not open the restart prompt while the tool ran")
+				}
+				prompt.input.SetValue("other.example:443")
+				u, _ = prompt.Update(tea.KeyMsg{Type: tea.KeyEnter})
+				held = asModel(t, u)
+				if held.pending == nil || held.pending.target == nil || held.pending.target.Host != "other.example" || !held.pending.newQuestion {
+					t.Fatalf("committing a target did not replace the held retest: pending %+v", held.pending)
+				}
+			}
+
+			u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
+			ran := settleWatch(t, asModel(t, u), cmd)
+			requireRetestRan(t, ran, before)
+			screen := screenText(ran)
+			if tc.overwrite {
+				if ran.target == nil || ran.target.Host != "other.example" {
+					t.Fatalf("the run started against %v, want other.example", ran.target)
+				}
+				if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
+					t.Fatalf("other target connect = %v, want PASS", got)
+				}
+				if strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+					t.Errorf("a target that replaced the held retest compared against the old target: %q", screen)
+				}
+				return
+			}
+			requireTargetFlipped(t, ran)
+			expectComparison(t, ran)
+		})
+	}
 }

@@ -146,7 +146,7 @@ func (m model) actionAvailable(act keyAction) bool {
 	case actIncidents:
 		return m.watch && len(m.incidents.Incidents()) > 0
 	case actPause:
-		return m.watch
+		return m.watch && m.pauseAvailable()
 	case actCopy:
 		return m.selectedPortalURL() != "" || m.reportReady()
 	case actSave:

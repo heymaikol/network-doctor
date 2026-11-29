@@ -29,6 +29,11 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 	if m.paused {
 		return m.resumeWatch()
 	}
+	if !m.pauseAvailable() {
+		// A toolbox chain waits for r. Nothing is running to pause, and the
+		// notice names the key that starts it.
+		return m, m.setNotice("press "+m.keys.label(ctxList, actRestart)+" to start the checks before pausing", false)
+	}
 	m.paused, m.pausedAt = true, m.incidentNow()
 	// A tick armed before the pause must not start a pass after it.
 	m.tickSeq++
@@ -45,6 +50,20 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 // holds until it is resumed, so the restart is refused rather than queued.
 func (m *model) refusePaused() tea.Cmd {
 	return m.setNotice("paused: resume first", false)
+}
+
+// chainStarted reports whether the diagnostic chain has been started this
+// session. A scheduleMsg has run, or a pass has dispatched probes. A toolbox
+// session is not started until r starts it, and a tick must not start it.
+func (m model) chainStarted() bool {
+	return m.begun || len(m.started) > 0
+}
+
+// pauseAvailable reports whether p can pause this session now. A session that is
+// paused can always resume. Otherwise a check must be started or queued, so the
+// pause has a pass to hold rather than a chain nobody has started.
+func (m model) pauseAvailable() bool {
+	return m.paused || m.starting || m.chainStarted()
 }
 
 // passRunning reports whether a pass is in flight: a restart whose probes are

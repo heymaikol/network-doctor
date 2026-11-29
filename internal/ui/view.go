@@ -2211,6 +2211,11 @@ func (m model) chordHint(help string) string {
 // helpBound reports whether a key in this mode resolves to act. A binding that
 // only one mode answers, such as pause in Watch Mode, is not listed elsewhere.
 func (m model) helpBound(ctx keyContext, act keyAction) bool {
+	// Pause is listed only once a check can be paused, so the sheet never names a
+	// key that the session would refuse.
+	if act == actPause && !m.pauseAvailable() {
+		return false
+	}
 	for _, seq := range m.keys.keysFor(ctx, act) {
 		if got, ok := m.lookupKey(ctx, splitSeq(seq)); ok && got == act {
 			return true

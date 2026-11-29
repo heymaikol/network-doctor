@@ -357,6 +357,9 @@ type model struct {
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool
+	// begun says a scheduleMsg has run, so the chain has been started at least
+	// once. A toolbox session is not begun until r starts it.
+	begun bool
 	// tickSeq names the watch tick still wanted. Pause and resume bump it, so a
 	// tick armed before either is dropped when it fires.
 	tickSeq    int
@@ -789,7 +792,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.generation {
 			return m, nil
 		}
-		m.starting = false
+		m.starting, m.begun = false, true
 		if m.ctx == nil {
 			m.ctx, m.cancel = context.WithCancel(context.Background())
 		}
@@ -803,7 +806,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case watchMsg:
-		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || m.passRunning() {
+		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || m.passRunning() || (m.toolbox && !m.chainStarted()) {
 			return m, nil
 		}
 		if m.jobsRunning() {

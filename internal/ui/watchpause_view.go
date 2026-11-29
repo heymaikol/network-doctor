@@ -1,0 +1,124 @@
+package ui
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/heymaikol/network-doctor/v2/internal/incident"
+)
+
+// watchPause is what the Watch pause presentation reads. Update owns every
+// field and decides asOf: lastPassAt while paused, the current time otherwise.
+// The presentation never reads the clock itself, so a paused run's durations
+// cannot keep counting up while nothing is being observed.
+type watchPause struct {
+	paused     bool
+	pausedAt   time.Time
+	lastPassAt time.Time
+	// gapFrom and gapTo are the most recent span no pass observed. gapTo stays
+	// zero until the first fresh pass after the resume completes. While paused
+	// the span is open and starts at lastPassAt, so it needs no gapFrom.
+	gapFrom time.Time
+	gapTo   time.Time
+	// finishing is a pass that was already running when the pause began. It
+	// completes and is observed, but nothing starts after it.
+	finishing bool
+	asOf      time.Time
+}
+
+// watchClock is the time form every Watch pause line uses. UTC with a label,
+// the same form the reused-measurement line uses, so a reader can line the
+// times up against an exported report.
+func watchClock(t time.Time) string {
+	return t.UTC().Format("15:04:05") + " UTC"
+}
+
+// unobserved is the span no pass observed. The start is zero when nothing was
+// observed yet, and the end is zero while the span is still open.
+func (w watchPause) unobserved() (from, to time.Time) {
+	if w.paused {
+		return w.lastPassAt, time.Time{}
+	}
+	return w.gapFrom, w.gapTo
+}
+
+// overlapsUnobserved reports whether an incident's time span includes any of
+// the unobserved span. A zero end on either side means still open.
+func (w watchPause) overlapsUnobserved(started, ended time.Time) bool {
+	from, to := w.unobserved()
+	if from.IsZero() {
+		return false
+	}
+	startsBeforeGapEnds := to.IsZero() || started.Before(to)
+	endsAfterGapStarts := ended.IsZero() || ended.After(from)
+	return startsBeforeGapEnds && endsAfterGapStarts
+}
+
+// watchSessionChips are the session-group chips of the Watch header: the pause
+// state, the interval, the last completed pass and the unobserved span. They
+// are not optional, so they survive the header's three-row budget that drops
+// the optional chips on a narrow terminal.
+func watchSessionChips(w watchPause, interval time.Duration) []string {
+	var chips []string
+	if w.paused {
+		chips = append(chips, "PAUSED since "+watchClock(w.pausedAt))
+		if w.finishing {
+			chips = append(chips, "finishing the current pass")
+		}
+	}
+	chips = append(chips, "watch "+interval.String())
+	if !w.lastPassAt.IsZero() {
+		chips = append(chips, "last pass "+watchClock(w.lastPassAt))
+	}
+	if from, to := w.unobserved(); !from.IsZero() {
+		switch {
+		case to.IsZero() && w.paused:
+			chips = append(chips, "paused, not observed from "+watchClock(from))
+		case to.IsZero():
+			chips = append(chips, "not observed from "+watchClock(from)+", until the next pass")
+		default:
+			chips = append(chips, fmt.Sprintf("not observed %s to %s", watchClock(from), watchClock(to)))
+		}
+	}
+	return chips
+}
+
+// watchIncidentChip is the header chip for the latest incident. Durations are
+// measured to asOf, and an incident whose span includes unobserved time says
+// so rather than presenting the span as watched.
+func watchIncidentChip(latest incident.Incident, w watchPause) string {
+	if latest.Active() {
+		switch {
+		case w.paused:
+			return "incident active at last pass " + watchClock(w.asOf)
+		case w.overlapsUnobserved(latest.Started, time.Time{}):
+			return "incident active since " + watchClock(latest.Started) + ", includes time not observed"
+		default:
+			return "incident active for " + durationText(latest.Duration(w.asOf))
+		}
+	}
+	if w.overlapsUnobserved(latest.Started, latest.Ended) {
+		return "last incident recovered at " + watchClock(latest.Ended) + ", includes time not observed"
+	}
+	return "last incident recovered after " + durationText(latest.Duration(w.asOf))
+}
+
+// watchVerdictNote qualifies the verdict under the banner while paused. The
+// verdict is from the last completed pass, so it must not read as current.
+// Empty when the run is not paused, or when no pass has completed to qualify.
+func watchVerdictNote(w watchPause) string {
+	if !w.paused || w.lastPassAt.IsZero() {
+		return ""
+	}
+	return "Verdict from the pass at " + watchClock(w.lastPassAt) +
+		". Paused since " + watchClock(w.pausedAt) + ", so nothing is observed now."
+}
+
+// watchPausedBanner is the banner line while a paused run's last pass is still
+// finishing. It replaces the spinner, which would read as an active check.
+func watchPausedBanner(w watchPause) string {
+	if !w.paused || !w.finishing {
+		return ""
+	}
+	return "Paused. Finishing the current pass; no new pass starts until you resume."
+}

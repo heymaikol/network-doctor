@@ -114,46 +114,73 @@ func retestInlineRow(r retestRow, nameWidth, width int) string {
 	return retestInlineFit(line, width)
 }
 
+// retestInlineOneLineStep is one step of the one-line form's degradation. Each step
+// gives up one more thing, in the order the owner set: the pointer to the full
+// comparison, then the long count, then the check name, then the title, which is
+// shortened and then dropped. The transition and kind are never given up.
+type retestInlineOneLineStep struct {
+	title     int  // 0 full title, 1 short title, 2 no title
+	name      int  // 0 full name, 1 shortened to fit, 2 omitted
+	longCount bool // ", N more changed" rather than ", +N more"
+	pointer   bool // ", see Actions"
+}
+
+// retestInlineOneLineSteps is the order of degradation, from the most to the least
+// said.
+var retestInlineOneLineSteps = []retestInlineOneLineStep{
+	{title: 0, name: 0, longCount: true, pointer: true},
+	{title: 0, name: 0, longCount: true},
+	{title: 0, name: 0},
+	{title: 0, name: 1},
+	{title: 0, name: 2},
+	{title: 1, name: 2},
+	{title: 2, name: 2},
+}
+
 // retestInlineOneLine is the single line a one-row budget gets, at most width
-// columns (width <= 0 means no limit). The status transition and the kind come
-// first and are never cut. The check name follows and is shortened, or left out,
-// to make room for them. The counts and the pointer to the full comparison are
-// added only where they still fit.
+// columns (width <= 0 means no limit). It takes the first step that fits. The
+// transition and kind are in every step. Below the full title's width the short
+// title is used, and the title goes before the count does.
 func retestInlineOneLine(moved []retestRow, rest, width int) string {
 	if len(moved) == 0 {
 		return retestInlineFit(retestInlineTitle+": "+retestInlineChecks(rest)+" unchanged, see Actions", width)
 	}
 	top := moved[retestInlineTop(moved)]
-	fixed := retestInlineTitle + ": " + top.Before + " -> " + top.After + " " + top.Kind.String()
-	line := fixed
-	if name := retestInlineOneLineName(top.Name, width, lipgloss.Width(fixed)); name != "" {
-		line = retestInlineTitle + ": " + name + " " + top.Before + " -> " + top.After + " " + top.Kind.String()
-	}
-	suffixes := []string{", see Actions"}
-	if len(moved) > 1 {
-		suffixes = []string{fmt.Sprintf(", %d more changed, see Actions", len(moved)-1), ", see Actions"}
-	}
-	for _, suffix := range suffixes {
-		if width <= 0 || lipgloss.Width(line+suffix) <= width {
-			return line + suffix
+	move := top.Before + " -> " + top.After + " " + top.Kind.String()
+	hidden := len(moved) - 1
+	titles := [...]string{retestInlineTitle + ": ", "Retest: ", ""}
+	var line string
+	for _, step := range retestInlineOneLineSteps {
+		count := ""
+		if hidden > 0 {
+			if step.longCount {
+				count = fmt.Sprintf(", %d more changed", hidden)
+			} else {
+				count = fmt.Sprintf(", +%d more", hidden)
+			}
+		}
+		pointer := ""
+		if step.pointer {
+			pointer = ", see Actions"
+		}
+		title := titles[step.title]
+		name := ""
+		switch step.name {
+		case 0:
+			name = top.Name + " "
+		case 1:
+			if width > 0 {
+				if room := width - lipgloss.Width(title+move+count+pointer) - 1; room >= min(3, lipgloss.Width(top.Name)) {
+					name = ansi.Truncate(top.Name, room, "") + " "
+				}
+			}
+		}
+		line = title + name + move + count + pointer
+		if width <= 0 || lipgloss.Width(line) <= width {
+			return line
 		}
 	}
 	return retestInlineFit(line, width)
-}
-
-// retestInlineOneLineName is the check name a one-line form has room for, after
-// the title, transition and kind (fixedWidth columns) and the separating space.
-// It is shortened to that room, and left out when the room cannot show at least
-// three columns of it.
-func retestInlineOneLineName(name string, width, fixedWidth int) string {
-	if width <= 0 {
-		return name
-	}
-	room := width - fixedWidth - 1
-	if room < min(3, lipgloss.Width(name)) {
-		return ""
-	}
-	return ansi.Truncate(name, room, "")
 }
 
 // retestInlineTop is the index of the most significant move. Among equal ranks

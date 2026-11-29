@@ -397,3 +397,96 @@ func TestInlineSummaryOneLineKeepsTransitionAndKind(t *testing.T) {
 		}
 	}
 }
+
+// TestInlineSummaryOneLineKeepsTheCountAt70Columns: the 70x12 case. Three moves
+// on a one-line budget, a regression first in check order, and the two hidden
+// moves must still be counted. The title is what yields to make room.
+func TestInlineSummaryOneLineKeepsTheCountAt70Columns(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeIface, "Interface", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestEvidenceChanged),
+	)
+	line := m.retestInlineLines(70, 1)[0]
+	if !strings.Contains(line, "2 more changed") {
+		t.Errorf("70 columns dropped the hidden count: %q", line)
+	}
+	if !strings.Contains(line, "Interface PASS -> FAIL regressed") {
+		t.Errorf("70 columns lost the top move: %q", line)
+	}
+	if w := lipgloss.Width(line); w > 70 {
+		t.Errorf("70 columns: the one-line form is %d columns: %q", w, line)
+	}
+}
+
+// TestInlineSummaryOneLineShortCountBelowTheTitle: at 40 columns the title gives
+// way before the count does. The count takes its short form, and the transition
+// and kind stay whole.
+func TestInlineSummaryOneLineShortCountBelowTheTitle(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeIface, "Interface", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestEvidenceChanged),
+	)
+	line := m.retestInlineLines(40, 1)[0]
+	for _, want := range []string{"+2 more", "PASS -> FAIL", "regressed"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("40 columns lost %q: %q", want, line)
+		}
+	}
+	if w := lipgloss.Width(line); w > 40 {
+		t.Errorf("40 columns: the one-line form is %d columns: %q", w, line)
+	}
+}
+
+// TestInlineSummaryOneLineKeepsTransitionAndKindAtEveryWidth: from the width of
+// the transition and kind up to a full terminal, the one-line form keeps both,
+// with and without a hidden count.
+func TestInlineSummaryOneLineKeepsTransitionAndKindAtEveryWidth(t *testing.T) {
+	kinds := []struct {
+		before, after string
+		kind          retestKind
+	}{
+		{"FAIL", "PASS", retestImproved},
+		{"PASS", "FAIL", retestRegressed},
+		{"SKIP", "PASS", retestNewlyObservable},
+		{"PASS", "SKIP", retestNoLongerObservable},
+		{"N/A", "SKIP", retestStatusChanged},
+		{"FAIL", "FAIL", retestCauseChanged},
+		{"FAIL", "FAIL", retestDetailChanged},
+		{"PASS", "PASS", retestEvidenceChanged},
+	}
+	for _, k := range kinds {
+		move := k.before + " -> " + k.after + " " + k.kind.String()
+		for _, hidden := range []int{0, 2} {
+			rows := []retestRow{inlineRow(diagnostic.ProbeDNS, "DNS", k.before, k.after, k.kind)}
+			for i := 0; i < hidden; i++ {
+				rows = append(rows, inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "PASS", retestEvidenceChanged))
+			}
+			m := inlineModel(rows...)
+			for width := len(move); width <= 120; width++ {
+				line := m.retestInlineLines(width, 1)[0]
+				if !strings.Contains(line, move) {
+					t.Errorf("%d columns, hidden %d: the one-line form lost %q: %q", width, hidden, move, line)
+					break
+				}
+				if w := lipgloss.Width(line); w > width {
+					t.Errorf("%d columns: the one-line form is %d columns: %q", width, w, line)
+					break
+				}
+			}
+		}
+	}
+}
+
+// TestInlineSummaryUsesTheShortTitleBelowThirtyEightColumns: the full title stays
+// while it fits with the transition and kind. Below that the short title is used.
+func TestInlineSummaryUsesTheShortTitleBelowThirtyEightColumns(t *testing.T) {
+	m := inlineModel(inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "PASS", retestImproved))
+	if got := m.retestInlineLines(38, 1)[0]; !strings.HasPrefix(got, "Retest complete: ") || !strings.Contains(got, "FAIL -> PASS improved") {
+		t.Errorf("38 columns: %q, want the full title with the transition and kind", got)
+	}
+	if got := m.retestInlineLines(37, 1)[0]; !strings.HasPrefix(got, "Retest: ") || !strings.Contains(got, "FAIL -> PASS improved") {
+		t.Errorf("37 columns: %q, want the short title with the transition and kind", got)
+	}
+}

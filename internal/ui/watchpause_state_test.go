@@ -21,12 +21,24 @@ func togglePause(t *testing.T, m model) model {
 // is delivered here.
 func resumeWatchPass(t *testing.T, m model, cmd tea.Cmd) model {
 	t.Helper()
-	w, ok := runCmd(cmd).(watchMsg)
+	w, ok := resumeMessage(cmd)
 	if !ok {
 		t.Fatal("resume did not start a pass")
 	}
 	u, next := m.Update(w)
 	return settleWatch(t, asModel(t, u), next)
+}
+
+// resumeMessage runs a resume's command and returns the watch message that starts
+// its pass. A resume batches that message with the spinner's tick, so the batch is
+// run and the message is picked out of it.
+func resumeMessage(cmd tea.Cmd) (watchMsg, bool) {
+	for _, msg := range runCmds(cmd) {
+		if w, ok := msg.(watchMsg); ok {
+			return w, true
+		}
+	}
+	return watchMsg{}, false
 }
 
 // TestPausedWatchStartsNoPassFromAQueuedTick: a tick armed before the pause
@@ -75,7 +87,7 @@ func TestStaleTickAfterRepeatedToggleIsDropped(t *testing.T) {
 	}
 
 	before := link.targets.Load()
-	msg, ok := runCmd(first).(watchMsg)
+	msg, ok := resumeMessage(first)
 	if !ok {
 		t.Fatal("the first resume did not return its tick message")
 	}

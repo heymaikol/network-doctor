@@ -38,7 +38,7 @@ func TestStaleResumeMessageAfterAnotherResumeDoesNothing(t *testing.T) {
 	m = togglePause(t, m)
 	u, firstResume := m.toggleWatchPause()
 	m = asModel(t, u)
-	stale, ok := runCmd(firstResume).(watchMsg)
+	stale, ok := resumeMessage(firstResume)
 	if !ok {
 		t.Fatal("resume did not produce its watch message")
 	}

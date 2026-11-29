@@ -111,5 +111,7 @@ func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	}
 	m.gapFrom, m.gapTo = from, time.Time{}
 	gen, seq := m.generation, m.tickSeq
-	return m, func() tea.Msg { return watchMsg{gen: gen, seq: seq} }
+	// The spinner stops while paused, and its chain can end there. A resume re-seeds
+	// it here. The spinner rejects a stale tick, so a second chain is harmless.
+	return m, tea.Batch(func() tea.Msg { return watchMsg{gen: gen, seq: seq} }, m.spinner.Tick)
 }

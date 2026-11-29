@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,15 +37,20 @@ func TestRetestlayoutRegressionOutranksImprovementsOnShortScreens(t *testing.T) 
 	if !strings.Contains(screen, retestInlineTitle) {
 		t.Fatal("no summary is drawn on a 20-row screen")
 	}
+	// Six rows of room leave three moves: the regression outranks the improvements,
+	// and the two improvements kept are the first two in check order. The kept rows
+	// print in check order, so the regression prints last.
 	regressed := rows[len(rows)-1].Name
-	shown := false
+	var kept []string
 	for _, line := range strings.Split(screen, "\n") {
-		if strings.Contains(line, regressed) && strings.Contains(line, "regressed") {
-			shown = true
+		if strings.Contains(line, " -> ") {
+			name, _, _ := strings.Cut(strings.TrimSpace(line), "  ")
+			kept = append(kept, name)
 		}
 	}
-	if !shown {
-		t.Errorf("the regression %q is not on a 20-row screen:\n%s", regressed, screen)
+	want := []string{rows[0].Name, rows[1].Name, regressed}
+	if !slices.Equal(kept, want) {
+		t.Errorf("the summary keeps %v, want %v:\n%s", kept, want, screen)
 	}
 	if !strings.Contains(screen, "more changed, see Actions") {
 		t.Errorf("the summary does not count the moves it hides:\n%s", screen)

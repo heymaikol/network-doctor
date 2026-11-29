@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -114,5 +115,20 @@ func TestRetestCompareFitsNarrowTerminals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRetestCompareKeepsTheQuitNotice: the first Ctrl+C in the comparison shows
+// the quit notice in its footer, where the reader can see it, and leaves the
+// comparison open.
+func TestRetestCompareKeepsTheQuitNotice(t *testing.T) {
+	m := frameSized(t, 80, 20)
+	u, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	m = asModel(t, u)
+	if m.retestView == nil {
+		t.Fatal("the first Ctrl+C closed the comparison instead of arming the quit notice")
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, ctrlCNotice) {
+		t.Errorf("the comparison does not show %q:\n%s", ctrlCNotice, view)
 	}
 }

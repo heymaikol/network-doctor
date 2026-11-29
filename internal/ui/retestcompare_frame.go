@@ -99,7 +99,9 @@ func (m model) retestCompareChrome() (header, footer string) {
 	if m.width > 0 {
 		header = ansi.Truncate(header, m.width, "")
 	}
-	return header, m.retestCompareFooter()
+	// The quit notice takes the footer's place, as it does for the other overlays,
+	// so an armed Ctrl+C is never hidden behind the comparison's keys.
+	return header, m.quitNoticeFooter(m.retestCompareFooter())
 }
 
 // retestCompareRows is how many rows the scrolled text may take: the terminal less

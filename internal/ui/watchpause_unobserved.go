@@ -11,6 +11,24 @@ import (
 // pass to the first pass after the resume that closed it.
 type unobservedSpan struct{ from, to time.Time }
 
+// pruneUnobservedSpans bounds the closed spans a session keeps. The newest
+// incident.MaxIncidents are always kept. An older span is kept while it can
+// still overlap the oldest retained incident, whose window begins at its
+// healthy baseline, so a long outage keeps every pause inside it. A span that
+// ends at or before that window cannot be named by any retained incident, and
+// later incidents start later still, so only those are dropped, oldest first.
+// ponytail: with no retained incident, the count bound alone decides. A later
+// incident whose baseline predates the kept spans is the one case this can miss.
+func (m *model) pruneUnobservedSpans() {
+	var floor time.Time
+	if items := m.incidents.Incidents(); len(items) > 0 {
+		floor = incidentWindowStart(items[0])
+	}
+	for len(m.unobserved) > incident.MaxIncidents && (floor.IsZero() || !m.unobserved[0].to.After(floor)) {
+		m.unobserved = m.unobserved[1:]
+	}
+}
+
 // unobservedSpans is every unobserved stretch the session holds, the closed ones
 // and the one in progress. While paused the span runs from the last published
 // pass to now, since nothing after that pass was observed.

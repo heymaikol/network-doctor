@@ -871,6 +871,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})
 				}
 				cmds = append(cmds, m.recordRunAt(at), m.watchCmd())
+				// After the record: a pass may open the incident that now keeps a span.
+				m.pruneUnobservedSpans()
 			}
 			if !m.selMoved && !m.viewing && !m.detailsViewing {
 				if i := m.focusTarget(); i >= 0 {

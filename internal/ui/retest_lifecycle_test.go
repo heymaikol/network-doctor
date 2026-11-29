@@ -550,3 +550,66 @@ func TestTargetlessRetestComparesOnlyWithATargetless(t *testing.T) {
 		}
 	})
 }
+
+// TestPausedWatchDropsADeferredRetest: a retest held behind a tool is intent to
+// measure now. Pausing drops it, so when the tool ends nothing runs, and the pass
+// that resume starts is automatic, which never shows a manual comparison. The
+// control lets the same held retest run when the tool ends.
+func TestPausedWatchDropsADeferredRetest(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		pause bool
+	}{
+		{"paused: the held retest is dropped", true},
+		{"control: the held retest runs when the tool ends", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newFakeWatchClock()
+			link := &tuiLink{}
+			link.down.Store(true)
+			m := tuiWatchSetup(t, clock, link)
+			before := m.generation
+			m.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
+
+			u, _ := m.Update(keyMsg("R"))
+			held := asModel(t, u)
+			if held.pending == nil || held.pending.kind != pendRestart {
+				t.Fatal("a retest with a tool running must be deferred, not dropped")
+			}
+			link.down.Store(false)
+
+			if tc.pause {
+				u, _ = held.toggleWatchPause()
+				held = asModel(t, u)
+				if held.pending != nil {
+					t.Fatal("pausing kept the held retest")
+				}
+			}
+			u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
+			held = asModel(t, u)
+
+			if !tc.pause {
+				ran := settleWatch(t, held, cmd)
+				requireRetestRan(t, ran, before)
+				requireTargetFlipped(t, ran)
+				expectComparison(t, ran)
+				return
+			}
+			if held.generation != before {
+				t.Fatalf("the dropped retest still ran: generation %d, want %d", held.generation, before)
+			}
+			u, resume := held.toggleWatchPause()
+			resumed := resumeWatchPass(t, asModel(t, u), resume)
+			if !resumed.allDone() {
+				t.Fatal("the resumed pass did not finish")
+			}
+			if got := resumed.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
+				t.Fatalf("resumed target connect = %v, want PASS", got)
+			}
+			screen := screenText(resumed)
+			if strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+				t.Error("an automatic pass after a dropped retest shows a manual comparison")
+			}
+		})
+	}
+}

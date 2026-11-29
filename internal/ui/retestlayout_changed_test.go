@@ -1,0 +1,152 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+)
+
+// retestlayoutManyChanged is the screen after a retest that moved every check
+// on the real probe plan from pass to fail. It has more moves than any short
+// screen can name, so the summary has to count what it hides.
+func retestlayoutManyChanged(t *testing.T, m model) model {
+	t.Helper()
+	probes := diagnostic.ProbePlan(mustTarget(t, "example.com:443"), diagnostic.DefaultPublicDNS, true)
+	before := retestCompleteRun(probes)
+	after := make(map[diagnostic.ProbeID]diagnostic.ProbeResult, len(before))
+	for id := range before {
+		after[id] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond}
+	}
+	b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+	rows, ok := classifyRetest(b, a)
+	if !ok {
+		t.Fatal("the many-changed runs did not compare")
+	}
+	m.retestResult = &retestPair{before: b, after: a, rows: rows, gen: m.generation}
+	return m
+}
+
+// retestlayoutSummaryCounts reads the summary's own counts from the screen: the
+// rows it names, and the changed rows it says it hides. ok is false when no
+// summary is drawn.
+func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
+	if !strings.Contains(screen, retestInlineTitle) {
+		return 0, 0, false
+	}
+	for _, line := range strings.Split(screen, "\n") {
+		if strings.Contains(line, " -> ") {
+			named++
+		}
+		if i := strings.Index(line, " more changed, see Actions"); i >= 0 {
+			fields := strings.Fields(line[:i])
+			if n, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
+				hidden = n
+			}
+		}
+	}
+	return named, hidden, true
+}
+
+// TestRetestlayoutManyChangedCountsWhatItHides: when a retest moves more checks
+// than the summary has room for, the summary names some of them and counts the
+// rest, so named plus hidden is the number of moves. It fits every approved size.
+// The summary is drawn at some sizes only: on narrow 20-row screens it yields
+// altogether, and Actions is then the only route to the moves.
+func TestRetestlayoutManyChangedCountsWhatItHides(t *testing.T) {
+	base := retestlayoutManyChanged(t, completePlainRun(t, &tuiLink{}))
+	moved := len(base.retestResult.rows)
+	drawn := 0
+	t.Cleanup(func() {
+		if drawn == 0 {
+			t.Error("no size drew the summary, so the counts prove nothing")
+		}
+	})
+	for _, w := range retestlayoutWidths {
+		for _, h := range retestlayoutHeights {
+			t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
+				m, _ := sized(t, base, w, h)
+				assertViewFits(t, m)
+				screen := ansi.Strip(m.View())
+				if lost := retestlayoutAnswerLost(m, screen); len(lost) > 0 {
+					t.Errorf("the answer lost %q under a many-changed retest:\n%s", lost, screen)
+				}
+				if !slices.Contains(menuNames(m), "Compare with last retest") {
+					t.Errorf("Actions has no comparison row: %v", menuNames(m))
+				}
+				named, hidden, ok := retestlayoutSummaryCounts(screen)
+				if !ok {
+					return
+				}
+				drawn++
+				if named+hidden != moved {
+					t.Errorf("the summary names %d and hides %d, but %d checks moved:\n%s", named, hidden, moved, screen)
+				}
+			})
+		}
+	}
+}
+
+// TestRetestlayoutSummaryNamesReadInCheckOrder: the rows the summary keeps read
+// in check order, the same order the comparison and the Checks table use, at the
+// widths where the row names are shown.
+func TestRetestlayoutSummaryNamesReadInCheckOrder(t *testing.T) {
+	base := retestlayoutManyChanged(t, completePlainRun(t, &tuiLink{}))
+	order := make(map[string]int, len(base.retestResult.rows))
+	for i, r := range base.retestResult.rows {
+		order[r.Name] = i
+	}
+	for _, w := range []int{80, 100, 120} {
+		for _, h := range []int{20} {
+			t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
+				m, _ := sized(t, base, w, h)
+				if _, _, ok := retestlayoutSummaryCounts(ansi.Strip(m.View())); !ok {
+					t.Fatal("no summary is drawn, so there is no order to read")
+				}
+				prev := -1
+				for _, line := range strings.Split(ansi.Strip(m.View()), "\n") {
+					if !strings.Contains(line, " -> ") {
+						continue
+					}
+					name, _, _ := strings.Cut(strings.TrimSpace(line), "  ")
+					i, known := order[name]
+					if !known {
+						t.Errorf("summary row %q is not a check on this run", name)
+						continue
+					}
+					if i <= prev {
+						t.Errorf("summary row %q is out of check order after row %d:\n%s", name, prev, ansi.Strip(m.View()))
+					}
+					prev = i
+				}
+			})
+		}
+	}
+}
+
+// TestRetestlayoutAllUnchangedSaysSo: a retest that moved nothing says how many
+// checks it checked and does not claim a change, at a height that shows the
+// summary.
+func TestRetestlayoutAllUnchangedSaysSo(t *testing.T) {
+	base := retestOf(t, completePlainRun(t, &tuiLink{}))
+	checked := len(base.retestResult.rows)
+	for _, w := range retestlayoutWidths {
+		t.Run(fmt.Sprintf("%dx20", w), func(t *testing.T) {
+			m, _ := sized(t, base, w, 20)
+			assertViewFits(t, m)
+			screen := ansi.Strip(m.View())
+			want := fmt.Sprintf("%d checks unchanged", checked)
+			if !strings.Contains(screen, want) {
+				t.Errorf("the summary does not say %q:\n%s", want, screen)
+			}
+			if named, hidden, ok := retestlayoutSummaryCounts(screen); ok && (named != 0 || hidden != 0) {
+				t.Errorf("an all-unchanged retest names %d moved rows and hides %d:\n%s", named, hidden, screen)
+			}
+		})
+	}
+}

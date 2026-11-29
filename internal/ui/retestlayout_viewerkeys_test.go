@@ -37,7 +37,7 @@ func TestRetestlayoutViewerHonoursPresetEndAndTop(t *testing.T) {
 			base := retestOf(t, completePlainRun(t, &tuiLink{}))
 			base.keys = km
 			m := retestlayoutOpened(t, base, 80, 24)
-			first, last, total := retestlayoutWindow(t, ansi.Strip(m.View()))
+			_, last, total := retestlayoutWindow(t, ansi.Strip(m.View()))
 			if last >= total {
 				t.Fatalf("the comparison fits on one screen (%d of %d), so the keys prove nothing", last, total)
 			}
@@ -56,7 +56,7 @@ func TestRetestlayoutViewerHonoursPresetEndAndTop(t *testing.T) {
 				t.Fatalf("paging down reached line %d of %d, so the top keys prove nothing", last, total)
 			}
 			m = retestlayoutPress(t, m, c.toTop...)
-			first, _, _ = retestlayoutWindow(t, ansi.Strip(m.View()))
+			first, _, _ := retestlayoutWindow(t, ansi.Strip(m.View()))
 			if first != 1 {
 				t.Errorf("%s: %v left the window at line %d, not the top", c.preset, c.toTop, first)
 			}

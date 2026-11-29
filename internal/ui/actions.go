@@ -63,10 +63,14 @@ var groupNames = [...]string{
 // render time rather than being rows of their own, so there is nothing in the
 // list the cursor has to learn to skip and nothing enter has to refuse.
 type actionItem struct {
-	name  string
+	name string
+	// key is the label the row shows. It is empty for a tool whose hotkey a
+	// built-in owns in this mode: the key would run the built-in, not the tool.
 	key   string
 	act   keyAction
 	group actionGroup
+	// hotkey is the tool's own key, which runs it. Enter finds the tool by it.
+	hotkey string
 }
 
 // actionID names the logical action a row runs, which is what the cursor is
@@ -82,7 +86,7 @@ func (i actionItem) id() actionID {
 	if i.act != actNone {
 		return actionID{act: i.act}
 	}
-	return actionID{key: i.key}
+	return actionID{key: i.hotkey}
 }
 
 // actionsRow is the row the cursor is on now. The list is rebuilt from live
@@ -141,6 +145,8 @@ func (m model) actionAvailable(act keyAction) bool {
 		return !m.networkMap && slices.Contains(m.checkRows(), m.selected)
 	case actIncidents:
 		return m.watch && len(m.incidents.Incidents()) > 0
+	case actPause:
+		return m.watch
 	case actCopy:
 		return m.selectedPortalURL() != "" || m.reportReady()
 	case actSave:
@@ -196,6 +202,10 @@ func (m model) actionName(def actionDef) string {
 		if m.expanded {
 			return "Collapse checks"
 		}
+	case actPause:
+		if m.paused {
+			return "Resume watch"
+		}
 	}
 	return def.menu
 }
@@ -250,13 +260,23 @@ func (m model) actionItems() []actionItem {
 			continue
 		}
 		items = append(items, actionItem{
-			name:  strings.ToUpper(tool.Name[:1]) + tool.Name[1:],
-			key:   tool.Key,
-			group: groupTools,
+			name:   strings.ToUpper(tool.Name[:1]) + tool.Name[1:],
+			key:    m.toolLabel(tool.Key),
+			hotkey: tool.Key,
+			group:  groupTools,
 		})
 	}
 	slices.SortStableFunc(items, func(a, b actionItem) int { return int(a.group) - int(b.group) })
 	return items
+}
+
+// toolLabel is the key a drill-down row shows. A built-in that owns the key in
+// this mode runs first, so the row shows none, and enter still runs the tool.
+func (m model) toolLabel(key string) string {
+	if _, taken := m.lookupKey(ctxList, []string{key}); taken {
+		return ""
+	}
+	return key
 }
 
 // handleActionsKey drives the Actions menu. Enter runs the selected row and esc
@@ -279,7 +299,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		item := items[sel]
 		if item.act == actNone {
-			if tool, ok := m.toolForKey(item.key); ok {
+			if tool, ok := m.toolForKey(item.hotkey); ok {
 				return m.runTool(tool)
 			}
 			return m, nil

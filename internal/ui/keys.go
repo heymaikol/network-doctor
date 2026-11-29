@@ -27,7 +27,7 @@ import (
 // prefix still waiting for its next key.
 func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 	seq := append(slices.Clone(m.pendingKeys), key)
-	if act, ok := m.keys.lookup(ctx, seq); ok {
+	if act, ok := m.lookupKey(ctx, seq); ok {
 		return act, nil
 	}
 	if m.keys.isPrefix(ctx, seq) {
@@ -35,7 +35,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 	}
 	// The key that killed a chord still gets the turn it would have had alone.
 	if len(m.pendingKeys) > 0 {
-		if act, ok := m.keys.lookup(ctx, []string{key}); ok {
+		if act, ok := m.lookupKey(ctx, []string{key}); ok {
 			return act, nil
 		}
 		if m.keys.isPrefix(ctx, []string{key}) {
@@ -43,6 +43,17 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 		}
 	}
 	return actNone, nil
+}
+
+// lookupKey is the keymap as dispatch sees it. Pause exists only in Watch Mode,
+// so outside it the key is left unbound and falls through to the drill-down
+// tool that owns it (ping on p), exactly as it did before the binding existed.
+func (m model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
+	act, ok := m.keys.lookup(ctx, seq)
+	if act == actPause && !m.watch {
+		return actNone, false
+	}
+	return act, ok
 }
 
 // quit is the stop-everything path, reached by its binding and by the second
@@ -175,6 +186,13 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		}
 		m.openIncidentViewer()
 		return m, nil
+	case actPause:
+		// lookupKey never resolves pause outside Watch Mode, so this guard is
+		// only for the Actions menu's own route into runAction.
+		if !m.watch {
+			return m, nil
+		}
+		return m.toggleWatchPause()
 	case actCancelJob:
 		// On an opened device, esc is the way back to the device list before
 		// it is anything else: the job it would otherwise cancel is the

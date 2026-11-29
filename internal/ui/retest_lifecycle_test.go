@@ -257,3 +257,37 @@ func TestDeferredRetestComparesAgainstARunFinishedDuringTheDeferral(t *testing.T
 	requireTargetFlipped(t, ran)
 	expectComparison(t, ran)
 }
+
+// TestRepeatedRetestKeepsTheAcceptedBaseline: pressing R again while a retest is
+// still in flight restarts it. The baseline is the last accepted run, so the
+// incomplete retest is never a side of the comparison, and its messages arriving
+// late are stale.
+func TestRepeatedRetestKeepsTheAcceptedBaseline(t *testing.T) {
+	link := &tuiLink{}
+	link.down.Store(true)
+	m := lifecycleModel(t, link)
+	before := m.generation
+	link.down.Store(false)
+
+	u, firstCmd := m.Update(keyMsg("R"))
+	first := asModel(t, u)
+	if first.generation != before+1 {
+		t.Fatalf("generation = %d after the first retest, want %d", first.generation, before+1)
+	}
+	// The second press lands before the first retest has measured anything.
+	u, secondCmd := first.Update(keyMsg("R"))
+	second := asModel(t, u)
+	if second.generation != before+2 || second.allDone() {
+		t.Fatalf("second retest: generation %d (want %d), done %v", second.generation, before+2, second.allDone())
+	}
+	// The first retest's start arrives after the second press and is stale.
+	second = settleWatch(t, second, firstCmd)
+	if second.generation != before+2 || len(second.results) != 0 {
+		t.Fatalf("the first retest's start disturbed the second: generation %d, %d results",
+			second.generation, len(second.results))
+	}
+	second = settleWatch(t, second, secondCmd)
+	requireRetestRan(t, second, before+1)
+	requireTargetFlipped(t, second)
+	expectComparison(t, second)
+}

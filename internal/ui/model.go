@@ -929,7 +929,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// After the record: a pass may open the incident that now keeps a span.
 				m.pruneUnobservedSpans()
 			}
-			if !m.selMoved && !m.viewing && !m.detailsViewing {
+			if !m.selMoved && !m.viewing && !m.detailsViewing && m.retestView == nil {
 				if i := m.focusTarget(); i >= 0 {
 					m.selected = i
 				}

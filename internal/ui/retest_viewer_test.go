@@ -194,3 +194,25 @@ func TestViewerNeedsAPair(t *testing.T) {
 		t.Errorf("no pair gave %q", got)
 	}
 }
+
+// TestViewerDescribesAReusedRowOnce: a row a Watch pass reused has no duration, so
+// its snapshot says it did not run. The viewer says it was reused, measured at a
+// time, and does not also call it unrun.
+func TestViewerDescribesAReusedRowOnce(t *testing.T) {
+	before, after := viewerFlip()
+	pair := viewerPair(t, before, after, viewerBeforeAt, viewerAfterAt)
+	measured := time.Date(2026, 11, 1, 8, 55, 0, 0, time.UTC)
+	pair.before.facts[diagnostic.ProbeTLS] = runFact{reusedFrom: measured}
+	for i := range pair.before.snap.Checks {
+		if pair.before.snap.Checks[i].ID == string(diagnostic.ProbeTLS) {
+			pair.before.snap.Checks[i].Ran = false
+		}
+	}
+	content := retestViewerOf(pair, 0)
+	if n := strings.Count(content, "reused, measured 2026-11-01 08:55:00 UTC"); n != 1 {
+		t.Errorf("reused provenance appears %d times, want once:\n%s", n, content)
+	}
+	if strings.Contains(content, "did not run") {
+		t.Errorf("a reused row is called unrun as well as reused:\n%s", content)
+	}
+}

@@ -104,16 +104,17 @@ func retestViewerSide(label string, run *acceptedRun, id diagnostic.ProbeID) []s
 		}
 		lines = append(lines, ind+cause)
 	}
-	if c.Ran {
-		lines = append(lines, ind+fmt.Sprintf("ran in %d ms", c.DurationMs))
-	} else {
-		lines = append(lines, ind+"did not run")
-	}
-	// The run's own runtime facts: when a Watch pass measured this row before
-	// the one it was reused in, and the HTTP status key the comparison reads.
+	// The run's own runtime facts: the HTTP status key the comparison reads, and
+	// when a Watch pass measured this row before the pass it was reused in. A reused
+	// row has no duration, so it is described as reused and never as unrun.
 	f := run.facts[id]
-	if !f.reusedFrom.IsZero() {
+	switch {
+	case !f.reusedFrom.IsZero():
 		lines = append(lines, ind+"reused, measured "+f.reusedFrom.UTC().Format(retestViewerStamp))
+	case c.Ran:
+		lines = append(lines, ind+fmt.Sprintf("ran in %d ms", c.DurationMs))
+	default:
+		lines = append(lines, ind+"did not run")
 	}
 	if f.detailKey != "" {
 		lines = append(lines, ind+"detail key: "+f.detailKey)

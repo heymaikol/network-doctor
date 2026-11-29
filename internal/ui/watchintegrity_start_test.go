@@ -38,20 +38,21 @@ func TestRetestWhilePausedIsRefusedWithANotice(t *testing.T) {
 	}
 }
 
-// r opens the restart prompt, and Enter commits it. Opening the prompt runs
-// nothing. Committing a target while paused is refused with a notice, through the
-// same Enter key path the prompt uses, so no pass starts.
+// r while paused is refused with a notice and opens no restart prompt, so no
+// target can be typed in behind the pause. The Enter commit is still refused if
+// it is reached, which a prompt opened before the pause would do.
 func TestRestartCommittedWhilePausedIsRefusedWithANotice(t *testing.T) {
 	m, _, link := pausedWatchModel(t)
 	before := link.targets.Load()
 	u, _ := m.Update(keyPress("r"))
 	m = asModel(t, u)
-	if !m.entering {
-		t.Fatal("r did not open the restart prompt")
+	if m.entering {
+		t.Fatal("r opened the restart prompt while paused")
 	}
 	if got := link.targets.Load() - before; got != 0 {
-		t.Fatalf("opening the restart prompt while paused ran %d target connects", got)
+		t.Fatalf("r while paused ran %d target connects", got)
 	}
+	m.entering = true
 	m.input.SetValue("example.com:443")
 	u, cmd := m.Update(keyPress("enter"))
 	m = settleWatch(t, asModel(t, u), cmd)
@@ -63,19 +64,21 @@ func TestRestartCommittedWhilePausedIsRefusedWithANotice(t *testing.T) {
 	}
 }
 
-// A target switch while paused must not carry the previous target's observation
-// span or last pass into the new session.
-func TestTargetSwitchWhilePausedLeavesNoSpanBehind(t *testing.T) {
+// A target switch while paused is refused, so the previous target's span and last
+// pass stay exactly as they were, and nothing carries into a session that has not
+// started. A switch that is allowed clears them: see TestTargetSwitchClearsThePauseSpans.
+func TestTargetSwitchWhilePausedLeavesTheSpanAlone(t *testing.T) {
 	m, clock, _ := pausedWatchModel(t)
 	// Resume so a gap span exists, then pause again before the switch.
 	u, cmd := m.toggleWatchPause()
 	m = resumeWatchPass(t, asModel(t, u), cmd)
 	m = togglePause(t, m)
 	clock.advance(time.Minute)
+	from, to, last := m.gapFrom, m.gapTo, m.lastPassAt
 	u, _ = m.restartWithTarget(mustTarget(t, "example.org:443"), true)
 	m = asModel(t, u)
-	if !m.gapFrom.IsZero() || !m.gapTo.IsZero() || !m.lastPassAt.IsZero() {
-		t.Fatalf("a target switch while paused kept the previous span: gapFrom %v, gapTo %v, lastPassAt %v",
+	if !m.gapFrom.Equal(from) || !m.gapTo.Equal(to) || !m.lastPassAt.Equal(last) {
+		t.Fatalf("a refused target switch changed the span: gapFrom %v, gapTo %v, lastPassAt %v",
 			m.gapFrom, m.gapTo, m.lastPassAt)
 	}
 }

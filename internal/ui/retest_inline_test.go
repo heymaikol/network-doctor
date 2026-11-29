@@ -347,3 +347,37 @@ func TestInlineSummaryKeepsTheRegressionAtEveryBudget(t *testing.T) {
 		}
 	}
 }
+
+// TestInlineSummaryRowsStayInCheckOrder: however many rows the budget keeps, the
+// rows on screen read in check order, so the summary never reshuffles as the
+// screen gets shorter.
+func TestInlineSummaryRowsStayInCheckOrder(t *testing.T) {
+	names := []string{"Interface", "Wi-Fi", "DNS", "Target TCP", "TLS", "HTTPS"}
+	ids := []diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeSSID, diagnostic.ProbeDNS, diagnostic.ProbeTargetTCP, diagnostic.ProbeTLS, diagnostic.ProbeHTTPS}
+	kinds := []retestKind{retestEvidenceChanged, retestImproved, retestEvidenceChanged, retestRegressed, retestDetailChanged, retestNewlyObservable}
+	var rows []retestRow
+	for i := range names {
+		rows = append(rows, inlineRow(ids[i], names[i], "PASS", "PASS", kinds[i]))
+	}
+	m := inlineModel(rows...)
+	for maxRows := 2; maxRows <= 8; maxRows++ {
+		lines := m.retestInlineLines(120, maxRows)
+		last := -1
+		for _, line := range lines[1:] {
+			idx := -1
+			for i, name := range names {
+				if strings.Contains(line, name) {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				continue
+			}
+			if idx <= last {
+				t.Errorf("budget %d lists %q out of check order:\n%s", maxRows, line, strings.Join(lines, "\n"))
+			}
+			last = idx
+		}
+	}
+}

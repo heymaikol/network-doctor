@@ -30,11 +30,11 @@ func TestCompletedRunIsKeptAsTheAcceptedRun(t *testing.T) {
 	if m.accepted == nil {
 		t.Fatal("a completed run was not accepted")
 	}
-	if got := len(m.accepted.results); got != len(m.probes) {
-		t.Errorf("accepted run holds %d results, want %d", got, len(m.probes))
+	if got := len(m.accepted.snap.Checks); got != len(m.probes) {
+		t.Errorf("accepted run holds %d checks, want %d", got, len(m.probes))
 	}
-	if m.accepted.target != m.target {
-		t.Errorf("accepted run names target %v, want %v", m.accepted.target, m.target)
+	if m.accepted.snap.Target == nil || m.accepted.snap.Target.Raw != m.target.Raw {
+		t.Errorf("accepted run names target %v, want %s", m.accepted.snap.Target, m.target.Raw)
 	}
 }
 
@@ -43,9 +43,17 @@ func TestCompletedRunIsKeptAsTheAcceptedRun(t *testing.T) {
 func TestAcceptedRunIsNotChangedByLaterResults(t *testing.T) {
 	m := completePlainRun(t, &tuiLink{})
 	kept := m.accepted
-	before := kept.results[diagnostic.ProbeTargetTCP].Status
+	statusOf := func() string {
+		for _, c := range kept.snap.Checks {
+			if c.ID == string(diagnostic.ProbeTargetTCP) {
+				return c.Status
+			}
+		}
+		return ""
+	}
+	before := statusOf()
 	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{Status: diagnostic.StatusFail}
-	if got := kept.results[diagnostic.ProbeTargetTCP].Status; got != before {
+	if got := statusOf(); got != before {
 		t.Errorf("accepted run changed to %v after the live run changed", got)
 	}
 }

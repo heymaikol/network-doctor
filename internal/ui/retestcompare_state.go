@@ -9,20 +9,16 @@ import (
 )
 
 // acceptedRun is one run this session accepted as complete: every probe
-// reported, and under Watch the pass was published. It is copied at acceptance
-// and shares no memory with the live run: results are deep copies, and probes
-// keep only what evidence reads. The target is never written after it is built,
-// so it is shared.
+// reported, and under Watch the pass was published. It is frozen at acceptance
+// and holds no probe, result or target, so nothing the live run does later
+// reaches it: the snapshot is built from the run's own copies, and the facts
+// and zone are values.
 type acceptedRun struct {
-	at      time.Time
-	target  *diagnostic.Target
-	probes  []diagnostic.Probe
-	results map[diagnostic.ProbeID]diagnostic.ProbeResult
+	at time.Time
 	// zone is the target's IPv6 zone, which the snapshot's target identity omits.
 	zone string
 	// snap freezes the run as the .ndoc artifact records it, with the diagnosis
-	// the screen showed and the settings it ran with. Nothing in it is shared with
-	// the live run.
+	// the screen showed and the settings it ran with.
 	snap ndoc.Snapshot
 	// facts holds the runtime facts the snapshot does not carry, for the rows that
 	// have one.
@@ -60,18 +56,6 @@ func anyFailed(results map[diagnostic.ProbeID]diagnostic.ProbeResult) bool {
 		}
 	}
 	return false
-}
-
-// evidenceProbes keeps the part of each probe that a run's evidence reads: its
-// ID, name and dependencies. The body and the socket link are left out, because
-// ReleaseProbes tears the link down when the graph is replaced, and a recorded
-// run must not depend on either.
-func evidenceProbes(probes []diagnostic.Probe) []diagnostic.Probe {
-	out := make([]diagnostic.Probe, len(probes))
-	for i, p := range probes {
-		out[i] = diagnostic.Probe{ID: p.ID, Name: p.Name, Deps: slices.Clone(p.Deps)}
-	}
-	return out
 }
 
 // targetZone is the IPv6 zone of the target, or "" without a target.
@@ -139,13 +123,10 @@ func (m *model) acceptRun() {
 		return
 	}
 	rec := &acceptedRun{
-		at:      m.incidentNow(),
-		target:  m.target,
-		probes:  evidenceProbes(m.probes),
-		results: diagnostic.CloneResults(m.results),
-		zone:    targetZone(m.target),
-		snap:    m.snapshotOf(),
-		facts:   runFacts(m.results),
+		at:    m.incidentNow(),
+		zone:  targetZone(m.target),
+		snap:  m.snapshotOf(),
+		facts: runFacts(m.results),
 	}
 	if r := m.retesting; r != nil {
 		m.retesting = nil

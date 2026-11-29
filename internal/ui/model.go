@@ -460,13 +460,16 @@ func NewWithSelection(t *diagnostic.Target, sources *diagnostic.SourceAddresses,
 		tools:         toolsFor(t, runtime.GOOS, bindFor(sources)),
 		spinner:       sp,
 		toolbox:       toolbox,
-		watch:         watch,
-		runHistory:    map[diagnostic.ProbeID][]diagnostic.Status{},
-		histPath:      histFile,
-		version:       version,
-		probeTimeout:  diagnostic.DefaultProbeTimeout,
-		now:           time.Now,
-		width:         100, // placeholder until the terminal introduces itself (WindowSizeMsg)
+		// Init queues the first scheduleMsg, so the first pass is in flight from the
+		// start, unless a toolbox chain waits for r.
+		starting:     !toolbox,
+		watch:        watch,
+		runHistory:   map[diagnostic.ProbeID][]diagnostic.Status{},
+		histPath:     histFile,
+		version:      version,
+		probeTimeout: diagnostic.DefaultProbeTimeout,
+		now:          time.Now,
+		width:        100, // placeholder until the terminal introduces itself (WindowSizeMsg)
 	}
 	for _, opt := range opts {
 		opt(&m)

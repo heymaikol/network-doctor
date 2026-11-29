@@ -42,22 +42,52 @@ func (m *model) refreshRetestCompare() {
 	m.retestVP.SetYOffset(offset)
 }
 
-// handleRetestViewKey drives the open comparison: esc or q closes it, and the
-// arrows and page keys scroll it.
+// handleRetestViewKey drives the open comparison through the viewer's key
+// bindings, the same actions the Check details viewer answers to, so the active
+// preset decides which key does what.
 func (m model) handleRetestViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc", "q":
+	act, pending := m.resolveKey(ctxViewer, msg.String())
+	m.pendingKeys = pending
+	if len(pending) > 0 {
+		return m, nil
+	}
+	switch act {
+	case actClearFilter, actBack:
 		m.retestView = nil
-	case "up", "k":
+	case actUp:
 		m.retestVP.ScrollUp(1)
-	case "down", "j":
+	case actDown:
 		m.retestVP.ScrollDown(1)
-	case "pgup":
+	case actTop:
+		m.retestVP.GotoTop()
+	case actBottom:
+		m.retestVP.GotoBottom()
+	case actPageUp:
 		m.retestVP.PageUp()
-	case "pgdown":
+	case actPageDown:
 		m.retestVP.PageDown()
+	case actHalfPageUp:
+		m.retestVP.HalfPageUp()
+	case actHalfPageDown:
+		m.retestVP.HalfPageDown()
 	}
 	return m, nil
+}
+
+// retestCompareFooter names the keys the comparison answers to, from the active
+// preset, in the same order the Check details viewer lists them.
+func (m model) retestCompareFooter() string {
+	var kv []string
+	addPair := func(a, b keyAction, desc string) {
+		if label := m.keys.pairLabel(ctxViewer, a, b); label != "" {
+			kv = append(kv, label, desc)
+		}
+	}
+	addPair(actUp, actDown, "scroll")
+	addPair(actPageUp, actPageDown, "page")
+	addPair(actTop, actBottom, "top/bottom")
+	addPair(actClearFilter, actBack, "back")
+	return m.chordHint(helpKeys(m.st, m.width, kv...))
 }
 
 // retestCompareView is the comparison's frame: its title, the scrolled text, the
@@ -72,7 +102,7 @@ func (m model) retestCompareView() string {
 		top = bottom
 	}
 	context := m.st.faint.Render(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
-	footer := helpKeys(m.st, m.width, "↑/↓", "scroll", "pgup/pgdn", "page", "esc/q", "back")
+	footer := m.retestCompareFooter()
 	if m.width > 0 {
 		header = ansi.Truncate(header, m.width, "")
 		context = ansi.Truncate(context, m.width, "")

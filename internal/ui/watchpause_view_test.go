@@ -373,3 +373,44 @@ func TestNextStepDoesNotAskForPWhileWatchPauses(t *testing.T) {
 		t.Errorf("one-shot banner lost the direct ping hint:\n%s", banner)
 	}
 }
+
+// TestPausedWithAPassStillRunningSaysFinishing: a pass dispatched before the
+// pause is finishing, so the banner says so and shows no spinner. The tick and
+// the scheduling message it starts go through Update, so the scheduler sets the
+// dispatch state itself.
+func TestPausedWithAPassStillRunningSaysFinishing(t *testing.T) {
+	m := watchRun(t, watchModelOn(t, newFakeWatchClock()), nil)
+	u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+	m = asModel(t, u)
+	u, _ = m.Update(scheduleMsg{gen: m.generation})
+	m = press(t, asModel(t, u), "p")
+	if !m.paused {
+		t.Fatal("p did not pause the Watch run")
+	}
+	if _, running := m.runProgress(); running == 0 {
+		t.Fatal("the tick dispatched no probe, so the case below proves nothing")
+	}
+	m.width = 200
+	if banner := ansi.Strip(m.banner()); !strings.HasPrefix(banner, "Paused. Finishing the current pass") {
+		t.Errorf("paused with a pass running: banner = %q", banner)
+	}
+	if banner := ansi.Strip(m.banner()); strings.Contains(banner, "Checking your connection") {
+		t.Errorf("paused banner shows the spinner:\n%s", banner)
+	}
+	if header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " "); !strings.Contains(header, "finishing the current pass") {
+		t.Errorf("header does not say the pass is finishing:\n%s", header)
+	}
+}
+
+// TestPausedWithNothingDispatchedIsNotFinishing: "finishing" means a probe was
+// dispatched and has not answered. A run paused before any dispatch is not
+// finishing, even though no pass has completed.
+func TestPausedWithNothingDispatchedIsNotFinishing(t *testing.T) {
+	m := press(t, watchModelOn(t, newFakeWatchClock()), "p")
+	if !m.paused {
+		t.Fatal("p did not pause the Watch run")
+	}
+	if got := m.watchPauseState().finishing; got {
+		t.Error("paused before any probe was dispatched: finishing = true, want false")
+	}
+}

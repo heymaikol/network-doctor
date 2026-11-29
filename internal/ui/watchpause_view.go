@@ -20,7 +20,7 @@ type watchPause struct {
 	// the span is open and starts at lastPassAt, so it needs no gapFrom.
 	gapFrom time.Time
 	gapTo   time.Time
-	// finishing is a pass that was already running when the pause began. It
+	// finishing is a pass with a probe dispatched that has not answered yet. It
 	// completes and is observed, but nothing starts after it.
 	finishing bool
 	asOf      time.Time
@@ -58,13 +58,14 @@ func (w watchPause) unobserved() (from, to time.Time) {
 // watchPauseState reads the presentation state off the model. Durations use
 // observedNow, which stops at the last published pass while paused.
 func (m model) watchPauseState() watchPause {
+	_, running := m.runProgress()
 	return watchPause{
 		paused:     m.paused,
 		pausedAt:   m.pausedAt,
 		lastPassAt: m.lastPassAt,
 		gapFrom:    m.gapFrom,
 		gapTo:      m.gapTo,
-		finishing:  m.paused && !m.allDone(),
+		finishing:  m.paused && running > 0,
 		asOf:       m.observedNow(),
 		now:        m.incidentNow(),
 		spans:      m.unobservedSpans(),

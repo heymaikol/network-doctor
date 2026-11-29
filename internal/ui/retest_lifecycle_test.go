@@ -216,3 +216,44 @@ func TestRetestBeforeTheInitialRunCompletes(t *testing.T) {
 		expectComparison(t, m)
 	})
 }
+
+// TestDeferredRetestComparesAgainstARunFinishedDuringTheDeferral: R is pressed
+// while a tool runs and the first run is still in flight. The deferral does not
+// cancel that run, so it finishes and is accepted while the retest waits. The
+// retest then launches and repeats it, so the run accepted at launch is the
+// baseline.
+func TestDeferredRetestComparesAgainstARunFinishedDuringTheDeferral(t *testing.T) {
+	link := &tuiLink{}
+	link.down.Store(true)
+	m, inFlight := startPartialRun(t, link, 1)
+	before := m.generation
+	m.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
+
+	held := asModel(t, must(m.Update(keyMsg("R"))))
+	if held.pending == nil || held.pending.kind != pendRestart {
+		t.Fatal("a retest with a tool running must be deferred, not dropped")
+	}
+	if held.generation != before {
+		t.Fatal("the deferred retest bumped the generation before the tool finished")
+	}
+
+	// The link is still down while the first run finishes, so that run's
+	// target connect is the FAIL the retest will be compared against.
+	held = settleWatch(t, held, inFlight...)
+	if !held.allDone() || held.generation != before {
+		t.Fatalf("the in-flight run did not finish during the deferral: done %v, generation %d", held.allDone(), held.generation)
+	}
+	if held.pending == nil {
+		t.Fatal("the deferred retest was dropped when the run it waited behind finished")
+	}
+	if got := held.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+		t.Fatalf("in-flight run target connect = %v, want FAIL", got)
+	}
+
+	link.down.Store(false)
+	u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
+	ran := settleWatch(t, asModel(t, u), cmd)
+	requireRetestRan(t, ran, before)
+	requireTargetFlipped(t, ran)
+	expectComparison(t, ran)
+}

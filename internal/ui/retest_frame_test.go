@@ -132,3 +132,17 @@ func TestRetestCompareKeepsTheQuitNotice(t *testing.T) {
 		t.Errorf("the comparison does not show %q:\n%s", ctrlCNotice, view)
 	}
 }
+
+// TestRetestCompareShowsItsTitleOnce: the frame's title is the only one on the
+// screen, so the comparison's first line does not repeat it.
+func TestRetestCompareShowsItsTitleOnce(t *testing.T) {
+	for _, size := range [][2]int{{80, 20}, {120, 40}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := frameSized(t, size[0], size[1])
+			view := ansi.Strip(m.View())
+			if n := strings.Count(view, retestViewerTitle); n != 1 {
+				t.Errorf("the title appears %d times, want once:\n%s", n, view)
+			}
+		})
+	}
+}

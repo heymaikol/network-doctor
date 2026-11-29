@@ -15,7 +15,8 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
 )
 
-// retestViewerTitle names the full comparison on its first line.
+// retestViewerTitle names the full comparison. The frame draws it once, above
+// the text, so the text itself does not repeat it.
 const retestViewerTitle = "Retest comparison"
 
 // retestViewerNote says what the comparison is: observations, not a verdict on
@@ -45,7 +46,6 @@ func retestViewerOf(p *retestPair, width int) string {
 			out = append(out, textsafe.Clean(l))
 		}
 	}
-	add(retestViewerTitle, "")
 	add(retestViewerRun("before", p.before)...)
 	add(retestViewerRun("after", p.after)...)
 	add("", retestViewerNote, "")

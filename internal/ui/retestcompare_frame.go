@@ -95,7 +95,7 @@ func (m model) retestCompareFooter() string {
 // title and the key footer as they render. The position line between them is
 // always one row.
 func (m model) retestCompareChrome() (header, footer string) {
-	header = m.st.title.Render("Retest comparison")
+	header = m.st.title.Render(retestViewerTitle)
 	if m.width > 0 {
 		header = ansi.Truncate(header, m.width, "")
 	}

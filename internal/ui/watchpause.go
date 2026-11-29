@@ -30,7 +30,7 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 	m.paused, m.pausedAt = true, m.incidentNow()
 	// A tick armed before the pause must not start a pass after it.
 	m.tickSeq++
-	cmd := m.setNotice("watch paused: no new passes until resumed", false)
+	cmd := m.setNotice("watch paused: no new passes until resumed", true)
 	return m, cmd
 }
 
@@ -45,7 +45,7 @@ func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	if m.watchSession != nil {
 		m.watchSession.Force()
 	}
-	notice := m.setNotice("watch resumed: fresh pass", false)
+	notice := m.setNotice("watch resumed: fresh pass", true)
 	if !m.allDone() {
 		return m, notice
 	}

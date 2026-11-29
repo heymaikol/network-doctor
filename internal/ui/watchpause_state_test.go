@@ -198,11 +198,19 @@ func TestResumeDuringAPassOpensNoGapAndForcesTheNextPass(t *testing.T) {
 		t.Fatal("the pass that finished after resume did not arm the next tick")
 	}
 
-	before := link.targets.Load()
+	before, runs := link.targets.Load(), link.runs.Load()
 	u, next := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
 	m = settleWatch(t, asModel(t, u), next)
 	if got := link.targets.Load(); got != before+1 {
 		t.Fatalf("the pass after resume connected the target %d times, want a fresh measurement", got-before)
+	}
+	// The target connect runs on every pass, so it cannot show reuse. Every row
+	// must run, and the pass must say it measured them all.
+	if got := link.runs.Load() - runs; got != int64(len(m.probes)) {
+		t.Fatalf("the pass after resume ran %d rows, want all %d measured afresh", got, len(m.probes))
+	}
+	if m.pass == nil || !m.pass.Fresh() {
+		t.Fatal("the pass after resume reused a measurement from an earlier pass")
 	}
 }
 

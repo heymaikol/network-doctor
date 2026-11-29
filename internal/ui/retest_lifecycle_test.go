@@ -704,3 +704,45 @@ func TestRepeatedRejectionsSuppressTheComparison(t *testing.T) {
 		})
 	}
 }
+
+// TestAutomaticWatchPassesNeverCompare: an automatic pass that changes a verdict
+// is shown as the watch session shows changes, never as a manual comparison. The
+// control is the same change made by hand with R, which does compare.
+func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
+	t.Run("automatic failure and recovery never compare", func(t *testing.T) {
+		clock := newFakeWatchClock()
+		link := &tuiLink{}
+		m := tuiWatchSetup(t, clock, link)
+		m = watchRun(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+			t.Fatalf("automatic pass target connect = %v, want FAIL", got)
+		}
+		if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "PASS", "FAIL") {
+			t.Error("an automatic failing pass is shown as a manual comparison")
+		}
+		m = watchRun(t, m, nil)
+		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
+			t.Fatalf("automatic recovery target connect = %v, want PASS", got)
+		}
+		if screen := screenText(m); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+			t.Error("an automatic recovering pass is shown as a manual comparison")
+		}
+	})
+
+	t.Run("control: the same change, retested by hand, compares", func(t *testing.T) {
+		clock := newFakeWatchClock()
+		link := &tuiLink{}
+		m := tuiWatchSetup(t, clock, link)
+		before := m.generation
+		link.down.Store(true)
+		u, cmd := m.Update(keyMsg("R"))
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+			t.Fatalf("retest target connect = %v, want FAIL", got)
+		}
+		if !strings.Contains(screenText(ran), retestHeading) || !showsChange(screenText(ran), "PASS", "FAIL") {
+			t.Error("the retest by hand shows no PASS -> FAIL comparison")
+		}
+	})
+}

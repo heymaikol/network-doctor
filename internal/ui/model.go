@@ -357,6 +357,10 @@ type model struct {
 	// accepted is the last run this session accepted as complete, in every mode.
 	// It is the baseline a retest compares with. See retestcompare_state.go.
 	accepted *acceptedRun
+	// retesting is a manual retest in flight, and retestResult the last accepted
+	// manual retest with the run it repeats. Both are nil outside that story.
+	retesting    *retestIntent
+	retestResult *retestPair
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool

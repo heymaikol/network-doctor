@@ -18,14 +18,33 @@ type acceptedRun struct {
 	results map[diagnostic.ProbeID]diagnostic.ProbeResult
 }
 
+// retestIntent is a manual retest the user asked for. It is bound to the
+// generation it launched, so only the run that launch started can answer it.
+type retestIntent struct {
+	gen  int
+	base *acceptedRun // nil when no run was accepted at launch
+}
+
+// retestPair is an accepted manual retest with the run it repeats.
+type retestPair struct {
+	before, after *acceptedRun
+}
+
 // acceptRun keeps the run that just completed as the last accepted one. It is
 // reached only from the accepted branch of probeDoneMsg, so a rejected or held
 // pass never gets here.
 func (m *model) acceptRun() {
-	m.accepted = &acceptedRun{
+	rec := &acceptedRun{
 		at:      m.incidentNow(),
 		target:  m.target,
 		probes:  slices.Clone(m.probes),
 		results: maps.Clone(m.results),
 	}
+	if r := m.retesting; r != nil {
+		m.retesting = nil
+		if r.gen == m.generation && r.base != nil {
+			m.retestResult = &retestPair{before: r.base, after: rec}
+		}
+	}
+	m.accepted = rec
 }

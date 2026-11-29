@@ -52,7 +52,7 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 	rest := len(p.rows) - len(moved)
 
 	if maxRows == 1 {
-		return []string{retestInlineFit(retestInlineOneLine(moved, rest), width)}
+		return []string{retestInlineOneLine(moved, rest, width)}
 	}
 
 	nameWidth := 0
@@ -114,19 +114,46 @@ func retestInlineRow(r retestRow, nameWidth, width int) string {
 	return retestInlineFit(line, width)
 }
 
-// retestInlineOneLine is the single line a one-row budget gets: the title, the
-// most significant move, how many other moves there are, and a pointer to the
-// full comparison.
-func retestInlineOneLine(moved []retestRow, rest int) string {
+// retestInlineOneLine is the single line a one-row budget gets, at most width
+// columns (width <= 0 means no limit). The status transition and the kind come
+// first and are never cut. The check name follows and is shortened, or left out,
+// to make room for them. The counts and the pointer to the full comparison are
+// added only where they still fit.
+func retestInlineOneLine(moved []retestRow, rest, width int) string {
 	if len(moved) == 0 {
-		return retestInlineTitle + ": " + retestInlineChecks(rest) + " unchanged, see Actions"
+		return retestInlineFit(retestInlineTitle+": "+retestInlineChecks(rest)+" unchanged, see Actions", width)
 	}
 	top := moved[retestInlineTop(moved)]
-	s := retestInlineTitle + ": " + top.Name + " " + top.Before + " -> " + top.After + " " + top.Kind.String()
-	if len(moved) > 1 {
-		s += fmt.Sprintf(", %d more changed", len(moved)-1)
+	fixed := retestInlineTitle + ": " + top.Before + " -> " + top.After + " " + top.Kind.String()
+	line := fixed
+	if name := retestInlineOneLineName(top.Name, width, lipgloss.Width(fixed)); name != "" {
+		line = retestInlineTitle + ": " + name + " " + top.Before + " -> " + top.After + " " + top.Kind.String()
 	}
-	return s + ", see Actions"
+	suffixes := []string{", see Actions"}
+	if len(moved) > 1 {
+		suffixes = []string{fmt.Sprintf(", %d more changed, see Actions", len(moved)-1), ", see Actions"}
+	}
+	for _, suffix := range suffixes {
+		if width <= 0 || lipgloss.Width(line+suffix) <= width {
+			return line + suffix
+		}
+	}
+	return retestInlineFit(line, width)
+}
+
+// retestInlineOneLineName is the check name a one-line form has room for, after
+// the title, transition and kind (fixedWidth columns) and the separating space.
+// It is shortened to that room, and left out when the room cannot show at least
+// three columns of it.
+func retestInlineOneLineName(name string, width, fixedWidth int) string {
+	if width <= 0 {
+		return name
+	}
+	room := width - fixedWidth - 1
+	if room < min(3, lipgloss.Width(name)) {
+		return ""
+	}
+	return ansi.Truncate(name, room, "")
 }
 
 // retestInlineTop is the index of the most significant move. Among equal ranks

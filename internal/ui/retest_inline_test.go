@@ -381,3 +381,19 @@ func TestInlineSummaryRowsStayInCheckOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestInlineSummaryOneLineKeepsTransitionAndKind: the one-line form places the
+// status transition and the kind first. A long check name is shortened, or left
+// out, before either is cut, and the optional counts come only after them.
+func TestInlineSummaryOneLineKeepsTransitionAndKind(t *testing.T) {
+	m := inlineModel(inlineRow(diagnostic.ProbeTargetTCP, "TCP example.com:443", "FAIL", "PASS", retestImproved))
+	for _, width := range []int{40, 60, 120} {
+		line := m.retestInlineLines(width, 1)[0]
+		if !strings.Contains(line, "FAIL -> PASS") || !strings.Contains(line, "improved") {
+			t.Errorf("%d columns: the one-line form lost the transition or the kind: %q", width, line)
+		}
+		if w := lipgloss.Width(line); w > width {
+			t.Errorf("%d columns: the one-line form is %d columns: %q", width, w, line)
+		}
+	}
+}

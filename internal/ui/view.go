@@ -2854,17 +2854,27 @@ var probeNextTool = map[diagnostic.ProbeID]string{
 }
 
 // nextStep suggests the tool key worth pressing after a failure, e.g.
-// "Next: press d for DNS lookup (dig)". Empty when no tool applies or the
-// binary is missing.
+// "Next: press d for DNS lookup (dig)". Where a built-in action owns the tool's
+// key in this mode, the key cannot run the tool: in Watch Mode p pauses, so the
+// hint names the Actions menu instead. Empty when no tool applies, the binary
+// is missing, or the menu has no key to name.
 func (m model) nextStep(id diagnostic.ProbeID) string {
 	key, ok := probeNextTool[id]
 	if !ok {
 		return ""
 	}
 	for _, t := range m.tools {
-		if t.Key == key && t.Available {
-			return "Next: press " + m.st.sel.Render(key) + " for " + t.Name + " (" + t.Bin + ")"
+		if t.Key != key || !t.Available {
+			continue
 		}
+		if _, builtIn := m.lookupKey(ctxList, []string{key}); builtIn {
+			menu := m.keys.label(ctxList, actActions)
+			if menu == "" {
+				return ""
+			}
+			return "Next: press " + m.st.sel.Render(menu) + " for the Actions menu, then run " + t.Name + " (" + t.Bin + ")"
+		}
+		return "Next: press " + m.st.sel.Render(key) + " for " + t.Name + " (" + t.Bin + ")"
 	}
 	return ""
 }

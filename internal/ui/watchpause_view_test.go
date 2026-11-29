@@ -326,3 +326,50 @@ func TestIncidentAcrossAPauseSaysSoInTheHeader(t *testing.T) {
 		t.Errorf("recovered incident across a pause reads as watched:\n%s", header)
 	}
 }
+
+// TestNextStepDoesNotAskForPWhileWatchPauses: in Watch Mode p pauses the run,
+// so the hint for a failing Internet row must not send the reader to press p.
+// It names the Actions menu, which does list ping there. Outside Watch Mode the
+// same row keeps its direct hint, and p still resolves to the ping tool.
+func TestNextStepDoesNotAskForPWhileWatchPauses(t *testing.T) {
+	oldLookPath := toolLookPath
+	toolLookPath = func(bin string) (string, error) { return bin, nil }
+	t.Cleanup(func() { toolLookPath = oldLookPath })
+
+	const pingName = "ping the host"
+	internetDown := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail}
+
+	watch := watchRun(t, watchModelOn(t, newFakeWatchClock()), internetDown)
+	if act, pending := watch.resolveKey(ctxList, "p"); act != actPause || len(pending) != 0 {
+		t.Fatalf("in Watch Mode p resolves to %v, want pause: the hint below depends on it", act)
+	}
+	menu := watch.keys.label(ctxList, actActions)
+	wantHint := "Next: press " + menu + " for the Actions menu, then run " + pingName + " (ping)"
+	banner := ansi.Strip(watch.banner())
+	if !strings.Contains(banner, wantHint) {
+		t.Errorf("Watch Mode banner lacks %q:\n%s", wantHint, banner)
+	}
+	if strings.Contains(banner, "press p ") {
+		t.Errorf("Watch Mode banner asks for p, which pauses the run:\n%s", banner)
+	}
+	listed := false
+	for _, item := range watch.actionItems() {
+		if strings.EqualFold(item.name, pingName) && item.key == "" {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Errorf("the Actions menu does not list %q with no key in Watch Mode, so the hint points nowhere", pingName)
+	}
+
+	oneShot := watchRun(t, newModel(mustTarget(t, "example.com:443"), false), internetDown)
+	if act, pending := oneShot.resolveKey(ctxList, "p"); act != actNone || len(pending) != 0 {
+		t.Fatalf("outside Watch Mode p resolves to %v, want the tool hotkey", act)
+	}
+	if tool, ok := oneShot.toolForKey("p"); !ok || tool.Name != pingName {
+		t.Fatalf("outside Watch Mode p runs %q, want %q", tool.Name, pingName)
+	}
+	if banner := ansi.Strip(oneShot.banner()); !strings.Contains(banner, "Next: press p for "+pingName+" (ping)") {
+		t.Errorf("one-shot banner lost the direct ping hint:\n%s", banner)
+	}
+}

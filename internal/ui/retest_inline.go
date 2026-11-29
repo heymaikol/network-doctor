@@ -147,6 +147,12 @@ func retestInlineOneLine(moved []retestRow, rest, width int) string {
 	}
 	top := moved[retestInlineTop(moved)]
 	move := top.Before + " -> " + top.After + " " + top.Kind.String()
+	if width > 0 && lipgloss.Width(move) > width {
+		// The spaced arrow does not fit with its kind. The spaces around the arrow
+		// go, so the whole kind word still fits. At and above the spaced width the
+		// arrow keeps its spaces.
+		move = top.Before + "->" + top.After + " " + top.Kind.String()
+	}
 	hidden := len(moved) - 1
 	titles := [...]string{retestInlineTitle + ": ", "Retest: ", ""}
 	var line string

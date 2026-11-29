@@ -516,3 +516,27 @@ func TestInlineSummaryAllUnchangedKeepsItsCountAtNarrowWidths(t *testing.T) {
 		}
 	}
 }
+
+// TestInlineSummaryOneLineCompactArrowWhereTheSpacedMoveDoesNotFit: the spaced
+// transition needs 22 columns with its kind. Below that the one-line form drops
+// the spaces around the arrow, so the whole kind word still fits. At and above 22
+// columns the spaced arrow stays.
+func TestInlineSummaryOneLineCompactArrowWhereTheSpacedMoveDoesNotFit(t *testing.T) {
+	m := inlineModel(inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "FAIL", retestRegressed))
+	for _, c := range []struct {
+		width int
+		want  string
+	}{
+		{22, "PASS -> FAIL regressed"},
+		{21, "PASS->FAIL regressed"},
+		{20, "PASS->FAIL regressed"},
+	} {
+		line := m.retestInlineLines(c.width, 1)[0]
+		if !strings.Contains(line, c.want) {
+			t.Errorf("%d columns: %q, want %q", c.width, line, c.want)
+		}
+		if w := lipgloss.Width(line); w > c.width {
+			t.Errorf("%d columns: the one-line form is %d columns: %q", c.width, w, line)
+		}
+	}
+}

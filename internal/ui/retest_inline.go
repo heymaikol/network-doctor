@@ -52,7 +52,7 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 	rest := len(p.rows) - len(moved)
 
 	if maxRows == 1 {
-		return []string{retestInlineFit(retestInlineOneLine(len(moved), rest), width)}
+		return []string{retestInlineFit(retestInlineOneLine(moved, rest), width)}
 	}
 
 	nameWidth := 0
@@ -76,16 +76,24 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 		return append([]string{retestInlineFit(retestInlineTitle, width)}, body...)
 	}
 
-	// Too many rows for the budget. The last line says how many changed rows it
-	// hides, and the unchanged count keeps its own line whenever there is room.
-	keepTail := tail != "" && maxRows >= 3
+	// Too many rows for the budget. The most significant move always stays, so a
+	// regression survives even a two-line budget. The count of the moves it hides
+	// is kept whenever a line can carry it, and the unchanged count last.
+	title := retestInlineFit(retestInlineTitle, width)
+	if maxRows == 2 {
+		line := retestInlineKeep(moved, rowLines, 1)[0]
+		if hidden := len(moved) - 1; hidden > 0 {
+			line = retestInlineFit(line+fmt.Sprintf("  (%d more changed, see Actions)", hidden), width)
+		}
+		return []string{title, line}
+	}
+	keepTail := tail != "" && maxRows >= 4
 	shown := maxRows - 2
 	if keepTail {
 		shown = maxRows - 3
 	}
-	more := retestInlineFit(fmt.Sprintf("  %d more changed, see Actions", len(moved)-shown), width)
-	out := append([]string{retestInlineFit(retestInlineTitle, width)}, retestInlineKeep(moved, rowLines, shown)...)
-	out = append(out, more)
+	out := append([]string{title}, retestInlineKeep(moved, rowLines, shown)...)
+	out = append(out, retestInlineFit(fmt.Sprintf("  %d more changed, see Actions", len(moved)-shown), width))
 	if keepTail {
 		out = append(out, tail)
 	}
@@ -106,17 +114,31 @@ func retestInlineRow(r retestRow, nameWidth, width int) string {
 	return retestInlineFit(line, width)
 }
 
-// retestInlineOneLine is the single line a one-row budget gets. It keeps the
-// title, the counts and a pointer to the full comparison.
-func retestInlineOneLine(moved, rest int) string {
-	if moved == 0 {
+// retestInlineOneLine is the single line a one-row budget gets: the title, the
+// most significant move, how many other moves there are, and a pointer to the
+// full comparison.
+func retestInlineOneLine(moved []retestRow, rest int) string {
+	if len(moved) == 0 {
 		return retestInlineTitle + ": " + retestInlineChecks(rest) + " unchanged, see Actions"
 	}
-	s := fmt.Sprintf("%s: %d changed", retestInlineTitle, moved)
-	if rest > 0 {
-		s += ", " + retestInlineChecks(rest) + " unchanged"
+	top := moved[retestInlineTop(moved)]
+	s := retestInlineTitle + ": " + top.Name + " " + top.Before + " -> " + top.After + " " + top.Kind.String()
+	if len(moved) > 1 {
+		s += fmt.Sprintf(", %d more changed", len(moved)-1)
 	}
 	return s + ", see Actions"
+}
+
+// retestInlineTop is the index of the most significant move. Among equal ranks
+// the first in check order wins, as it does in retestInlineKeep.
+func retestInlineTop(moved []retestRow) int {
+	best := 0
+	for i := range moved {
+		if retestInlineRank(moved[i].Kind) < retestInlineRank(moved[best].Kind) {
+			best = i
+		}
+	}
+	return best
 }
 
 // retestInlineRank orders the moves by what a reader most needs to know, most

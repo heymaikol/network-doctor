@@ -213,16 +213,18 @@ func TestInlineSummaryCollapsesToItsBudget(t *testing.T) {
 			"  4 more changed, see Actions",
 			"  2 checks unchanged",
 		}},
+		// The regression stays at every budget, so the count of what it hides
+		// moves to the line that carries it (see TestInlineSummaryKeepsTheRegressionAtEveryBudget).
 		{3, []string{
 			"Retest complete",
-			"  5 more changed, see Actions",
-			"  2 checks unchanged",
+			col("TLS") + "PASS -> FAIL  regressed",
+			"  4 more changed, see Actions",
 		}},
 		{2, []string{
 			"Retest complete",
-			"  5 more changed, see Actions",
+			col("TLS") + "PASS -> FAIL  regressed  (4 more changed, see Actions)",
 		}},
-		{1, []string{"Retest complete: 5 changed, 2 checks unchanged, see Actions"}},
+		{1, []string{"Retest complete: TLS PASS -> FAIL regressed, 4 more changed, see Actions"}},
 	}
 	for _, tc := range cases {
 		if got := m.retestInlineLines(80, tc.maxRows); !slices.Equal(got, tc.want) {
@@ -322,5 +324,26 @@ func TestInlineSummaryHidesWhenTheGenerationMoves(t *testing.T) {
 	}
 	if m.retestResult == nil {
 		t.Error("moving the generation dropped the pair the Actions menu needs")
+	}
+}
+
+// TestInlineSummaryKeepsTheRegressionAtEveryBudget: the most significant move, a
+// regression, survives every row budget down to one line, even when it comes last
+// in check order and the improvements before it fill the screen.
+func TestInlineSummaryKeepsTheRegressionAtEveryBudget(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeIface, "Interface", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeDNSPublic, "DNS (public)", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestUnchanged),
+	)
+	for _, maxRows := range []int{1, 2, 3} {
+		got := strings.Join(m.retestInlineLines(120, maxRows), "\n")
+		for _, want := range []string{"Target TCP", "PASS -> FAIL", "regressed"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("budget %d lost the regression (%q):\n%s", maxRows, want, got)
+			}
+		}
 	}
 }

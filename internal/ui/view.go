@@ -224,10 +224,19 @@ func (m model) layout(elaborate bool) (string, bool) {
 	// Adaptive tail: the job pane gets whatever rows the rest doesn't use.
 	// avail is a budget in newlines: jobView's output must add at most avail
 	// of them, or the view exceeds the terminal and the renderer cuts the top.
+	// The inline summary of a completed manual retest sits under the answer. It is
+	// offered only the rows that the body floor and the help line leave free, and
+	// it yields before the path does.
+	inline := ""
+	if m.retestInlineShown() {
+		if room := m.height - strings.Count(answer+gap+header+path, "\n") - bodyFloor - 3; room >= 2 {
+			inline = strings.Join(m.retestInlineLines(m.width, min(room, retestInlineMaxRows)), "\n") + "\n"
+		}
+	}
 	var fixed string
 	var avail int
 	budget := func() {
-		fixed = answer + gap + header + path
+		fixed = answer + gap + header + path + inline
 		if body != "" {
 			if m.networkMap {
 				// The panel border already separates the map from its context. It
@@ -277,6 +286,11 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if m.height > 0 && avail < minAvail && body != "" {
 		shrinkBody()
 	}
+	// The inline summary of a retest is supporting detail, so it yields first.
+	if m.height > 0 && avail < minAvail && inline != "" {
+		inline = ""
+		budget()
+	}
 	// The path summarizes the answer, so it yields before selected evidence.
 	if m.height > 0 && avail < minAvail && path != "" {
 		path = ""
@@ -321,6 +335,11 @@ func (m model) layout(elaborate bool) (string, bool) {
 // its rule, and one probe row. Below that the block is dropped rather than
 // rendered as a heading with nothing under it.
 const bodyMinRows = 3
+
+// retestInlineMaxRows caps the inline summary of a completed manual retest, so a
+// long list of moved checks cannot take the screen. The full list is in the
+// Actions menu.
+const retestInlineMaxRows = 6
 
 // A constrained map needs its two border rows, title, freshness line and the
 // selected host or service. Below this it yields whole rather than leaving an

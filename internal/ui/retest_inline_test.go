@@ -206,9 +206,10 @@ func TestInlineSummaryCollapsesToItsBudget(t *testing.T) {
 			"  3 more changed, see Actions",
 			"  2 checks unchanged",
 		}},
+		// A regression outranks an improvement, so the one row kept is TLS.
 		{4, []string{
 			"Retest complete",
-			col("DNS") + "FAIL -> PASS  improved",
+			col("TLS") + "PASS -> FAIL  regressed",
 			"  4 more changed, see Actions",
 			"  2 checks unchanged",
 		}},
@@ -248,16 +249,51 @@ func TestInlineSummaryKeepsTheMoveThatMatters(t *testing.T) {
 	col := func(name string) string {
 		return "  " + name + strings.Repeat(" ", len("DNS (encrypted)")-len(name)) + "  "
 	}
-	want := []string{
-		"Retest complete",
-		col("Interface") + "PASS -> PASS  evidence changed",
-		col("Wi-Fi") + "PASS -> PASS  evidence changed",
-		col("Target TCP") + "FAIL -> PASS  improved",
-		"  4 more changed, see Actions",
-		"  1 check unchanged",
+	// Seven rows moved and one is unchanged. Budget 6 keeps the improvement with
+	// two evidence rows; budget 4 keeps the improvement alone.
+	for _, tc := range []struct {
+		maxRows int
+		want    []string
+	}{
+		{6, []string{
+			"Retest complete",
+			col("Interface") + "PASS -> PASS  evidence changed",
+			col("Wi-Fi") + "PASS -> PASS  evidence changed",
+			col("Target TCP") + "FAIL -> PASS  improved",
+			"  4 more changed, see Actions",
+			"  1 check unchanged",
+		}},
+		{4, []string{
+			"Retest complete",
+			col("Target TCP") + "FAIL -> PASS  improved",
+			"  6 more changed, see Actions",
+			"  1 check unchanged",
+		}},
+	} {
+		if got := m.retestInlineLines(120, tc.maxRows); !slices.Equal(got, tc.want) {
+			t.Errorf("budget %d:\n%s\nwant\n%s", tc.maxRows, strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+		}
 	}
-	if got := m.retestInlineLines(120, 6); !slices.Equal(got, want) {
-		t.Errorf("summary =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+}
+
+// TestInlineSummaryRanksMovesAsAgreed pins the order the budget keeps moves in:
+// regressed, improved, newly observable, no longer observable, cause changed,
+// detail changed, changed, evidence changed.
+func TestInlineSummaryRanksMovesAsAgreed(t *testing.T) {
+	agreed := []retestKind{
+		retestRegressed,
+		retestImproved,
+		retestNewlyObservable,
+		retestNoLongerObservable,
+		retestCauseChanged,
+		retestDetailChanged,
+		retestStatusChanged,
+		retestEvidenceChanged,
+	}
+	for i := 1; i < len(agreed); i++ {
+		if retestInlineRank(agreed[i-1]) >= retestInlineRank(agreed[i]) {
+			t.Errorf("%s must rank ahead of %s", agreed[i-1], agreed[i])
+		}
 	}
 }
 

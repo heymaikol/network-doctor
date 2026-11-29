@@ -119,19 +119,30 @@ func retestInlineOneLine(moved, rest int) string {
 	return s + ", see Actions"
 }
 
-// retestInlineRank orders the moves by what a reader most needs to know: a better
-// or worse outcome first, then a check that became or stopped being observable,
-// then a changed cause, detail or status, then evidence alone.
+// retestInlineRank orders the moves by what a reader most needs to know, most
+// important first: regressed, improved, newly observable, no longer observable,
+// cause changed, detail changed, changed (an unordered status move), and last
+// evidence changed alone.
 func retestInlineRank(k retestKind) int {
 	switch k {
-	case retestImproved, retestRegressed:
+	case retestRegressed:
 		return 0
-	case retestNewlyObservable, retestNoLongerObservable:
+	case retestImproved:
 		return 1
-	case retestEvidenceChanged:
+	case retestNewlyObservable:
+		return 2
+	case retestNoLongerObservable:
 		return 3
+	case retestCauseChanged:
+		return 4
+	case retestDetailChanged:
+		return 5
+	case retestStatusChanged:
+		return 6
+	case retestEvidenceChanged:
+		return 7
 	}
-	return 2
+	return 8
 }
 
 // retestInlineKeep returns the lines of the n most significant moves. Among equal

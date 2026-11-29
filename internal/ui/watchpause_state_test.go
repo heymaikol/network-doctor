@@ -21,18 +21,12 @@ func togglePause(t *testing.T, m model) model {
 // is delivered here.
 func resumeWatchPass(t *testing.T, m model, cmd tea.Cmd) model {
 	t.Helper()
-	batch, ok := runCmd(cmd).(tea.BatchMsg)
+	w, ok := runCmd(cmd).(watchMsg)
 	if !ok {
-		t.Fatal("resume did not return a batch of commands")
+		t.Fatal("resume did not start a pass")
 	}
-	for _, c := range batch {
-		msg := runCmd(c)
-		if w, ok := msg.(watchMsg); ok {
-			u, next := m.Update(w)
-			m = settleWatch(t, asModel(t, u), next)
-		}
-	}
-	return m
+	u, next := m.Update(w)
+	return settleWatch(t, asModel(t, u), next)
 }
 
 // TestPausedWatchStartsNoPassFromAQueuedTick: a tick armed before the pause
@@ -81,18 +75,15 @@ func TestStaleTickAfterRepeatedToggleIsDropped(t *testing.T) {
 	}
 
 	before := link.targets.Load()
-	stale := runCmd(first)
-	if w, ok := stale.(tea.BatchMsg); ok {
-		for _, c := range w {
-			if msg, ok := runCmd(c).(watchMsg); ok {
-				u, _ := m.Update(msg)
-				if got := link.targets.Load(); got != before {
-					t.Fatalf("a superseded resume message ran a pass: %d connects, want %d", got, before)
-				}
-				m = asModel(t, u)
-			}
-		}
+	msg, ok := runCmd(first).(watchMsg)
+	if !ok {
+		t.Fatal("the first resume did not return its tick message")
 	}
+	u, _ = m.Update(msg)
+	if got := link.targets.Load(); got != before {
+		t.Fatalf("a superseded resume message ran a pass: %d connects, want %d", got, before)
+	}
+	m = asModel(t, u)
 	m = resumeWatchPass(t, m, second)
 	if link.targets.Load() == before {
 		t.Fatal("the current resume did not start a pass")
@@ -184,8 +175,8 @@ func TestResumeDuringAPassOpensNoGapAndForcesTheNextPass(t *testing.T) {
 	if !m.gapFrom.Equal(gapFrom) {
 		t.Fatal("resume during a pass opened a gap")
 	}
-	if resumeCmd == nil {
-		t.Fatal("resume returned no command for the notice")
+	if resumeCmd != nil {
+		t.Fatal("resume during a pass started a second pass")
 	}
 	m = settleWatch(t, m, startCmd)
 	if !m.allDone() {

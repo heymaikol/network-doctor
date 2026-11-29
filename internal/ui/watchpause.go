@@ -30,8 +30,7 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 	m.paused, m.pausedAt = true, m.incidentNow()
 	// A tick armed before the pause must not start a pass after it.
 	m.tickSeq++
-	cmd := m.setNotice("watch paused: no new passes until resumed", true)
-	return m, cmd
+	return m, nil
 }
 
 // resumeWatch ends a pause. A pass still running was started before the pause:
@@ -45,9 +44,8 @@ func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	if m.watchSession != nil {
 		m.watchSession.Force()
 	}
-	notice := m.setNotice("watch resumed: fresh pass", true)
 	if !m.allDone() {
-		return m, notice
+		return m, nil
 	}
 	// Without a published pass the observed span never began, so the gap starts
 	// at the pause, not at a zero time that would never close.
@@ -57,5 +55,5 @@ func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	}
 	m.gapFrom, m.gapTo = from, time.Time{}
 	gen, seq := m.generation, m.tickSeq
-	return m, tea.Batch(notice, func() tea.Msg { return watchMsg{gen: gen, seq: seq} })
+	return m, func() tea.Msg { return watchMsg{gen: gen, seq: seq} }
 }

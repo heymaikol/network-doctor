@@ -613,3 +613,45 @@ func TestPausedWatchDropsADeferredRetest(t *testing.T) {
 		})
 	}
 }
+
+// failedWatchBaseline is a Watch session whose first pass failed, which makes
+// it the accepted baseline a retest compares against. The link is back up when
+// it returns.
+func failedWatchBaseline(t *testing.T, clock *fakeWatchClock, link *tuiLink) model {
+	t.Helper()
+	link.down.Store(true)
+	m := tuiWatchSetup(t, clock, link)
+	if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+		t.Fatalf("baseline target connect = %v, want FAIL", got)
+	}
+	link.down.Store(false)
+	return m
+}
+
+// TestRejectedWatchRetestIsRemeasuredBeforeItCompares: a retest whose pass
+// outlives its window is rejected, not recorded. The rejected pass shows no
+// comparison, and the remeasure that follows carries the manual intent, so its
+// accepted result compares against the baseline.
+func TestRejectedWatchRetestIsRemeasuredBeforeItCompares(t *testing.T) {
+	clock := newFakeWatchClock()
+	link := &tuiLink{}
+	m := failedWatchBaseline(t, clock, link)
+	before := m.generation
+
+	u, _ := m.Update(keyMsg("R"))
+	running := asModel(t, u)
+	clock.advance(2 * time.Minute)
+	rejected, remeasure := finishWatchPass(t, running)
+	if rejected.generation != before+2 {
+		t.Fatalf("generation = %d after the rejection, want %d: the pass was not rejected and remeasured",
+			rejected.generation, before+2)
+	}
+	if screen := screenText(rejected); strings.Contains(screen, retestHeading) || showsChange(screen, "FAIL", "PASS") {
+		t.Error("a rejected retest pass is shown as a comparison")
+	}
+
+	m = settleWatch(t, rejected, remeasure)
+	requireRetestRan(t, m, before+1)
+	requireTargetFlipped(t, m)
+	expectComparison(t, m)
+}

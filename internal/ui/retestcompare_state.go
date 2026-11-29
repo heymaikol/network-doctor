@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	ndoc "github.com/heymaikol/network-doctor/v2/internal/snapshot"
 )
 
 // acceptedRun is one run this session accepted as complete: every probe
@@ -17,6 +18,22 @@ type acceptedRun struct {
 	target  *diagnostic.Target
 	probes  []diagnostic.Probe
 	results map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// zone is the target's IPv6 zone, which the snapshot's target identity omits.
+	zone string
+	// snap freezes the run as the .ndoc artifact records it, with the diagnosis
+	// the screen showed and the settings it ran with. Nothing in it is shared with
+	// the live run.
+	snap ndoc.Snapshot
+	// facts holds the runtime facts the snapshot does not carry, for the rows that
+	// have one.
+	facts map[diagnostic.ProbeID]runFact
+}
+
+// runFact is one row's runtime-only fact: reuse provenance and the HTTP status
+// key a comparison reads.
+type runFact struct {
+	reusedFrom time.Time
+	detailKey  string
 }
 
 // retestIntent is a manual retest the user asked for. It is bound to the
@@ -57,6 +74,59 @@ func evidenceProbes(probes []diagnostic.Probe) []diagnostic.Probe {
 	return out
 }
 
+// targetZone is the IPv6 zone of the target, or "" without a target.
+func targetZone(t *diagnostic.Target) string {
+	if t == nil {
+		return ""
+	}
+	return t.Zone
+}
+
+// snapshotOf freezes the run as the .ndoc artifact records it: with the diagnosis
+// the screen shows and the settings the run was made with.
+func (m *model) snapshotOf() ndoc.Snapshot {
+	s := diagnostic.BuildSnapshotWithDiagnosis(m.target, m.probes, m.results, m.diagnosis())
+	s.Options = m.snapshotOptions()
+	return s
+}
+
+// snapshotOptions sets the same fields the CLI's artifact sets for a run, so two
+// runs are compared only when they were made the same way.
+func (m *model) snapshotOptions() ndoc.Options {
+	o := ndoc.Options{
+		ProbeTimeoutMs: diagnostic.ProbeTimeoutMs(m.probeTimeout),
+		PublicDNS:      m.publicDNS,
+		PublicDNSAuto:  m.publicDNSAuto,
+		Check:          slices.Clone(m.snapshotCheck),
+		Skip:           slices.Clone(m.snapshotSkip),
+	}
+	if m.sources != nil {
+		source := ndoc.Source{Interface: m.sources.Iface}
+		if m.sources.IPv4 != nil {
+			source.IPv4 = m.sources.IPv4.String()
+		}
+		if m.sources.IPv6 != nil {
+			source.IPv6 = m.sources.IPv6.String()
+		}
+		o.Source = &source
+	}
+	return o
+}
+
+// runFacts keeps the runtime facts a comparison reads and a snapshot does not
+// carry: reuse provenance and the HTTP status key. A row with neither has no entry.
+func runFacts(results map[diagnostic.ProbeID]diagnostic.ProbeResult) map[diagnostic.ProbeID]runFact {
+	facts := make(map[diagnostic.ProbeID]runFact)
+	for id, r := range results {
+		reusedFrom, _ := r.ReusedFrom()
+		if reusedFrom.IsZero() && r.DetailKey == "" {
+			continue
+		}
+		facts[id] = runFact{reusedFrom: reusedFrom, detailKey: r.DetailKey}
+	}
+	return facts
+}
+
 // acceptRun keeps the run that just completed as the last accepted one. It is
 // reached only from the accepted branch of probeDoneMsg, so a rejected or held
 // pass never gets here.
@@ -73,10 +143,13 @@ func (m *model) acceptRun() {
 		target:  m.target,
 		probes:  evidenceProbes(m.probes),
 		results: diagnostic.CloneResults(m.results),
+		zone:    targetZone(m.target),
+		snap:    m.snapshotOf(),
+		facts:   runFacts(m.results),
 	}
 	if r := m.retesting; r != nil {
 		m.retesting = nil
-		if r.gen == m.generation && r.base != nil {
+		if r.gen == m.generation && r.base != nil && r.base.zone == rec.zone {
 			if rows, ok := classifyRetest(r.base, rec); ok {
 				m.retestResult = &retestPair{before: r.base, after: rec, rows: rows}
 			}

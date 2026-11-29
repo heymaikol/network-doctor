@@ -24,6 +24,11 @@ type watchPause struct {
 	// completes and is observed, but nothing starts after it.
 	finishing bool
 	asOf      time.Time
+	// now is the clock an incident's open end is measured on, and spans is every
+	// unobserved stretch the session holds. The incident chip and the incident
+	// viewer share one rule for both, through unobservedNote.
+	now   time.Time
+	spans []unobservedSpan
 }
 
 // watchZone joins the UTC label to its time with a non-breaking space, so a
@@ -61,19 +66,15 @@ func (m model) watchPauseState() watchPause {
 		gapTo:      m.gapTo,
 		finishing:  m.paused && !m.allDone(),
 		asOf:       m.observedNow(),
+		now:        m.incidentNow(),
+		spans:      m.unobservedSpans(),
 	}
 }
 
-// overlapsUnobserved reports whether an incident's time span includes any of
-// the unobserved span. A zero end on either side means still open.
-func (w watchPause) overlapsUnobserved(started, ended time.Time) bool {
-	from, to := w.unobserved()
-	if from.IsZero() {
-		return false
-	}
-	startsBeforeGapEnds := to.IsZero() || started.Before(to)
-	endsAfterGapStarts := ended.IsZero() || ended.After(from)
-	return startsBeforeGapEnds && endsAfterGapStarts
+// includesPause reports whether an unobserved stretch overlaps the incident. It
+// uses the incident viewer's rule, so the header and the viewer cannot disagree.
+func (w watchPause) includesPause(latest incident.Incident) bool {
+	return unobservedNote(latest, w.now, w.spans) != ""
 }
 
 // watchSessionChips are the session-group chips of the Watch header: the pause
@@ -119,13 +120,13 @@ func watchIncidentChip(latest incident.Incident, w watchPause) string {
 		switch {
 		case w.paused:
 			return "incident active at last pass " + watchClock(w.asOf)
-		case w.overlapsUnobserved(latest.Started, time.Time{}):
+		case w.includesPause(latest):
 			return "incident active since " + watchClock(latest.Started) + ", includes time not observed"
 		default:
 			return "incident active for " + durationText(latest.Duration(w.asOf))
 		}
 	}
-	if w.overlapsUnobserved(latest.Started, latest.Ended) {
+	if w.includesPause(latest) {
 		return "last incident recovered at " + watchClock(latest.Ended) + ", includes time not observed"
 	}
 	return "last incident recovered after " + durationText(latest.Duration(w.asOf))

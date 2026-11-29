@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
 )
 
@@ -89,7 +90,8 @@ func TestWatchIncidentChipNeverCountsPausedTime(t *testing.T) {
 
 	// The incident opened before the gap and is still active after the resume,
 	// so the duration would include time nobody observed.
-	afterResume := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
+	gap := []unobservedSpan{{from: pauseLast, to: pauseFresh}}
+	afterResume := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh, now: pauseFresh, spans: gap}
 	if got := watchIncidentChip(open, afterResume); got != "incident active since 10:00:00\u00a0UTC, includes time not observed" {
 		t.Errorf("active across the gap: chip = %q", got)
 	}
@@ -110,7 +112,8 @@ func TestWatchIncidentChipOutsideTheGap(t *testing.T) {
 
 	// A recovery inside the unobserved span has an end time we did not watch.
 	inGap := incident.Incident{Started: pauseBase.Add(-time.Minute), Ended: pauseBase.Add(5 * time.Minute)}
-	gapped := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh}
+	gapped := watchPause{lastPassAt: pauseFresh, gapFrom: pauseLast, gapTo: pauseFresh, asOf: pauseFresh, now: pauseFresh,
+		spans: []unobservedSpan{{from: pauseLast, to: pauseFresh}}}
 	if got := watchIncidentChip(inGap, gapped); got != "last incident recovered at 10:05:00\u00a0UTC, includes time not observed" {
 		t.Errorf("recovered across the gap: chip = %q", got)
 	}
@@ -294,5 +297,32 @@ func TestPKeyPausesAndResumesWatchThroughTheKeymap(t *testing.T) {
 	m = press(t, m, "p")
 	if m.paused {
 		t.Fatal("p did not resume the Watch run")
+	}
+}
+
+// TestIncidentAcrossAPauseSaysSoInTheHeader: an incident that opens before a
+// pause and recovers after the resume must not read as continuously watched.
+// The recovered chip carries the same note the incident viewer gives.
+func TestIncidentAcrossAPauseSaysSoInTheHeader(t *testing.T) {
+	clock := newFakeWatchClock() // 12:00:00 UTC
+	m := watchModelOn(t, clock)
+	failing := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail}
+	m = watchRun(t, m, failing)
+	clock.advance(2 * time.Minute)
+	m = press(t, m, "p")
+	clock.advance(7 * time.Minute)
+	m = press(t, m, "p")
+	clock.advance(7 * time.Second)
+	// A status change is confirmed before it is published, so the healthy pass
+	// is held once and the confirming pass records the recovery.
+	m = watchRun(t, m, nil)
+	m = watchRun(t, m, nil)
+	if got := m.incidents.Incidents(); len(got) != 1 || got[0].Active() {
+		t.Fatalf("incidents = %+v, want one recovered incident", got)
+	}
+	m.width = 200
+	header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
+	if !strings.Contains(header, "last incident recovered at 12:09:07 UTC, includes time not observed") {
+		t.Errorf("recovered incident across a pause reads as watched:\n%s", header)
 	}
 }

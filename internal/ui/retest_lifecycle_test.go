@@ -1,0 +1,134 @@
+// Lifecycle regressions for the manual retest comparison (issue #444).
+//
+// Every case drives the real Update path: a key press, a tool's terminal event,
+// and the probe completions the scheduler feeds back through settleWatch. The
+// assertions read the screen and the lifecycle fields that already exist. The
+// comparison wording is presentation's, so it is named once, below.
+
+package ui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+)
+
+// retestHeading opens the summary a completed manual retest shows.
+const retestHeading = "Retest complete"
+
+// screenText is what the terminal shows, with styling removed.
+func screenText(m model) string { return ansi.Strip(m.View()) }
+
+// showsChange reports whether the screen carries a before -> after row. The
+// check's label is not part of the contract, only the two statuses.
+func showsChange(screen, before, after string) bool {
+	return strings.Contains(screen, before+" -> "+after)
+}
+
+// lifecycleModel is a finished, non-Watch run on the fake network. The target
+// connect fails while link is down, so the first run is the baseline a retest
+// compares against.
+func lifecycleModel(t *testing.T, link *tuiLink) model {
+	t.Helper()
+	target := mustTarget(t, "example.com:443")
+	m := newModel(target, false)
+	m.width, m.height = 120, 40
+	m.graph = func(*diagnostic.Target) []diagnostic.Probe { return tuiFakeProbes(target, link) }
+	m.buildPass()
+	m = settleWatch(t, m, m.Init())
+	if !m.allDone() {
+		t.Fatal("the first run did not finish")
+	}
+	if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+		t.Fatalf("baseline target connect = %v, want FAIL", got)
+	}
+	if !strings.Contains(screenText(m), "example.com") {
+		t.Fatal("the finished run does not render its target: negative assertions would be vacuous")
+	}
+	return m
+}
+
+// TestRetestCompareAfterADeferredRetest is the first regression. A retest
+// pressed while a tool runs is held until the tool's terminal event. The run on
+// screen when R was pressed is the accepted baseline, so the held retest, once
+// it completes, must compare against it. The immediate case is the control: the
+// same comparison without the deferral, so a failure in the deferred case that
+// the control shares points at the comparison, not at the deferral.
+func TestRetestCompareAfterADeferredRetest(t *testing.T) {
+	t.Run("immediate control", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m := lifecycleModel(t, link)
+		before := m.generation
+		link.down.Store(false)
+
+		u, cmd := m.Update(keyMsg("R"))
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		requireTargetFlipped(t, ran)
+		expectComparison(t, ran)
+	})
+
+	t.Run("deferred behind a tool", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		m := lifecycleModel(t, link)
+		before := m.generation
+		m.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
+
+		u, _ := m.Update(keyMsg("R"))
+		held := asModel(t, u)
+		if held.pending == nil || held.pending.kind != pendRestart {
+			t.Fatal("a retest with a tool running must be deferred, not dropped")
+		}
+		if held.generation != before {
+			t.Fatal("the deferred retest bumped the generation before the tool finished")
+		}
+
+		// The network recovers while the tool is still running. The held retest
+		// reruns after that, through the same terminal event a tool sends.
+		link.down.Store(false)
+		u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
+		ran := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, ran, before)
+		requireTargetFlipped(t, ran)
+		expectComparison(t, ran)
+	})
+}
+
+// requireRetestRan fails the test when the retest did not run to a fresh,
+// complete generation. These are harness preconditions, so a failure here is a
+// broken test, not a missing feature.
+func requireRetestRan(t *testing.T, m model, before int) {
+	t.Helper()
+	if !m.allDone() {
+		t.Fatal("the retest did not finish every check")
+	}
+	if m.generation != before+1 {
+		t.Fatalf("generation = %d, want %d: the retest did not start one fresh run", m.generation, before+1)
+	}
+}
+
+// requireTargetFlipped pins the change the comparison is supposed to describe.
+// If the target connect did not go from FAIL to PASS, there is nothing to compare.
+func requireTargetFlipped(t *testing.T, m model) {
+	t.Helper()
+	if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
+		t.Fatalf("retest target connect = %v, want PASS", got)
+	}
+}
+
+// expectComparison is the feature assertion: the completed retest shows its
+// summary and the target connect's FAIL -> PASS change.
+func expectComparison(t *testing.T, m model) {
+	t.Helper()
+	screen := screenText(m)
+	if !strings.Contains(screen, retestHeading) {
+		t.Errorf("the completed retest shows no %q summary", retestHeading)
+	}
+	if !showsChange(screen, "FAIL", "PASS") {
+		t.Errorf("the completed retest shows no FAIL -> PASS change for the target connect")
+	}
+}

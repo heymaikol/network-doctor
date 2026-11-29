@@ -6,9 +6,11 @@
 package ui
 
 import (
+	"maps"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
 // observedNow is the clock an open incident's duration is measured on. While
@@ -45,18 +47,41 @@ func (m *model) refusePaused() tea.Cmd {
 	return m.setNotice("paused: resume first", false)
 }
 
+// passRunning reports whether a pass is in flight: a restart whose probes are
+// not yet scheduled, or a pass that has dispatched probes and not finished them.
+// A finished pass waiting to be confirmed is not running, and neither is an idle
+// run that a held pass left behind.
+func (m model) passRunning() bool {
+	return !m.allDone() && (m.starting || len(m.started) > 0)
+}
+
+// holdUnconfirmed runs while paused when a finished pass cannot be confirmed. The
+// screen, the details and the exit code all read m.results, so they go back to
+// the last confirmed pass rather than show the unconfirmed one. The run is left
+// idle, and resume starts the next pass.
+func (m *model) holdUnconfirmed() {
+	results := make(map[diagnostic.ProbeID]diagnostic.ProbeResult, len(m.published))
+	maps.Copy(results, m.published)
+	m.results = results
+	m.started = map[diagnostic.ProbeID]bool{}
+	m.scheduler = nil
+	m.analysisReady = false
+	m.refreshAnalysis()
+}
+
 // resumeWatch ends a pause. A pass still running was started before the pause:
 // it finishes and is recorded, no unobserved span opens, and the pass after it
 // is forced. Otherwise the gap runs from the last published pass to now, and
 // the next pass starts through the same watchMsg path a tick takes, so a job
-// that is still running defers it exactly as a tick does.
+// that is still running defers it exactly as a tick does. That path also starts
+// a run that is idle, such as a held pass with nothing confirmed before it.
 func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	m.paused = false
 	m.tickSeq++
 	if m.watchSession != nil {
 		m.watchSession.Force()
 	}
-	if !m.allDone() {
+	if m.passRunning() {
 		return m, nil
 	}
 	// Without a published pass the observed span never began, so the gap starts

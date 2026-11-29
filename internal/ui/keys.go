@@ -785,6 +785,7 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	// pass carries over. The spans name the old target's incidents, which are gone.
 	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
 	m.unobserved = nil
+	m.published = nil
 	m.incidentViewing, m.incidentSelected = false, 0
 }
 
@@ -839,6 +840,7 @@ func (m *model) restartRun() tea.Cmd {
 	m.refreshAnalysis()
 	m.started = map[diagnostic.ProbeID]bool{}
 	m.scheduler = nil
+	m.starting = true
 	for job := range m.jobs {
 		job.lanPending = nil
 	}

@@ -350,6 +350,13 @@ type model struct {
 	// unobserved keeps every closed gap of this session, so an incident that
 	// spans one can say so.
 	unobserved []unobservedSpan
+	// published is the results of the last pass a Watch session confirmed. A pass
+	// held while paused is not confirmed, so the screen and the exit code show
+	// these instead until a resume confirms the next pass.
+	published map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// starting says a restart was issued and its scheduleMsg has not run yet. The
+	// pass is in flight from then, even before any probe is dispatched.
+	starting bool
 	// tickSeq names the watch tick still wanted. Pause and resume bump it, so a
 	// tick armed before either is dropped when it fires.
 	tickSeq    int
@@ -779,6 +786,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.generation {
 			return m, nil
 		}
+		m.starting = false
 		if m.ctx == nil {
 			m.ctx, m.cancel = context.WithCancel(context.Background())
 		}
@@ -792,7 +800,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case watchMsg:
-		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || !m.allDone() {
+		if !m.watch || m.paused || msg.gen != m.generation || msg.seq != m.tickSeq || m.passRunning() {
 			return m, nil
 		}
 		if m.jobsRunning() {
@@ -850,6 +858,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// pass runs fresh at once. While paused no pass may start, so the
 			// confirmation waits for resume, which forces it.
 			if m.paused {
+				m.holdUnconfirmed()
+				if m.detailsViewing {
+					m.refreshDetailsViewport(false)
+				}
 				return m, tea.Batch(cmds...)
 			}
 			m.applyTarget(m.target, false)
@@ -866,6 +878,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// a pause would read as having happened during it.
 				at := m.incidentNow()
 				m.lastPassAt = at
+				m.published = maps.Clone(m.results)
 				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
 					m.gapTo = at
 					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})

@@ -291,3 +291,71 @@ func TestRepeatedRetestKeepsTheAcceptedBaseline(t *testing.T) {
 	requireTargetFlipped(t, second)
 	expectComparison(t, second)
 }
+
+// TestStaleProbeResultsNeverEnterARetest: a probe result from the run a retest
+// replaced, arriving while the retest is in flight, must not land in it. The
+// control applies a result at the current generation to its own copy of the run,
+// so the drop is the generation check and nothing else. Update-owned state such
+// as the scheduler is shared between value copies, so the control cannot share a
+// copy with the stale message.
+func TestStaleProbeResultsNeverEnterARetest(t *testing.T) {
+	t.Run("a stale PASS does not turn a FAIL retest into a change", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		_, before, running, cmd := staleRetest(t, link)
+		stale := asModel(t, must(running.Update(probeDoneMsg{
+			id: diagnostic.ProbeTargetTCP, gen: before, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusPass}})))
+		if _, ok := stale.results[diagnostic.ProbeTargetTCP]; ok {
+			t.Fatal("a result from the replaced run entered the retest")
+		}
+		m := settleWatch(t, stale, cmd)
+		requireRetestRan(t, m, before)
+		if got := m.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+			t.Fatalf("retest target connect = %v, want FAIL: the stale PASS was kept", got)
+		}
+		if screen := screenText(m); showsChange(screen, "FAIL", "PASS") {
+			t.Errorf("a stale PASS produced a FAIL -> PASS change: %q", screen)
+		}
+	})
+
+	t.Run("a stale FAIL does not hide a real PASS comparison", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		_, before, running, cmd := staleRetest(t, link)
+		link.down.Store(false)
+		stale := asModel(t, must(running.Update(probeDoneMsg{
+			id: diagnostic.ProbeTargetTCP, gen: before, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail}})))
+		if _, ok := stale.results[diagnostic.ProbeTargetTCP]; ok {
+			t.Fatal("a result from the replaced run entered the retest")
+		}
+		m := settleWatch(t, stale, cmd)
+		requireRetestRan(t, m, before)
+		requireTargetFlipped(t, m)
+		expectComparison(t, m)
+	})
+
+	t.Run("control: a result at the current generation is applied", func(t *testing.T) {
+		link := &tuiLink{}
+		link.down.Store(true)
+		_, _, running, _ := staleRetest(t, link)
+		live := asModel(t, must(running.Update(probeDoneMsg{
+			id: diagnostic.ProbeTargetTCP, gen: running.generation, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusPass}})))
+		if got, ok := live.results[diagnostic.ProbeTargetTCP]; !ok || got.Status != diagnostic.StatusPass {
+			t.Fatal("control: a result at the current generation was not applied")
+		}
+	})
+}
+
+// staleRetest is a baseline run whose retest has just been pressed. It returns
+// the baseline's generation, the retest in flight, and the command that starts it.
+func staleRetest(t *testing.T, link *tuiLink) (model, int, model, tea.Cmd) {
+	t.Helper()
+	m := lifecycleModel(t, link)
+	before := m.generation
+	u, cmd := m.Update(keyMsg("R"))
+	running := asModel(t, u)
+	if running.generation != before+1 {
+		t.Fatalf("generation = %d after R, want %d", running.generation, before+1)
+	}
+	return m, before, running, cmd
+}

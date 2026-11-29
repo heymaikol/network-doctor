@@ -19,10 +19,10 @@ func retestlayoutRealFailure(t *testing.T) model {
 }
 
 // TestRetestlayoutRealFailureFitsAndKeepsItsAnswer: a real failing retest, with
-// its failing answer, fits the approved sizes, keeps every answer line on screen,
-// and leaves the comparison in Actions. The 40x10 cell is left out on purpose: at
-// that size the failing answer's last line is cut off, and a red cell is not
-// committed. Add it back when the layout keeps that line.
+// its failing answer, fits every approved size, keeps every answer line on screen,
+// and leaves the comparison in Actions. At 40x10 the failing answer's last line
+// ("Then press R to retest") is cut off. The pre-#444 base does the same with no
+// retest at all, so that cell is a known red, not a #444 regression.
 func TestRetestlayoutRealFailureFitsAndKeepsItsAnswer(t *testing.T) {
 	base := retestlayoutRealFailure(t)
 	if base.retestResult == nil {
@@ -30,9 +30,6 @@ func TestRetestlayoutRealFailureFitsAndKeepsItsAnswer(t *testing.T) {
 	}
 	for _, w := range retestlayoutWidths {
 		for _, h := range retestlayoutHeights {
-			if w == 40 && h == 10 {
-				continue
-			}
 			t.Run(fmt.Sprintf("%dx%d", w, h), func(t *testing.T) {
 				m, _ := sized(t, base, w, h)
 				assertViewFits(t, m)

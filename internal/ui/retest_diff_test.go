@@ -1,10 +1,9 @@
 package ui
 
 import (
+	_ "embed"
 	"encoding/json"
 	"maps"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -803,13 +802,18 @@ func TestVolatileClockOffset(t *testing.T) {
 	}
 }
 
-// loadRetestFixture reads one sanitized snapshot recorded from a real Watch pass.
-func loadRetestFixture(t *testing.T, name string) ndoc.Snapshot {
+// The two snapshots of a healthy repeat, recorded from real Watch passes and
+// sanitized. They are embedded so the test reads nothing from the disk.
+//
+//go:embed testdata/retest/healthy-before.json
+var healthyBeforeJSON []byte
+
+//go:embed testdata/retest/healthy-after.json
+var healthyAfterJSON []byte
+
+// decodeFixture reads one embedded snapshot.
+func decodeFixture(t *testing.T, data []byte) ndoc.Snapshot {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "retest", name)) // #nosec G304 -- a fixture in this package
-	if err != nil {
-		t.Fatal(err)
-	}
 	var s ndoc.Snapshot
 	if err := json.Unmarshal(data, &s); err != nil {
 		t.Fatal(err)
@@ -823,8 +827,8 @@ func loadRetestFixture(t *testing.T, name string) ndoc.Snapshot {
 // still reports that, so the fixture is exercising the filter, and no row may
 // read as changed.
 func TestHealthyRepeatOfRealSnapshotsIsUnchanged(t *testing.T) {
-	before := loadRetestFixture(t, "healthy-before.json")
-	after := loadRetestFixture(t, "healthy-after.json")
+	before := decodeFixture(t, healthyBeforeJSON)
+	after := decodeFixture(t, healthyAfterJSON)
 
 	raw := compare.Snapshots(before, after)
 	sawNoise := false

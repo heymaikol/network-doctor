@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"maps"
 	"slices"
 	"time"
 
@@ -9,8 +8,10 @@ import (
 )
 
 // acceptedRun is one run this session accepted as complete: every probe
-// reported, and under Watch the pass was published. It is a copy taken at
-// acceptance, so no later result, restart or graph rebuild changes it.
+// reported, and under Watch the pass was published. It is copied at acceptance
+// and shares no memory with the live run: results are deep copies, and probes
+// keep only what evidence reads. The target is never written after it is built,
+// so it is shared.
 type acceptedRun struct {
 	at      time.Time
 	target  *diagnostic.Target
@@ -44,6 +45,18 @@ func anyFailed(results map[diagnostic.ProbeID]diagnostic.ProbeResult) bool {
 	return false
 }
 
+// evidenceProbes keeps the part of each probe that a run's evidence reads: its
+// ID, name and dependencies. The body and the socket link are left out, because
+// ReleaseProbes tears the link down when the graph is replaced, and a recorded
+// run must not depend on either.
+func evidenceProbes(probes []diagnostic.Probe) []diagnostic.Probe {
+	out := make([]diagnostic.Probe, len(probes))
+	for i, p := range probes {
+		out[i] = diagnostic.Probe{ID: p.ID, Name: p.Name, Deps: slices.Clone(p.Deps)}
+	}
+	return out
+}
+
 // acceptRun keeps the run that just completed as the last accepted one. It is
 // reached only from the accepted branch of probeDoneMsg, so a rejected or held
 // pass never gets here.
@@ -58,8 +71,8 @@ func (m *model) acceptRun() {
 	rec := &acceptedRun{
 		at:      m.incidentNow(),
 		target:  m.target,
-		probes:  slices.Clone(m.probes),
-		results: maps.Clone(m.results),
+		probes:  evidenceProbes(m.probes),
+		results: diagnostic.CloneResults(m.results),
 	}
 	if r := m.retesting; r != nil {
 		m.retesting = nil

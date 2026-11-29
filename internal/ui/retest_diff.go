@@ -261,12 +261,34 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 	case strings.HasPrefix(c.Path, prefix+"attempts."):
 		switch c.Kind {
 		case compare.KindAdded:
-			return answers[ndoc.RecordedAddressIdentity(c.After)]
+			row, _ := checkByID(after, c.Check)
+			return cleanAttempt(row, ndoc.RecordedAddressIdentity(c.After), answers)
 		case compare.KindRemoved:
-			return answers[ndoc.RecordedAddressIdentity(c.Before)]
+			row, _ := checkByID(before, c.Check)
+			return cleanAttempt(row, ndoc.RecordedAddressIdentity(c.Before), answers)
 		}
 	}
 	return false
+}
+
+// cleanAttempt reports whether the attempts a row recorded at one address are all
+// clean, and the address is one both runs answered with. An attempt that failed,
+// was cut short, or carries a cause is evidence on its own, appearing or going.
+func cleanAttempt(row ndoc.Check, ip string, answers map[string]bool) bool {
+	if row.Observed == nil || !answers[ip] {
+		return false
+	}
+	found := false
+	for _, a := range row.Observed.Attempts {
+		if ndoc.RecordedAddressIdentity(a.IP) != ip {
+			continue
+		}
+		if a.Error != "" || a.Cause != "" || a.Aborted {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // rowKeepsFamily reports whether a row dialed an address of the same IP family in

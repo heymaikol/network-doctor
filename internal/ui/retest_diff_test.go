@@ -748,6 +748,38 @@ func TestRegressionAddressFamilySwitchIsEvidence(t *testing.T) {
 	}
 }
 
+// TestRegressionAttemptFailuresAreEvidence: an attempt that appears or goes on a
+// passing row is noise only when it was clean. A failing attempt that shows up is a
+// new failure, and one that goes away is a recovery. An attempt whose outcome
+// changed, error, cause or aborted state, on the same address is kept too.
+func TestRegressionAttemptFailuresAreEvidence(t *testing.T) {
+	clean := ndoc.Attempt{IP: "192.0.2.1", DurationMs: 3}
+	clean2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4}
+	failed2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Error: "i/o timeout", Cause: "timeout"}
+	aborted2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Aborted: true}
+	cases := []struct {
+		name          string
+		before, after []ndoc.Attempt
+		want          retestKind
+	}{
+		{"a clean attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, clean2}, retestUnchanged},
+		{"a failing attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, failed2}, retestEvidenceChanged},
+		{"an aborted attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, aborted2}, retestEvidenceChanged},
+		{"a failing attempt recovers", []ndoc.Attempt{clean, failed2}, []ndoc.Attempt{clean}, retestEvidenceChanged},
+		{"an address starts aborting", []ndoc.Attempt{clean, clean2}, []ndoc.Attempt{clean, aborted2}, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			answers := []string{"192.0.2.1", "192.0.2.2"}
+			b, a := observedPair(answers, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.before},
+				ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.after}, ndoc.StatusPass)
+			if got := tlsKind(t, b, a); got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestVolatileClockOffset: the offset comes from a Date header with one-second
 // resolution, so two offsets less than a second apart are the same reading. A
 // second or more apart is a change.

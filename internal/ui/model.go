@@ -659,7 +659,7 @@ func (m model) spinnerActive() bool {
 	// A paused session with no pass in flight is idle, so nothing is being checked
 	// and the probe spinner stops. resume starts the next pass, and restartRun
 	// re-seeds the spinner then.
-	checking := (!m.toolbox || m.generation > 0 || m.chainRan()) && !m.allDone() && !(m.paused && !m.passRunning())
+	checking := (!m.toolbox || m.generation > 0 || m.chainRan()) && !m.allDone() && (!m.paused || m.passRunning())
 	if checking ||
 		m.jobsRunning() || m.svcPending() || (m.verifying && m.verify.busy) {
 		return true

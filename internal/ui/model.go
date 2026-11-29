@@ -354,6 +354,9 @@ type model struct {
 	// held while paused is not confirmed, so the screen and the exit code show
 	// these instead until a resume confirms the next pass.
 	published map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// accepted is the last run this session accepted as complete, in every mode.
+	// It is the baseline a retest compares with. See retestcompare_state.go.
+	accepted *acceptedRun
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool
@@ -878,6 +881,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(append(cmds, m.restartRun())...)
 		}
 		if m.allDone() {
+			m.acceptRun()
 			// recordRun comes before the focus decision, not after it: a watch
 			// pass moves the cursor for what changed since the previous pass,
 			// and appending this pass's statuses is what makes the two

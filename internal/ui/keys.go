@@ -786,6 +786,7 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
 	m.unobserved = nil
 	m.published = nil
+	m.accepted = nil
 	m.incidentViewing, m.incidentSelected = false, 0
 }
 

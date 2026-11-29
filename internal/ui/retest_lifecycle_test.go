@@ -847,18 +847,65 @@ func TestWatchBaselineSkipsOnlyHealthyStraddledPasses(t *testing.T) {
 		return watchRun(t, m, status)
 	}
 
-	t.Run("healthy straddled pass is not the baseline", func(t *testing.T) {
+	t.Run("healthy straddled pass invalidates the older baseline", func(t *testing.T) {
 		clock := newFakeWatchClock()
 		link := &tuiLink{}
 		m := failedWatchBaseline(t, clock, link)
-		m = straddled(t, m, nil)
-		before := m.generation
 
+		// 1. W fails and is accepted: the baseline a retest would compare against.
+		if m.accepted == nil || checkStatus(m.accepted, diagnostic.ProbeTargetTCP) != diagnostic.StatusFail.String() {
+			t.Fatal("precondition: the failing Watch pass W was not accepted as the baseline")
+		}
+
+		// 2. X is a healthy pass that straddles a route change and is published.
+		m = straddled(t, m, nil)
+		if !m.allDone() || m.published == nil || m.published[diagnostic.ProbeTargetTCP].Status != diagnostic.StatusPass {
+			t.Fatal("precondition: the healthy straddled pass X was not published as PASS")
+		}
+
+		// 3. X is what the user sees: the target row on screen reads PASS.
+		_, v := renderAt(t, m)
+		// The row's status glyph is the verdict; its sparkline is history, so the
+		// glyph is read right after the name rather than anywhere in the row.
+		if row := watchRow(t, m, v, diagnostic.ProbeTargetTCP); !strings.Contains(row, "✓ TCP") || strings.Contains(row, "✗ TCP") {
+			t.Fatalf("precondition: the screen does not show X's target row as PASS: %q", row)
+		}
+
+		// 4. X invalidates W. Nothing may compare against the run the user no
+		// longer sees, so the accepted baseline must be cleared.
+		if m.accepted != nil {
+			t.Error("the healthy straddled pass left the older accepted baseline in place")
+		}
+
+		// 5. A manual retest Y passes. It has no valid baseline, so it records no
+		// comparison and shows the ordinary answer for a healthy run.
+		before := m.generation
+		link.down.Store(false)
 		u, cmd := m.Update(keyMsg("R"))
-		ran := settleWatch(t, asModel(t, u), cmd)
-		requireRetestRan(t, ran, before)
-		requireTargetFlipped(t, ran)
-		expectComparison(t, ran)
+		y := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, y, before)
+		if got := y.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass {
+			t.Fatalf("retest Y target connect = %v, want PASS", got)
+		}
+		noComparisonShown(t, y)
+		if !strings.Contains(screenText(y), "No obvious problem found") {
+			t.Error("retest Y does not show the ordinary answer for a healthy run")
+		}
+
+		// 6. Y is now the accepted baseline, since it is a complete pass that
+		// nothing straddled.
+		if y.accepted == nil || checkStatus(y.accepted, diagnostic.ProbeTargetTCP) != diagnostic.StatusPass.String() {
+			t.Fatal("retest Y did not become the accepted baseline")
+		}
+
+		// 7. A later manual retest Z compares against Y, not against W. Y is PASS
+		// and W is FAIL, so a before of PASS names Y.
+		before = y.generation
+		link.down.Store(true)
+		u, cmd = y.Update(keyMsg("R"))
+		z := settleWatch(t, asModel(t, u), cmd)
+		requireRetestRan(t, z, before)
+		expectComparisonOf(t, z, diagnostic.ProbeTargetTCP, diagnostic.StatusPass, diagnostic.StatusFail)
 	})
 
 	t.Run("failing straddled pass is the baseline", func(t *testing.T) {

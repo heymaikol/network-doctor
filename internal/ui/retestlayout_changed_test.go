@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,30 +35,33 @@ func retestlayoutManyChanged(t *testing.T, m model) model {
 	return m
 }
 
+// retestlayoutHiddenCount reads the hidden-move count from every form the summary
+// takes: ", N more changed", ", +N more", and the multi-line "N more changed, see
+// Actions" and its parenthesised variant.
+var retestlayoutHiddenCount = regexp.MustCompile(`\+?(\d+) more\b`)
+
 // retestlayoutSummaryCounts reads the summary's own counts from the screen: the
-// rows it names, and the changed rows it says it hides. It reads both forms: the
-// multi-line summary, where each named row is a line of its own and the count is
-// "N more changed, see Actions", and the one-line form, where the one named row
-// and the count share a line, as in "..., 12 more changed, see Actions". The
-// one-line form may be cut at a narrow width, so the count is read up to "more
-// changed". ok is false when no summary is drawn.
+// moves it names, and the changed rows it says it hides. The summary is found by
+// any of its parts: a transition ("PASS -> FAIL"), a hidden count, or a title. The
+// title is optional, since the one-line form drops it at narrow widths, and the
+// Actions pointer may drop too, so neither is required. ok is false only when no
+// part of a summary is on the screen.
 func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
-	if !strings.Contains(screen, retestInlineTitle) {
-		return 0, 0, false
-	}
 	for _, line := range strings.Split(screen, "\n") {
 		if strings.Contains(line, " -> ") {
 			named++
+			ok = true
 		}
-		if i := strings.Index(line, " more changed"); i >= 0 {
-			if fields := strings.Fields(line[:i]); len(fields) > 0 {
-				if n, err := strconv.Atoi(fields[len(fields)-1]); err == nil {
-					hidden = n
-				}
-			}
+		if m := retestlayoutHiddenCount.FindStringSubmatch(line); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			hidden = n
+			ok = true
 		}
 	}
-	return named, hidden, true
+	if strings.Contains(screen, retestInlineTitle) || strings.Contains(screen, "Retest: ") {
+		ok = true
+	}
+	return named, hidden, ok
 }
 
 // TestRetestlayoutManyChangedCountsWhatItHides: when a retest moves more checks
@@ -89,6 +93,11 @@ func TestRetestlayoutManyChangedCountsWhatItHides(t *testing.T) {
 				}
 				named, hidden, ok := retestlayoutSummaryCounts(screen)
 				if !ok {
+					// The summary must draw at every 20-row size and at 70x12, so a
+					// missing summary there is a failure, not a silent skip.
+					if h == 20 || (w == 70 && h == 12) {
+						t.Errorf("no summary on a %dx%d screen, where the summary must draw:\n%s", w, h, screen)
+					}
 					return
 				}
 				drawn++

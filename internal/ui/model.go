@@ -844,7 +844,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.allDone() && m.pass != nil && !m.pass.Publish(m.results) {
 			// The pass reused a row and changed a status or cause, so it is
 			// evidence to confirm, not a result: it is not recorded. The next
-			// pass runs fresh at once.
+			// pass runs fresh at once. While paused no pass may start, so the
+			// confirmation waits for resume, which forces it.
+			if m.paused {
+				return m, tea.Batch(cmds...)
+			}
 			m.applyTarget(m.target, false)
 			return m, tea.Batch(append(cmds, m.restartRun())...)
 		}

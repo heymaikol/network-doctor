@@ -42,8 +42,7 @@ func TestOpenIncidentNamesItsFirstPauseAfterTheBound(t *testing.T) {
 	// still inside it.
 	link.down.Store(false)
 	clock.advance(time.Minute)
-	// startWatchPass sends a tick without its seq, which a pause has moved on, so
-	// the recovery pass is started the way a live tick is: with the current seq.
+	// The recovery pass is started the way a live tick is: with the current seq.
 	u, cmd := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
 	m = settleWatch(t, asModel(t, u), cmd)
 	items = m.incidents.Incidents()

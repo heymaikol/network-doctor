@@ -233,7 +233,7 @@ func (m model) layout(elaborate bool) (string, bool) {
 		if m.height > 0 {
 			// The summary takes only the rows left once the answer, the Checks section
 			// at its floor and the help line are placed.
-			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-bodyFloor-3)
+			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-bodyFloor-4)
 		}
 		if room >= 1 {
 			inline = strings.Join(m.retestInlineLines(m.width, room), "\n") + "\n"

@@ -746,3 +746,43 @@ func TestAutomaticWatchPassesNeverCompare(t *testing.T) {
 		}
 	})
 }
+
+// TestAcceptedReusedWatchPassIsTheBaseline: a Watch pass that reuses rows and is
+// accepted is a valid baseline, and a manual retest compares against it. The
+// control is the same comparison with a fresh first pass as the baseline.
+func TestAcceptedReusedWatchPassIsTheBaseline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reused bool
+	}{
+		{"accepted reused pass is the baseline", true},
+		{"control: a fresh first pass is the baseline", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := newFakeWatchClock()
+			link := &tuiLink{}
+			m := tuiWatchSetup(t, clock, link)
+			if tc.reused {
+				m = startWatchPass(t, m)
+				if m.pass.Fresh() {
+					t.Fatal("the automatic pass measured every row: no row was reused")
+				}
+				if m.published == nil || m.published[diagnostic.ProbeTargetTCP].Status != diagnostic.StatusPass {
+					t.Fatal("the reused automatic pass was not accepted")
+				}
+			}
+			before := m.generation
+
+			link.down.Store(true)
+			u, cmd := m.Update(keyMsg("R"))
+			ran := settleWatch(t, asModel(t, u), cmd)
+			requireRetestRan(t, ran, before)
+			if got := ran.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+				t.Fatalf("retest target connect = %v, want FAIL", got)
+			}
+			if !strings.Contains(screenText(ran), retestHeading) || !showsChange(screenText(ran), "PASS", "FAIL") {
+				t.Error("the retest shows no PASS -> FAIL comparison against its baseline")
+			}
+		})
+	}
+}

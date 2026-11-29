@@ -49,7 +49,13 @@ func (m model) resumeWatch() (tea.Model, tea.Cmd) {
 	if !m.allDone() {
 		return m, notice
 	}
-	m.gapFrom, m.gapTo = m.lastPassAt, time.Time{}
+	// Without a published pass the observed span never began, so the gap starts
+	// at the pause, not at a zero time that would never close.
+	from := m.lastPassAt
+	if from.IsZero() {
+		from = m.pausedAt
+	}
+	m.gapFrom, m.gapTo = from, time.Time{}
 	gen, seq := m.generation, m.tickSeq
 	return m, tea.Batch(notice, func() tea.Msg { return watchMsg{gen: gen, seq: seq} })
 }

@@ -81,15 +81,28 @@ func TestRetestlayoutViewerFitsAndScrollsEveryApprovedSize(t *testing.T) {
 }
 
 // TestRetestlayoutViewerKeepsItsPlaceAcrossResizes: a reader who has scrolled
-// the comparison keeps that place when the terminal shrinks and then grows
-// back, and every size on the way still fits.
+// the comparison keeps the same place when the terminal shrinks and then grows
+// back. The place is the comparison line under the top of the window. It is
+// checked by offset and by text, and the window on screen must start there, with
+// every size on the way still fitting.
 func TestRetestlayoutViewerKeepsItsPlaceAcrossResizes(t *testing.T) {
 	base := retestOf(t, completePlainRun(t, &tuiLink{}))
 	m := retestlayoutOpened(t, base, 120, 40)
 	m = sendKey(t, m, "pgdown")
-	scrolled, _, _ := retestlayoutWindow(t, ansi.Strip(m.View()))
-	if scrolled < 2 {
-		t.Fatalf("the test needs a scrolled viewer, got window starting at line %d", scrolled)
+	// A blank separator line is no place to hold: step down until the line under the
+	// top of the window is a comparison line with text on it.
+	lineAt := func(m model) string {
+		return strings.Split(retestViewerOf(m.retestView, m.width), "\n")[m.retestVP.YOffset]
+	}
+	for range 50 {
+		if strings.TrimSpace(lineAt(m)) != "" {
+			break
+		}
+		m = sendKey(t, m, "down")
+	}
+	offset, place := m.retestVP.YOffset, lineAt(m)
+	if offset < 2 || strings.TrimSpace(place) == "" {
+		t.Fatalf("the test needs a scrolled viewer on a text line, got offset %d with %q", offset, place)
 	}
 
 	for _, size := range [][2]int{{40, 12}, {120, 40}} {
@@ -100,7 +113,13 @@ func TestRetestlayoutViewerKeepsItsPlaceAcrossResizes(t *testing.T) {
 			t.Errorf("%dx%d: window lines %d-%d of %d is not a valid window", size[0], size[1], first, last, total)
 		}
 	}
-	if back, _, _ := retestlayoutWindow(t, ansi.Strip(m.View())); back < 2 {
-		t.Errorf("growing back to 120x40 lost the reader's place: window starts at line %d, was %d", back, scrolled)
+	if m.retestVP.YOffset != offset {
+		t.Errorf("growing back to 120x40 moved the reader from line %d to %d", offset, m.retestVP.YOffset)
+	}
+	if got := lineAt(m); got != place {
+		t.Errorf("growing back to 120x40 changed the place: %q is under the top, was %q", got, place)
+	}
+	if first, _, _ := retestlayoutWindow(t, ansi.Strip(m.View())); first != offset+1 {
+		t.Errorf("the window starts at line %d on screen, want the reader's line %d", first, offset+1)
 	}
 }

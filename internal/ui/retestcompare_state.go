@@ -121,8 +121,11 @@ func (m *model) acceptRun() {
 	if m.pass != nil && m.pass.Straddled() && !anyFailed(m.results) {
 		// A healthy pass that straddles a route change can hold rows from before
 		// and after the change, so it is no single network state to compare with.
-		// A failing one is still recorded, as the diagnostic layer records it.
+		// It is shown, so the older accepted run it would otherwise leave in place
+		// is no longer the baseline either: the next retest has none to compare
+		// with. A failing one is still recorded, as the diagnostic layer records it.
 		m.retesting = nil
+		m.accepted = nil
 		return
 	}
 	rec := &acceptedRun{

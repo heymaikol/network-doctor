@@ -2,17 +2,16 @@ package ui
 
 import "testing"
 
-// A healthy pass that straddles a route change is not accepted, so it cannot
-// become a baseline for a later retest.
+// A healthy pass that straddles a route change is not accepted, and it leaves no
+// older run as the baseline for a later retest.
 func TestAHealthyStraddledPassIsNotAccepted(t *testing.T) {
 	m := tuiWatchSetup(t, newFakeWatchClock(), &tuiLink{})
-	kept := m.accepted
 	u, cmd := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
 	m = asModel(t, u)
 	m.watchSession.Invalidate()
 	m = settleWatch(t, m, cmd)
-	if m.accepted != kept {
-		t.Error("a healthy straddled pass replaced the accepted run")
+	if m.accepted != nil {
+		t.Error("a healthy straddled pass left the older accepted run as the baseline")
 	}
 }
 
@@ -20,7 +19,6 @@ func TestAHealthyStraddledPassIsNotAccepted(t *testing.T) {
 // survive into the next pass.
 func TestAHealthyStraddledRetestGivesNoComparison(t *testing.T) {
 	m := tuiWatchSetup(t, newFakeWatchClock(), &tuiLink{})
-	kept := m.accepted
 	u, cmd := m.Update(keyMsg("R"))
 	m = asModel(t, u)
 	m.watchSession.Invalidate()
@@ -31,8 +29,8 @@ func TestAHealthyStraddledRetestGivesNoComparison(t *testing.T) {
 	if m.retestResult != nil {
 		t.Error("a straddled retest produced a comparison")
 	}
-	if m.accepted != kept {
-		t.Error("a straddled retest replaced the accepted run")
+	if m.accepted != nil {
+		t.Error("a straddled retest left the older accepted run as the baseline")
 	}
 }
 

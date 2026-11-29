@@ -2453,16 +2453,36 @@ func (m model) bannerFor(elaborate bool) string {
 		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
-	// run with no confirmed pass has no verdict, and one with a pass still
-	// running cannot show its verdict as current, so the banner says which.
+	// run with no confirmed pass has no verdict to show. A pass that started
+	// before the pause and is still finishing gets its finishing line above the
+	// last confirmed verdict, drawn from m.published and never from the partial
+	// results of the pass in flight.
+	w := m.watchPauseState()
 	if m.paused {
-		if w := m.watchPauseState(); w.lastPassAt.IsZero() || !m.allDone() {
+		if w.lastPassAt.IsZero() {
 			return m.st.faint.Render(watchPausedBanner(w))
+		}
+		if !m.allDone() {
+			finishing := m.st.faint.Render(watchPausedBanner(w))
+			if !m.confirmedPlan() {
+				return finishing
+			}
+			done := m
+			done.results = m.published
+			done.refreshAnalysis()
+			return finishing + "\n" + done.verdictBanner(elaborate, w)
 		}
 	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
+	return m.verdictBanner(elaborate, w)
+}
+
+// verdictBanner is the banner for a run whose verdict is shown: the answer, the
+// note that qualifies it while paused, and the guidance under it. w is the pause
+// state the note is drawn from.
+func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	summary, verdict := m.diagnose()
 	st := verdictStatus(verdict)
 	plain := m.currentAnalysis().explanation
@@ -2478,7 +2498,7 @@ func (m model) bannerFor(elaborate bool) string {
 	lines := []string{m.st.status[st].Bold(true).Render(probeGlyph(st) + " " + plain.Headline)}
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
-	if note := watchVerdictNote(m.watchPauseState()); note != "" {
+	if note := watchVerdictNote(w); note != "" {
 		lines = append(lines, "  "+m.st.faint.Render(note))
 	}
 	if elaborate {

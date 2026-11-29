@@ -74,6 +74,21 @@ func (m model) passRunning() bool {
 	return !m.allDone() && (m.starting || len(m.started) > 0)
 }
 
+// confirmedPlan reports whether the last confirmed results cover exactly the
+// checks of the plan now set up. A count alone is not enough, because a rebuilt
+// plan could name different checks.
+func (m model) confirmedPlan() bool {
+	if len(m.published) != len(m.probes) {
+		return false
+	}
+	for _, p := range m.probes {
+		if _, ok := m.published[p.ID]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // holdUnconfirmed runs while paused when a finished pass cannot be confirmed. The
 // screen, the details and the exit code all read m.results, so they go back to
 // the last confirmed pass rather than show the unconfirmed one. The run is left

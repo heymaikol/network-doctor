@@ -154,14 +154,21 @@ func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Inci
 }
 
 // watchVerdictNote qualifies the verdict under the banner while paused. The
-// verdict is from the last completed pass, so it must not read as current.
-// Empty when the run is not paused, or when no pass has completed to qualify.
+// verdict is from the last completed pass, so it must not read as current. While
+// a pass that started before the pause is still finishing, that pass is observed
+// but not yet part of the verdict, so the note says so rather than claiming that
+// nothing is observed. Empty when the run is not paused, or when no pass has
+// completed to qualify.
 func watchVerdictNote(w watchPause) string {
 	if !w.paused || w.lastPassAt.IsZero() {
 		return ""
 	}
-	return "Verdict from the pass at " + watchClock(w.lastPassAt) +
-		". Paused since " + watchClock(w.pausedAt) + ", so nothing is observed now."
+	note := "Verdict from the pass at " + watchClock(w.lastPassAt) +
+		". Paused since " + watchClock(w.pausedAt)
+	if w.finishing {
+		return note + "; the pass still finishing is not part of it."
+	}
+	return note + ", so nothing is observed now."
 }
 
 // watchPausedBanner is the banner line for a paused run whose verdict cannot be

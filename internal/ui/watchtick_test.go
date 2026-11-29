@@ -101,6 +101,15 @@ func TestWatchTickQueuedBeforeARestartIsInert(t *testing.T) {
 				t.Fatalf("a tick from before the restart started a pass: generation %d -> %d, cmd %v",
 					m.generation, got.generation, cmd != nil)
 			}
+			// The same literal is live at the current generation. Without this
+			// control, the inert result above could come from a message the
+			// handler ignores for any reason.
+			u, cmd = got.Update(watchMsg{gen: got.generation})
+			live := asModel(t, u)
+			if cmd == nil || live.generation != got.generation+1 {
+				t.Fatalf("a current-generation tick did not start a pass: generation %d -> %d, cmd %v",
+					got.generation, live.generation, cmd != nil)
+			}
 		})
 	}
 }

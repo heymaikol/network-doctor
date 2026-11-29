@@ -163,7 +163,7 @@ func (m model) View() string {
 	// headline and the technical answer under it stay either way. The summary
 	// yields to nothing but the answer, so the elaboration never decides whether
 	// it shows.
-	elaborate := !m.actionsOpen && !m.retestInlineShown()
+	elaborate := !m.actionsOpen && !m.summaryOnScreen()
 	if out, bodyKept := m.layout(elaborate); bodyKept {
 		return out
 	}
@@ -226,7 +226,7 @@ func (m model) layout(elaborate bool) (string, bool) {
 	// rows the body floor and the help line leave free. It yields before the path
 	// does, and the Actions menu is budgeted around it.
 	inline := ""
-	if m.retestInlineShown() && m.allDone() && !m.networkMap {
+	if m.summaryOnScreen() {
 		// A height of 0 means the size is not known yet, and the layout clamps nothing
 		// then, so the summary takes its full budget.
 		room := retestInlineMaxRows
@@ -352,6 +352,14 @@ func (m model) layout(elaborate bool) (string, bool) {
 // its rule, and one probe row. Below that the block is dropped rather than
 // rendered as a heading with nothing under it.
 const bodyMinRows = 3
+
+// summaryOnScreen is the one predicate for the inline retest summary and for the
+// answer elaboration that yields to it. The retest's own run must be on screen,
+// the run must be finished, and the Network Map must not be open. On the map the
+// summary is never drawn, so the elaboration stays.
+func (m model) summaryOnScreen() bool {
+	return m.retestInlineShown() && m.allDone() && !m.networkMap
+}
 
 // retestInlineMaxRows caps the inline summary of a completed manual retest, so a
 // long list of moved checks cannot take the screen. The full list is in the

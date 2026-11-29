@@ -6,7 +6,9 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -18,8 +20,9 @@ import (
 const retestInlineTitle = "Retest complete"
 
 // retestInlineNameWidth caps the check-name column, so a long name cannot push
-// the status pair and the kind off a row.
-const retestInlineNameWidth = 16
+// the status pair and the kind off a row. It is wide enough for the probe names
+// a target run produces, such as "Path MTU example.com:443".
+const retestInlineNameWidth = 24
 
 // retestInlineShown reports whether the inline summary may be drawn. A pair
 // stays in place for the Actions menu, but once the generation moves on (an
@@ -31,8 +34,10 @@ func (m model) retestInlineShown() bool {
 
 // retestInlineLines is the summary of the retest pair in at most maxRows lines,
 // each at most width columns (width <= 0 means no limit). It names only the rows
-// that moved, in check order, and counts the rest. At one row it collapses to a
-// single line. It returns nil when there is no pair or no room.
+// that moved and counts the rest. When the moves do not all fit, the most
+// significant ones are kept (see retestInlineRank). The kept rows read in check
+// order. At one row it collapses to a single line. It returns nil when there is
+// no pair or no room.
 func (m model) retestInlineLines(width, maxRows int) []string {
 	p := m.retestResult
 	if p == nil || maxRows <= 0 {
@@ -78,8 +83,8 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 	if keepTail {
 		shown = maxRows - 3
 	}
-	more := retestInlineFit(fmt.Sprintf("  %d more changed, see Actions", len(rowLines)-shown), width)
-	out := append([]string{retestInlineFit(retestInlineTitle, width)}, rowLines[:shown]...)
+	more := retestInlineFit(fmt.Sprintf("  %d more changed, see Actions", len(moved)-shown), width)
+	out := append([]string{retestInlineFit(retestInlineTitle, width)}, retestInlineKeep(moved, rowLines, shown)...)
 	out = append(out, more)
 	if keepTail {
 		out = append(out, tail)
@@ -112,6 +117,40 @@ func retestInlineOneLine(moved, rest int) string {
 		s += ", " + retestInlineChecks(rest) + " unchanged"
 	}
 	return s + ", see Actions"
+}
+
+// retestInlineRank orders the moves by what a reader most needs to know: a better
+// or worse outcome first, then a check that became or stopped being observable,
+// then a changed cause, detail or status, then evidence alone.
+func retestInlineRank(k retestKind) int {
+	switch k {
+	case retestImproved, retestRegressed:
+		return 0
+	case retestNewlyObservable, retestNoLongerObservable:
+		return 1
+	case retestEvidenceChanged:
+		return 3
+	}
+	return 2
+}
+
+// retestInlineKeep returns the lines of the n most significant moves. Among equal
+// ranks the check order decides, and the kept lines come back in check order.
+func retestInlineKeep(moved []retestRow, lines []string, n int) []string {
+	idx := make([]int, len(moved))
+	for i := range idx {
+		idx[i] = i
+	}
+	slices.SortStableFunc(idx, func(a, b int) int {
+		return cmp.Compare(retestInlineRank(moved[a].Kind), retestInlineRank(moved[b].Kind))
+	})
+	idx = idx[:n]
+	slices.Sort(idx)
+	out := make([]string, 0, n)
+	for _, i := range idx {
+		out = append(out, lines[i])
+	}
+	return out
 }
 
 // retestInlineChecks is a count of checks with the noun in the right number.

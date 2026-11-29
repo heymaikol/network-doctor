@@ -230,6 +230,37 @@ func TestInlineSummaryCollapsesToItsBudget(t *testing.T) {
 	}
 }
 
+// TestInlineSummaryKeepsTheMoveThatMatters: when the budget cannot show every
+// move, an improvement stays on screen ahead of evidence-only changes, even when
+// it comes last in check order. The kept rows still read in check order.
+func TestInlineSummaryKeepsTheMoveThatMatters(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeIface, "Interface", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeSSID, "Wi-Fi", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeDNSPublic, "DNS (public)", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeDNSEncrypted, "DNS (encrypted)", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbePMTU, "Path MTU", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "FAIL", "PASS", retestImproved),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestUnchanged),
+	)
+	// The name column is as wide as "DNS (encrypted)", the widest moved name.
+	col := func(name string) string {
+		return "  " + name + strings.Repeat(" ", len("DNS (encrypted)")-len(name)) + "  "
+	}
+	want := []string{
+		"Retest complete",
+		col("Interface") + "PASS -> PASS  evidence changed",
+		col("Wi-Fi") + "PASS -> PASS  evidence changed",
+		col("Target TCP") + "FAIL -> PASS  improved",
+		"  4 more changed, see Actions",
+		"  1 check unchanged",
+	}
+	if got := m.retestInlineLines(120, 6); !slices.Equal(got, want) {
+		t.Errorf("summary =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // TestInlineSummaryNeedsAPair: with no completed retest there is nothing to show.
 func TestInlineSummaryNeedsAPair(t *testing.T) {
 	var m model

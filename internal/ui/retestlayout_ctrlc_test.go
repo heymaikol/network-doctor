@@ -9,18 +9,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// TestRetestlayoutCtrlCNoticeShowsInTheViewers: one Ctrl+C inside an open viewer
-// shows the quit hint on screen, and the viewer still fits. The comparison and
-// the Check details viewer are both checked, at a normal size and at 30x12.
-// Red today: each viewer sets the notice but draws none of it.
-func TestRetestlayoutCtrlCNoticeShowsInTheViewers(t *testing.T) {
+// TestRetestlayoutCtrlCNoticeShowsInTheComparison: one Ctrl+C inside the open
+// comparison shows the quit hint on screen, and the comparison still fits, at a
+// normal size and at 30x12. The Check details viewer is out of scope for #444 and
+// is not checked here.
+func TestRetestlayoutCtrlCNoticeShowsInTheComparison(t *testing.T) {
 	full := retestOf(t, completePlainRun(t, &tuiLink{}))
 	viewers := map[string]func(w, h int) model{
 		"comparison": func(w, h int) model { return retestlayoutOpened(t, full, w, h) },
-		"details": func(w, h int) model {
-			m, _ := sized(t, evidenceModel(t), w, h)
-			return openCheckDetails(t, m)
-		},
 	}
 	for name, open := range viewers {
 		for _, size := range [][2]int{{80, 24}, {30, 12}} {

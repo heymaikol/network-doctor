@@ -158,3 +158,34 @@ func TestRetestlayoutAllUnchangedSaysSo(t *testing.T) {
 		})
 	}
 }
+
+// TestRetestlayoutSummaryCountsReadsEveryForm: the count helper reads every form
+// the one-line summary takes at narrow widths: the full title, the short title,
+// and no title at all, with the count as ", N more changed" or ", +N more", and
+// the Actions pointer present or dropped. Red before the helper reads the title
+// as optional and the short count: the no-title and "+N more" forms come back
+// not drawn, so a count check would skip them silently.
+func TestRetestlayoutSummaryCountsReadsEveryForm(t *testing.T) {
+	cases := []struct {
+		name          string
+		screen        string
+		named, hidden int
+	}{
+		{"full title, long count", "Retest complete: Interface PASS -> FAIL regressed, 12 more changed", 1, 12},
+		{"full title, no count", "Retest complete: Interface PASS -> FAIL regressed, see Actions", 1, 0},
+		{"short title, short count", "Retest: Interface PASS -> FAIL regressed, +12 more", 1, 12},
+		{"no title, short count, pointer", "Interface PASS -> FAIL regressed, +12 more, see Actions", 1, 12},
+		{"multi-line, pointer", "  Interface  PASS -> FAIL  regressed\n  6 more changed, see Actions", 1, 6},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			named, hidden, ok := retestlayoutSummaryCounts(c.screen)
+			if !ok {
+				t.Fatalf("the summary %q is not detected, so a count check would skip it silently", c.screen)
+			}
+			if named != c.named || hidden != c.hidden {
+				t.Errorf("counts = (named %d, hidden %d), want (named %d, hidden %d) for %q", named, hidden, c.named, c.hidden, c.screen)
+			}
+		})
+	}
+}

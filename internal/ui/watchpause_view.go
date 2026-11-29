@@ -103,6 +103,25 @@ func watchIncidentChip(latest incident.Incident, w watchPause) string {
 	return "last incident recovered after " + durationText(latest.Duration(w.asOf))
 }
 
+// watchHeaderChips splits the Watch header's chips the way headerView keeps
+// them. The session chips always stay. An active incident joins them, while a
+// recovered one and the incident count are optional and drop first on a narrow
+// terminal. count is the number of incidents recorded.
+func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Incident, hasLatest bool, count int) (session, optional []string) {
+	session = watchSessionChips(w, interval)
+	if hasLatest {
+		if latest.Active() {
+			session = append(session, watchIncidentChip(latest, w))
+		} else {
+			optional = append(optional, watchIncidentChip(latest, w))
+		}
+		if count > 1 {
+			optional = append(optional, fmt.Sprintf("%d incidents recorded", count))
+		}
+	}
+	return session, optional
+}
+
 // watchVerdictNote qualifies the verdict under the banner while paused. The
 // verdict is from the last completed pass, so it must not read as current.
 // Empty when the run is not paused, or when no pass has completed to qualify.

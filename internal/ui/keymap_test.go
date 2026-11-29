@@ -247,7 +247,7 @@ func TestActionMetadataMatchesDispatchAndHelp(t *testing.T) {
 					t.Errorf("%s %q dispatches to %d, ok=%v", def.name, seq, act, ok)
 				}
 			}
-			if km.bound(ctx, def.act) &&
+			if m.helpBound(ctx, def.act) &&
 				(!strings.Contains(help, km.label(ctx, def.act)) || !strings.Contains(help, metadata.details)) {
 				t.Errorf("help is missing %s in context %d", def.name, ctx)
 			}

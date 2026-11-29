@@ -2208,6 +2208,17 @@ func (m model) chordHint(help string) string {
 	return m.st.key.Render(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.faint.Render("  ·  ") + help
 }
 
+// helpBound reports whether a key in this mode resolves to act. A binding that
+// only one mode answers, such as pause in Watch Mode, is not listed elsewhere.
+func (m model) helpBound(ctx keyContext, act keyAction) bool {
+	for _, seq := range m.keys.keysFor(ctx, act) {
+		if got, ok := m.lookupKey(ctx, splitSeq(seq)); ok && got == act {
+			return true
+		}
+	}
+	return false
+}
+
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m model) helpContent() string {
 	keyWidth := 8
@@ -2234,7 +2245,7 @@ func (m model) helpContent() string {
 	// Both sections are generated from the same table dispatch indexes.
 	listed := func(ctx keyContext, def actionDef) (actionHelp, bool) {
 		help, ok := def.help[ctx]
-		if !ok || !m.keys.bound(ctx, def.act) {
+		if !ok || !m.helpBound(ctx, def.act) {
 			return actionHelp{}, false
 		}
 		return help, true
@@ -2257,6 +2268,12 @@ func (m model) helpContent() string {
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
+				// In Watch Mode a built-in key resolves before a tool hotkey, so
+				// the tool has no key there and only the Actions menu reaches it.
+				if _, builtIn := m.lookupKey(ctxList, []string{tool.Key}); builtIn {
+					rows.WriteString(row("", "run "+tool.Name+" (Actions menu only in Watch Mode)"))
+					continue
+				}
 				rows.WriteString(row(tool.Key, "run "+tool.Name))
 			}
 		}

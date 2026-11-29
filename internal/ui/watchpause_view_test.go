@@ -246,3 +246,32 @@ func TestWatchZoneStaysWithItsTime(t *testing.T) {
 		}
 	}
 }
+
+// TestPauseIsListedOnlyInWatchMode: p pauses a Watch run and does nothing in a
+// one-shot run, so the Keys sheet lists the pause row only in Watch Mode. A tool
+// whose hotkey is p is listed as Actions-menu-only there, because the built-in wins.
+func TestPauseIsListedOnlyInWatchMode(t *testing.T) {
+	watch := watchModel(t)
+	watch.width = 200
+	watchSheet := ansi.Strip(watch.helpContent())
+	if !strings.Contains(watchSheet, "in Watch Mode, stop scheduling passes") {
+		t.Errorf("watch sheet lacks the pause row:\n%s", watchSheet)
+	}
+	for _, tool := range watch.tools {
+		if tool.Key == "p" && !strings.Contains(watchSheet, "run "+tool.Name+" (Actions menu only in Watch Mode)") {
+			t.Errorf("watch sheet names the built-in p for %q:\n%s", tool.Name, watchSheet)
+		}
+	}
+
+	oneShot := newModel(mustTarget(t, "example.com:443"), false)
+	oneShot.width = 200
+	oneShotSheet := ansi.Strip(oneShot.helpContent())
+	if strings.Contains(oneShotSheet, "stop scheduling passes") {
+		t.Errorf("one-shot sheet lists the watch-only pause row:\n%s", oneShotSheet)
+	}
+	for _, tool := range oneShot.tools {
+		if tool.Key == "p" && strings.Contains(oneShotSheet, "Actions menu only") {
+			t.Errorf("one-shot sheet hides the p tool %q behind the built-in", tool.Name)
+		}
+	}
+}

@@ -7,6 +7,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -116,7 +117,7 @@ func compareRetest(before, after retestSide) (rows []retestRow, ok bool) {
 	if !cmp.SameTarget || anyChange(cmp.Changes, compare.SectionOptions) {
 		return nil, false
 	}
-	changes := semanticChanges(cmp.Changes, before.reused)
+	changes := semanticChanges(cmp.Changes, bs, as, before.reused)
 
 	byCheck := make(map[string][]compare.Change)
 	for _, c := range changes {
@@ -172,22 +173,107 @@ func anyChange(changes []compare.Change, section string) bool {
 	return false
 }
 
-// semanticChanges drops the one difference that reuse causes without any change
-// in the network: a row that the accepted run took from an earlier Watch pass
-// has no duration, so it reads as not having run, and the retest that measured
-// it again reads as having run. Only that no -> yes ran change, on a check the
-// accepted run explicitly reused, is dropped. A baseline that did not run a row
-// for any other reason keeps its change. The input slice is not modified.
-func semanticChanges(changes []compare.Change, reused map[string]bool) []compare.Change {
+// semanticChanges drops the differences that are not evidence about the network.
+// The first is the one reuse causes: a row that the accepted run took from an
+// earlier Watch pass has no duration, so it reads as not having run, and the
+// retest that measured it again reads as having run. Only that no -> yes ran
+// change, on a check the accepted run explicitly reused, is dropped. The second
+// is the measurement noise volatileChange names. The input slice is not modified.
+func semanticChanges(changes []compare.Change, before, after ndoc.Snapshot, reused map[string]bool) []compare.Change {
+	answers := resolvedAnswers(before, after)
 	out := make([]compare.Change, 0, len(changes))
 	for _, c := range changes {
 		if c.Section == compare.SectionCheck && c.Path == "checks."+c.Check+".ran" &&
 			c.Before == "no" && c.After == "yes" && reused[c.Check] {
 			continue
 		}
+		if volatileChange(c, before, after, answers) {
+			continue
+		}
 		out = append(out, c)
 	}
 	return out
+}
+
+// resolvedAnswers is the set of addresses the system resolver answered with in
+// either run, keyed by identity. A target that load-balances names one of these
+// per run, so which one a row dialed means nothing outside the set.
+func resolvedAnswers(before, after ndoc.Snapshot) map[string]bool {
+	answers := make(map[string]bool)
+	for _, s := range []ndoc.Snapshot{before, after} {
+		c, ok := checkByID(s, string(diagnostic.ProbeDNS))
+		if !ok || c.Observed == nil {
+			continue
+		}
+		for _, a := range c.Observed.Addresses {
+			answers[ndoc.RecordedAddressIdentity(a)] = true
+		}
+	}
+	return answers
+}
+
+// volatileChange names the differences a healthy repeat produces with no change
+// in the network, all on one row's observation:
+//   - which resolved address a row dialed, and which of them it tried. A target
+//     that load-balances answers with several addresses, so two runs that see
+//     the same answers can dial different ones. This applies only where the row
+//     passed in both runs, and only to a selection between resolved addresses or
+//     a tried address that was added or removed. A failing row keeps its attempts.
+//   - the clock offset, which comes from a Date header with one-second resolution.
+//     Two offsets less than a second apart cannot be told apart.
+func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[string]bool) bool {
+	if c.Section != compare.SectionCheck {
+		return false
+	}
+	prefix := "checks." + c.Check + ".observed."
+	switch {
+	case c.Path == prefix+"clock_offset_ms":
+		return offsetsClose(before, after, c.Check)
+	case !bothPassed(before, after, c.Check):
+		return false
+	case c.Path == prefix+"selected_ip" && c.Kind == compare.KindChanged:
+		return answers[ndoc.RecordedAddressIdentity(c.Before)] && answers[ndoc.RecordedAddressIdentity(c.After)]
+	case strings.HasPrefix(c.Path, prefix+"attempts."):
+		switch c.Kind {
+		case compare.KindAdded:
+			return answers[ndoc.RecordedAddressIdentity(c.After)]
+		case compare.KindRemoved:
+			return answers[ndoc.RecordedAddressIdentity(c.Before)]
+		}
+	}
+	return false
+}
+
+// offsetsClose reports whether one check's clock offset is the same to within a
+// second in both runs, where both runs recorded one.
+func offsetsClose(before, after ndoc.Snapshot, id string) bool {
+	b, okB := checkByID(before, id)
+	a, okA := checkByID(after, id)
+	if !okB || !okA || b.Observed == nil || a.Observed == nil || b.Observed.ClockOffsetMs == nil || a.Observed.ClockOffsetMs == nil {
+		return false
+	}
+	d := *a.Observed.ClockOffsetMs - *b.Observed.ClockOffsetMs
+	if d < 0 {
+		d = -d
+	}
+	return d < 1000
+}
+
+// bothPassed reports whether a check passed in both runs.
+func bothPassed(before, after ndoc.Snapshot, id string) bool {
+	b, okB := checkByID(before, id)
+	a, okA := checkByID(after, id)
+	return okB && okA && b.Status == ndoc.StatusPass && a.Status == ndoc.StatusPass
+}
+
+// checkByID finds one check of a snapshot by its ID.
+func checkByID(s ndoc.Snapshot, id string) (ndoc.Check, bool) {
+	for _, c := range s.Checks {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return ndoc.Check{}, false
 }
 
 // rowKind reads one row's kind from its remaining changes. A status change is

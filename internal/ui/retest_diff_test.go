@@ -3,6 +3,8 @@ package ui
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -536,6 +538,154 @@ func snapJSON(t *testing.T, s ndoc.Snapshot) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// observedPair is a baseline and a retest of the retest test probes, where the
+// DNS row resolved to answers and the TLS row carries the observations under
+// test in each run, at the status given.
+func observedPair(answers []string, before, after ndoc.Observed, status string) (ndoc.Snapshot, ndoc.Snapshot) {
+	probes := retestTestProbes()
+	b := frozenSide(probes, retestCompleteRun(probes)).snap
+	a := frozenSide(probes, retestCompleteRun(probes)).snap
+	b.Checks[0].Observed = &ndoc.Observed{Addresses: answers}
+	a.Checks[0].Observed = &ndoc.Observed{Addresses: answers}
+	b.Checks[1].Observed, a.Checks[1].Observed = &before, &after
+	b.Checks[1].Status, a.Checks[1].Status = status, status
+	return b, a
+}
+
+// tlsKind is the kind the TLS row reads as for an observed pair.
+func tlsKind(t *testing.T, b, a ndoc.Snapshot) retestKind {
+	t.Helper()
+	rows, ok := compareRetest(retestSide{snap: b, reused: map[string]bool{}, keys: map[string]string{}},
+		retestSide{snap: a, reused: map[string]bool{}, keys: map[string]string{}})
+	if !ok {
+		t.Fatal("a valid pair of runs was refused")
+	}
+	return retestRowFor(t, rows, diagnostic.ProbeTLS).Kind
+}
+
+// TestVolatileAddressSelection: a row that passed in both runs may dial another
+// address the resolver answered with, but a selection outside the answers, or any
+// selection on a row that failed, is evidence.
+func TestVolatileAddressSelection(t *testing.T) {
+	answers := []string{"192.0.2.1", "192.0.2.2"}
+	cases := []struct {
+		name          string
+		before, after ndoc.Observed
+		status        string
+		want          retestKind
+	}{
+		{"moves within the answers", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, ndoc.StatusPass, retestUnchanged},
+		{"moves outside the answers", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "198.51.100.7"}, ndoc.StatusPass, retestEvidenceChanged},
+		{"moves within the answers on a failing row", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, ndoc.StatusFail, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, a := observedPair(answers, tc.before, tc.after, tc.status)
+			if got := tlsKind(t, b, a); got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestVolatileAttemptMembership: a tried address that comes and goes among the
+// answers is noise on a passing row. An attempt whose outcome changed, or one
+// outside the answers, is not.
+func TestVolatileAttemptMembership(t *testing.T) {
+	answers := []string{"192.0.2.1", "192.0.2.2"}
+	one := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}}
+	two := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}, {IP: "192.0.2.2", DurationMs: 4}}
+	outside := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}, {IP: "198.51.100.7", DurationMs: 4}}
+	failed := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3, Error: "i/o timeout", Cause: "timeout"}}
+	cases := []struct {
+		name          string
+		before, after []ndoc.Attempt
+		want          retestKind
+	}{
+		{"an answered address tried on one run only", one, two, retestUnchanged},
+		{"an unanswered address tried on one run only", one, outside, retestEvidenceChanged},
+		{"the same address failed on one run", one, failed, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, a := observedPair(answers, ndoc.Observed{Attempts: tc.before}, ndoc.Observed{Attempts: tc.after}, ndoc.StatusPass)
+			if got := tlsKind(t, b, a); got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestVolatileClockOffset: the offset comes from a Date header with one-second
+// resolution, so two offsets less than a second apart are the same reading. A
+// second or more apart is a change.
+func TestVolatileClockOffset(t *testing.T) {
+	ms := func(v int64) *int64 { return &v }
+	cases := []struct {
+		name          string
+		before, after int64
+		want          retestKind
+	}{
+		{"half a second apart", 400, 600, retestUnchanged},
+		{"two seconds apart", 0, 2000, retestEvidenceChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, a := observedPair(nil, ndoc.Observed{ClockOffsetMs: ms(tc.before)}, ndoc.Observed{ClockOffsetMs: ms(tc.after)}, ndoc.StatusPass)
+			if got := tlsKind(t, b, a); got != tc.want {
+				t.Errorf("kind = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// loadRetestFixture reads one sanitized snapshot recorded from a real Watch pass.
+func loadRetestFixture(t *testing.T, name string) ndoc.Snapshot {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "retest", name)) // #nosec G304 -- a fixture in this package
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s ndoc.Snapshot
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestHealthyRepeatOfRealSnapshotsIsUnchanged is the regression from the field:
+// two passes of example.com:443 on a healthy network, a load-balanced target
+// dialed a different one of its own answers between them. The raw comparison
+// still reports that, so the fixture is exercising the filter, and no row may
+// read as changed.
+func TestHealthyRepeatOfRealSnapshotsIsUnchanged(t *testing.T) {
+	before := loadRetestFixture(t, "healthy-before.json")
+	after := loadRetestFixture(t, "healthy-after.json")
+
+	raw := compare.Snapshots(before, after)
+	sawNoise := false
+	for _, c := range raw.Changes {
+		if c.Path == "checks.target_tcp.observed.selected_ip" {
+			sawNoise = true
+		}
+	}
+	if !sawNoise {
+		t.Fatal("the fixture no longer shows the address selection it exists to filter")
+	}
+
+	rows, ok := compareRetest(
+		retestSide{snap: before, reused: map[string]bool{}, keys: map[string]string{}},
+		retestSide{snap: after, reused: map[string]bool{}, keys: map[string]string{}})
+	if !ok {
+		t.Fatal("two passes of the same target were refused")
+	}
+	for _, r := range rows {
+		if r.Kind != retestUnchanged {
+			t.Errorf("%s %s -> %s kind = %v, want unchanged on a healthy repeat", r.ID, r.Before, r.After, r.Kind)
+		}
+	}
 }
 
 // TestRetestKindLabelsAreUnique keeps the words on screen distinct, so two

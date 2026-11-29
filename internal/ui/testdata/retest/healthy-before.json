@@ -1,0 +1,294 @@
+{
+  "schema": "netdoc.snapshot.v1",
+  "created_at": "",
+  "tool": {
+    "version": "",
+    "os": "",
+    "arch": ""
+  },
+  "target": {
+    "raw": "example.com:443",
+    "host": "example.com",
+    "port": 443,
+    "protocol": "tls+http",
+    "port_explicit": true
+  },
+  "options": {
+    "probe_timeout_ms": 0,
+    "public_dns": ""
+  },
+  "checks": [
+    {
+      "id": "iface",
+      "name": "Interface",
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 2,
+      "observed": {}
+    },
+    {
+      "id": "internet_tcp",
+      "name": "Internet (TCP egress)",
+      "deps": [
+        "iface"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 37,
+      "observed": {
+        "selected_ip": "1.1.1.1",
+        "address_families": {
+          "ipv4": "reachable",
+          "ipv6": "unreachable"
+        },
+        "attempts": [
+          {
+            "ip": "1.1.1.1",
+            "duration_ms": 4
+          },
+          {
+            "ip": "2606:4700:4700::1111",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:4700::1111]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "2001:4860:4860::8888",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2001:4860:4860::8888]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          }
+        ],
+        "clock_offset_ms": 329
+      }
+    },
+    {
+      "id": "quic_udp_443",
+      "name": "QUIC / UDP 443",
+      "deps": [
+        "iface"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 32,
+      "observed": {
+        "selected_ip": "142.251.150.120",
+        "attempts": [
+          {
+            "ip": "2001:4860:4826:7800::",
+            "duration_ms": 1,
+            "error": "dial udp6 [2001:4860:4826:7800::]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "142.251.150.120",
+            "duration_ms": 28
+          }
+        ]
+      }
+    },
+    {
+      "id": "proxy_connect",
+      "name": "Internet (env proxy)",
+      "deps": [
+        "iface"
+      ],
+      "status": "N/A",
+      "ran": true,
+      "duration_ms": 1
+    },
+    {
+      "id": "dns",
+      "name": "DNS example.com",
+      "deps": [
+        "iface"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 2,
+      "observed": {
+        "addresses": [
+          "172.66.147.243",
+          "104.20.23.154",
+          "2606:4700:10::ac42:93f3",
+          "2606:4700:10::6814:179a"
+        ]
+      }
+    },
+    {
+      "id": "dns_public",
+      "name": "DNS (public)",
+      "deps": [
+        "iface"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 25,
+      "observed": {
+        "addresses": [
+          "172.66.147.243",
+          "104.20.23.154",
+          "2606:4700:10::ac42:93f3",
+          "2606:4700:10::6814:179a"
+        ],
+        "dns_name_scope": "rooted_relative",
+        "resolver": "8.8.8.8"
+      }
+    },
+    {
+      "id": "dns_encrypted",
+      "name": "DNS (encrypted DoH/DoT)",
+      "deps": [
+        "iface"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 39,
+      "observed": {
+        "selected_ip": "1.1.1.1",
+        "attempts": [
+          {
+            "ip": "2606:4700:4700::1111",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:4700::1111]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "1.1.1.1",
+            "duration_ms": 4
+          },
+          {
+            "ip": "2606:4700:4700::1111",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:4700::1111]:853: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "1.1.1.1",
+            "duration_ms": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "target_tcp",
+      "name": "TCP example.com:443",
+      "deps": [
+        "dns"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 4,
+      "observed": {
+        "selected_ip": "172.66.147.243",
+        "address_families": {
+          "ipv4": "reachable"
+        },
+        "attempts": [
+          {
+            "ip": "172.66.147.243",
+            "duration_ms": 3
+          },
+          {
+            "ip": "2606:4700:10::ac42:93f3",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:10::ac42:93f3]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "2606:4700:10::6814:179a",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:10::6814:179a]:443: connect: network is unreachable",
+            "cause": "unreachable"
+          }
+        ]
+      }
+    },
+    {
+      "id": "path_mtu",
+      "name": "Path MTU example.com:443",
+      "deps": [
+        "target_tcp"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 68,
+      "observed": {
+        "selected_ip": "172.66.147.243"
+      }
+    },
+    {
+      "id": "ssid",
+      "name": "Wi-Fi network",
+      "deps": [
+        "iface"
+      ],
+      "status": "N/A",
+      "ran": true,
+      "duration_ms": 1
+    },
+    {
+      "id": "tls",
+      "name": "TLS example.com",
+      "deps": [
+        "target_tcp"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 32,
+      "observed": {
+        "selected_ip": "172.66.147.243"
+      }
+    },
+    {
+      "id": "http",
+      "name": "HTTP example.com",
+      "deps": [
+        "dns"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 32,
+      "observed": {
+        "selected_ip": "172.66.147.243",
+        "attempts": [
+          {
+            "ip": "2606:4700:10::ac42:93f3",
+            "duration_ms": 1,
+            "error": "dial tcp6 [2606:4700:10::ac42:93f3]:80: connect: network is unreachable",
+            "cause": "unreachable"
+          },
+          {
+            "ip": "172.66.147.243",
+            "duration_ms": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "https",
+      "name": "HTTPS example.com",
+      "deps": [
+        "tls"
+      ],
+      "status": "PASS",
+      "ran": true,
+      "duration_ms": 10,
+      "observed": {
+        "selected_ip": "172.66.147.243",
+        "attempts": [
+          {
+            "ip": "172.66.147.243",
+            "duration_ms": 3
+          }
+        ]
+      }
+    }
+  ],
+  "diagnosis": {
+    "verdict": "ok",
+    "summary": "",
+    "findings": []
+  },
+  "ok": true
+}

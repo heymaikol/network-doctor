@@ -114,79 +114,113 @@ func retestInlineRow(r retestRow, nameWidth, width int) string {
 	return retestInlineFit(line, width)
 }
 
-// retestInlineOneLineStep is one step of the one-line form's degradation. Each step
-// gives up one more thing, in the order the owner set: the pointer to the full
-// comparison, then the long count, then the check name, then the title, which is
-// shortened and then dropped. The transition and kind are never given up.
-type retestInlineOneLineStep struct {
-	title     int  // 0 full title, 1 short title, 2 no title
-	name      int  // 0 full name, 1 shortened to fit, 2 omitted
-	longCount bool // ", N more changed" rather than ", +N more"
-	pointer   bool // ", see Actions"
+// retestInlineOneLineForm is one way the one-line form can be drawn. Each field
+// is an option in a fixed ranking, so a form is compared with another by the
+// first field where they differ (see retestInlineOneLineKey).
+type retestInlineOneLineForm struct {
+	title   int  // 2 full title, 1 short title, 0 no title
+	name    int  // 1 full check name, 0 no name (a name is never cut)
+	count   int  // 3 "N more changed", 2 "+N more", 1 "+N", 0 no count
+	spaced  bool // the arrow keeps its spaces
+	pointer bool // ", see Actions"
 }
 
-// retestInlineOneLineSteps is the order of degradation, from the most to the least
-// said.
-var retestInlineOneLineSteps = []retestInlineOneLineStep{
-	{title: 0, name: 0, longCount: true, pointer: true},
-	{title: 0, name: 0, longCount: true},
-	{title: 0, name: 0},
-	{title: 0, name: 1},
-	{title: 0, name: 2},
-	{title: 1, name: 2},
-	{title: 2, name: 2},
+// retestInlineOneLineKey ranks a form. The hidden count outranks everything, then
+// the spaced arrow, then the title, then the count's wording, then the name, then
+// the pointer. The arrow outranks the title, so a title is shortened or dropped
+// before the arrow is compacted, and only a count makes the arrow compact. The
+// transition and kind are in every form, so they are not ranked.
+func retestInlineOneLineKey(f retestInlineOneLineForm) int {
+	hasCount, spaced, pointer := 0, 0, 0
+	if f.count > 0 {
+		hasCount = 1
+	}
+	if f.spaced {
+		spaced = 1
+	}
+	if f.pointer {
+		pointer = 1
+	}
+	return hasCount*96 + spaced*48 + f.title*16 + f.count*4 + f.name*2 + pointer
+}
+
+// retestInlineOneLineText draws one form of the one-line summary. The counts are
+// whole strings, never cut, and the arrow is spaced or compact as the form says.
+func retestInlineOneLineText(top retestRow, hidden int, f retestInlineOneLineForm) string {
+	title := [...]string{"", "Retest: ", retestInlineTitle + ": "}[f.title]
+	name := ""
+	if f.name == 1 {
+		name = top.Name + " "
+	}
+	arrow := "->"
+	if f.spaced {
+		arrow = " -> "
+	}
+	move := top.Before + arrow + top.After + " " + top.Kind.String()
+	count := ""
+	switch f.count {
+	case 3:
+		count = fmt.Sprintf(", %d more changed", hidden)
+	case 2:
+		count = fmt.Sprintf(", +%d more", hidden)
+	case 1:
+		count = fmt.Sprintf(", +%d", hidden)
+	}
+	pointer := ""
+	if f.pointer {
+		pointer = ", see Actions"
+	}
+	return title + name + move + count + pointer
+}
+
+// retestInlineOneLineForms is every form the one-line summary may take.
+func retestInlineOneLineForms(hidden int) []retestInlineOneLineForm {
+	counts := []int{0}
+	if hidden > 0 {
+		counts = []int{3, 2, 1, 0}
+	}
+	var forms []retestInlineOneLineForm
+	for _, title := range []int{2, 1, 0} {
+		for _, name := range []int{1, 0} {
+			for _, count := range counts {
+				for _, spaced := range []bool{true, false} {
+					for _, pointer := range []bool{true, false} {
+						forms = append(forms, retestInlineOneLineForm{title: title, name: name, count: count, spaced: spaced, pointer: pointer})
+					}
+				}
+			}
+		}
+	}
+	return forms
 }
 
 // retestInlineOneLine is the single line a one-row budget gets, at most width
-// columns (width <= 0 means no limit). It takes the first step that fits. The
-// transition and kind are in every step. Below the full title's width the short
-// title is used, and the title goes before the count does.
+// columns (width <= 0 means no limit). It draws every form, keeps the ones that
+// fit, and takes the best of them by retestInlineOneLineKey. A count is never
+// cut: a form with a partial count does not fit, so it is never chosen. The
+// transition and kind survive down to the width of the compact move.
 func retestInlineOneLine(moved []retestRow, rest, width int) string {
 	if len(moved) == 0 {
 		return retestInlineUnchangedLine(rest, width)
 	}
 	top := moved[retestInlineTop(moved)]
-	move := top.Before + " -> " + top.After + " " + top.Kind.String()
-	if width > 0 && lipgloss.Width(move) > width {
-		// The spaced arrow does not fit with its kind. The spaces around the arrow
-		// go, so the whole kind word still fits. At and above the spaced width the
-		// arrow keeps its spaces.
-		move = top.Before + "->" + top.After + " " + top.Kind.String()
-	}
 	hidden := len(moved) - 1
-	titles := [...]string{retestInlineTitle + ": ", "Retest: ", ""}
-	var line string
-	for _, step := range retestInlineOneLineSteps {
-		count := ""
-		if hidden > 0 {
-			if step.longCount {
-				count = fmt.Sprintf(", %d more changed", hidden)
-			} else {
-				count = fmt.Sprintf(", +%d more", hidden)
-			}
+	best, bestKey, found := "", -1, false
+	for _, f := range retestInlineOneLineForms(hidden) {
+		line := retestInlineOneLineText(top, hidden, f)
+		if width > 0 && lipgloss.Width(line) > width {
+			continue
 		}
-		pointer := ""
-		if step.pointer {
-			pointer = ", see Actions"
-		}
-		title := titles[step.title]
-		name := ""
-		switch step.name {
-		case 0:
-			name = top.Name + " "
-		case 1:
-			if width > 0 {
-				if room := width - lipgloss.Width(title+move+count+pointer) - 1; room >= min(3, lipgloss.Width(top.Name)) {
-					name = ansi.Truncate(top.Name, room, "") + " "
-				}
-			}
-		}
-		line = title + name + move + count + pointer
-		if width <= 0 || lipgloss.Width(line) <= width {
-			return line
+		if key := retestInlineOneLineKey(f); !found || key > bestKey {
+			best, bestKey, found = line, key, true
 		}
 	}
-	return retestInlineFit(line, width)
+	if found {
+		return best
+	}
+	// Even the bare compact move does not fit, so the transition is cut. That is
+	// the last resort below its own width, and no count is shown in it.
+	return retestInlineFit(top.Before+"->"+top.After+" "+top.Kind.String(), width)
 }
 
 // retestInlineUnchangedLine is the one-line form of a retest that moved nothing:

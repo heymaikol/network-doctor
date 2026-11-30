@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -458,6 +459,7 @@ func TestInlineSummaryOneLineKeepsTransitionAndKindAtEveryWidth(t *testing.T) {
 	}
 	for _, k := range kinds {
 		move := k.before + " -> " + k.after + " " + k.kind.String()
+		compact := k.before + "->" + k.after + " " + k.kind.String()
 		for _, hidden := range []int{0, 2} {
 			rows := []retestRow{inlineRow(diagnostic.ProbeDNS, "DNS", k.before, k.after, k.kind)}
 			for i := 0; i < hidden; i++ {
@@ -466,7 +468,11 @@ func TestInlineSummaryOneLineKeepsTransitionAndKindAtEveryWidth(t *testing.T) {
 			m := inlineModel(rows...)
 			for width := len(move); width <= 120; width++ {
 				line := m.retestInlineLines(width, 1)[0]
-				if !strings.Contains(line, move) {
+				// With two hidden moves, the count can keep the compact arrow where the
+				// spaced move would push it off the line. Only the spacing may differ
+				// there: the transition and the kind are still required.
+				countKeepsCompact := hidden == 2 && strings.Contains(line, compact) && strings.Contains(line, ", +2")
+				if !strings.Contains(line, move) && !countKeepsCompact {
 					t.Errorf("%d columns, hidden %d: the one-line form lost %q: %q", width, hidden, move, line)
 					break
 				}
@@ -537,6 +543,56 @@ func TestInlineSummaryOneLineCompactArrowWhereTheSpacedMoveDoesNotFit(t *testing
 		}
 		if w := lipgloss.Width(line); w > c.width {
 			t.Errorf("%d columns: the one-line form is %d columns: %q", c.width, w, line)
+		}
+	}
+}
+
+// TestInlineSummaryOneLineCountAndArrowAtNarrowWidths: with two moves hidden, the
+// count stays whole down to the width of the move. The arrow goes compact before
+// the count is given up, so "PASS->FAIL regressed, +2" beats the spaced move with
+// no count at 25 columns, and the spaced arrow keeps its spaces where it fits.
+func TestInlineSummaryOneLineCountAndArrowAtNarrowWidths(t *testing.T) {
+	m := inlineModel(
+		inlineRow(diagnostic.ProbeTargetTCP, "TCP example.com:443", "PASS", "FAIL", retestRegressed),
+		inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestEvidenceChanged),
+		inlineRow(diagnostic.ProbeHTTPS, "HTTPS", "PASS", "PASS", retestEvidenceChanged),
+	)
+	for width, want := range map[int]string{
+		20: "PASS->FAIL regressed",
+		22: "PASS -> FAIL regressed",
+		25: "PASS->FAIL regressed, +2",
+		30: "PASS -> FAIL regressed, +2",
+	} {
+		if got := m.retestInlineLines(width, 1)[0]; got != want {
+			t.Errorf("%d columns: %q, want %q", width, got, want)
+		}
+	}
+}
+
+// TestInlineSummaryOneLineNeverShowsAPartialCount: at every width, a count is
+// whole or absent. A line never ends in a dangling "+", a comma or "mo" from "more".
+func TestInlineSummaryOneLineNeverShowsAPartialCount(t *testing.T) {
+	plus := regexp.MustCompile(`\+[0-9]+`)
+	more := regexp.MustCompile(`[0-9]+ more`)
+	for hidden := 0; hidden <= 4; hidden++ {
+		rows := []retestRow{inlineRow(diagnostic.ProbeTargetTCP, "TCP example.com:443", "PASS", "FAIL", retestRegressed)}
+		for i := 0; i < hidden; i++ {
+			rows = append(rows, inlineRow(diagnostic.ProbeDNS, "DNS", "PASS", "PASS", retestEvidenceChanged))
+		}
+		m := inlineModel(rows...)
+		for width := 8; width <= 120; width++ {
+			line := m.retestInlineLines(width, 1)[0]
+			if strings.Contains(line, "+") && !plus.MatchString(line) {
+				t.Errorf("hidden %d, %d columns: a partial count: %q", hidden, width, line)
+			}
+			if strings.Contains(line, "more") && !more.MatchString(line) {
+				t.Errorf("hidden %d, %d columns: a partial count: %q", hidden, width, line)
+			}
+			// Below the compact move's own width the move itself is cut, and that is
+			// not a count, so the dangling-end check starts at 20 columns.
+			if width >= 20 && (strings.HasSuffix(line, ",") || strings.HasSuffix(line, "+") || strings.HasSuffix(line, " ")) {
+				t.Errorf("hidden %d, %d columns: a dangling end: %q", hidden, width, line)
+			}
 		}
 	}
 }

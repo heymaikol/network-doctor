@@ -159,6 +159,8 @@ func (m model) actionAvailable(act keyAction) bool {
 	case actRescanNetwork:
 		j, _ := (&m).newestJob(lanDiscoveryName)
 		return j != nil && j.active == nil
+	case actCompareRetest:
+		return m.retestResult != nil
 	case actExpand:
 		if m.expanded {
 			return m.allDone()
@@ -244,7 +246,7 @@ func (m model) actionItems() []actionItem {
 	for _, def := range actionDefs {
 		// Rescan is intentionally menu-only. Every other built-in menu row
 		// still requires a list-context binding.
-		if def.menu == "" || (def.act != actRescanNetwork && !m.keys.bound(ctxList, def.act)) || !m.actionAvailable(def.act) {
+		if def.menu == "" || (!menuOnly(def.act) && !m.keys.bound(ctxList, def.act)) || !m.actionAvailable(def.act) {
 			continue
 		}
 		items = append(items, actionItem{

@@ -148,6 +148,9 @@ func (m model) View() string {
 	if m.incidentViewing {
 		return m.incidentView()
 	}
+	if m.retestView != nil {
+		return m.retestCompareView()
+	}
 	if m.detailsViewing {
 		return m.detailsView()
 	}
@@ -155,10 +158,13 @@ func (m model) View() string {
 		return m.outputView()
 	}
 	// The plain-language elaboration yields to the Actions menu while it is
-	// open, and to the Checks section when keeping both would push that
-	// section off the screen: the headline and the technical answer under it
-	// stay either way.
-	if out, bodyKept := m.layout(!m.actionsOpen); bodyKept {
+	// open, to the inline summary of a completed retest, and to the Checks
+	// section when keeping both would push that section off the screen: the
+	// headline and the technical answer under it stay either way. The summary
+	// yields to nothing but the answer, so the elaboration never decides whether
+	// it shows.
+	elaborate := !m.actionsOpen && !m.summaryOnScreen()
+	if out, bodyKept := m.layout(elaborate); bodyKept {
 		return out
 	}
 	out, _ := m.layout(false)
@@ -215,10 +221,34 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if m.verifying {
 		help = m.verifyView()
 	}
+	// The inline summary of a completed manual retest sits under the answer. It is
+	// shown only for a finished run, never over the Network Map, and only with the
+	// rows the body floor and the help line leave free. It yields before the path
+	// does, and the Actions menu is budgeted around it.
+	inline := ""
+	if m.summaryOnScreen() {
+		// A height of 0 means the size is not known yet, and the layout clamps nothing
+		// then, so the summary takes its full budget.
+		room := retestInlineMaxRows
+		if m.height > 0 {
+			// The summary takes only the rows left once the answer, the Checks section
+			// at its floor and the footer are placed. The footer is counted as it
+			// renders: a retest notice or a wrapped help bar takes more than one row.
+			floor := 0
+			if body != "" {
+				floor = strings.Count("\n"+shrink(bodyFloor)+"\n\n", "\n")
+			}
+			footer := strings.Count(help+"\n", "\n")
+			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-floor-footer-1)
+		}
+		if room >= 1 {
+			inline = strings.Join(m.retestInlineLines(m.width, room), "\n") + "\n"
+		}
+	}
 	if m.actionsOpen {
 		// The answer and the header outrank the menu, so it is given the rows
 		// they leave rather than pushing them off the top of the screen.
-		help = m.actionsView(m.height - strings.Count(answer+gap+header+path, "\n"))
+		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
 	tail := help + "\n"
 	// Adaptive tail: the job pane gets whatever rows the rest doesn't use.
@@ -227,7 +257,7 @@ func (m model) layout(elaborate bool) (string, bool) {
 	var fixed string
 	var avail int
 	budget := func() {
-		fixed = answer + gap + header + path
+		fixed = answer + gap + header + path + inline
 		if body != "" {
 			if m.networkMap {
 				// The panel border already separates the map from its context. It
@@ -277,6 +307,13 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if m.height > 0 && avail < minAvail && body != "" {
 		shrinkBody()
 	}
+	// The inline summary of a retest is supporting detail. It yields once the
+	// Checks section is at its floor, so it never costs the section its heading
+	// and its first row.
+	if m.height > 0 && avail < minAvail && inline != "" {
+		inline = ""
+		budget()
+	}
 	// The path summarizes the answer, so it yields before selected evidence.
 	if m.height > 0 && avail < minAvail && path != "" {
 		path = ""
@@ -321,6 +358,19 @@ func (m model) layout(elaborate bool) (string, bool) {
 // its rule, and one probe row. Below that the block is dropped rather than
 // rendered as a heading with nothing under it.
 const bodyMinRows = 3
+
+// summaryOnScreen is the one predicate for the inline retest summary and for the
+// answer elaboration that yields to it. The retest's own run must be on screen,
+// the run must be finished, and the Network Map must not be open. On the map the
+// summary is never drawn, so the elaboration stays.
+func (m model) summaryOnScreen() bool {
+	return m.retestInlineShown() && m.allDone() && !m.networkMap
+}
+
+// retestInlineMaxRows caps the inline summary of a completed manual retest, so a
+// long list of moved checks cannot take the screen. The full list is in the
+// Actions menu.
+const retestInlineMaxRows = 6
 
 // A constrained map needs its two border rows, title, freshness line and the
 // selected host or service. Below this it yields whole rather than leaving an

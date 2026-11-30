@@ -37,6 +37,7 @@ const (
 	actExplain
 	actCheckDetails
 	actIncidents
+	actCompareRetest
 	actPause
 	actActions
 	actTheme
@@ -119,6 +120,7 @@ var actionDefs = []actionDef{
 	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
 	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},
 	{actIncidents, "incidents", "Incidents", groupRun, map[keyContext]actionHelp{ctxList: {"incidents", "inspect failures recorded during this watch session"}}},
+	{actCompareRetest, "compare-retest", "Compare with last retest", groupRun, map[keyContext]actionHelp{ctxList: {"", "open the full before and after comparison of the last retest"}}},
 	{actRestart, "restart", "Restart", groupSession, map[keyContext]actionHelp{ctxList: {"restart", "restart with a new target"}}},
 	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
 	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},

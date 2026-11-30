@@ -157,6 +157,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m.confirmLANDiscovery()
 	case actRescanNetwork:
 		return m.confirmLANDiscovery()
+	case actCompareRetest:
+		return m.openRetestCompare()
 	case actExpand:
 		// Presentation only: what the Checks panel draws, never
 		// what ran, what the diagnosis concluded, or what the report carries.
@@ -686,10 +688,20 @@ func (m model) retest() (tea.Model, tea.Cmd) {
 		// A retest asks for fresh evidence, not the last pass again.
 		m.watchSession.Force()
 	}
+	base, deferred := m.accepted, m.jobsRunning()
 	next, cmd := m.restartWithTarget(m.target, false)
 	restarted, ok := next.(model)
 	if !ok {
 		return next, cmd
+	}
+	if deferred {
+		// restartWithTarget queued the restart, so the retest is bound when that
+		// restart runs (see runPending).
+		p := *restarted.pending
+		p.retest = true
+		restarted.pending = &p
+	} else {
+		restarted.retesting = &retestIntent{gen: restarted.generation, base: base}
 	}
 	what := "the general checks"
 	if restarted.target != nil {
@@ -786,6 +798,8 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
 	m.unobserved = nil
 	m.published = nil
+	m.accepted = nil
+	m.retesting, m.retestResult = nil, nil
 	m.incidentViewing, m.incidentSelected = false, 0
 }
 
@@ -798,7 +812,13 @@ func (m model) runPending(p *pendingAction) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case pendRestart:
 		m.applyTarget(p.target, p.newQuestion)
-		return m, m.doRestart()
+		cmd := m.doRestart()
+		if p.retest {
+			// Read here, when the retest actually launches: a run accepted while
+			// the retest waited is the run it repeats.
+			m.retesting = &retestIntent{gen: m.generation, base: m.accepted}
+		}
+		return m, cmd
 	}
 	return m, nil
 }
@@ -864,6 +884,8 @@ func (m *model) resetPresentation() {
 	m.networkMap, m.mapSelected = false, 0
 	m.svc = serviceChoice{}
 	m.detailsViewing = false
+	m.retestResult = nil
+	m.retestView = nil
 	m.notice = ""
 }
 

@@ -139,6 +139,9 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.reusedFrom": {category: absent, why: "when a Watch pass answered this row from an " +
 		"earlier one. The report keeps the zero duration a reused row has always carried. Its consumers are the TUI " +
 		"and the incident timeline, which read ReusedFrom directly, and the timeline never records a reused row."},
+	"diagnostic.ProbeResult.DetailKey": {category: absent, why: "the HTTP status a responding row answered with, read " +
+		"only by the TUI retest diff. The report prints the same number inside Detail's sentence, and a report field " +
+		"would be a schema change this format does not make."},
 	"diagnostic.ProbeResult.Detail":           {category: published},
 	"diagnostic.ProbeResult.Fix":              {category: published},
 	"diagnostic.ProbeResult.ConnectCleartext": {category: published},

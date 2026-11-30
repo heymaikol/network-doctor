@@ -216,7 +216,12 @@ type ProbeResult struct {
 	// tells a reader its evidence is older than the pass it appears in.
 	reusedFrom time.Time
 	Detail     string
-	Fix        string
+	// DetailKey is the one fact in Detail that a comparison reads: the HTTP
+	// status a responding row answered with, which Detail states inside a
+	// sentence. It is runtime only, never written to a snapshot, and empty when
+	// the row has no such fact. Compare it for equality, never parse it.
+	DetailKey string
+	Fix       string
 	// ConnectCleartext records that this row reached a working result over a
 	// plaintext HTTP CONNECT: the destination hostname was sent to the proxy
 	// without TLS on the client-to-proxy hop. It is a property of the proxy

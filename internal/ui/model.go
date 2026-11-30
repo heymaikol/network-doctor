@@ -117,6 +117,9 @@ type pendingAction struct {
 	// intent, not a property of the target: a retest and a restart prompt
 	// holding the same target want opposite things from the watch session.
 	newQuestion bool
+	// retest marks a deferred restart that a manual R asked for. Its intent is
+	// created when the restart runs, not when R was pressed.
+	retest bool
 }
 
 // jobState is one tool run's process and display state. The selected run is
@@ -354,6 +357,17 @@ type model struct {
 	// held while paused is not confirmed, so the screen and the exit code show
 	// these instead until a resume confirms the next pass.
 	published map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// accepted is the last run this session accepted as complete, in every mode.
+	// It is the baseline a retest compares with. See retestcompare_state.go.
+	accepted *acceptedRun
+	// retesting is a manual retest in flight, and retestResult the last accepted
+	// manual retest with the run it repeats. Both are nil outside that story.
+	retesting    *retestIntent
+	retestResult *retestPair
+	// retestView is the open full comparison, holding the pair it was opened with,
+	// and retestVP its scroll. Nil while the comparison is closed.
+	retestView *retestPair
+	retestVP   viewport.Model
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool
@@ -690,6 +704,9 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 	if m.viewing {
 		m.refreshViewport()
 	}
+	if m.retestView != nil {
+		m.refreshRetestCompare()
+	}
 	return tea.Tick(window, func(time.Time) tea.Msg { return noticeDoneMsg{deadline: deadline} })
 }
 
@@ -707,6 +724,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.incidentViewing {
 			m.refreshIncidentViewport(false)
+		}
+		if m.retestView != nil {
+			m.refreshRetestCompare()
 		}
 		if m.viewing {
 			m.refreshViewport()
@@ -761,6 +781,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.incidentViewing {
 			return m.handleIncidentKey(msg)
 		}
+		if m.retestView != nil {
+			return m.handleRetestViewKey(msg)
+		}
 		if m.detailsViewing {
 			return m.handleDetailsKey(msg)
 		}
@@ -788,6 +811,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 			if m.viewing {
 				m.refreshViewport()
+			}
+			if m.retestView != nil {
+				m.refreshRetestCompare()
 			}
 		}
 		return m, nil
@@ -868,6 +894,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// pass runs fresh at once. While paused no pass may start, so the
 			// confirmation waits for resume, which forces it.
 			if m.paused {
+				// Nothing is accepted for the retest while it is held, so its intent ends.
+				m.retesting = nil
 				m.holdUnconfirmed()
 				if m.detailsViewing {
 					m.refreshDetailsViewport(false)
@@ -875,9 +903,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(cmds...)
 			}
 			m.applyTarget(m.target, false)
-			return m, tea.Batch(append(cmds, m.restartRun())...)
+			// The remeasurement of a rejected manual retest is still that retest, so
+			// its intent is carried into it once. A second rejection ends the retest.
+			r := m.retesting
+			m.retesting = nil
+			rejected := m.generation
+			restart := m.restartRun()
+			if r != nil && !r.carried && r.gen == rejected {
+				m.retesting = &retestIntent{gen: m.generation, base: r.base, carried: true}
+			}
+			return m, tea.Batch(append(cmds, restart)...)
 		}
 		if m.allDone() {
+			m.acceptRun()
 			// recordRun comes before the focus decision, not after it: a watch
 			// pass moves the cursor for what changed since the previous pass,
 			// and appending this pass's statuses is what makes the two
@@ -897,7 +935,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// After the record: a pass may open the incident that now keeps a span.
 				m.pruneUnobservedSpans()
 			}
-			if !m.selMoved && !m.viewing && !m.detailsViewing {
+			if !m.selMoved && !m.viewing && !m.detailsViewing && m.retestView == nil {
 				if i := m.focusTarget(); i >= 0 {
 					m.selected = i
 				}

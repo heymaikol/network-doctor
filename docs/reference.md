@@ -214,7 +214,7 @@ The TUI's default key bindings:
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
 | `y` / `w` (viewer) | copy / save the viewer's retained output (up to 5,000 lines; respects its filter) |
 | `r` | restart with a new target |
-| `R` | retest: rerun the same checks on the same target, after acting on the remediation the answer block shows |
+| `R` | retest: rerun the same checks on the same target, after acting on the remediation the answer block shows. See [Manual retest comparison](#manual-retest-comparison) for what it compares |
 | `tab` | switch between running tool jobs |
 | `esc` | cancel the focused job only (`tab` picks which), or leave an opened device on the map; `q` is the stop-everything path |
 | `y` / `w` | yank / write (copy / save locally) a reviewable report of the chain plus every tool job |
@@ -229,15 +229,94 @@ The bottom bar is not a short copy of that table. It carries only what the regio
 
 The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (`Move`, `This run`, `This network`, `Drill down`, `Report`, `Session`), then the output viewer's own keys. The drill-down tools are listed under `Drill down` rather than mixed into the built-in actions, so the installed binaries are visibly a separate group from the keys the TUI itself owns.
 
-`space` opens the Actions menu: the actions and drill-down tools that apply to the current state, labelled with their active-preset key when they have one. Up/down or `j`/`k` move, `enter` runs the selected row, `esc` closes, and any shortcut pressed while it is open runs exactly as it does outside it, the confirmation gate on the active scans included. Rescan network is deliberately menu-only and appears after a LAN scan finishes. The rows are generated from the same action and tool definitions used by dispatch, so menu selection keeps stable action identity even as rows appear or disappear.
+`space` opens the Actions menu: the actions and drill-down tools that apply to the current state, labelled with their active-preset key when they have one. Up/down or `j`/`k` move, `enter` runs the selected row, `esc` closes, and any shortcut pressed while it is open runs exactly as it does outside it, the confirmation gate on the active scans included. Rescan network is deliberately menu-only and appears after a LAN scan finishes. So is `Compare with last retest`, which appears once a retest has produced a comparison (see [Manual retest comparison](#manual-retest-comparison)). The rows are generated from the same action and tool definitions used by dispatch, so menu selection keeps stable action identity even as rows appear or disappear.
 
-The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, expand checks, explain why, incidents, retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (restart, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
+The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, expand checks, explain why, incidents, compare with last retest, retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (restart, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
 
 `T` opens the theme picker: up/down or `j`/`k` move through the built-in themes and apply the highlighted one at once, `enter` keeps it, and `esc` restores the theme that was active when the picker opened. It is presentation only, so no probe, diagnosis, status, report, snapshot, or exit code changes with it, and every status keeps the glyph and word it always had. The built-ins are `terminal` (the default, the 16 ANSI colours, which follow your terminal's own palette), `harbor`, `ember`, `contrast` (high contrast), and `monochrome` (colour-free, with bold and faint emphasis). There is no `--theme` flag: the picker is the way to choose one. `NO_COLOR=1 netdoc ...` disables colour for a run; an empty `NO_COLOR` value does not.
 
 The chosen theme persists as a single name in `$XDG_CONFIG_HOME/netdoc/theme` (normally `~/.config/netdoc/theme`) on Linux, `~/Library/Application Support/netdoc/theme` on macOS, or `%AppData%\netdoc\theme` on Windows. It is convenience state: a missing file, an unreadable one, and an unknown or obsolete name all mean the default theme, and a preference that cannot be written never stops a run. `--no-history` does not affect it, since that flag is about the targets you type. Exit `netdoc` and delete the file to go back to the default.
 
 The TUI saves up to 50 recent targets between sessions in `$XDG_CONFIG_HOME/netdoc/history` (normally `~/.config/netdoc/history`) on Linux, `~/Library/Application Support/netdoc/history` on macOS, or `%AppData%\netdoc\history` on Windows. `--no-history` turns that off for one run: the file is neither read nor written, so the targets you type stay in that session only. It leaves an existing file untouched, so exit `netdoc` and delete it to clear what is already saved.
+
+### Manual retest comparison
+
+`R` reruns the checks on the same target with the same run settings. When the run it produced can be compared with the run it repeats, the TUI shows what moved between them. The comparison is a view inside the TUI. It writes no file, adds nothing to `--json`, and changes no exit code.
+
+#### How R starts a retest
+
+`R` takes the same restart path as a new target, but it does not ask for a target. The target, the probe timeout, the second-opinion resolver, the interface binding and the check selection all stay as they were, the previous run's results are dropped, and every check runs again. A notice says which target is being retested. `R` also works while a run is still in progress: the unfinished run is abandoned, and its late results never reach the retest. A running tool job is cancelled, and the retest starts once that job has stopped, as a restart does. The Actions menu offers `Retest checks` only once a run has finished, but the key does not wait for that. In Watch Mode, `R` also makes the next pass measure every check, so the retest is a fresh measurement and not an answer from an earlier pass. While Watch is paused, `R` is refused with a notice, as the Watch Mode pause rules describe.
+
+#### When a comparison exists
+
+A retest produces a comparison only when all of these hold:
+
+- The retest finished as a run that is accepted (see [Runs that are left out](#runs-that-are-left-out)).
+- The run it repeats was accepted earlier in the same session, for the same question. That run is kept until something starts a different question. That includes `r`, even when you type the same target again, and diagnosing a service picked on the network map. Publishing a healthy straddled pass also clears it, as [Runs that are left out](#runs-that-are-left-out) describes. A retest started before any run had finished has nothing to compare with, so it shows its result without a summary.
+- Both runs are for the same target, including the same IPv6 zone.
+- Both runs list the same checks in the same order, every check finished in both, and the run settings match.
+
+When no comparison exists, the Actions menu omits `Compare with last retest` and no summary is drawn.
+
+#### Runs that are left out
+
+A baseline or a retest has to be a finished, confirmed state. These never become one and never replace the baseline:
+
+- **Incomplete runs.** A run that ends before every check reports, for example one that was cancelled, is not accepted. Its unfinished checks have no status to compare with, and the comparison refuses a row recorded as `INCOMPLETE`.
+- **Rejected Watch passes.** Two rules can refuse a Watch pass. The first applies only to a pass that answered some checks from an earlier pass: it is published, and so can become a baseline, only when each check has the same status and cause as in the last published pass, and the network path is the same. The second applies to every pass: a pass that outlived its window, for example after a suspend or a clock step during the pass, is refused. A refused pass is discarded, and the next pass measures every check. A retest's own pass is forced and reuses nothing, so only the second rule can refuse it. A refused retest is measured again with its intent carried over once. If that measurement is refused too, the retest ends without a comparison.
+- **Held passes.** While Watch is paused, a pass that a status change left unconfirmed is not accepted, and a retest waiting on it is dropped.
+- **Straddled healthy passes.** A healthy pass that straddled a network change Watch observed, such as a route or address change during the pass, may still be published and shown. It is not accepted as a run, because its observations span the change and it is not a trustworthy baseline. Publishing it also invalidates the previous baseline rather than keeping an older run, so a retest pressed straight after it gets an ordinary result with no comparison. Once another complete run is accepted, that run can serve as the baseline for a later retest. A failing straddled pass keeps its existing behavior: it is accepted, and it can serve as a baseline.
+
+#### What each kind means
+
+Each check in a retest gets one kind. The inline summary names only the checks that moved and counts the rest as unchanged. The full comparison lists every check.
+
+| Kind | Meaning |
+| --- | --- |
+| `improved` | the status moved to a better outcome. Only PASS, WARN and FAIL have an order, so this is FAIL to WARN, WARN to PASS, or FAIL to PASS |
+| `regressed` | the status moved to a worse outcome, in the same order |
+| `newly observable` | SKIP or N/A became PASS, WARN or FAIL, so the check produced an outcome it did not produce before |
+| `no longer observable` | PASS, WARN or FAIL became SKIP or N/A |
+| `changed` | the status moved between SKIP and N/A. Neither has an order, so no direction is given |
+| `cause changed` | the status is the same, but the cause or the cause family differs |
+| `detail changed` | status and cause are the same, but the check's detail key differs. Today that key is the HTTP status code a responding HTTP check answered with, so a check that still passes but now gets a 503 instead of a 200 is a detail change |
+| `evidence changed` | status, cause and detail key are the same, and other evidence differs after the noise rules below |
+| `unchanged` | nothing the comparison reads differs. Durations are not compared, so timing alone never makes a check changed |
+
+When more than one thing differs, the first that applies decides the kind, in this order: status, then cause, then detail key, then other evidence. When more checks moved than the summary has room for, the most significant are kept, in the order regressed, improved, newly observable, no longer observable, cause changed, detail changed, changed, evidence changed.
+
+#### What the comparison claims
+
+The comparison describes what two runs observed. It does not show that a change you made worked. The full comparison opens with this note: "These are observations from two accepted runs. They show what changed between the two runs, not whether a change you made worked." An `improved` check reached a better outcome in the later run. It does not say why, and it cannot see what you did between the runs, because a network can move for reasons nobody chose.
+
+Nothing here changes what netdoc writes. The `--json` report, the `.ndoc` snapshot, the report saved with `w`, and every exit code are the same as without this feature. The two runs the comparison reads are kept in memory and frozen when they are accepted. The runtime facts it needs, when reused evidence was sampled and the HTTP status a check answered with, are not written to any file.
+
+#### Opening the full comparison
+
+Once a comparison exists, `space` opens the Actions menu, which lists `Compare with last retest` under `This run`. It has no key of its own, and the menu row is offered from the Network Map too, since only the inline summary is kept off that screen. The full comparison holds the pair it was opened with, so an automatic pass does not change the text under you. For each check it shows, for both runs, the status, the cause and cause family, whether the check ran and for how long, any reuse and detail key, the detail and fix sentences, its dependencies, and its observed and derived evidence as the snapshot records it. Each run's header gives the time it was accepted in UTC, the target, and the diagnosis it showed. With the default keys, up and down (or `k` and `j`) scroll, `pgup` and `pgdown` move a page, `home` and `end` jump to the top and bottom, and `esc` or `q` closes the comparison. With `--keys vim`, the top and bottom also answer to `g g` and `G`, the page keys also to `ctrl+b` and `ctrl+f`, and half a page moves on `ctrl+u` and `ctrl+d`. The footer names the keys of the active preset. The comparison cannot be copied or saved from there, and it is gone when netdoc exits.
+
+#### Watch Mode and the inline summary
+
+Only a manual retest compares. Automatic Watch passes never produce a comparison, but each accepted automatic pass becomes the baseline for the next retest. A healthy straddled pass is the exception: it is published but not accepted, and it clears the baseline without replacing it.
+
+The inline summary sits under the answer. It is drawn only for a completed run, only while the screen still shows the retest's own run, and never over the Network Map. It takes at most six rows. The next automatic pass starts a new run, so the summary steps aside then. The comparison is not lost: it stays in the Actions menu as `Compare with last retest`, which opens the same frozen pair, and pausing and resuming do not clear it. A new `R`, a restart from `r`, or diagnosing a service from the network map clears it as that run starts. A new `R` therefore never leaves the old comparison behind, and the next comparison appears only if that retest completes and compares. On a short screen the summary is the first thing to give way. It is given only the rows left after the answer, the path and the Checks section's minimum, which is its heading, its rule and one probe row, and it is dropped entirely when the rest of the screen does not fit. The answer keeps its place at the top. With a one-row budget the summary shows the title, the most significant move, a count of the others and a pointer to Actions. A two-row budget keeps that top move as well.
+
+#### Reused observations
+
+A Watch pass answers a check from an earlier pass when nothing that check depends on has changed. A reused check took no time in the pass that shows it. The viewer describes it as `reused, measured` followed by the UTC time the earlier pass sampled the evidence, and never as not run. That time is the age of the evidence, not the time the screen was drawn.
+
+A retest forces a fresh pass, so reuse can only appear on the baseline side. The comparison removes one change that reuse alone produces: a check that did not run in the baseline and ran in the retest, when the baseline answered that check from an earlier pass. Only that `ran` change is removed. Any other change on the row is judged under the same noise rules as every other row, and a check the baseline measured itself keeps its `ran` change.
+
+#### Differences from offline comparison
+
+[`--compare`](#comparing-two-snapshots) reads two saved snapshots, works headless with any two files, and reports every difference it finds, with exit codes `0`, `1` and `2`. The retest comparison differs from it in these ways:
+
+- **Inputs.** The retest compares two runs of one session, held in memory, for the same question. It gives no comparison at all across a different target, IPv6 zone, run settings or check list. `--compare` still reports what differs, with a warning above the table when the targets differ.
+- **Noise.** Both ignore capture time, durations, derived sentences, check names and the order of unordered lists. The retest also removes the reuse `ran` change described above. It ignores clock offsets less than one second apart. Its address rule is narrow. Only a check that dials the target's own endpoint (TCP, PMTU, TLS, HTTP, HTTPS, SSH or SMTP) and passed in both runs can have a change of address treated as noise. The address must be one the system resolver answered with in both runs, and DNS must have passed in both. A check that moved between IPv4 and IPv6 keeps all of its address changes, and a tried address that was added or removed counts unless its attempts were clean, with no error, cause or abort. `--compare` compares the clock offset at whole-second resolution and reports address selection and attempt changes.
+- **Output.** `--compare` lists each difference by field path, with a JSON form for scripts. The retest gives each check one kind from the table above, and it has no file, JSON form or exit code. It classifies checks only: a difference in the diagnosis, such as the verdict or the findings, gets no kind. Each run's verdict appears in the header of the full comparison, but the two verdicts are not reported as a change.
+- **Knowledge.** `--compare` sees only what the two snapshots record. The retest also knows the reuse of Watch passes from the session, which is how it can state when a reused check was measured.
+
+Both treat a status moving between PASS, WARN and FAIL as having a direction, and neither says what caused a change.
 
 ### Exit codes
 
@@ -1672,6 +1751,8 @@ in the error that quotes it.
 netdoc --compare good.ndoc bad.ndoc         # the table
 netdoc --compare --json good.ndoc bad.ndoc  # the same comparison, machine-readable
 ```
+
+This is the offline comparison of two files. The comparison a TUI retest shows is a different feature, described in [Manual retest comparison](#manual-retest-comparison).
 
 It runs no probes and opens no socket. Everything reported comes out of the two artifacts, so a comparison works long after the fact and on a machine that has never seen either network. It is headless, needs no terminal, and cannot be combined with any flag that describes a run netdoc would perform (`--toolbox`, `--watch`, `--save`, `--support`, `--check`, `--skip`, `--no-reference-egress`, `--iface`, `--public-dns`, `--no-history`, `--keys`, `--timeout`, and either peer flag). Those settings are already recorded in the files.
 

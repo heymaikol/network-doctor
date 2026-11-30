@@ -596,3 +596,22 @@ func TestInlineSummaryOneLineNeverShowsAPartialCount(t *testing.T) {
 		}
 	}
 }
+
+// TestInlineSummaryTwoRowsKeepTheKindWholeWhenNothingIsHidden: at a two-row budget
+// with no hidden move, the line under the title never cuts the kind word. The row
+// is drawn whole, or as the compact form that still fits.
+func TestInlineSummaryTwoRowsKeepTheKindWholeWhenNothingIsHidden(t *testing.T) {
+	m := inlineModel(inlineRow(diagnostic.ProbeTargetTCP, "TCP example.com:443", "PASS", "FAIL", retestRegressed))
+	for width := 22; width <= 60; width++ {
+		lines := m.retestInlineLines(width, 2)
+		if len(lines) != 2 {
+			t.Fatalf("%d columns: a two-row budget gave %d lines: %q", width, len(lines), lines)
+		}
+		if !strings.Contains(lines[1], "regressed") {
+			t.Errorf("%d columns: the kind word was cut: %q", width, lines[1])
+		}
+		if w := lipgloss.Width(lines[1]); w > width {
+			t.Errorf("%d columns: the row is %d columns: %q", width, w, lines[1])
+		}
+	}
+}

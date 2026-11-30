@@ -68,6 +68,10 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 		tail = retestInlineFit("  "+retestInlineChecks(rest)+" unchanged", width)
 	}
 
+	if maxRows == 2 && len(moved) > 0 {
+		return []string{retestInlineFit(retestInlineTitle, width), retestInlineTwoRowBody(moved, nameWidth, width)}
+	}
+
 	body := rowLines
 	if tail != "" {
 		body = append(body, tail)
@@ -80,13 +84,6 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 	// regression survives even a two-line budget. The count of the moves it hides
 	// is kept whenever a line can carry it, and the unchanged count last.
 	title := retestInlineFit(retestInlineTitle, width)
-	if maxRows == 2 {
-		line := retestInlineKeep(moved, rowLines, 1)[0]
-		if hidden := len(moved) - 1; hidden > 0 {
-			line = retestInlineFit(line+fmt.Sprintf("  (%d more changed, see Actions)", hidden), width)
-		}
-		return []string{title, line}
-	}
 	keepTail := tail != "" && maxRows >= 4
 	shown := maxRows - 2
 	if keepTail {
@@ -104,6 +101,14 @@ func (m model) retestInlineLines(width, maxRows int) []string {
 // narrow for the name, the name is dropped first, since the pair and the kind
 // are what the row says.
 func retestInlineRow(r retestRow, nameWidth, width int) string {
+	line, _ := retestInlineRowWithin(r, nameWidth, width)
+	return retestInlineFit(line, width)
+}
+
+// retestInlineRowWithin is one moved row as the multi-line summary draws it, and
+// whether it fits the width without being cut. The name goes first when the row
+// is too wide with it. A row that still does not fit is reported as not fitting.
+func retestInlineRowWithin(r retestRow, nameWidth, width int) (string, bool) {
 	pair := r.Before + " -> " + r.After
 	kind := r.Kind.String()
 	name := ansi.Truncate(r.Name, nameWidth, "")
@@ -111,7 +116,51 @@ func retestInlineRow(r retestRow, nameWidth, width int) string {
 	if width > 0 && lipgloss.Width(line) > width {
 		line = "  " + pair + "  " + kind
 	}
-	return retestInlineFit(line, width)
+	return line, width <= 0 || lipgloss.Width(line) <= width
+}
+
+// retestInlineTwoRowBody is the line under the title at a two-row budget. The row
+// as the multi-line summary draws it is kept while it fits whole, with its count
+// after it. Otherwise the best complete form of the top move is drawn, so a count,
+// a word or the transition is never cut.
+func retestInlineTwoRowBody(moved []retestRow, nameWidth, width int) string {
+	top := retestInlineTop(moved)
+	hidden := len(moved) - 1
+	row, fits := retestInlineRowWithin(moved[top], nameWidth, width)
+	if fits {
+		if hidden == 0 {
+			return row
+		}
+		withCount := row + fmt.Sprintf("  (%d more changed, see Actions)", hidden)
+		if width <= 0 || lipgloss.Width(withCount) <= width {
+			return withCount
+		}
+	}
+	return retestInlineTwoRowForm(moved[top], hidden, width)
+}
+
+// retestInlineTwoRowForm is the best complete one-line form of the top move, drawn
+// under the title with the same indent as a row. It is chosen by the same ranking
+// as the one-line summary, with no title of its own.
+func retestInlineTwoRowForm(top retestRow, hidden, width int) string {
+	var best string
+	bestKey, found := 0, false
+	for _, f := range retestInlineOneLineForms(hidden) {
+		if f.title != 0 {
+			continue
+		}
+		line := "  " + retestInlineOneLineText(top, hidden, f)
+		if width > 0 && lipgloss.Width(line) > width {
+			continue
+		}
+		if key := retestInlineOneLineKey(f); !found || key > bestKey {
+			best, bestKey, found = line, key, true
+		}
+	}
+	if found {
+		return best
+	}
+	return retestInlineFit("  "+top.Before+"->"+top.After+" "+top.Kind.String(), width)
 }
 
 // retestInlineOneLineForm is one way the one-line form can be drawn. Each field

@@ -20,6 +20,8 @@
       url: /wiki/WiFi-Connected-but-No-Internet/
     - title: DNS server not responding
       url: /wiki/DNS-Server-Not-Responding/
+    - title: Internet keeps disconnecting
+      url: /wiki/Internet-Keeps-Disconnecting/
     - title: VPN connected but websites won't load
       url: /wiki/VPN-Connected-but-Websites-Wont-Load/
     - title: Ping works but websites won't load

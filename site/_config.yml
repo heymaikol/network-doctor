@@ -99,6 +99,13 @@ defaults:
         DNS server not responding? Find out whether the problem is your
         resolver, network connection, VPN, or website with read-only checks
         and Network Doctor on Windows, macOS, and Linux.
+  - scope:
+      path: "wiki/Internet-Keeps-Disconnecting.md"
+    values:
+      description: >-
+        Internet keeps disconnecting? Diagnose intermittent Wi-Fi, DNS,
+        routing, VPN, and service failures with Network Doctor's Watch Mode
+        on Windows, macOS, and Linux.
 
 # The GFM parser gives every heading the same anchor GitHub gives it, so a link
 # written against github.com works unchanged on the site.

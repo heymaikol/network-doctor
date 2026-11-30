@@ -15,6 +15,9 @@
 # wrong base path fails the build rather than shipping a site of broken links
 # and 404 assets.
 title: Network Doctor
+# Keep the homepage title short; jekyll-seo-tag otherwise appends the full
+# site description to it when no tagline is set.
+tagline: Terminal Network Troubleshooting
 description: >-
   Find the layer where a connection breaks. Network Doctor is a cross-platform
   network troubleshooting TUI that turns interface, DNS, TCP, TLS, HTTP, proxy,
@@ -44,6 +47,38 @@ defaults:
     values:
       layout: doc
       image: /assets/social-preview.png
+  # These pages originate in docs/ or the separate wiki. Their search snippets
+  # belong to the site shell, not to the files edited in those repositories.
+  - scope:
+      path: "docs/reference.md"
+    values:
+      description: >-
+        Network Doctor reference for probes, command-line flags, exit codes,
+        JSON output, profiles, and diagnostic behavior on Linux, macOS, and Windows.
+  - scope:
+      path: "docs/simulation.md"
+    values:
+      description: >-
+        Learn how to simulate network faults with netdoc-sim, run reproducible
+        troubleshooting scenarios, and test Network Doctor's diagnoses.
+  - scope:
+      path: "wiki/Getting-Started.md"
+    values:
+      description: >-
+        Install Network Doctor on Linux, macOS, or Windows, run your first
+        diagnosis, and understand DNS, TCP, TLS, and HTTP results in your terminal.
+  - scope:
+      path: "wiki/Simulator-Overview.md"
+    values:
+      description: >-
+        Explore Network Doctor's simulator: reproduce network faults in isolated
+        Linux namespaces, practice diagnoses, and learn what each scenario tests.
+  - scope:
+      path: "wiki/VPN-Connected-but-Websites-Wont-Load.md"
+    values:
+      description: >-
+        VPN connected but websites won't load? Diagnose DNS, routing, proxies,
+        TLS, and path-MTU problems with practical checks and Network Doctor.
 
 # The GFM parser gives every heading the same anchor GitHub gives it, so a link
 # written against github.com works unchanged on the site.

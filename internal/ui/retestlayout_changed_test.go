@@ -198,3 +198,32 @@ func TestRetestlayoutSummaryCountsReadsEveryForm(t *testing.T) {
 		})
 	}
 }
+
+// TestRetestlayoutSummaryCountsRecognizesCompactForms: the count helper recognizes
+// the compact arrow, "PASS->FAIL", as a transition, and the ", +N" count without
+// the word "more", as a hidden count. Each fixture is one representation the
+// one-line summary takes at narrow widths. Red at db5d2256: the compact arrow is
+// not counted as a named row, and ", +N" is not read as a hidden count.
+func TestRetestlayoutSummaryCountsRecognizesCompactForms(t *testing.T) {
+	cases := []struct {
+		name          string
+		screen        string
+		named, hidden int
+	}{
+		{"compact arrow, +N count, full title", "Retest complete: TCP example.com:443 PASS->FAIL regressed, +2", 1, 2},
+		{"compact arrow, +N count, no title", "PASS->FAIL regressed, +12", 1, 12},
+		{"spaced arrow, +N count, short title", "Retest: PASS -> FAIL regressed, +2", 1, 2},
+		{"compact arrow, no count", "PASS->FAIL regressed", 1, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			named, hidden, ok := retestlayoutSummaryCounts(c.screen)
+			if !ok {
+				t.Fatalf("the summary %q is not detected, so a count check would skip it silently", c.screen)
+			}
+			if named != c.named || hidden != c.hidden {
+				t.Errorf("counts = (named %d, hidden %d), want (named %d, hidden %d) for %q", named, hidden, c.named, c.hidden, c.screen)
+			}
+		})
+	}
+}

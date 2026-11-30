@@ -40,6 +40,10 @@ func retestlayoutManyChanged(t *testing.T, m model) model {
 // Actions" and its parenthesised variant.
 var retestlayoutHiddenCount = regexp.MustCompile(`\+?(\d+) more\b`)
 
+// retestlayoutPlusCount reads the hidden count in the short form, ", +N", which
+// carries no word after the number.
+var retestlayoutPlusCount = regexp.MustCompile(`(?:^|[ ,])\+(\d+)\b`)
+
 // retestlayoutSummaryCounts reads the summary's own counts from the screen: the
 // moves it names, and the changed rows it says it hides. The summary is found by
 // any of its parts: a transition ("PASS -> FAIL"), a hidden count, or a title. The
@@ -48,11 +52,15 @@ var retestlayoutHiddenCount = regexp.MustCompile(`\+?(\d+) more\b`)
 // part of a summary is on the screen.
 func retestlayoutSummaryCounts(screen string) (named, hidden int, ok bool) {
 	for _, line := range strings.Split(screen, "\n") {
-		if strings.Contains(line, " -> ") {
+		if strings.Contains(line, "->") {
 			named++
 			ok = true
 		}
-		if m := retestlayoutHiddenCount.FindStringSubmatch(line); m != nil {
+		m := retestlayoutHiddenCount.FindStringSubmatch(line)
+		if m == nil {
+			m = retestlayoutPlusCount.FindStringSubmatch(line)
+		}
+		if m != nil {
 			n, _ := strconv.Atoi(m[1])
 			hidden = n
 			ok = true

@@ -20,7 +20,7 @@ Instead of handing you a wall of `ping`, `dig`, and `curl` output, it answers
 the useful question: **is the problem on my network, along the path, or at the
 service?**
 
-> **Get started:** [Install Network Doctor]({{ '/docs/installation/' | relative_url }})
+> **Get started:** [Install and try Network Doctor](#install-and-try)
 > · [Run your first diagnosis]({{ '/wiki/Getting-Started/' | relative_url }})
 > · [Play Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }})
 
@@ -36,6 +36,39 @@ service?**
   <figcaption id="demo-caption">Demo: diagnosing a printer hostname that will not resolve.
     DNS fails, dependent checks are skipped, and the diagnosis suggests checking name resolution.</figcaption>
 </figure>
+
+## Install and try
+
+On **macOS or Linux with Homebrew**:
+
+```sh
+brew install network-doctor
+```
+
+On **Windows with Scoop**:
+
+```powershell
+scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
+scoop install network-doctor
+```
+
+On Linux without Homebrew, download a `.deb`, `.rpm`, or `.apk` from the
+[latest release](https://github.com/heymaikol/network-doctor/releases/latest).
+See [installation details]({{ '/docs/installation/' | relative_url }}) for other
+options and download verification.
+
+Then try a diagnosis in your terminal:
+
+```sh
+netdoc                   # Check your network and internet connection
+netdoc github.com        # Find where a connection to one site fails
+netdoc --watch github.com  # Catch an intermittent problem
+```
+
+No account is required, and ordinary diagnostics do not need root access.
+Choose a failed row to read the evidence and what to try next. A passing run
+means no obvious problem was found by those checks, not that every application
+is guaranteed to work.
 
 ## Start here
 
@@ -75,6 +108,7 @@ service?**
 
 ## Common symptoms
 
+- [VPN connected but websites won't load]({{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }})
 - [DNS resolves but nothing loads: the path is unavailable]({{ '/wiki/Understanding-Your-Diagnosis/#network-the-path-is-unavailable' | relative_url }})
 - [The path works but the far end does not answer]({{ '/wiki/Understanding-Your-Diagnosis/#service-the-path-works-the-far-end-does-not' | relative_url }})
 - [A name did not resolve at all]({{ '/wiki/Understanding-Your-Diagnosis/#dns-the-name-did-not-resolve' | relative_url }})

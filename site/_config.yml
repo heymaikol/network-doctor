@@ -79,6 +79,12 @@ defaults:
       description: >-
         VPN connected but websites won't load? Diagnose DNS, routing, proxies,
         TLS, and path-MTU problems with practical checks and Network Doctor.
+  - scope:
+      path: "wiki/Ping-Works-but-Websites-Wont-Load.md"
+    values:
+      description: >-
+        Ping works but websites won't load? Find the failing layer by testing
+        DNS, TCP, TLS, HTTP, and browser behavior without guessing at the cause.
 
 # The GFM parser gives every heading the same anchor GitHub gives it, so a link
 # written against github.com works unchanged on the site.

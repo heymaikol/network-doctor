@@ -85,6 +85,13 @@ defaults:
       description: >-
         Ping works but websites won't load? Find the failing layer by testing
         DNS, TCP, TLS, HTTP, and browser behavior without guessing at the cause.
+  - scope:
+      path: "wiki/WiFi-Connected-but-No-Internet.md"
+    values:
+      description: >-
+        Wi-Fi connected but no internet? Check whether the problem is on one
+        device or the whole network, then diagnose DNS, TCP, TLS, and HTTP
+        with Network Doctor on Linux, macOS, and Windows.
 
 # The GFM parser gives every heading the same anchor GitHub gives it, so a link
 # written against github.com works unchanged on the site.

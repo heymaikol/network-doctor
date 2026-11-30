@@ -92,6 +92,13 @@ defaults:
         Wi-Fi connected but no internet? Check whether the problem is on one
         device or the whole network, then diagnose DNS, TCP, TLS, and HTTP
         with Network Doctor on Linux, macOS, and Windows.
+  - scope:
+      path: "wiki/DNS-Server-Not-Responding.md"
+    values:
+      description: >-
+        DNS server not responding? Find out whether the problem is your
+        resolver, network connection, VPN, or website with read-only checks
+        and Network Doctor on Windows, macOS, and Linux.
 
 # The GFM parser gives every heading the same anchor GitHub gives it, so a link
 # written against github.com works unchanged on the site.

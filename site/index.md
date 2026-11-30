@@ -109,6 +109,7 @@ is guaranteed to work.
 ## Common symptoms
 
 - [Wi-Fi connected but no internet]({{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }})
+- [DNS server not responding]({{ '/wiki/DNS-Server-Not-Responding/' | relative_url }})
 - [VPN connected but websites won't load]({{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }})
 - [Ping works but websites won't load]({{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }})
 - [DNS resolves but nothing loads: the path is unavailable]({{ '/wiki/Understanding-Your-Diagnosis/#network-the-path-is-unavailable' | relative_url }})

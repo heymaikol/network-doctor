@@ -18,6 +18,8 @@
       url: /wiki/Troubleshooting-and-FAQ/
     - title: Wi-Fi connected but no internet
       url: /wiki/WiFi-Connected-but-No-Internet/
+    - title: DNS server not responding
+      url: /wiki/DNS-Server-Not-Responding/
     - title: VPN connected but websites won't load
       url: /wiki/VPN-Connected-but-Websites-Wont-Load/
     - title: Ping works but websites won't load

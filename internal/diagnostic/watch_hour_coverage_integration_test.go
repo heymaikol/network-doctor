@@ -51,3 +51,29 @@ func TestRealWatchInvalidateRestartsTheWholeMeasurementGrid(t *testing.T) {
 		}
 	}
 }
+
+// TestRealWatchForcedPassesMeasureEveryRow pins the forced arm, which the benchmark
+// reports as the reuse negative control. With Force before every pass, no row is
+// reused, so the network counts match a fresh pass. Without Force, passes 1 to 11
+// would reuse rows, so the test fails if Force stops working. Two max-age windows
+// are enough to show that.
+func TestRealWatchForcedPassesMeasureEveryRow(t *testing.T) {
+	const passes = 2*realCadence + 1
+	h := newHourRun(t, scheduleStable)
+	for i := 0; i < passes; i++ {
+		h.advance(i)
+		h.pass(armForced)
+	}
+	tot := h.result()
+	if tot.published != passes || tot.full != passes || tot.incremental != 0 || tot.discarded != 0 {
+		t.Errorf("forced run published %d (full %d, incremental %d, discarded %d), want %d whole passes", tot.published, tot.full, tot.incremental, tot.discarded, passes)
+	}
+	if got := tot.traffic.clientHellos; got != int64(passes) {
+		t.Errorf("forced run made %d ClientHellos, want %d: every pass handshakes", got, passes)
+	}
+	for _, id := range []ProbeID{ProbeTLS, ProbeHTTPS, ProbeHTTP} {
+		if tot.runs[id] != int64(passes) {
+			t.Errorf("forced run ran %s %d times, want %d", id, tot.runs[id], passes)
+		}
+	}
+}

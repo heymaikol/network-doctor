@@ -254,6 +254,8 @@ class ReportFixtures(unittest.TestCase):
         # ns/op over reps 1..3 is 101, 102, 103: p50 102, inclusive p95 102.9, CV 1.0%.
         self.assertIn("| stable/incremental | 720 | ns/op | 3 | 102 | 102.9 | 101 | 103 | 1.0 |", text)
         self.assertIn("Completeness: 6 of 6 expected runs", text)
+        self.assertIn(f"`{os.path.basename(out)}`", text)
+        self.assertNotIn(self.root.name, text)
         self.assertIn("peak RSS, MiB", text)
         self.assertNotIn("## Syscalls", text)
 

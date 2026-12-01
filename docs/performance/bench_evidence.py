@@ -187,6 +187,11 @@ def build_settings(binary):
     return settings
 
 
+def dirname(path):
+    """Directory name only, so a report pasted elsewhere carries no home path."""
+    return os.path.basename(os.path.normpath(path))
+
+
 def check_out_location(out):
     real = os.path.realpath(out)
     for root in FORBIDDEN_OUT:
@@ -558,7 +563,7 @@ def render(lat, sy):
     lines = [
         f"# Benchmark evidence: {m['workload']}",
         "",
-        f"- Source: `{lat['path']}` (manifest sha256 `{lat['manifest_sha256']}`)",
+        f"- Source: `{dirname(lat['path'])}` (manifest sha256 `{lat['manifest_sha256']}`)",
         f"- Git SHA: `{env['git_sha']}`, clean tree at collection",
         f"- Toolchain: binary built by {(build or {}).get('toolchain', 'not recorded')}; "
         f"collecting shell {env.get('go_version') or 'not recorded'}; "
@@ -606,7 +611,7 @@ def render(lat, sy):
     if sy is not None:
         check_pair(lat, sy)
         lines += ["", "## Syscalls (instrumented run, strace -c, whole process)", "",
-                  f"- Source: `{sy['path']}`, {sy['runs']} runs, {sy['reps']} repetitions per arm. "
+                  f"- Source: `{dirname(sy['path'])}`, {sy['runs']} runs, {sy['reps']} repetitions per arm. "
                   "Counts only: strace inflates latency, so no timing is taken from these runs.",
                   "- Syscalls per pass: not measured. Counts include setup, and no in-process counter exists.",
                   ""]

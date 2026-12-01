@@ -499,6 +499,12 @@ def load_dir(path, instrumented):
 
 
 def check_pair(lat, sy):
+    """Refuse a mismatched pair; return the constant units that were cross-checked.
+
+    Under strace, a unit that is exactly constant across the clean repetitions
+    (a count such as published/hour) must come out identical. If it does not,
+    strace changed the workload, so its syscall counts describe a different run.
+    """
     ma, mb = lat["manifest"], sy["manifest"]
     differ = [
         field
@@ -517,6 +523,21 @@ def check_pair(lat, sy):
     ]
     if differ:
         raise EvidenceError("latency and syscall directories differ in: " + ", ".join(differ))
+    checked = []
+    for arm in lat["arms"]:
+        clean = lat["rows"][arm]
+        for unit in sorted(clean[0]["parsed"]["metrics"]):
+            values = {r["parsed"]["metrics"][unit] for r in clean}
+            if len(values) != 1:
+                continue
+            constant = values.pop()
+            for r in sy["rows"][arm]:
+                got = r["parsed"]["metrics"][unit]
+                if got != constant:
+                    raise EvidenceError(f"strace changed {arm} {unit}: clean {constant:g}, "
+                                        f"instrumented {got:g}; its syscall counts are not from this workload")
+            checked.append(f"{arm} {unit}")
+    return checked
 
 
 def describe(values):
@@ -609,11 +630,13 @@ def render(lat, sy):
     lines += ["", "Peak RSS is the process's maximum resident set (wait4 ru_maxrss), not allocated bytes."]
 
     if sy is not None:
-        check_pair(lat, sy)
+        checked = check_pair(lat, sy)
         lines += ["", "## Syscalls (instrumented run, strace -c, whole process)", "",
                   f"- Source: `{dirname(sy['path'])}`, {sy['runs']} runs, {sy['reps']} repetitions per arm. "
                   "Counts only: strace inflates latency, so no timing is taken from these runs.",
                   "- Syscalls per pass: not measured. Counts include setup, and no in-process counter exists.",
+                  "- Constant counts matched between clean and instrumented runs: "
+                  + (", ".join(checked) if checked else "none were constant, so nothing was cross-checked"),
                   ""]
         sys_rows = []
         for arm in sy["arms"]:

@@ -266,6 +266,18 @@ class ReportFixtures(unittest.TestCase):
         self.assertIn("## Syscalls", text)
         self.assertIn("| stable/incremental | all syscalls | 3 | 160 |", text)
         self.assertIn("Syscalls per pass: not measured", text)
+        self.assertIn("stable/incremental allocs/op", text)
+
+    def test_strace_must_not_change_constant_counts(self):
+        lat = make_dir(self.root.name)
+        sy = make_dir(self.root.name, instrumented=True, name="strace")
+        manifest, records = load(sy)
+        rec = find(records, "stable/incremental", 1)
+        set_raw(sy, rec, GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1)
+                .replace("1 allocs/op", "2 allocs/op"))
+        save(sy, manifest, records)
+        with self.assertRaisesRegex(be.EvidenceError, "strace changed stable/incremental allocs/op"):
+            be.report(lat, sy)
 
     def test_latency_dir_refuses_instrumented_and_reverse(self):
         lat = make_dir(self.root.name)

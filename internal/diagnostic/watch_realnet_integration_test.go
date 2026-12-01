@@ -747,20 +747,32 @@ func BenchmarkRealWatchPasses(b *testing.B) {
 func benchmarkHour(b *testing.B, sched hourSchedule, arm hourArm) {
 	h := newHourRun(b, sched)
 	b.ReportAllocs()
+	timed := passTimesRequested()
+	var durs []time.Duration
+	if timed {
+		durs = make([]time.Duration, 0, b.N+1)
+	}
 	runtime.GC()
 	window := startProfileWindow(b, string(sched)+"-"+string(arm))
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	user0, sys0, cpuOK := processCPU()
 	b.ResetTimer()
-	for i := 0; i <= b.N; i++ {
-		h.advance(i)
-		h.pass(arm)
+	if timed {
+		durs = timedPasses(h, arm, b.N, durs)
+	} else {
+		for i := 0; i <= b.N; i++ {
+			h.advance(i)
+			h.pass(arm)
+		}
 	}
 	b.StopTimer()
 	user1, sys1, _ := processCPU()
 	runtime.ReadMemStats(&after)
 	window.stop()
+	if timed {
+		reportPassTimes(b, sched, arm, durs)
+	}
 
 	tot := h.result()
 	b.ReportMetric(float64(tot.published), "published/hour")

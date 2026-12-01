@@ -235,6 +235,28 @@ class PlanValidation(unittest.TestCase):
         self.assertEqual([a["name"] for a in plan["arms"]],
                          ["BenchmarkRenderChecks", "BenchmarkProfilePassComponents/components=1/shared=false"])
 
+    def test_declared_binary_is_the_single_executable_argument_of_a_wrapper(self):
+        wrapper = [sys.executable, "-I", "-c", "pass"]
+        plan, binary = be.load_plan(self.plan(arms=[
+            {"name": "BenchmarkW/a", "argv": wrapper + [self.binary, "-test.run", "^$"], "binary": self.binary},
+        ]))
+        self.assertEqual(binary, os.path.realpath(self.binary))
+        self.assertEqual(plan["arms"][0]["binary"], binary)
+        self.assertEqual(plan["arms"][0]["argv"][0], sys.executable)  # the wrapper is kept as invoked
+
+    def test_rejects_declared_binary_that_is_not_the_invoked_executable(self):
+        cases = {
+            "absent from argv": [sys.executable, "-I", "-c", "pass"],
+            "present twice": [self.binary, self.binary],
+        }
+        for label, argv in cases.items():
+            with self.subTest(label), self.assertRaisesRegex(be.EvidenceError, "exactly once"):
+                be.load_plan(self.plan(arms=[{"name": "BenchmarkW/a", "argv": argv, "binary": self.binary}]))
+        plain = os.path.join(self.dir.name, "plain.txt")
+        write(plain, "not executable")
+        with self.assertRaisesRegex(be.EvidenceError, "not an executable"):
+            be.load_plan(self.plan(arms=[{"name": "BenchmarkW/a", "argv": [plain], "binary": plain}]))
+
     def test_rejects_bare_and_suffix_arm_names(self):
         for name in ("size=1", "components=1/size=target-tcp", "stable/incremental", "renderchecks"):
             with self.subTest(name), self.assertRaises(be.EvidenceError):
@@ -660,6 +682,29 @@ out.write('PASS\n')
         self.assertEqual(len(rows["BenchmarkCollide/x/y"]), 2)
         self.assertEqual(len(rows["BenchmarkCollide/x__y"]), 2)
         self.assertNotEqual(rows["BenchmarkCollide/x/y"][0]["raw"], rows["BenchmarkCollide/x__y"][0]["raw"])
+
+    def test_wrapped_arm_hashes_and_binds_the_declared_binary(self):
+        # Real exec through a wrapper: the wrapper replaces itself with the declared binary.
+        launcher = os.path.join(self.root.name, "measured")
+        write(launcher, f"#!{sys.executable} -I\n" + self.CHILD)
+        os.chmod(launcher, 0o755)
+        wrap = "import os, sys; os.execv(sys.argv[1], sys.argv[1:])"
+        plan = os.path.join(self.root.name, "plan_wrapped.json")
+        write(plan, json.dumps({"workload": "fake", "arms": [
+            {"name": "BenchmarkFake/stable/incremental", "binary": launcher,
+             "argv": [sys.executable, "-I", "-c", wrap, launcher, "BenchmarkFake/stable/incremental"]},
+            {"name": "BenchmarkFake/events/fresh", "binary": launcher,
+             "argv": [sys.executable, "-I", "-c", wrap, launcher, "BenchmarkFake/events/fresh"]},
+        ]}))
+        out = os.path.join(self.root.name, "wrapped")
+        be.collect(plan, out, reps=2, repo=self.repo)
+        manifest, records = load(out)
+        self.assertEqual(manifest["binary"], os.path.realpath(launcher))
+        self.assertEqual(manifest["binary_sha256"], sha(launcher))
+        self.assertTrue(all(r["binary_sha256"] == sha(launcher) for r in records))
+        self.assertEqual(manifest["arms"][0]["argv"][0], sys.executable)
+        rows = be.load_dir(out, instrumented=False)["rows"]
+        self.assertEqual(len(rows["BenchmarkFake/stable/incremental"]), 2)
 
     def test_cli_rejects_tmp_before_collecting(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:

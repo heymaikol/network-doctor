@@ -230,13 +230,26 @@ def load_plan(path, passtiming=False):
         names.add(name)
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise EvidenceError(f"arm {name!r} needs a non-empty argv list of strings")
-        binary = os.path.realpath(argv[0])
+        declared = arm.get("binary")
+        if declared is None:
+            binary = os.path.realpath(argv[0])
+            invocation = [binary, *argv[1:]]
+        else:
+            # A wrapper (for example unshare) runs first: the measured binary is declared explicitly
+            # and must be the one executable argument of the invocation, exactly once.
+            if not isinstance(declared, str) or not declared:
+                raise EvidenceError(f"arm {name!r}: binary must be a non-empty path")
+            binary = os.path.realpath(declared)
+            hits = sum(1 for a in argv if os.path.realpath(a) == binary)
+            if hits != 1:
+                raise EvidenceError(f"arm {name!r}: declared binary must appear exactly once in argv, found {hits}")
+            invocation = list(argv)
         if os.path.basename(binary) in ("go", "go.exe"):
             raise EvidenceError(f"arm {name!r} runs go; build the test binary and measure that instead")
         if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
-            raise EvidenceError(f"arm {name!r}: argv[0] is not an executable file: {argv[0]}")
+            raise EvidenceError(f"arm {name!r}: measured binary is not an executable file: {binary}")
         binaries.add(binary)
-        entry = {"name": name, "argv": [binary, *argv[1:]]}
+        entry = {"name": name, "argv": invocation, "binary": binary}
         if passtiming:
             passes = arm.get("passes")
             if type(passes) is not int or passes < 2:

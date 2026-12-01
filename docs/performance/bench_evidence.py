@@ -50,6 +50,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 TOOL = "bench_evidence/1"
 MIN_REPS = 2
@@ -370,7 +371,8 @@ def parse_go_output(text):
 def run_once(arm, rep, pos, out, binary, strace, env=None):
     # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
     # interrupted. Add a bounded wait when the collector runs unattended.
-    stem = f"{arm['name'].replace('/', '__')}-r{rep:03d}"
+    # Percent-encoding is one-to-one; "/" -> "__" was not, since arm names may contain "__".
+    stem = f"{quote(arm['name'], safe='')}-r{rep:03d}"
     raw_rel = os.path.join("raw", stem + ".txt")
     raw_path = os.path.join(out, raw_rel)
     # stderr gets its own file: an interleaved stderr write can split a Go result line.

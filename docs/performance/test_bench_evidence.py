@@ -587,6 +587,21 @@ out.write('PASS\n')
         with self.assertRaises(be.EvidenceError):
             be.load_dir(out, instrumented=True, passtiming=True)
 
+    def test_arm_names_that_differ_only_in_slash_or_underscores_do_not_collide(self):
+        # "x/y" and "x__y" are both valid arm names. Their raw file stems must stay distinct.
+        argv = [sys.executable, "-I", self.child]
+        plan = os.path.join(self.root.name, "plan_collide.json")
+        write(plan, json.dumps({"workload": "fake", "arms": [
+            {"name": "x/y", "argv": argv + ["x/y"]},
+            {"name": "x__y", "argv": argv + ["x__y"]},
+        ]}))
+        out = os.path.join(self.root.name, "collide")
+        be.collect(plan, out, reps=2, repo=self.repo)
+        rows = be.load_dir(out, instrumented=False)["rows"]
+        self.assertEqual(len(rows["x/y"]), 2)
+        self.assertEqual(len(rows["x__y"]), 2)
+        self.assertNotEqual(rows["x/y"][0]["raw"], rows["x__y"][0]["raw"])
+
     def test_cli_rejects_tmp_before_collecting(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             code = be.main(["collect", self.plan(), "--out", "/tmp/bench-evidence-not-created", "--reps", "2"])

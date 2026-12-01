@@ -309,6 +309,9 @@ def run_once(arm, rep, pos, out, binary, strace):
     stem = f"{arm['name'].replace('/', '__')}-r{rep:03d}"
     raw_rel = os.path.join("raw", stem + ".txt")
     raw_path = os.path.join(out, raw_rel)
+    # stderr gets its own file: an interleaved stderr write can split a Go result line.
+    stderr_rel = os.path.join("raw", stem + ".stderr")
+    stderr_path = os.path.join(out, stderr_rel)
     argv = list(arm["argv"])
     trace_rel = trace_path = None
     if strace:
@@ -317,9 +320,9 @@ def run_once(arm, rep, pos, out, binary, strace):
         argv = ["strace", "-f", "-c", "-o", trace_path, *argv]
     before_procs = procs_running()
     binary_sha = sha256_file(binary)
-    with open(raw_path, "wb") as raw:
+    with open(raw_path, "wb") as raw, open(stderr_path, "wb") as err:
         start = time.perf_counter()
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err)
         _, status, usage = os.wait4(proc.pid, 0)
         wall = time.perf_counter() - start
     proc.returncode = os.waitstatus_to_exitcode(status)
@@ -335,6 +338,8 @@ def run_once(arm, rep, pos, out, binary, strace):
         "procs_running_before": before_procs,
         "raw": raw_rel,
         "raw_sha256": sha256_file(raw_path),
+        "stderr": stderr_rel,
+        "stderr_sha256": sha256_file(stderr_path),
         "binary_sha256": binary_sha,
     }
     if trace_rel:
@@ -442,6 +447,11 @@ def load_dir(path, instrumented):
             raise EvidenceError(f"{where}: raw output changed since collection")
         with open(raw_path, "rb") as f:
             text = f.read().decode("utf-8", errors="replace")
+        stderr_path = os.path.join(path, rec["stderr"])
+        if sha256_file(stderr_path) != rec["stderr_sha256"]:
+            raise EvidenceError(f"{where}: stderr output changed since collection")
+        with open(stderr_path, "rb") as f:
+            err_text = f.read().decode("utf-8", errors="replace")
         parsed = parse_go_output(text)
         if not (parsed["base"] == rec["arm"] or parsed["base"].endswith("/" + rec["arm"])):
             raise EvidenceError(f"{where}: result {parsed['name']!r} does not match this arm")
@@ -453,7 +463,7 @@ def load_dir(path, instrumented):
                 raise EvidenceError(f"{where}: {key} differs from earlier runs")
         row = {**rec, "parsed": parsed, "counts": None, "total": None}
         if instrumented:
-            if any(line.startswith("strace:") for line in text.splitlines()):
+            if any(line.startswith("strace:") for line in err_text.splitlines()):
                 raise EvidenceError(f"{where}: strace reported an error; no syscall counts")
             trace_path = os.path.join(path, rec["trace"])
             if sha256_file(trace_path) != rec["trace_sha256"]:

@@ -58,8 +58,11 @@ def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency"):
             stem = f"{arm.replace('/', '__')}-r{rep:03d}"
             raw_rel = os.path.join("raw", stem + ".txt")
             write(os.path.join(out, raw_rel), GO_OUT.format(arm=arm, iters=720, ns=100 + rep, alloc=1000 * rep))
+            stderr_rel = os.path.join("raw", stem + ".stderr")
+            write(os.path.join(out, stderr_rel), "")
             rec = {
                 "arm": arm, "rep": rep, "pos": pos, "exit": 0, "wall_s": 1.0,
+                "stderr": stderr_rel, "stderr_sha256": sha(os.path.join(out, stderr_rel)),
                 "maxrss_kib": 2048 * rep, "user_s": 0.5, "sys_s": 0.25,
                 "procs_running_before": 1, "loadavg_1m_before": 0.1,
                 "raw": raw_rel, "raw_sha256": sha(os.path.join(out, raw_rel)),
@@ -103,6 +106,11 @@ def load(out):
 
 def find(records, arm, rep):
     return next(r for r in records if r["arm"] == arm and r["rep"] == rep)
+
+
+def set_stderr(out, rec, text):
+    write(os.path.join(out, rec["stderr"]), text)
+    rec["stderr_sha256"] = sha(os.path.join(out, rec["stderr"]))
 
 
 def set_raw(out, rec, text):
@@ -384,11 +392,17 @@ class ReportFixtures(unittest.TestCase):
         save(out, manifest, records)
         self.assertRefused(out, "cpu differs")
 
+    def test_stderr_stays_out_of_the_parsed_output(self):
+        out = make_dir(self.root.name)
+        manifest, records = load(out)
+        set_stderr(out, records[0], "log: a stray line\nBenchmarkRealWatchPasses/x 1 2 ns/op\n")
+        save(out, manifest, records)
+        be.load_dir(out, instrumented=False)
+
     def test_fail_closed_on_strace_error_and_bad_trace(self):
         out = make_dir(self.root.name, instrumented=True, name="se")
         manifest, records = load(out)
-        set_raw(out, records[0], "strace: attach: ptrace(PTRACE_SEIZE): Operation not permitted\n"
-                + GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1))
+        set_stderr(out, records[0], "strace: attach: ptrace(PTRACE_SEIZE): Operation not permitted\n")
         save(out, manifest, records)
         self.assertRefused(out, "strace reported an error", instrumented=True)
 

@@ -374,6 +374,14 @@ class ReportFixtures(unittest.TestCase):
         write(os.path.join(out, records[0]["raw"]), GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1))
         self.assertRefused(out, "raw output changed")
 
+    def test_arm_must_match_the_whole_sub_benchmark_path(self):
+        # Arm "incremental" must not accept a result from stable/incremental: a bare suffix match did.
+        out = make_dir(self.root.name, arms=["incremental", "fresh"])
+        manifest, records = load(out)
+        set_raw(out, find(records, "incremental", 1), GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1))
+        save(out, manifest, records)
+        self.assertRefused(out, "does not match this arm")
+
     def test_fail_closed_on_wrong_benchmark_name_and_empty_output(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)

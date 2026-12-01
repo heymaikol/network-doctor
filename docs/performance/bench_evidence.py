@@ -527,7 +527,8 @@ def load_dir(path, instrumented, passtiming=False):
         with open(stderr_path, "rb") as f:
             err_text = f.read().decode("utf-8", errors="replace")
         parsed = parse_go_output(text)
-        if not (parsed["base"] == rec["arm"] or parsed["base"].endswith("/" + rec["arm"])):
+        # The arm is the whole sub-benchmark path under the top-level name: "BenchmarkX/stable/incremental".
+        if parsed["base"].partition("/")[2] != rec["arm"]:
             raise EvidenceError(f"{where}: result {parsed['name']!r} does not match this arm")
         if "goos" not in parsed["header"] or "goarch" not in parsed["header"]:
             raise EvidenceError(f"{where}: raw output has no goos/goarch header")

@@ -597,12 +597,24 @@ class PassTimingProtocol(unittest.TestCase):
         text = self.line_text(b_n="720", passes="720", ns=",".join(["1000"] * 720))
         self.assertEqual(len(self.parse(text, iters=720, expected=720)), 720)
 
-    def test_calibration_or_repeated_line_is_refused(self):
-        # Calibration prints nothing; a second line in one process is contamination, not data.
+    def test_calibration_line_is_excluded_from_the_sample(self):
+        calibration = self.line_text(b_n="1", passes="2", ns="9000,9000")
+        self.assertEqual(self.parse(calibration + self.line_text()), [1000, 2000, 3000])
+        self.assertEqual(self.parse(self.line_text() + calibration), [1000, 2000, 3000])
+
+    def test_two_measured_lines_are_refused(self):
         with self.assertRaisesRegex(be.EvidenceError, "found 2"):
-            self.parse(self.line_text() + self.line_text(b_n="1", passes="2", ns="1,2"))
+            self.parse(self.line_text() + self.line_text(ns="4000,5000,6000"))
+
+    def test_no_measured_line_is_refused(self):
         with self.assertRaisesRegex(be.EvidenceError, "found 0"):
             self.parse("PASS\n")
+        with self.assertRaisesRegex(be.EvidenceError, "found 0"):
+            self.parse(self.line_text(b_n="1", passes="2", ns="9000,9000"))
+
+    def test_malformed_calibration_line_is_still_refused(self):
+        with self.assertRaises(be.EvidenceError):
+            self.parse(self.line_text(b_n="1", passes="2", ns="9000,nan") + self.line_text())
 
     def test_rejects_malformed_fields(self):
         cases = {

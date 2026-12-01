@@ -278,18 +278,10 @@ def strace_summary_rows(text):
     return counts, total
 
 
-def parse_passtiming(text, iters, arm, expected, where):
-    """Return one process's pass durations in ns from its passtiming line.
-
-    The line is printed once per process, after the timer stops, and only for
-    invocations with b.N > 1, so Go's b.N=1 calibration contributes nothing.
-    A second line in the same process means contamination, so it is refused.
-    """
-    lines = [line for line in text.splitlines() if line.startswith(PASS_TIMES_PREFIX)]
-    if len(lines) != 1:
-        raise EvidenceError(f"{where}: expected one passtiming line, found {len(lines)}")
+def _passtiming_fields(line, arm, where):
+    """Validate one passtiming line and return its (b_n, passes, durations in ns)."""
     fields = {}
-    for token in lines[0].split()[1:]:
+    for token in line.split()[1:]:
         key, sep, value = token.partition("=")
         if not sep or key in fields:
             raise EvidenceError(f"{where}: malformed or repeated passtiming field {token!r}")
@@ -300,16 +292,34 @@ def parse_passtiming(text, iters, arm, expected, where):
         raise EvidenceError(f"{where}: passtiming line is for {fields['sched']}/{fields['arm']}")
     if not INT.match(fields["b_n"]) or not INT.match(fields["passes"]):
         raise EvidenceError(f"{where}: b_n and passes must be integers")
-    if int(fields["b_n"]) != iters:
-        raise EvidenceError(f"{where}: b_n {fields['b_n']} differs from the result's {iters} iterations")
-    if int(fields["passes"]) != expected:
-        raise EvidenceError(f"{where}: {fields['passes']} passes recorded, plan expects {expected}")
     values = fields["ns"].split(",")
-    if len(values) != expected:
-        raise EvidenceError(f"{where}: {len(values)} pass durations for {expected} passes")
+    if len(values) != int(fields["passes"]):
+        raise EvidenceError(f"{where}: {len(values)} pass durations for {fields['passes']} passes")
     if not all(INT.match(v) and int(v) > 0 for v in values):
         raise EvidenceError(f"{where}: pass durations must be positive integer nanoseconds")
-    return [int(v) for v in values]
+    return int(fields["b_n"]), int(fields["passes"]), [int(v) for v in values]
+
+
+def parse_passtiming(text, iters, arm, expected, where):
+    """Return one process's measured pass durations in ns from its passtiming lines.
+
+    The benchmark prints one line per invocation with b.N > 1, after the timer stops.
+    A line with b_n == 1 is Go's calibration invocation. Every line is validated, then
+    calibration lines are excluded from the sample. Exactly one measured line must remain,
+    and it must match this arm's iteration count and the plan's pass count.
+    """
+    lines = [line for line in text.splitlines() if line.startswith(PASS_TIMES_PREFIX)]
+    records = [_passtiming_fields(line, arm, where) for line in lines]
+    measured = [rec for rec in records if rec[0] != 1]
+    if len(measured) != 1:
+        raise EvidenceError(f"{where}: expected one measured passtiming line, found {len(measured)} "
+                            "(b_n=1 calibration lines are excluded)")
+    b_n, passes, values = measured[0]
+    if b_n != iters:
+        raise EvidenceError(f"{where}: b_n {b_n} differs from the result's {iters} iterations")
+    if passes != expected:
+        raise EvidenceError(f"{where}: {passes} passes recorded, plan expects {expected}")
+    return values
 
 
 def pass_stats(pass_ns):

@@ -6,6 +6,8 @@
 [![Latest release](https://img.shields.io/github/v/release/heymaikol/network-doctor)](https://github.com/heymaikol/network-doctor/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/github/license/heymaikol/network-doctor)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-networkdoctor.dev-1f6feb)](https://networkdoctor.dev/)
+[![Go Reference](https://pkg.go.dev/badge/github.com/heymaikol/network-doctor/v2.svg)](https://pkg.go.dev/github.com/heymaikol/network-doctor/v2)
+[![Coverage](https://codecov.io/gh/heymaikol/network-doctor/branch/main/graph/badge.svg)](https://app.codecov.io/gh/heymaikol/network-doctor)
 
 **Find out what's wrong with your network.**
 

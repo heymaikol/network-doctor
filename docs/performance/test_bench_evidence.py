@@ -544,6 +544,34 @@ class CollectEndToEnd(unittest.TestCase):
         self.assertIn("under /tmp", err.getvalue())
         self.assertFalse(os.path.exists("/tmp/bench-evidence-not-created"))
 
+    def test_round_trip_reports_both_kinds(self):
+        lat_out = os.path.join(self.root.name, "lat")
+        pt_out = os.path.join(self.root.name, "pt")
+        be.collect(self.plan_passtiming(), lat_out, reps=2, repo=self.repo)
+        be.collect(self.plan_passtiming(), pt_out, reps=2, repo=self.repo, passtiming=True)
+        manifest, _ = load(pt_out)
+        self.assertTrue(manifest["passtiming"])
+        self.assertTrue(manifest["instrumented"])
+        self.assertIn("within-run p50, ms/pass", be.report(lat_out, pass_dir=pt_out))
+
+    def test_ordinary_collect_refuses_when_env_is_set(self):
+        os.environ[be.PASS_TIMES_ENV] = "1"
+        with self.assertRaisesRegex(be.EvidenceError, "is set"):
+            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
+
+    def test_passtiming_refuses_strace_and_missing_passes(self):
+        with self.assertRaisesRegex(be.EvidenceError, "separate runs"):
+            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,
+                       repo=self.repo, strace=True, passtiming=True)
+        with self.assertRaisesRegex(be.EvidenceError, "passtiming needs"):
+            be.collect(self.plan(), os.path.join(self.root.name, "b"), reps=2, repo=self.repo, passtiming=True)
+
+    def test_passtiming_without_a_line_is_refused_on_load(self):
+        out = os.path.join(self.root.name, "silent")
+        be.collect(self.plan_passtiming(child=self.child), out, reps=2, repo=self.repo, passtiming=True)
+        with self.assertRaisesRegex(be.EvidenceError, "found 0"):
+            be.load_dir(out, instrumented=True, passtiming=True)
+
 
 class PassTimingProtocol(unittest.TestCase):
     """The per-process passtiming line: calibration, count, identity and field rules."""
@@ -648,36 +676,6 @@ class PassTimingDirectories(unittest.TestCase):
         save(pt, manifest, [r for r in records if r["arm"] != "events/fresh"])
         with self.assertRaisesRegex(be.EvidenceError, "runs missing"):
             be.load_dir(pt, instrumented=True, passtiming=True)
-
-
-class PassTimingCollect(CollectEndToEnd):
-    def test_round_trip_reports_both_kinds(self):
-        lat_out = os.path.join(self.root.name, "lat")
-        pt_out = os.path.join(self.root.name, "pt")
-        be.collect(self.plan_passtiming(), lat_out, reps=2, repo=self.repo)
-        be.collect(self.plan_passtiming(), pt_out, reps=2, repo=self.repo, passtiming=True)
-        manifest, _ = load(pt_out)
-        self.assertTrue(manifest["passtiming"])
-        self.assertTrue(manifest["instrumented"])
-        self.assertIn("within-run p50, ms/pass", be.report(lat_out, pass_dir=pt_out))
-
-    def test_ordinary_collect_refuses_when_env_is_set(self):
-        os.environ[be.PASS_TIMES_ENV] = "1"
-        with self.assertRaisesRegex(be.EvidenceError, "is set"):
-            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
-
-    def test_passtiming_refuses_strace_and_missing_passes(self):
-        with self.assertRaisesRegex(be.EvidenceError, "separate runs"):
-            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,
-                       repo=self.repo, strace=True, passtiming=True)
-        with self.assertRaisesRegex(be.EvidenceError, "passtiming needs"):
-            be.collect(self.plan(), os.path.join(self.root.name, "b"), reps=2, repo=self.repo, passtiming=True)
-
-    def test_passtiming_without_a_line_is_refused_on_load(self):
-        out = os.path.join(self.root.name, "silent")
-        be.collect(self.plan_passtiming(child=self.child), out, reps=2, repo=self.repo, passtiming=True)
-        with self.assertRaisesRegex(be.EvidenceError, "found 0"):
-            be.load_dir(out, instrumented=True, passtiming=True)
 
 
 if __name__ == "__main__":

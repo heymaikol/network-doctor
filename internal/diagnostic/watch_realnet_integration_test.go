@@ -748,6 +748,7 @@ func benchmarkHour(b *testing.B, sched hourSchedule, arm hourArm) {
 	h := newHourRun(b, sched)
 	b.ReportAllocs()
 	runtime.GC()
+	window := startProfileWindow(b, string(sched)+"-"+string(arm))
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	user0, sys0, cpuOK := processCPU()
@@ -759,6 +760,7 @@ func benchmarkHour(b *testing.B, sched hourSchedule, arm hourArm) {
 	b.StopTimer()
 	user1, sys1, _ := processCPU()
 	runtime.ReadMemStats(&after)
+	window.stop()
 
 	tot := h.result()
 	b.ReportMetric(float64(tot.published), "published/hour")

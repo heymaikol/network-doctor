@@ -490,6 +490,23 @@ class CollectEndToEnd(unittest.TestCase):
         "ns=1000,2000,3000,4000,5000,6000', file=sys.stderr)\n"
     )
 
+    # Go writes the benchmark name to stdout before the body runs. The child reproduces that,
+    # writes the timing line mid-result (to stderr, or to stdout to test the refusal), then finishes.
+    CHILD_SPLIT = r"""
+import os, sys
+name, stream = sys.argv[1], sys.argv[2]
+out = sys.stdout
+out.write('goos: linux\ngoarch: amd64\npkg: fake\ncpu: Fake CPU\n')
+out.write(f'BenchmarkFake/{name}-4\t\t')
+out.flush()
+if os.environ.get('NETDOC_WATCH_PASS_TIMES') == '1':
+    sched, arm = name.split('/')
+    line = f'NETDOC_WATCH_PASS_NS sched={sched} arm={arm} b_n=5 passes=6 ns=1000,2000,3000,4000,5000,6000'
+    print(line, file=sys.stderr if stream == 'stderr' else sys.stdout, flush=True)
+out.write('\t5\t\t7.0 ns/op\n')
+out.write('PASS\n')
+"""
+
     def git(self, *args):
         return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True,
                               text=True, env=self.env).stdout
@@ -536,6 +553,39 @@ class CollectEndToEnd(unittest.TestCase):
         for reps in (0, 1, be.MAX_REPS + 1):
             with self.subTest(reps=reps), self.assertRaises(be.EvidenceError):
                 be.collect(self.plan(), os.path.join(self.root.name, f"r{reps}"), reps=reps, repo=self.repo)
+
+    def plan_split(self, stream):
+        child = os.path.join(self.root.name, f"child_split_{stream}.py")
+        write(child, self.CHILD_SPLIT)
+        argv = [sys.executable, "-I", child]
+        path = os.path.join(self.root.name, f"plan_split_{stream}.json")
+        write(path, json.dumps({"workload": "fake", "arms": [
+            {"name": "stable/incremental", "argv": argv + ["stable/incremental", stream], "passes": 6},
+            {"name": "events/fresh", "argv": argv + ["events/fresh", stream], "passes": 6},
+        ]}))
+        return path
+
+    def test_result_and_timing_streams_stay_separate(self):
+        out = os.path.join(self.root.name, "split")
+        be.collect(self.plan_split("stderr"), out, reps=2, repo=self.repo, passtiming=True)
+        _, records = load(out)
+        for rec in records:
+            raw_path, err_path = os.path.join(out, rec["raw"]), os.path.join(out, rec["stderr"])
+            with open(raw_path) as f:
+                self.assertNotIn("NETDOC_WATCH_PASS_NS", f.read())
+            with open(err_path) as f:
+                self.assertIn("NETDOC_WATCH_PASS_NS", f.read())
+            self.assertEqual(sha(raw_path), rec["raw_sha256"])
+            self.assertEqual(sha(err_path), rec["stderr_sha256"])
+        rows = be.load_dir(out, instrumented=True, passtiming=True)["rows"]
+        self.assertEqual(len(rows["stable/incremental"]), 2)
+        self.assertEqual(len(rows["stable/incremental"][0]["pass_ns"]), 6)
+
+    def test_timing_written_to_stdout_is_refused(self):
+        out = os.path.join(self.root.name, "wrong")
+        be.collect(self.plan_split("stdout"), out, reps=2, repo=self.repo, passtiming=True)
+        with self.assertRaises(be.EvidenceError):
+            be.load_dir(out, instrumented=True, passtiming=True)
 
     def test_cli_rejects_tmp_before_collecting(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:

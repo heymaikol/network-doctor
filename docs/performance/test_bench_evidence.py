@@ -417,6 +417,21 @@ class ReportFixtures(unittest.TestCase):
         save(out, manifest, records)
         self.assertRefused(out, "does not match this arm")
 
+    def test_clean_20x_paired_with_instrumented_5x_fails_closed(self):
+        # Same units, different b.N: the instrumented run measured a different workload.
+        lat = make_dir(self.root.name)
+        sy = make_dir(self.root.name, instrumented=True, name="strace")
+        manifest, records = load(lat)
+        for rec in records:
+            set_raw(lat, rec, GO_OUT.format(arm=rec["arm"], iters=20, ns=1, alloc=1))
+        save(lat, manifest, records)
+        manifest, records = load(sy)
+        for rec in records:
+            set_raw(sy, rec, GO_OUT.format(arm=rec["arm"], iters=5, ns=1, alloc=1))
+        save(sy, manifest, records)
+        with self.assertRaisesRegex(be.EvidenceError, "iterations"):
+            be.report(lat, sy)
+
     def test_pair_with_different_metric_units_is_refused_cleanly(self):
         # The clean run has allocs/op; the instrumented run lacks it. That must be a refusal, not a KeyError.
         lat = make_dir(self.root.name)

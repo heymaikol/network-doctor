@@ -600,6 +600,9 @@ def check_pair(lat, sy):
     def units(d):
         return {arm: sorted(d["rows"][arm][0]["parsed"]["metrics"]) for arm in d["arms"]}
 
+    def iterations(d):  # b.N per arm: the same units at a different N is a different workload
+        return {arm: d["rows"][arm][0]["parsed"]["iters"] for arm in d["arms"]}
+
     differ = [
         field
         for field, a, b in (
@@ -613,6 +616,7 @@ def check_pair(lat, sy):
             ("arms", lat["arms"], sy["arms"]),
             ("header", lat["header"], sy["header"]),
             ("metric_units", units(lat), units(sy)),
+            ("iterations", iterations(lat), iterations(sy)),
         )
         if a != b
     ]

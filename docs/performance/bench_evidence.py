@@ -579,6 +579,10 @@ def check_pair(lat, sy):
     strace changed the workload, so its syscall counts describe a different run.
     """
     ma, mb = lat["manifest"], sy["manifest"]
+
+    def units(d):
+        return {arm: sorted(d["rows"][arm][0]["parsed"]["metrics"]) for arm in d["arms"]}
+
     differ = [
         field
         for field, a, b in (
@@ -591,6 +595,7 @@ def check_pair(lat, sy):
             ("go_version", ma["env"]["go_version"], mb["env"]["go_version"]),
             ("arms", lat["arms"], sy["arms"]),
             ("header", lat["header"], sy["header"]),
+            ("metric_units", units(lat), units(sy)),
         )
         if a != b
     ]

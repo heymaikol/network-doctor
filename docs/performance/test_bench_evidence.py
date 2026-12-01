@@ -382,6 +382,19 @@ class ReportFixtures(unittest.TestCase):
         save(out, manifest, records)
         self.assertRefused(out, "does not match this arm")
 
+    def test_pair_with_different_metric_units_is_refused_cleanly(self):
+        # The clean run has allocs/op; the instrumented run lacks it. That must be a refusal, not a KeyError.
+        lat = make_dir(self.root.name)
+        sy = make_dir(self.root.name, instrumented=True, name="strace")
+        manifest, records = load(sy)
+        for rec in records:
+            if rec["arm"] == "stable/incremental":
+                text = GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1).replace("\t\t1 allocs/op", "")
+                set_raw(sy, rec, text)
+        save(sy, manifest, records)
+        with self.assertRaisesRegex(be.EvidenceError, "metric_units"):
+            be.report(lat, sy)
+
     def test_fail_closed_on_wrong_benchmark_name_and_empty_output(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)

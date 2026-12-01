@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""Collect repeated benchmark runs with provenance, then report them with checks.
+
+Standard library only, no network.
+
+  collect PLAN.json --out DIR --reps N [--strace]
+      Run every arm of PLAN once per repetition, rotating the arm order by one
+      each repetition. Write DIR/manifest.json, DIR/runs.jsonl and DIR/raw/.
+      Each run records its exit status, wall time, peak RSS and CPU from
+      wait4(2), the SHA-256 of its raw output and of the binary it ran. With
+      --strace each arm runs under `strace -f -c` instead, so the directory
+      holds syscall counts only, never latency, RSS or CPU.
+
+  report DIR [--syscalls DIR]
+      Verify DIR and print Markdown tables. Every check fails closed: a missing,
+      duplicated, failed or altered run stops the report rather than shrinking
+      it. --syscalls names a --strace directory from the same SHA, binary and
+      environment. It contributes the syscall table only.
+
+PLAN.json names one pre-built binary and one argv per arm:
+
+  {"workload": "watch-one-hour",
+   "arms": [{"name": "stable/incremental", "argv": ["/abs/diag.test", "-test.run", "^$", ...]}]}
+
+argv[0] must be an executable file, not `go`, so compile time stays outside
+every measured region. Build the binary before taking the measurement slot.
+
+Statistics run across repetitions. A Go benchmark value such as ns/op is
+already a mean over that process's iterations, so p50 and p95 here are
+percentiles of per-process means, not per-pass tail latency. p95 uses
+inclusive interpolation, so with fewer than 20 repetitions it sits near the
+maximum. The report prints n next to every row.
+
+Process rusage and strace counts cover the whole process, setup included. Go
+calls a benchmark body once with b.N=1 before the measured run (observed on Go
+1.27.4), so setup runs at least twice per process. Those figures are not
+per-pass numbers, and this script never divides them by a pass count.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+TOOL = "bench_evidence/1"
+MIN_REPS = 2
+MAX_REPS = 100
+MAX_ARMS = 50
+CV_INVESTIGATE_PCT = 10.0
+TOP_SYSCALLS = 10
+# Raw outputs and profiles must not land in a system temp directory.
+FORBIDDEN_OUT = ("/tmp", "/var/tmp", "/dev/shm")
+ARM_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+UNIT = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(/[A-Za-z][A-Za-z0-9_-]*)?$")
+RESULT = re.compile(r"^Benchmark\S+\s+\d+\s")
+PROCS_SUFFIX = re.compile(r"-(\d+)$")
+HEADER_KEYS = ("goos", "goarch", "cpu")
+
+
+class EvidenceError(Exception):
+    """A check failed. The message says what to fix, and nothing is reported."""
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def write_json(path, obj):
+    with open(path, "w") as f:
+        json.dump(obj, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def load_json(path):
+    try:
+        with open(path, "rb") as f:
+            return json.load(f)
+    except (OSError, ValueError) as err:
+        raise EvidenceError(f"cannot read {path}: {err}")
+
+
+def read_text(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def probe(argv, strip=True):
+    """Stdout of a best-effort probe, or None if the tool is missing or fails."""
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() if strip else result.stdout
+
+
+def git(repo, *args):
+    try:
+        result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        raise EvidenceError(f"{repo} is not a git checkout; the manifest needs a commit SHA")
+    return result.stdout.strip()
+
+
+def host_facts():
+    cpu = None
+    for line in (read_text("/proc/cpuinfo") or "").splitlines():
+        if line.startswith("model name"):
+            cpu = line.split(":", 1)[1].strip()
+            break
+    pretty = None
+    for line in (read_text("/etc/os-release") or "").splitlines():
+        if line.startswith("PRETTY_NAME="):
+            pretty = line.split("=", 1)[1].strip().strip('"')
+            break
+    governor = read_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+    no_turbo = read_text("/sys/devices/system/cpu/intel_pstate/no_turbo")
+    return {
+        "kernel": platform.release(),
+        "os": pretty,
+        "cpu_model": cpu,
+        "logical_cpus": os.cpu_count(),
+        "cpu_governor": governor.strip() if governor else None,
+        "intel_pstate_no_turbo": no_turbo.strip() if no_turbo else None,
+    }
+
+
+def procs_running():
+    for line in (read_text("/proc/stat") or "").splitlines():
+        if line.startswith("procs_running "):
+            return int(line.split()[1])
+    return None
+
+
+def capture_env(repo):
+    go_keys = ("GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS")
+    go_lines = probe(["go", "env", *go_keys], strip=False)
+    env = host_facts()
+    env.update({
+        "git_sha": git(repo, "rev-parse", "HEAD"),
+        # Untracked files count too: a stray .go file changes the build.
+        "git_dirty": bool(git(repo, "status", "--porcelain")),
+        "go_version": probe(["go", "version"]),
+        "go_env": dict(zip(go_keys, go_lines.split("\n"))) if go_lines is not None else None,
+    })
+    return env
+
+
+def build_settings(binary):
+    """Build settings and VCS stamp from `go version -m`; None if not a Go binary.
+
+    `go test -c` binaries carry settings such as -tags and CGO_ENABLED but no
+    vcs.revision, so the git SHA comes from the checkout in that case.
+    """
+    text = probe(["go", "version", "-m", binary])
+    if text is None:
+        return None
+    lines = text.splitlines()
+    # The first line is "<path>: go<version>", the toolchain that built the binary.
+    settings = {"toolchain": lines[0].partition(": ")[2].strip()} if lines else {}
+    for line in lines:
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[1] == "build":
+            key, _, value = parts[2].partition("=")
+            settings[key] = value
+    return settings
+
+
+def check_out_location(out):
+    real = os.path.realpath(out)
+    for root in FORBIDDEN_OUT:
+        if real == root or real.startswith(root + os.sep):
+            raise EvidenceError(f"{out} is under {root}; keep raw outputs somewhere durable, such as ~/.cache")
+
+
+def load_plan(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        plan = json.loads(raw)
+    except ValueError as err:
+        raise EvidenceError(f"plan is not JSON: {err}")
+    if not isinstance(plan, dict):
+        raise EvidenceError("plan must be a JSON object")
+    workload = plan.get("workload")
+    if not isinstance(workload, str) or not workload.strip():
+        raise EvidenceError('plan needs a non-empty "workload" label')
+    arms = plan.get("arms")
+    if not isinstance(arms, list) or not 1 <= len(arms) <= MAX_ARMS:
+        raise EvidenceError(f"plan needs 1 to {MAX_ARMS} arms")
+    names, binaries, clean = set(), set(), []
+    for arm in arms:
+        if not isinstance(arm, dict):
+            raise EvidenceError("each arm must be an object with name and argv")
+        name, argv = arm.get("name"), arm.get("argv")
+        if not isinstance(name, str) or not ARM_NAME.match(name) or ".." in name:
+            raise EvidenceError(f"bad arm name {name!r}")
+        if name in names:
+            raise EvidenceError(f"duplicate arm {name!r}")
+        names.add(name)
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise EvidenceError(f"arm {name!r} needs a non-empty argv list of strings")
+        binary = os.path.realpath(argv[0])
+        if os.path.basename(binary) in ("go", "go.exe"):
+            raise EvidenceError(f"arm {name!r} runs go; build the test binary and measure that instead")
+        if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+            raise EvidenceError(f"arm {name!r}: argv[0] is not an executable file: {argv[0]}")
+        binaries.add(binary)
+        clean.append({"name": name, "argv": [binary, *argv[1:]]})
+    if len(binaries) != 1:
+        raise EvidenceError("all arms must run one binary; use one directory per binary")
+    return {"workload": workload.strip(), "arms": clean, "plan_sha256": hashlib.sha256(raw).hexdigest()}, binaries.pop()
+
+
+def strace_summary_rows(text):
+    """Return ({syscall: calls}, total) from `strace -c` output.
+
+    Data rows and the total row share one layout: % time, seconds, usecs/call,
+    calls, optional errors, name. So calls is always the fourth field.
+    ponytail: per-pass syscalls are not derived, because setup is included and
+    no setup-free count exists. Add a second benchtime arm for a differential
+    when a report needs per-pass counts.
+    """
+    counts, total = {}, None
+    for line in text.splitlines():
+        fields = line.split()
+        if not fields or fields[0].startswith("%") or set(fields[0]) == {"-"}:
+            continue
+        if len(fields) not in (5, 6):
+            continue
+        try:
+            calls = int(fields[3])
+        except ValueError:
+            continue
+        if fields[-1] == "total":
+            total = calls
+        else:
+            counts[fields[-1]] = calls
+    if total is None:
+        raise EvidenceError("strace summary has no total row")
+    if sum(counts.values()) != total:
+        raise EvidenceError(f"strace summary is inconsistent: rows sum to {sum(counts.values())}, total says {total}")
+    return counts, total
+
+
+def parse_go_output(text):
+    """Parse one `go test -bench` run: the header and the single result line."""
+    header, results = {}, []
+    for line in text.splitlines():
+        key, sep, value = line.partition(": ")
+        if sep and key in HEADER_KEYS:
+            header[key] = value
+        elif RESULT.match(line):
+            results.append(line)
+    if len(results) != 1:
+        raise EvidenceError(f"expected one benchmark result line, found {len(results)}")
+    fields = results[0].split()
+    if len(fields) < 4 or len(fields) % 2:
+        raise EvidenceError(f"malformed result line: {results[0]!r}")
+    metrics = {}
+    for value_text, unit in zip(fields[2::2], fields[3::2]):
+        if not UNIT.match(unit):
+            raise EvidenceError(f"impossible unit {unit!r} in {results[0]!r}")
+        try:
+            value = float(value_text)
+        except ValueError:
+            raise EvidenceError(f"non-numeric value {value_text!r} in {results[0]!r}")
+        if not math.isfinite(value) or value < 0:
+            raise EvidenceError(f"impossible value {value_text} {unit} in {results[0]!r}")
+        if unit in metrics:
+            raise EvidenceError(f"unit {unit!r} appears twice in {results[0]!r}")
+        metrics[unit] = value
+    name = fields[0]
+    suffix = PROCS_SUFFIX.search(name)
+    return {
+        "header": header,
+        "name": name,
+        "base": name[: suffix.start()] if suffix else name,
+        "procs": int(suffix.group(1)) if suffix else None,
+        "iters": int(fields[1]),
+        "metrics": metrics,
+    }
+
+
+def run_once(arm, rep, pos, out, binary, strace):
+    # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
+    # interrupted. Add a bounded wait when the collector runs unattended.
+    stem = f"{arm['name'].replace('/', '__')}-r{rep:03d}"
+    raw_rel = os.path.join("raw", stem + ".txt")
+    raw_path = os.path.join(out, raw_rel)
+    argv = list(arm["argv"])
+    trace_rel = trace_path = None
+    if strace:
+        trace_rel = os.path.join("raw", stem + ".strace")
+        trace_path = os.path.join(out, trace_rel)
+        argv = ["strace", "-f", "-c", "-o", trace_path, *argv]
+    before_procs = procs_running()
+    binary_sha = sha256_file(binary)
+    with open(raw_path, "wb") as raw:
+        start = time.perf_counter()
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=subprocess.STDOUT)
+        _, status, usage = os.wait4(proc.pid, 0)
+        wall = time.perf_counter() - start
+    proc.returncode = os.waitstatus_to_exitcode(status)
+    record = {
+        "arm": arm["name"],
+        "rep": rep,
+        "pos": pos,
+        "exit": proc.returncode,
+        "wall_s": wall,
+        "maxrss_kib": usage.ru_maxrss,
+        "user_s": usage.ru_utime,
+        "sys_s": usage.ru_stime,
+        "procs_running_before": before_procs,
+        "raw": raw_rel,
+        "raw_sha256": sha256_file(raw_path),
+        "binary_sha256": binary_sha,
+    }
+    if trace_rel:
+        record["trace"] = trace_rel
+        record["trace_sha256"] = sha256_file(trace_path)
+    return record
+
+
+def collect(plan_path, out, reps, strace=False, repo="."):
+    if not MIN_REPS <= reps <= MAX_REPS:
+        raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")
+    plan, binary = load_plan(plan_path)
+    if strace and not shutil.which("strace"):
+        raise EvidenceError("--strace needs strace on PATH; syscall counts are not measured")
+    env = capture_env(repo)
+    if env["git_dirty"]:
+        raise EvidenceError("working tree is dirty; commit or set the changes aside, then measure one clean SHA")
+    if strace:
+        env["strace_version"] = (probe(["strace", "-V"]) or "unknown").splitlines()[0]
+    try:
+        os.makedirs(out)
+    except FileExistsError:
+        raise EvidenceError(f"{out} already exists; choose a fresh directory")
+    os.mkdir(os.path.join(out, "raw"))
+    arms = plan["arms"]
+    manifest = {
+        "tool": TOOL,
+        "workload": plan["workload"],
+        "instrumented": strace,
+        "reps": reps,
+        "complete": False,
+        "plan_sha256": plan["plan_sha256"],
+        "binary": binary,
+        "binary_sha256": sha256_file(binary),
+        "build": build_settings(binary),
+        "env": env,
+        "arms": arms,
+        "created_utc": utc_now(),
+        "finished_utc": None,
+    }
+    manifest_path = os.path.join(out, "manifest.json")
+    write_json(manifest_path, manifest)
+    with open(os.path.join(out, "runs.jsonl"), "w") as runs:
+        for rep in range(1, reps + 1):
+            shift = (rep - 1) % len(arms)
+            for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
+                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace), sort_keys=True) + "\n")
+                runs.flush()
+    manifest["complete"] = True
+    manifest["finished_utc"] = utc_now()
+    write_json(manifest_path, manifest)
+    return out
+
+
+def load_dir(path, instrumented):
+    manifest = load_json(os.path.join(path, "manifest.json"))
+    if not isinstance(manifest, dict) or manifest.get("tool") != TOOL:
+        raise EvidenceError(f"{path} is not a {TOOL} directory")
+    if manifest.get("complete") is not True:
+        raise EvidenceError(f"{path}: collection did not finish; collect again")
+    if manifest.get("instrumented") is not instrumented:
+        raise EvidenceError(f"{path}: expected a {'strace' if instrumented else 'latency'} directory")
+    env = manifest["env"]
+    if env.get("git_dirty") is not False:
+        raise EvidenceError(f"{path}: collected from a dirty tree")
+    reps = manifest["reps"]
+    if not isinstance(reps, int) or not MIN_REPS <= reps <= MAX_REPS:
+        raise EvidenceError(f"{path}: reps must be {MIN_REPS} to {MAX_REPS}, got {reps!r}")
+    build = manifest.get("build") or {}
+    if build.get("vcs.revision") not in (None, env["git_sha"]):
+        raise EvidenceError(f"{path}: binary was built from {build['vcs.revision']}, not {env['git_sha']}")
+    arm_names = [arm["name"] for arm in manifest["arms"]]
+    if not arm_names or len(set(arm_names)) != len(arm_names):
+        raise EvidenceError(f"{path}: arm names are empty or repeated")
+
+    records = []
+    try:
+        with open(os.path.join(path, "runs.jsonl")) as f:
+            records = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError) as err:
+        raise EvidenceError(f"{path}: cannot read runs.jsonl: {err}")
+    expected = {(a, r) for a in arm_names for r in range(1, reps + 1)}
+    seen = set()
+    for rec in records:
+        key = (rec.get("arm"), rec.get("rep"))
+        if key not in expected:
+            raise EvidenceError(f"{path}: unexpected run {key}")
+        if key in seen:
+            raise EvidenceError(f"{path}: duplicate run {key}")
+        seen.add(key)
+    if seen != expected:
+        missing = sorted(expected - seen, key=str)
+        raise EvidenceError(f"{path}: {len(missing)} of {len(expected)} runs missing, e.g. {missing[0]}")
+
+    rows = {name: [] for name in arm_names}
+    header = {}
+    binaries = set()
+    for rec in sorted(records, key=lambda r: (arm_names.index(r["arm"]), r["rep"])):
+        where = f"{path}: {rec['arm']} rep {rec['rep']}"
+        if rec["exit"] != 0:
+            raise EvidenceError(f"{where} exited {rec['exit']}")
+        binaries.add(rec["binary_sha256"])
+        raw_path = os.path.join(path, rec["raw"])
+        if sha256_file(raw_path) != rec["raw_sha256"]:
+            raise EvidenceError(f"{where}: raw output changed since collection")
+        with open(raw_path, "rb") as f:
+            text = f.read().decode("utf-8", errors="replace")
+        parsed = parse_go_output(text)
+        if not (parsed["base"] == rec["arm"] or parsed["base"].endswith("/" + rec["arm"])):
+            raise EvidenceError(f"{where}: result {parsed['name']!r} does not match this arm")
+        if "goos" not in parsed["header"] or "goarch" not in parsed["header"]:
+            raise EvidenceError(f"{where}: raw output has no goos/goarch header")
+        for key in HEADER_KEYS:
+            value = parsed["header"].get(key)
+            if header.setdefault(key, value) != value:
+                raise EvidenceError(f"{where}: {key} differs from earlier runs")
+        row = {**rec, "parsed": parsed, "counts": None, "total": None}
+        if instrumented:
+            if any(line.startswith("strace:") for line in text.splitlines()):
+                raise EvidenceError(f"{where}: strace reported an error; no syscall counts")
+            trace_path = os.path.join(path, rec["trace"])
+            if sha256_file(trace_path) != rec["trace_sha256"]:
+                raise EvidenceError(f"{where}: strace summary changed since collection")
+            with open(trace_path, encoding="utf-8", errors="replace") as f:
+                row["counts"], row["total"] = strace_summary_rows(f.read())
+        rows[rec["arm"]].append(row)
+
+    if binaries != {manifest["binary_sha256"]}:
+        raise EvidenceError(f"{path}: a run's binary differs from the one recorded at collection")
+    for name, arm_rows in rows.items():
+        if len({r["parsed"]["iters"] for r in arm_rows}) != 1:
+            raise EvidenceError(f"{path}: {name}: iteration count differs between repetitions")
+        if len({r["parsed"]["procs"] for r in arm_rows}) != 1:
+            raise EvidenceError(f"{path}: {name}: GOMAXPROCS suffix differs between repetitions")
+        if len({frozenset(r["parsed"]["metrics"]) for r in arm_rows}) != 1:
+            raise EvidenceError(f"{path}: {name}: metric units differ between repetitions")
+    return {
+        "path": path,
+        "manifest": manifest,
+        "manifest_sha256": sha256_file(os.path.join(path, "manifest.json")),
+        "arms": arm_names,
+        "reps": reps,
+        "rows": rows,
+        "header": header,
+        "runs": len(records),
+    }
+
+
+def check_pair(lat, sy):
+    ma, mb = lat["manifest"], sy["manifest"]
+    differ = [
+        field
+        for field, a, b in (
+            ("workload", ma["workload"], mb["workload"]),
+            ("git_sha", ma["env"]["git_sha"], mb["env"]["git_sha"]),
+            ("binary_sha256", ma["binary_sha256"], mb["binary_sha256"]),
+            ("build", ma.get("build"), mb.get("build")),
+            ("kernel", ma["env"]["kernel"], mb["env"]["kernel"]),
+            ("cpu_model", ma["env"]["cpu_model"], mb["env"]["cpu_model"]),
+            ("go_version", ma["env"]["go_version"], mb["env"]["go_version"]),
+            ("arms", lat["arms"], sy["arms"]),
+            ("header", lat["header"], sy["header"]),
+        )
+        if a != b
+    ]
+    if differ:
+        raise EvidenceError("latency and syscall directories differ in: " + ", ".join(differ))
+
+
+def describe(values):
+    ordered = sorted(values)
+    mean = statistics.fmean(values)
+    cv = statistics.stdev(values) / mean * 100 if len(values) > 1 and mean else None
+    return {
+        "n": len(values),
+        "p50": statistics.median(values),
+        "p95": statistics.quantiles(values, n=100, method="inclusive")[94],
+        "min": ordered[0],
+        "max": ordered[-1],
+        "cv": cv,
+    }
+
+
+def cell(x):
+    return "n/a" if x is None else f"{x:.6g}"
+
+
+def cv_cell(cv):
+    if cv is None:
+        return "n/a"
+    flag = " (investigate)" if cv > CV_INVESTIGATE_PCT else ""
+    return f"{cv:.1f}{flag}"
+
+
+def stat_cells(s):
+    return [str(s["n"]), cell(s["p50"]), cell(s["p95"]), cell(s["min"]), cell(s["max"]), cv_cell(s["cv"])]
+
+
+def md_table(headers, rows):
+    lines = ["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return lines
+
+
+def render(lat, sy):
+    m = lat["manifest"]
+    env = m["env"]
+    build = m.get("build")
+    go_env = env.get("go_env") or {}
+    runs = lat["runs"]
+    lines = [
+        f"# Benchmark evidence: {m['workload']}",
+        "",
+        f"- Source: `{lat['path']}` (manifest sha256 `{lat['manifest_sha256']}`)",
+        f"- Git SHA: `{env['git_sha']}`, clean tree at collection",
+        f"- Toolchain: binary built by {(build or {}).get('toolchain', 'not recorded')}; "
+        f"collecting shell {env.get('go_version') or 'not recorded'}; "
+        f"GOOS/GOARCH: {go_env.get('GOOS')}/{go_env.get('GOARCH')}; "
+        f"CGO_ENABLED: {go_env.get('CGO_ENABLED')}; GOFLAGS: {go_env.get('GOFLAGS') or '(none)'}",
+        f"- Binary sha256: `{lat['manifest']['binary_sha256']}`; build settings: "
+        + ("not a Go binary" if build is None else ", ".join(f"{k}={v}" for k, v in sorted(build.items())) or "none recorded")
+        + ("" if build and "vcs.revision" in build else "; no VCS stamp, SHA taken from git"),
+        f"- Host: {env.get('os')}; kernel {env['kernel']}; CPU {env.get('cpu_model')}; "
+        f"logical CPUs {env.get('logical_cpus')}; governor {env.get('cpu_governor')}; "
+        f"intel_pstate no_turbo {env.get('intel_pstate_no_turbo')}",
+        f"- Completeness: {runs} of {len(lat['arms']) * lat['reps']} expected runs present, exit 0, "
+        f"raw sha256 verified; {lat['reps']} repetitions per arm, {len(lat['arms'])} arms, "
+        "arm order rotated per repetition",
+        "",
+        "## Benchmark values (per process, across repetitions)",
+        "",
+        "Units are the benchmark's own, verbatim. Values are per-process figures; p50 and p95 are "
+        "percentiles across repetitions, not per pass. Custom `/hour` units are loop totals, not hours.",
+        "",
+    ]
+    bench_rows = []
+    for arm in lat["arms"]:
+        arm_rows = lat["rows"][arm]
+        iters = arm_rows[0]["parsed"]["iters"]
+        for unit in sorted(arm_rows[0]["parsed"]["metrics"]):
+            values = [r["parsed"]["metrics"][unit] for r in arm_rows]
+            bench_rows.append([arm, str(iters), unit, *stat_cells(describe(values))])
+    lines += md_table(["arm", "b.N", "unit", "n", "p50", "p95", "min", "max", "CV %"], bench_rows)
+
+    lines += ["", "## Process resources (whole process, setup included)", ""]
+    proc_rows = []
+    for arm in lat["arms"]:
+        arm_rows = lat["rows"][arm]
+        rss = [r["maxrss_kib"] / 1024 for r in arm_rows]
+        cpu = [r["user_s"] + r["sys_s"] for r in arm_rows]
+        wall = [r["wall_s"] for r in arm_rows]
+        starts = [r["procs_running_before"] for r in arm_rows if r["procs_running_before"] is not None]
+        for label, values in (("peak RSS, MiB", rss), ("CPU user+sys, s", cpu), ("wall, s", wall)):
+            proc_rows.append([arm, label, *stat_cells(describe(values))])
+        proc_rows.append([arm, "procs_running at start, max", str(len(starts)), "", "", "", str(max(starts)) if starts else "n/a", ""])
+    lines += md_table(["arm", "metric", "n", "p50", "p95", "min", "max", "CV %"], proc_rows)
+    lines += ["", "Peak RSS is the process's maximum resident set (wait4 ru_maxrss), not allocated bytes."]
+
+    if sy is not None:
+        check_pair(lat, sy)
+        lines += ["", "## Syscalls (instrumented run, strace -c, whole process)", "",
+                  f"- Source: `{sy['path']}`, {sy['runs']} runs, {sy['reps']} repetitions per arm. "
+                  "Counts only: strace inflates latency, so no timing is taken from these runs.",
+                  "- Syscalls per pass: not measured. Counts include setup, and no in-process counter exists.",
+                  ""]
+        sys_rows = []
+        for arm in sy["arms"]:
+            arm_rows = sy["rows"][arm]
+            totals = [r["total"] for r in arm_rows]
+            sys_rows.append([arm, "all syscalls", *stat_cells(describe(totals))])
+            names = set().union(*(r["counts"].keys() for r in arm_rows))
+            ranked = sorted(names, key=lambda n: (-describe([r["counts"].get(n, 0) for r in arm_rows])["p50"], n))
+            for name in ranked[:TOP_SYSCALLS]:
+                sys_rows.append([arm, name, *stat_cells(describe([r["counts"].get(name, 0) for r in arm_rows]))])
+        lines += md_table(["arm", "syscall", "n", "p50", "p95", "min", "max", "CV %"], sys_rows)
+        lines += ["", f"Top {TOP_SYSCALLS} syscalls per arm by p50; a syscall absent from a run counts as 0."]
+
+    lines += [
+        "",
+        "## Reading these numbers",
+        "",
+        "- CV above 10% is flagged for investigation, not treated as a failure.",
+        "- With n below 20 repetitions, p95 sits near the maximum (inclusive interpolation).",
+        "- Process and syscall totals include setup, which Go runs more than once per process; "
+        "they are not per-pass figures.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def report(lat_dir, sys_dir=None):
+    lat = load_dir(lat_dir, instrumented=False)
+    sy = load_dir(sys_dir, instrumented=True) if sys_dir else None
+    return render(lat, sy)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Collect and report benchmark evidence with checks.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("collect", help="run every arm once per repetition and keep the raw evidence")
+    c.add_argument("plan", help="plan JSON naming the binary and argv of each arm")
+    c.add_argument("--out", required=True, help="fresh directory for the evidence (not under /tmp)")
+    c.add_argument("--reps", type=int, required=True, help=f"repetitions, {MIN_REPS} to {MAX_REPS}")
+    c.add_argument("--strace", action="store_true", help="collect syscall counts instead of latency")
+    r = sub.add_parser("report", help="verify a collected directory and print Markdown tables")
+    r.add_argument("dir", help="latency directory from collect")
+    r.add_argument("--syscalls", metavar="DIR", help="--strace directory from the same SHA and binary")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "collect":
+            check_out_location(args.out)
+            print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.')}")
+        else:
+            sys.stdout.write(report(args.dir, args.syscalls))
+    except (EvidenceError, OSError, subprocess.CalledProcessError) as err:
+        print(f"bench_evidence: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

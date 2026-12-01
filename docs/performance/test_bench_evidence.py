@@ -728,6 +728,16 @@ out.write('PASS\n')
         with self.assertRaisesRegex(be.EvidenceError, "is set"):
             be.collect(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
 
+    def test_profile_dir_env_refuses_every_collector_mode(self):
+        for value in ("profiles", ""):  # set but empty still counts as set
+            with self.subTest(value=value), mock.patch.dict(os.environ, {be.PROFILE_DIR_ENV: value}):
+                for label, kwargs in (("clean", {}), ("passtiming", {"passtiming": True}), ("strace", {"strace": True})):
+                    out = os.path.join(self.root.name, f"profiled-{label}-{value or 'empty'}")
+                    plan = self.plan_passtiming() if label == "passtiming" else self.plan()
+                    with self.assertRaisesRegex(be.EvidenceError, "NETDOC_HOUR_PROFILE_DIR is set"):
+                        be.collect(plan, out, reps=2, repo=self.repo, **kwargs)
+                    self.assertFalse(os.path.exists(out))
+
     def test_passtiming_refuses_strace_and_missing_passes(self):
         with self.assertRaisesRegex(be.EvidenceError, "separate runs"):
             be.collect(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,

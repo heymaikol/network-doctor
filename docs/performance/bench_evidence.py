@@ -66,6 +66,7 @@ RESULT = re.compile(r"^Benchmark\S+\s+\d+\s")
 PROCS_SUFFIX = re.compile(r"-(\d+)$")
 HEADER_KEYS = ("goos", "goarch", "cpu")
 PASS_TIMES_ENV = "NETDOC_WATCH_PASS_TIMES"
+PROFILE_DIR_ENV = "NETDOC_HOUR_PROFILE_DIR"
 PASS_TIMES_PREFIX = "NETDOC_WATCH_PASS_NS "
 INT = re.compile(r"^[0-9]+$")
 
@@ -432,6 +433,9 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
         raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")
     if strace and passtiming:
         raise EvidenceError("--strace and --passtiming are separate runs; collect them separately")
+    # Profiling perturbs timing, and no collector mode takes profiles, so refuse it in every mode.
+    if os.environ.get(PROFILE_DIR_ENV) is not None:
+        raise EvidenceError(f"{PROFILE_DIR_ENV} is set; unset it, profiles would contaminate this collection")
     if not passtiming and os.environ.get(PASS_TIMES_ENV) is not None:
         raise EvidenceError(f"{PASS_TIMES_ENV} is set; unset it for latency runs, or use --passtiming")
     plan, binary = load_plan(plan_path, passtiming)

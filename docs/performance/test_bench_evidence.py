@@ -16,7 +16,7 @@ from unittest import mock
 
 import bench_evidence as be
 
-ARMS = ["stable/incremental", "events/fresh"]
+ARMS = ["BenchmarkRealWatchPasses/stable/incremental", "BenchmarkRealWatchPasses/events/fresh"]
 PASSES = 721  # scheduled passes per Watch hour; b.N is 720
 SHA = "c" * 40
 BINARY_SHA = "b" * 64
@@ -25,7 +25,7 @@ BINARY_SHA = "b" * 64
 # -16 GOMAXPROCS suffix on the name.
 GO_OUT = (
     "goos: linux\ngoarch: amd64\npkg: fixture\ncpu: Fixture CPU\n"
-    "BenchmarkRealWatchPasses/{arm}-16\t\t{iters}\t\t{ns} ns/op\t\t{alloc} alloc-bytes/hour\t\t1 allocs/op\n"
+    "{arm}-16\t\t{iters}\t\t{ns} ns/op\t\t{alloc} alloc-bytes/hour\t\t1 allocs/op\n"
     "PASS\nok  \tfixture\t0.01s\n"
 )
 
@@ -41,7 +41,7 @@ STRACE_OUT = """% time     seconds  usecs/call     calls    errors syscall
 
 
 def pass_line(arm, b_n, passes, ns=None):
-    sched, name = arm.split("/")
+    sched, name = arm.partition("/")[2].split("/")
     values = ns if ns is not None else [1_000_000 + 1000 * i for i in range(passes)]
     return "NETDOC_WATCH_PASS_NS sched={} arm={} b_n={} passes={} ns={}\n".format(
         sched, name, b_n, passes, ",".join(str(v) for v in values))
@@ -132,7 +132,7 @@ def set_raw(out, rec, text):
 
 class ParseGoOutput(unittest.TestCase):
     def test_real_layout(self):
-        parsed = be.parse_go_output(GO_OUT.format(arm="stable/incremental", iters=720, ns=2.5, alloc=7))
+        parsed = be.parse_go_output(GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=720, ns=2.5, alloc=7))
         self.assertEqual(parsed["name"], "BenchmarkRealWatchPasses/stable/incremental-16")
         self.assertEqual(parsed["base"], "BenchmarkRealWatchPasses/stable/incremental")
         self.assertEqual(parsed["procs"], 16)
@@ -214,8 +214,8 @@ class PlanValidation(unittest.TestCase):
 
     def plan(self, **changes):
         plan = {"workload": "fixture", "arms": [
-            {"name": "stable/incremental", "argv": [self.binary, "-test.run", "^$"]},
-            {"name": "events/fresh", "argv": [self.binary, "-test.run", "^$"]},
+            {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": [self.binary, "-test.run", "^$"]},
+            {"name": "BenchmarkRealWatchPasses/events/fresh", "argv": [self.binary, "-test.run", "^$"]},
         ]}
         plan.update(changes)
         path = os.path.join(self.dir.name, "plan.json")
@@ -226,6 +226,19 @@ class PlanValidation(unittest.TestCase):
         plan, binary = be.load_plan(self.plan())
         self.assertEqual(binary, os.path.realpath(self.binary))
         self.assertEqual([a["name"] for a in plan["arms"]], ARMS)
+
+    def test_accepts_top_level_and_key_value_full_names(self):
+        plan, _ = be.load_plan(self.plan(arms=[
+            {"name": "BenchmarkRenderChecks", "argv": [self.binary]},
+            {"name": "BenchmarkProfilePassComponents/components=1/shared=false", "argv": [self.binary]},
+        ]))
+        self.assertEqual([a["name"] for a in plan["arms"]],
+                         ["BenchmarkRenderChecks", "BenchmarkProfilePassComponents/components=1/shared=false"])
+
+    def test_rejects_bare_and_suffix_arm_names(self):
+        for name in ("size=1", "components=1/size=target-tcp", "stable/incremental", "renderchecks"):
+            with self.subTest(name), self.assertRaises(be.EvidenceError):
+                be.load_plan(self.plan(arms=[{"name": name, "argv": [self.binary]}]))
 
     def test_rejects_bad_plans(self):
         go_path = os.path.join(self.dir.name, "go")
@@ -263,7 +276,7 @@ class ReportFixtures(unittest.TestCase):
         out = make_dir(self.root.name)
         text = be.report(out)
         # ns/op over reps 1..3 is 101, 102, 103: p50 102, inclusive p95 102.9, CV 1.0%.
-        self.assertIn("| stable/incremental | 720 | ns/op | 3 | 102 | 102.9 | 101 | 103 | 1.0 |", text)
+        self.assertIn("| BenchmarkRealWatchPasses/stable/incremental | 720 | ns/op | 3 | 102 | 102.9 | 101 | 103 | 1.0 |", text)
         self.assertIn("Completeness: 6 of 6 expected runs", text)
         self.assertIn(f"`{os.path.basename(out)}`", text)
         self.assertNotIn(self.root.name, text)
@@ -275,19 +288,19 @@ class ReportFixtures(unittest.TestCase):
         sy = make_dir(self.root.name, instrumented=True, name="strace")
         text = be.report(lat, sy)
         self.assertIn("## Syscalls", text)
-        self.assertIn("| stable/incremental | all syscalls | 3 | 160 |", text)
+        self.assertIn("| BenchmarkRealWatchPasses/stable/incremental | all syscalls | 3 | 160 |", text)
         self.assertIn("Syscalls per pass: not measured", text)
-        self.assertIn("stable/incremental allocs/op", text)
+        self.assertIn("BenchmarkRealWatchPasses/stable/incremental allocs/op", text)
 
     def test_strace_must_not_change_constant_counts(self):
         lat = make_dir(self.root.name)
         sy = make_dir(self.root.name, instrumented=True, name="strace")
         manifest, records = load(sy)
-        rec = find(records, "stable/incremental", 1)
-        set_raw(sy, rec, GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1)
+        rec = find(records, "BenchmarkRealWatchPasses/stable/incremental", 1)
+        set_raw(sy, rec, GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=720, ns=1, alloc=1)
                 .replace("1 allocs/op", "2 allocs/op"))
         save(sy, manifest, records)
-        with self.assertRaisesRegex(be.EvidenceError, "strace changed stable/incremental allocs/op"):
+        with self.assertRaisesRegex(be.EvidenceError, "strace changed BenchmarkRealWatchPasses/stable/incremental allocs/op"):
             be.report(lat, sy)
 
     def test_latency_dir_refuses_instrumented_and_reverse(self):
@@ -357,7 +370,7 @@ class ReportFixtures(unittest.TestCase):
 
         out = make_dir(self.root.name, name="unk")
         manifest, records = load(out)
-        records[0]["arm"] = "events/other"
+        records[0]["arm"] = "BenchmarkRealWatchPasses/events/other"
         save(out, manifest, records)
         self.assertRefused(out, "unexpected")
 
@@ -371,14 +384,14 @@ class ReportFixtures(unittest.TestCase):
     def test_fail_closed_on_altered_raw_output(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)
-        write(os.path.join(out, records[0]["raw"]), GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1))
+        write(os.path.join(out, records[0]["raw"]), GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=720, ns=1, alloc=1))
         self.assertRefused(out, "raw output changed")
 
     def test_arm_must_match_the_whole_sub_benchmark_path(self):
-        # Arm "incremental" must not accept a result from stable/incremental: a bare suffix match did.
+        # Arm "incremental" must not accept a result from BenchmarkRealWatchPasses/stable/incremental: a bare suffix match did.
         out = make_dir(self.root.name, arms=["incremental", "fresh"])
         manifest, records = load(out)
-        set_raw(out, find(records, "incremental", 1), GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1))
+        set_raw(out, find(records, "incremental", 1), GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=720, ns=1, alloc=1))
         save(out, manifest, records)
         self.assertRefused(out, "does not match this arm")
 
@@ -388,17 +401,42 @@ class ReportFixtures(unittest.TestCase):
         sy = make_dir(self.root.name, instrumented=True, name="strace")
         manifest, records = load(sy)
         for rec in records:
-            if rec["arm"] == "stable/incremental":
-                text = GO_OUT.format(arm="stable/incremental", iters=720, ns=1, alloc=1).replace("\t\t1 allocs/op", "")
+            if rec["arm"] == "BenchmarkRealWatchPasses/stable/incremental":
+                text = GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=720, ns=1, alloc=1).replace("\t\t1 allocs/op", "")
                 set_raw(sy, rec, text)
         save(sy, manifest, records)
         with self.assertRaisesRegex(be.EvidenceError, "metric_units"):
             be.report(lat, sy)
 
+    def test_result_names_must_equal_the_arm_exactly(self):
+        out = make_dir(self.root.name, arms=["BenchmarkRenderChecks", "BenchmarkProfilePassComponents/components=1/size=target-tcp"])
+        manifest, records = load(out)
+        for rec in records:
+            if rec["arm"] == "BenchmarkRenderChecks":  # GOMAXPROCS=1: no -N suffix on the name
+                set_raw(out, rec, GO_OUT.format(arm="BenchmarkRenderChecks", iters=720, ns=1, alloc=1).replace("-16", ""))
+        save(out, manifest, records)
+        self.assertEqual(be.load_dir(out, instrumented=False)["arms"],
+                         ["BenchmarkRenderChecks", "BenchmarkProfilePassComponents/components=1/size=target-tcp"])
+
+        # Two functions share the sub-name size=1: each arm accepts only its own function's result.
+        out = make_dir(self.root.name, name="shared", arms=["BenchmarkA/size=1", "BenchmarkB/size=1"])
+        manifest, records = load(out)
+        set_raw(out, find(records, "BenchmarkA/size=1", 1), GO_OUT.format(arm="BenchmarkB/size=1", iters=720, ns=1, alloc=1))
+        save(out, manifest, records)
+        self.assertRefused(out, "does not match this arm")
+
+        # A bare sub-path is not a name: arm BenchmarkA/size=1 must not accept a result printed as size=1.
+        out = make_dir(self.root.name, name="bare", arms=["BenchmarkA/size=1"])
+        manifest, records = load(out)
+        set_raw(out, find(records, "BenchmarkA/size=1", 1), GO_OUT.format(arm="size=1", iters=720, ns=1, alloc=1))
+        save(out, manifest, records)
+        # Go always prints the full name, so the bare text is no result line at all: refused either way.
+        self.assertRefused(out, "does not match this arm|expected one benchmark result line")
+
     def test_fail_closed_on_wrong_benchmark_name_and_empty_output(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)
-        set_raw(out, records[0], GO_OUT.format(arm="events/fresh", iters=720, ns=1, alloc=1))
+        set_raw(out, records[0], GO_OUT.format(arm="BenchmarkRealWatchPasses/events/fresh", iters=720, ns=1, alloc=1))
         save(out, manifest, records)
         self.assertRefused(out, "does not match this arm")
 
@@ -411,14 +449,14 @@ class ReportFixtures(unittest.TestCase):
     def test_fail_closed_on_iteration_unit_or_binary_drift(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)
-        rec = find(records, "stable/incremental", 2)
-        set_raw(out, rec, GO_OUT.format(arm="stable/incremental", iters=721, ns=1, alloc=1))
+        rec = find(records, "BenchmarkRealWatchPasses/stable/incremental", 2)
+        set_raw(out, rec, GO_OUT.format(arm="BenchmarkRealWatchPasses/stable/incremental", iters=721, ns=1, alloc=1))
         save(out, manifest, records)
         self.assertRefused(out, "iteration count differs")
 
         out = make_dir(self.root.name, name="units")
         manifest, records = load(out)
-        rec = find(records, "stable/incremental", 2)
+        rec = find(records, "BenchmarkRealWatchPasses/stable/incremental", 2)
         set_raw(out, rec, "goos: linux\ngoarch: amd64\ncpu: Fixture CPU\n"
                 "BenchmarkRealWatchPasses/stable/incremental-16\t\t720\t\t1 ns/op\t\t3 extra/hour\n")
         save(out, manifest, records)
@@ -433,7 +471,7 @@ class ReportFixtures(unittest.TestCase):
     def test_fail_closed_on_mixed_cpu_header(self):
         out = make_dir(self.root.name)
         manifest, records = load(out)
-        other = GO_OUT.format(arm="events/fresh", iters=720, ns=1, alloc=1).replace("Fixture CPU", "Other CPU")
+        other = GO_OUT.format(arm="BenchmarkRealWatchPasses/events/fresh", iters=720, ns=1, alloc=1).replace("Fixture CPU", "Other CPU")
         set_raw(out, records[1], other)
         save(out, manifest, records)
         self.assertRefused(out, "cpu differs")
@@ -467,7 +505,7 @@ class CollectEndToEnd(unittest.TestCase):
         "import sys\n"
         "name = sys.argv[1]\n"
         "print('goos: linux\\ngoarch: amd64\\npkg: fake\\ncpu: Fake CPU')\n"
-        "print(f'BenchmarkFake/{name}-4\\t\\t5\\t\\t{len(name) * 1.5} ns/op\\t\\t7.0 alloc-bytes/hour')\n"
+        "print(f'{name}-4\\t\\t5\\t\\t{len(name) * 1.5} ns/op\\t\\t7.0 alloc-bytes/hour')\n"
         "print('PASS')\n"
     )
 
@@ -494,8 +532,8 @@ class CollectEndToEnd(unittest.TestCase):
         argv = [sys.executable, "-I", child or self.child_pt]
         path = os.path.join(self.root.name, "plan_pt.json")
         write(path, json.dumps({"workload": "fake", "arms": [
-            {"name": "stable/incremental", "argv": argv + ["stable/incremental"], "passes": 6},
-            {"name": "events/fresh", "argv": argv + ["events/fresh"], "passes": 6},
+            {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": argv + ["BenchmarkRealWatchPasses/stable/incremental"], "passes": 6},
+            {"name": "BenchmarkRealWatchPasses/events/fresh", "argv": argv + ["BenchmarkRealWatchPasses/events/fresh"], "passes": 6},
         ]}))
         return path
 
@@ -503,10 +541,10 @@ class CollectEndToEnd(unittest.TestCase):
         "import os, sys\n"
         "name = sys.argv[1]\n"
         "print('goos: linux\\ngoarch: amd64\\npkg: fake\\ncpu: Fake CPU')\n"
-        "print(f'BenchmarkFake/{name}-4\\t\\t5\\t\\t7.0 ns/op')\n"
+        "print(f'{name}-4\\t\\t5\\t\\t7.0 ns/op')\n"
         "print('PASS')\n"
         "if os.environ.get('NETDOC_WATCH_PASS_TIMES') == '1':\n"
-        "    sched, arm = name.split('/')\n"
+        "    sched, arm = name.partition('/')[2].split('/')\n"
         "    print(f'NETDOC_WATCH_PASS_NS sched={sched} arm={arm} b_n=5 passes=6 "
         "ns=1000,2000,3000,4000,5000,6000', file=sys.stderr)\n"
     )
@@ -518,10 +556,10 @@ import os, sys
 name, stream = sys.argv[1], sys.argv[2]
 out = sys.stdout
 out.write('goos: linux\ngoarch: amd64\npkg: fake\ncpu: Fake CPU\n')
-out.write(f'BenchmarkFake/{name}-4\t\t')
+out.write(f'{name}-4\t\t')
 out.flush()
 if os.environ.get('NETDOC_WATCH_PASS_TIMES') == '1':
-    sched, arm = name.split('/')
+    sched, arm = name.partition('/')[2].split('/')
     line = f'NETDOC_WATCH_PASS_NS sched={sched} arm={arm} b_n=5 passes=6 ns=1000,2000,3000,4000,5000,6000'
     print(line, file=sys.stderr if stream == 'stderr' else sys.stdout, flush=True)
 out.write('\t5\t\t7.0 ns/op\n')
@@ -536,8 +574,8 @@ out.write('PASS\n')
         argv = [sys.executable, "-I", self.child]
         path = os.path.join(self.root.name, "plan.json")
         write(path, json.dumps({"workload": "fake", "arms": [
-            {"name": "stable/incremental", "argv": argv + ["stable/incremental"]},
-            {"name": "events/fresh", "argv": argv + ["events/fresh"]},
+            {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": argv + ["BenchmarkRealWatchPasses/stable/incremental"]},
+            {"name": "BenchmarkRealWatchPasses/events/fresh", "argv": argv + ["BenchmarkRealWatchPasses/events/fresh"]},
         ]}))
         return path
 
@@ -551,8 +589,8 @@ out.write('PASS\n')
         self.assertEqual(len(records), 4)
         # Rotation: rep 1 starts with the first arm, rep 2 with the second.
         order = {(r["rep"], r["pos"]): r["arm"] for r in records}
-        self.assertEqual(order[(1, 1)], "stable/incremental")
-        self.assertEqual(order[(2, 1)], "events/fresh")
+        self.assertEqual(order[(1, 1)], "BenchmarkRealWatchPasses/stable/incremental")
+        self.assertEqual(order[(2, 1)], "BenchmarkRealWatchPasses/events/fresh")
         for r in records:
             self.assertEqual(r["exit"], 0)
             self.assertGreater(r["maxrss_kib"], 0)
@@ -581,8 +619,8 @@ out.write('PASS\n')
         argv = [sys.executable, "-I", child]
         path = os.path.join(self.root.name, f"plan_split_{stream}.json")
         write(path, json.dumps({"workload": "fake", "arms": [
-            {"name": "stable/incremental", "argv": argv + ["stable/incremental", stream], "passes": 6},
-            {"name": "events/fresh", "argv": argv + ["events/fresh", stream], "passes": 6},
+            {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": argv + ["BenchmarkRealWatchPasses/stable/incremental", stream], "passes": 6},
+            {"name": "BenchmarkRealWatchPasses/events/fresh", "argv": argv + ["BenchmarkRealWatchPasses/events/fresh", stream], "passes": 6},
         ]}))
         return path
 
@@ -599,8 +637,8 @@ out.write('PASS\n')
             self.assertEqual(sha(raw_path), rec["raw_sha256"])
             self.assertEqual(sha(err_path), rec["stderr_sha256"])
         rows = be.load_dir(out, instrumented=True, passtiming=True)["rows"]
-        self.assertEqual(len(rows["stable/incremental"]), 2)
-        self.assertEqual(len(rows["stable/incremental"][0]["pass_ns"]), 6)
+        self.assertEqual(len(rows["BenchmarkRealWatchPasses/stable/incremental"]), 2)
+        self.assertEqual(len(rows["BenchmarkRealWatchPasses/stable/incremental"][0]["pass_ns"]), 6)
 
     def test_timing_written_to_stdout_is_refused(self):
         out = os.path.join(self.root.name, "wrong")
@@ -613,15 +651,15 @@ out.write('PASS\n')
         argv = [sys.executable, "-I", self.child]
         plan = os.path.join(self.root.name, "plan_collide.json")
         write(plan, json.dumps({"workload": "fake", "arms": [
-            {"name": "x/y", "argv": argv + ["x/y"]},
-            {"name": "x__y", "argv": argv + ["x__y"]},
+            {"name": "BenchmarkCollide/x/y", "argv": argv + ["BenchmarkCollide/x/y"]},
+            {"name": "BenchmarkCollide/x__y", "argv": argv + ["BenchmarkCollide/x__y"]},
         ]}))
         out = os.path.join(self.root.name, "collide")
         be.collect(plan, out, reps=2, repo=self.repo)
         rows = be.load_dir(out, instrumented=False)["rows"]
-        self.assertEqual(len(rows["x/y"]), 2)
-        self.assertEqual(len(rows["x__y"]), 2)
-        self.assertNotEqual(rows["x/y"][0]["raw"], rows["x__y"][0]["raw"])
+        self.assertEqual(len(rows["BenchmarkCollide/x/y"]), 2)
+        self.assertEqual(len(rows["BenchmarkCollide/x__y"]), 2)
+        self.assertNotEqual(rows["BenchmarkCollide/x/y"][0]["raw"], rows["BenchmarkCollide/x__y"][0]["raw"])
 
     def test_cli_rejects_tmp_before_collecting(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
@@ -668,7 +706,7 @@ class PassTimingProtocol(unittest.TestCase):
         return "NETDOC_WATCH_PASS_NS " + " ".join(f"{k}={v}" for k, v in base.items()) + "\n"
 
     def parse(self, text, iters=5, expected=3):
-        return be.parse_passtiming(text, iters, "stable/incremental", expected, "fixture")
+        return be.parse_passtiming(text, iters, "BenchmarkRealWatchPasses/stable/incremental", expected, "fixture")
 
     def test_pass_stats_hand_values(self):
         # 1..10 ms: median 5.5, inclusive p95 9 + 0.55.
@@ -734,9 +772,9 @@ class PassTimingDirectories(unittest.TestCase):
         text = be.report(lat, pass_dir=pt)
         self.assertIn("## Per-pass timing", text)
         # ns = 1e6 + 1000*i over 721 passes: median 1.36 ms, inclusive p95 1.684 ms, no spread across reps.
-        self.assertIn("| stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 1.36 | 0 | 0.0 |", text)
-        self.assertIn("| stable/incremental | within-run p95, ms/pass | 3 | 1.684 |", text)
-        self.assertIn("Passes per run: stable/incremental 721, events/fresh 721.", text)
+        self.assertIn("| BenchmarkRealWatchPasses/stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 1.36 | 0 | 0.0 |", text)
+        self.assertIn("| BenchmarkRealWatchPasses/stable/incremental | within-run p95, ms/pass | 3 | 1.684 |", text)
+        self.assertIn("Passes per run: BenchmarkRealWatchPasses/stable/incremental 721, BenchmarkRealWatchPasses/events/fresh 721.", text)
         self.assertIn("Constant counts matched with latency runs", text)
 
     def test_between_run_spread_is_flagged_not_failed(self):
@@ -744,10 +782,10 @@ class PassTimingDirectories(unittest.TestCase):
         pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
         manifest, records = load(pt)
         slow = [3 * (1_000_000 + 1000 * i) for i in range(PASSES)]
-        set_stderr(pt, find(records, "stable/incremental", 2), pass_line("stable/incremental", 720, PASSES, ns=slow))
+        set_stderr(pt, find(records, "BenchmarkRealWatchPasses/stable/incremental", 2), pass_line("BenchmarkRealWatchPasses/stable/incremental", 720, PASSES, ns=slow))
         save(pt, manifest, records)
         text = be.report(lat, pass_dir=pt)
-        self.assertIn("| stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 4.08 | 2.72 | ", text)
+        self.assertIn("| BenchmarkRealWatchPasses/stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 4.08 | 2.72 | ", text)
         self.assertIn("(investigate)", text)
 
     def test_kinds_stay_separate(self):
@@ -763,7 +801,7 @@ class PassTimingDirectories(unittest.TestCase):
     def test_arm_identity_is_checked_per_run(self):
         pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
         manifest, records = load(pt)
-        set_stderr(pt, find(records, "stable/incremental", 1), pass_line("events/incremental", 720, PASSES))
+        set_stderr(pt, find(records, "BenchmarkRealWatchPasses/stable/incremental", 1), pass_line("BenchmarkRealWatchPasses/events/incremental", 720, PASSES))
         save(pt, manifest, records)
         with self.assertRaisesRegex(be.EvidenceError, "passtiming line is for events/incremental"):
             be.load_dir(pt, instrumented=True, passtiming=True)
@@ -771,7 +809,7 @@ class PassTimingDirectories(unittest.TestCase):
     def test_missing_arm_is_refused(self):
         pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
         manifest, records = load(pt)
-        save(pt, manifest, [r for r in records if r["arm"] != "events/fresh"])
+        save(pt, manifest, [r for r in records if r["arm"] != "BenchmarkRealWatchPasses/events/fresh"])
         with self.assertRaisesRegex(be.EvidenceError, "runs missing"):
             be.load_dir(pt, instrumented=True, passtiming=True)
 

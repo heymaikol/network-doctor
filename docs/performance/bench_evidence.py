@@ -60,7 +60,7 @@ CV_INVESTIGATE_PCT = 10.0
 TOP_SYSCALLS = 10
 # Raw outputs and profiles must not land in a system temp directory.
 FORBIDDEN_OUT = ("/tmp", "/var/tmp", "/dev/shm")
-ARM_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
+ARM_NAME = re.compile(r"^Benchmark[A-Za-z0-9_]+(/[A-Za-z0-9_.=+,:-]+)*$")
 UNIT = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(/[A-Za-z][A-Za-z0-9_-]*)?$")
 RESULT = re.compile(r"^Benchmark\S+\s+\d+\s")
 PROCS_SUFFIX = re.compile(r"-(\d+)$")
@@ -289,7 +289,7 @@ def _passtiming_fields(line, arm, where):
         fields[key] = value
     if set(fields) != {"sched", "arm", "b_n", "passes", "ns"}:
         raise EvidenceError(f"{where}: passtiming line has fields {sorted(fields)}")
-    if f"{fields['sched']}/{fields['arm']}" != arm:
+    if f"{fields['sched']}/{fields['arm']}" != arm.partition("/")[2]:
         raise EvidenceError(f"{where}: passtiming line is for {fields['sched']}/{fields['arm']}")
     if not INT.match(fields["b_n"]) or not INT.match(fields["passes"]):
         raise EvidenceError(f"{where}: b_n and passes must be integers")
@@ -528,7 +528,7 @@ def load_dir(path, instrumented, passtiming=False):
             err_text = f.read().decode("utf-8", errors="replace")
         parsed = parse_go_output(text)
         # The arm is the whole sub-benchmark path under the top-level name: "BenchmarkX/stable/incremental".
-        if parsed["base"].partition("/")[2] != rec["arm"]:
+        if rec["arm"] not in (parsed["base"], parsed["name"]):
             raise EvidenceError(f"{where}: result {parsed['name']!r} does not match this arm")
         if "goos" not in parsed["header"] or "goarch" not in parsed["header"]:
             raise EvidenceError(f"{where}: raw output has no goos/goarch header")

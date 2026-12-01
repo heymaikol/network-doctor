@@ -12,10 +12,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import bench_evidence as be
 
 ARMS = ["stable/incremental", "events/fresh"]
+PASSES = 721  # scheduled passes per Watch hour; b.N is 720
 SHA = "c" * 40
 BINARY_SHA = "b" * 64
 
@@ -38,6 +40,13 @@ STRACE_OUT = """% time     seconds  usecs/call     calls    errors syscall
 """
 
 
+def pass_line(arm, b_n, passes, ns=None):
+    sched, name = arm.split("/")
+    values = ns if ns is not None else [1_000_000 + 1000 * i for i in range(passes)]
+    return "NETDOC_WATCH_PASS_NS sched={} arm={} b_n={} passes={} ns={}\n".format(
+        sched, name, b_n, passes, ",".join(str(v) for v in values))
+
+
 def write(path, text):
     with open(path, "w") as f:
         f.write(text)
@@ -47,7 +56,7 @@ def sha(path):
     return be.sha256_file(path)
 
 
-def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency"):
+def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency", passtiming=False):
     """Write a valid collected directory by hand, the way collect would."""
     out = os.path.join(root, name)
     os.makedirs(os.path.join(out, "raw"))
@@ -59,7 +68,7 @@ def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency"):
             raw_rel = os.path.join("raw", stem + ".txt")
             write(os.path.join(out, raw_rel), GO_OUT.format(arm=arm, iters=720, ns=100 + rep, alloc=1000 * rep))
             stderr_rel = os.path.join("raw", stem + ".stderr")
-            write(os.path.join(out, stderr_rel), "")
+            write(os.path.join(out, stderr_rel), pass_line(arm, 720, PASSES) if passtiming else "")
             rec = {
                 "arm": arm, "rep": rep, "pos": pos, "exit": 0, "wall_s": 1.0,
                 "stderr": stderr_rel, "stderr_sha256": sha(os.path.join(out, stderr_rel)),
@@ -75,7 +84,8 @@ def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency"):
                 rec["trace_sha256"] = sha(os.path.join(out, trace_rel))
             records.append(rec)
     manifest = {
-        "tool": be.TOOL, "workload": "fixture", "instrumented": instrumented, "reps": reps,
+        "tool": be.TOOL, "workload": "fixture", "instrumented": instrumented,
+        "passtiming": passtiming, "reps": reps,
         "complete": True, "plan_sha256": "p" * 64, "binary": "/nonexistent/diag.test",
         "binary_sha256": BINARY_SHA, "build": {"CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64"},
         "env": {
@@ -83,7 +93,8 @@ def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency"):
             "go_env": {"GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0", "GOFLAGS": ""},
             "kernel": "7.3.4-test", "cpu_model": "Fixture CPU", "os": "Fixture OS",
         },
-        "arms": [{"name": a, "argv": ["/nonexistent/diag.test"]} for a in arms],
+        "arms": [dict({"name": a, "argv": ["/nonexistent/diag.test"]},
+                      **({"passes": PASSES} if passtiming else {})) for a in arms],
         "order": "arm order rotates by one per repetition",
         "created_utc": "2026-01-01T00:00:00+00:00", "finished_utc": "2026-01-01T00:01:00+00:00",
     }
@@ -451,6 +462,33 @@ class CollectEndToEnd(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "init")
         self.child = os.path.join(self.root.name, "child.py")
         write(self.child, self.CHILD)
+        self.child_pt = os.path.join(self.root.name, "child_pt.py")
+        write(self.child_pt, self.CHILD_PT)
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+
+    def plan_passtiming(self, child=None):
+        argv = [sys.executable, "-I", child or self.child_pt]
+        path = os.path.join(self.root.name, "plan_pt.json")
+        write(path, json.dumps({"workload": "fake", "arms": [
+            {"name": "stable/incremental", "argv": argv + ["stable/incremental"], "passes": 6},
+            {"name": "events/fresh", "argv": argv + ["events/fresh"], "passes": 6},
+        ]}))
+        return path
+
+    CHILD_PT = (
+        "import os, sys\n"
+        "name = sys.argv[1]\n"
+        "print('goos: linux\\ngoarch: amd64\\npkg: fake\\ncpu: Fake CPU')\n"
+        "print(f'BenchmarkFake/{name}-4\\t\\t5\\t\\t7.0 ns/op')\n"
+        "print('PASS')\n"
+        "if os.environ.get('NETDOC_WATCH_PASS_TIMES') == '1':\n"
+        "    sched, arm = name.split('/')\n"
+        "    print(f'NETDOC_WATCH_PASS_NS sched={sched} arm={arm} b_n=5 passes=6 "
+        "ns=1000,2000,3000,4000,5000,6000', file=sys.stderr)\n"
+    )
 
     def git(self, *args):
         return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True,
@@ -505,6 +543,141 @@ class CollectEndToEnd(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("under /tmp", err.getvalue())
         self.assertFalse(os.path.exists("/tmp/bench-evidence-not-created"))
+
+
+class PassTimingProtocol(unittest.TestCase):
+    """The per-process passtiming line: calibration, count, identity and field rules."""
+
+    def line_text(self, **fields):
+        base = {"sched": "stable", "arm": "incremental", "b_n": "5", "passes": "3", "ns": "1000,2000,3000"}
+        base.update(fields)
+        return "NETDOC_WATCH_PASS_NS " + " ".join(f"{k}={v}" for k, v in base.items()) + "\n"
+
+    def parse(self, text, iters=5, expected=3):
+        return be.parse_passtiming(text, iters, "stable/incremental", expected, "fixture")
+
+    def test_pass_stats_hand_values(self):
+        # 1..10 ms: median 5.5, inclusive p95 9 + 0.55.
+        p50, p95 = be.pass_stats([v * 1_000_000 for v in range(1, 11)])
+        self.assertAlmostEqual(p50, 5.5)
+        self.assertAlmostEqual(p95, 9.55)
+
+    def test_accepts_one_line(self):
+        self.assertEqual(self.parse(self.line_text()), [1000, 2000, 3000])
+
+    def test_count_comes_from_the_plan_not_b_n_plus_one(self):
+        text = self.line_text(b_n="720", passes="720", ns=",".join(["1000"] * 720))
+        self.assertEqual(len(self.parse(text, iters=720, expected=720)), 720)
+
+    def test_calibration_or_repeated_line_is_refused(self):
+        # Calibration prints nothing; a second line in one process is contamination, not data.
+        with self.assertRaisesRegex(be.EvidenceError, "found 2"):
+            self.parse(self.line_text() + self.line_text(b_n="1", passes="2", ns="1,2"))
+        with self.assertRaisesRegex(be.EvidenceError, "found 0"):
+            self.parse("PASS\n")
+
+    def test_rejects_malformed_fields(self):
+        cases = {
+            "float ns": self.line_text(ns="1000,2.5,3000"),
+            "negative ns": self.line_text(ns="1000,-2,3000"),
+            "nan ns": self.line_text(ns="1000,nan,3000"),
+            "zero ns": self.line_text(ns="1000,0,3000"),
+            "empty entry": self.line_text(ns="1000,,3000"),
+            "count differs from ns list": self.line_text(ns="1000,2000"),
+            "passes differs from plan": self.line_text(passes="4", ns="1000,2000,3000,4000"),
+            "b_n differs from result": self.line_text(b_n="6"),
+            "arm differs": self.line_text(sched="events"),
+            "missing field": "NETDOC_WATCH_PASS_NS sched=stable arm=incremental b_n=5 passes=3\n",
+            "unknown field": self.line_text().replace(" ns=", " extra=1 ns="),
+            "repeated field": self.line_text().replace(" ns=", " b_n=5 ns="),
+            "float count": self.line_text(passes="3.0"),
+        }
+        for label, text in cases.items():
+            with self.subTest(label), self.assertRaises(be.EvidenceError):
+                self.parse(text)
+
+
+class PassTimingDirectories(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+
+    def test_reports_within_and_between_run_statistics(self):
+        lat = make_dir(self.root.name)
+        pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
+        text = be.report(lat, pass_dir=pt)
+        self.assertIn("## Per-pass timing", text)
+        # ns = 1e6 + 1000*i over 721 passes: median 1.36 ms, inclusive p95 1.684 ms, no spread across reps.
+        self.assertIn("| stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 1.36 | 0 | 0.0 |", text)
+        self.assertIn("| stable/incremental | within-run p95, ms/pass | 3 | 1.684 |", text)
+        self.assertIn("Passes per run: stable/incremental 721, events/fresh 721.", text)
+        self.assertIn("Constant counts matched with latency runs", text)
+
+    def test_between_run_spread_is_flagged_not_failed(self):
+        lat = make_dir(self.root.name)
+        pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
+        manifest, records = load(pt)
+        slow = [3 * (1_000_000 + 1000 * i) for i in range(PASSES)]
+        set_stderr(pt, find(records, "stable/incremental", 2), pass_line("stable/incremental", 720, PASSES, ns=slow))
+        save(pt, manifest, records)
+        text = be.report(lat, pass_dir=pt)
+        self.assertIn("| stable/incremental | within-run p50, ms/pass | 3 | 1.36 | 1.36 | 4.08 | 2.72 | ", text)
+        self.assertIn("(investigate)", text)
+
+    def test_kinds_stay_separate(self):
+        pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
+        sy = make_dir(self.root.name, instrumented=True, name="strace")
+        with self.assertRaisesRegex(be.EvidenceError, "expected a latency"):
+            be.load_dir(pt, instrumented=False)
+        with self.assertRaisesRegex(be.EvidenceError, "expected a strace"):
+            be.load_dir(pt, instrumented=True)
+        with self.assertRaisesRegex(be.EvidenceError, "expected a passtiming"):
+            be.load_dir(sy, instrumented=True, passtiming=True)
+
+    def test_arm_identity_is_checked_per_run(self):
+        pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
+        manifest, records = load(pt)
+        set_stderr(pt, find(records, "stable/incremental", 1), pass_line("events/incremental", 720, PASSES))
+        save(pt, manifest, records)
+        with self.assertRaisesRegex(be.EvidenceError, "passtiming line is for events/incremental"):
+            be.load_dir(pt, instrumented=True, passtiming=True)
+
+    def test_missing_arm_is_refused(self):
+        pt = make_dir(self.root.name, instrumented=True, passtiming=True, name="pass")
+        manifest, records = load(pt)
+        save(pt, manifest, [r for r in records if r["arm"] != "events/fresh"])
+        with self.assertRaisesRegex(be.EvidenceError, "runs missing"):
+            be.load_dir(pt, instrumented=True, passtiming=True)
+
+
+class PassTimingCollect(CollectEndToEnd):
+    def test_round_trip_reports_both_kinds(self):
+        lat_out = os.path.join(self.root.name, "lat")
+        pt_out = os.path.join(self.root.name, "pt")
+        be.collect(self.plan_passtiming(), lat_out, reps=2, repo=self.repo)
+        be.collect(self.plan_passtiming(), pt_out, reps=2, repo=self.repo, passtiming=True)
+        manifest, _ = load(pt_out)
+        self.assertTrue(manifest["passtiming"])
+        self.assertTrue(manifest["instrumented"])
+        self.assertIn("within-run p50, ms/pass", be.report(lat_out, pass_dir=pt_out))
+
+    def test_ordinary_collect_refuses_when_env_is_set(self):
+        os.environ[be.PASS_TIMES_ENV] = "1"
+        with self.assertRaisesRegex(be.EvidenceError, "is set"):
+            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
+
+    def test_passtiming_refuses_strace_and_missing_passes(self):
+        with self.assertRaisesRegex(be.EvidenceError, "separate runs"):
+            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,
+                       repo=self.repo, strace=True, passtiming=True)
+        with self.assertRaisesRegex(be.EvidenceError, "passtiming needs"):
+            be.collect(self.plan(), os.path.join(self.root.name, "b"), reps=2, repo=self.repo, passtiming=True)
+
+    def test_passtiming_without_a_line_is_refused_on_load(self):
+        out = os.path.join(self.root.name, "silent")
+        be.collect(self.plan_passtiming(child=self.child), out, reps=2, repo=self.repo, passtiming=True)
+        with self.assertRaisesRegex(be.EvidenceError, "found 0"):
+            be.load_dir(out, instrumented=True, passtiming=True)
 
 
 if __name__ == "__main__":

@@ -64,6 +64,9 @@ UNIT = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(/[A-Za-z][A-Za-z0-9_-]*)?$")
 RESULT = re.compile(r"^Benchmark\S+\s+\d+\s")
 PROCS_SUFFIX = re.compile(r"-(\d+)$")
 HEADER_KEYS = ("goos", "goarch", "cpu")
+PASS_TIMES_ENV = "NETDOC_WATCH_PASS_TIMES"
+PASS_TIMES_PREFIX = "NETDOC_WATCH_PASS_NS "
+INT = re.compile(r"^[0-9]+$")
 
 
 class EvidenceError(Exception):
@@ -199,7 +202,7 @@ def check_out_location(out):
             raise EvidenceError(f"{out} is under {root}; keep raw outputs somewhere durable, such as ~/.cache")
 
 
-def load_plan(path):
+def load_plan(path, passtiming=False):
     with open(path, "rb") as f:
         raw = f.read()
     try:
@@ -232,7 +235,13 @@ def load_plan(path):
         if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
             raise EvidenceError(f"arm {name!r}: argv[0] is not an executable file: {argv[0]}")
         binaries.add(binary)
-        clean.append({"name": name, "argv": [binary, *argv[1:]]})
+        entry = {"name": name, "argv": [binary, *argv[1:]]}
+        if passtiming:
+            passes = arm.get("passes")
+            if type(passes) is not int or passes < 2:
+                raise EvidenceError(f"arm {name!r}: passtiming needs an integer \"passes\" count of at least 2")
+            entry["passes"] = passes
+        clean.append(entry)
     if len(binaries) != 1:
         raise EvidenceError("all arms must run one binary; use one directory per binary")
     return {"workload": workload.strip(), "arms": clean, "plan_sha256": hashlib.sha256(raw).hexdigest()}, binaries.pop()
@@ -267,6 +276,46 @@ def strace_summary_rows(text):
     if sum(counts.values()) != total:
         raise EvidenceError(f"strace summary is inconsistent: rows sum to {sum(counts.values())}, total says {total}")
     return counts, total
+
+
+def parse_passtiming(text, iters, arm, expected, where):
+    """Return one process's pass durations in ns from its passtiming line.
+
+    The line is printed once per process, after the timer stops, and only for
+    invocations with b.N > 1, so Go's b.N=1 calibration contributes nothing.
+    A second line in the same process means contamination, so it is refused.
+    """
+    lines = [line for line in text.splitlines() if line.startswith(PASS_TIMES_PREFIX)]
+    if len(lines) != 1:
+        raise EvidenceError(f"{where}: expected one passtiming line, found {len(lines)}")
+    fields = {}
+    for token in lines[0].split()[1:]:
+        key, sep, value = token.partition("=")
+        if not sep or key in fields:
+            raise EvidenceError(f"{where}: malformed or repeated passtiming field {token!r}")
+        fields[key] = value
+    if set(fields) != {"sched", "arm", "b_n", "passes", "ns"}:
+        raise EvidenceError(f"{where}: passtiming line has fields {sorted(fields)}")
+    if f"{fields['sched']}/{fields['arm']}" != arm:
+        raise EvidenceError(f"{where}: passtiming line is for {fields['sched']}/{fields['arm']}")
+    if not INT.match(fields["b_n"]) or not INT.match(fields["passes"]):
+        raise EvidenceError(f"{where}: b_n and passes must be integers")
+    if int(fields["b_n"]) != iters:
+        raise EvidenceError(f"{where}: b_n {fields['b_n']} differs from the result's {iters} iterations")
+    if int(fields["passes"]) != expected:
+        raise EvidenceError(f"{where}: {fields['passes']} passes recorded, plan expects {expected}")
+    values = fields["ns"].split(",")
+    if len(values) != expected:
+        raise EvidenceError(f"{where}: {len(values)} pass durations for {expected} passes")
+    if not all(INT.match(v) and int(v) > 0 for v in values):
+        raise EvidenceError(f"{where}: pass durations must be positive integer nanoseconds")
+    return [int(v) for v in values]
+
+
+def pass_stats(pass_ns):
+    """Within-run values in ms/pass: p50 is the median, p95 inclusive interpolation."""
+    ms = [v / 1e6 for v in pass_ns]
+    return statistics.median(ms), statistics.quantiles(ms, n=100, method="inclusive")[94]
 
 
 def parse_go_output(text):
@@ -308,7 +357,7 @@ def parse_go_output(text):
     }
 
 
-def run_once(arm, rep, pos, out, binary, strace):
+def run_once(arm, rep, pos, out, binary, strace, env=None):
     # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
     # interrupted. Add a bounded wait when the collector runs unattended.
     stem = f"{arm['name'].replace('/', '__')}-r{rep:03d}"
@@ -327,7 +376,7 @@ def run_once(arm, rep, pos, out, binary, strace):
     binary_sha = sha256_file(binary)
     with open(raw_path, "wb") as raw, open(stderr_path, "wb") as err:
         start = time.perf_counter()
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err)
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err, env=env)
         _, status, usage = os.wait4(proc.pid, 0)
         wall = time.perf_counter() - start
     proc.returncode = os.waitstatus_to_exitcode(status)
@@ -353,10 +402,15 @@ def run_once(arm, rep, pos, out, binary, strace):
     return record
 
 
-def collect(plan_path, out, reps, strace=False, repo="."):
+def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
     if not MIN_REPS <= reps <= MAX_REPS:
         raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")
-    plan, binary = load_plan(plan_path)
+    if strace and passtiming:
+        raise EvidenceError("--strace and --passtiming are separate runs; collect them separately")
+    if not passtiming and os.environ.get(PASS_TIMES_ENV) is not None:
+        raise EvidenceError(f"{PASS_TIMES_ENV} is set; unset it for latency runs, or use --passtiming")
+    plan, binary = load_plan(plan_path, passtiming)
+    child_env = dict(os.environ, **{PASS_TIMES_ENV: "1"}) if passtiming else None
     if strace and not shutil.which("strace"):
         raise EvidenceError("--strace needs strace on PATH; syscall counts are not measured")
     env = capture_env(repo)
@@ -373,7 +427,8 @@ def collect(plan_path, out, reps, strace=False, repo="."):
     manifest = {
         "tool": TOOL,
         "workload": plan["workload"],
-        "instrumented": strace,
+        "instrumented": strace or passtiming,
+        "passtiming": passtiming,
         "reps": reps,
         "complete": False,
         "plan_sha256": plan["plan_sha256"],
@@ -391,7 +446,7 @@ def collect(plan_path, out, reps, strace=False, repo="."):
         for rep in range(1, reps + 1):
             shift = (rep - 1) % len(arms)
             for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
-                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace), sort_keys=True) + "\n")
+                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace, child_env), sort_keys=True) + "\n")
                 runs.flush()
     manifest["complete"] = True
     manifest["finished_utc"] = utc_now()
@@ -399,14 +454,15 @@ def collect(plan_path, out, reps, strace=False, repo="."):
     return out
 
 
-def load_dir(path, instrumented):
+def load_dir(path, instrumented, passtiming=False):
     manifest = load_json(os.path.join(path, "manifest.json"))
     if not isinstance(manifest, dict) or manifest.get("tool") != TOOL:
         raise EvidenceError(f"{path} is not a {TOOL} directory")
     if manifest.get("complete") is not True:
         raise EvidenceError(f"{path}: collection did not finish; collect again")
-    if manifest.get("instrumented") is not instrumented:
-        raise EvidenceError(f"{path}: expected a {'strace' if instrumented else 'latency'} directory")
+    if manifest.get("instrumented") is not instrumented or manifest.get("passtiming", False) is not passtiming:
+        kind = "passtiming" if passtiming else "strace" if instrumented else "latency"
+        raise EvidenceError(f"{path}: expected a {kind} directory")
     env = manifest["env"]
     if env.get("git_dirty") is not False:
         raise EvidenceError(f"{path}: collected from a dirty tree")
@@ -417,6 +473,7 @@ def load_dir(path, instrumented):
     if build.get("vcs.revision") not in (None, env["git_sha"]):
         raise EvidenceError(f"{path}: binary was built from {build['vcs.revision']}, not {env['git_sha']}")
     arm_names = [arm["name"] for arm in manifest["arms"]]
+    arm_passes = {arm["name"]: arm.get("passes") for arm in manifest["arms"]}
     if not arm_names or len(set(arm_names)) != len(arm_names):
         raise EvidenceError(f"{path}: arm names are empty or repeated")
 
@@ -467,7 +524,7 @@ def load_dir(path, instrumented):
             if header.setdefault(key, value) != value:
                 raise EvidenceError(f"{where}: {key} differs from earlier runs")
         row = {**rec, "parsed": parsed, "counts": None, "total": None}
-        if instrumented:
+        if instrumented and not passtiming:
             if any(line.startswith("strace:") for line in err_text.splitlines()):
                 raise EvidenceError(f"{where}: strace reported an error; no syscall counts")
             trace_path = os.path.join(path, rec["trace"])
@@ -475,6 +532,9 @@ def load_dir(path, instrumented):
                 raise EvidenceError(f"{where}: strace summary changed since collection")
             with open(trace_path, encoding="utf-8", errors="replace") as f:
                 row["counts"], row["total"] = strace_summary_rows(f.read())
+        if passtiming:
+            row["pass_ns"] = parse_passtiming(err_text, parsed["iters"], rec["arm"],
+                                              arm_passes[rec["arm"]], where)
         rows[rec["arm"]].append(row)
 
     if binaries != {manifest["binary_sha256"]}:
@@ -575,7 +635,7 @@ def md_table(headers, rows):
     return lines
 
 
-def render(lat, sy):
+def render(lat, sy, pt=None):
     m = lat["manifest"]
     env = m["env"]
     build = m.get("build")
@@ -650,6 +710,33 @@ def render(lat, sy):
         lines += md_table(["arm", "syscall", "n", "p50", "p95", "min", "max", "CV %"], sys_rows)
         lines += ["", f"Top {TOP_SYSCALLS} syscalls per arm by p50; a syscall absent from a run counts as 0."]
 
+    if pt is not None:
+        checked = check_pair(lat, pt)
+        lines += ["", "## Per-pass timing (passtiming runs: instrumented, not latency)", "",
+                  f"- Source: `{dirname(pt['path'])}`, {pt['runs']} runs, {pt['reps']} repetitions per arm. "
+                  "Each value is a monotonic time.Now delta around advance plus pass, in ms/pass.",
+                  "- These runs carry time.Now overhead, so they are not interchangeable with ordinary CPU, "
+                  "allocation, RSS, strace or latency numbers.",
+                  "- Within a run, p50 is the median of that run's pass durations and p95 uses inclusive "
+                  "linear interpolation (statistics.quantiles, method='inclusive'). Between runs, the median, "
+                  "min, max, range and CV are over repetitions. CV above 10% is flagged for investigation, "
+                  "not failure.",
+                  "- Constant counts matched with latency runs: "
+                  + (", ".join(checked) if checked else "none were constant, so nothing was cross-checked"),
+                  ""]
+        pass_rows = []
+        for arm in pt["arms"]:
+            per_run = [pass_stats(r["pass_ns"]) for r in pt["rows"][arm]]
+            for label, idx in (("within-run p50, ms/pass", 0), ("within-run p95, ms/pass", 1)):
+                d = describe([stats[idx] for stats in per_run])
+                pass_rows.append([arm, label, str(d["n"]), cell(d["p50"]), cell(d["min"]),
+                                  cell(d["max"]), cell(d["max"] - d["min"]), cv_cell(d["cv"])])
+        lines += md_table(["arm", "statistic", "reps", "median", "min", "max", "range", "CV %"], pass_rows)
+        counts = ", ".join(f"{arm} {len(pt['rows'][arm][0]['pass_ns'])}" for arm in pt["arms"])
+        lines += ["", f"Passes per run: {counts}.", "", "### Raw checksums (passtiming stderr files)", ""]
+        sums = [[arm, str(r["rep"]), os.path.basename(r["stderr"]), r["stderr_sha256"]]
+                for arm in pt["arms"] for r in pt["rows"][arm]]
+        lines += md_table(["arm", "rep", "file", "sha256"], sums)
     lines += [
         "",
         "## Reading these numbers",
@@ -662,10 +749,11 @@ def render(lat, sy):
     return "\n".join(lines) + "\n"
 
 
-def report(lat_dir, sys_dir=None):
+def report(lat_dir, sys_dir=None, pass_dir=None):
     lat = load_dir(lat_dir, instrumented=False)
     sy = load_dir(sys_dir, instrumented=True) if sys_dir else None
-    return render(lat, sy)
+    pt = load_dir(pass_dir, instrumented=True, passtiming=True) if pass_dir else None
+    return render(lat, sy, pt)
 
 
 def main(argv=None):
@@ -676,16 +764,20 @@ def main(argv=None):
     c.add_argument("--out", required=True, help="fresh directory for the evidence (not under /tmp)")
     c.add_argument("--reps", type=int, required=True, help=f"repetitions, {MIN_REPS} to {MAX_REPS}")
     c.add_argument("--strace", action="store_true", help="collect syscall counts instead of latency")
+    c.add_argument("--passtiming", action="store_true",
+                   help="collect per-pass durations; sets NETDOC_WATCH_PASS_TIMES=1 (plan arms need passes)")
     r = sub.add_parser("report", help="verify a collected directory and print Markdown tables")
     r.add_argument("dir", help="latency directory from collect")
     r.add_argument("--syscalls", metavar="DIR", help="--strace directory from the same SHA and binary")
+    r.add_argument("--passtiming-dir", dest="pass_dir", metavar="DIR",
+                   help="--passtiming directory from the same SHA and binary")
     args = parser.parse_args(argv)
     try:
         if args.command == "collect":
             check_out_location(args.out)
-            print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.')}")
+            print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.', passtiming=args.passtiming)}")
         else:
-            sys.stdout.write(report(args.dir, args.syscalls))
+            sys.stdout.write(report(args.dir, args.syscalls, args.pass_dir))
     except (EvidenceError, OSError, subprocess.CalledProcessError) as err:
         print(f"bench_evidence: {err}", file=sys.stderr)
         return 1

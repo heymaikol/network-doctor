@@ -46,7 +46,7 @@ func startProfileWindow(b *testing.B, label string) *profileWindow {
 		b.Fatal(err)
 	}
 	if err := pprof.StartCPUProfile(cpu); err != nil {
-		cpu.Close()
+		_ = cpu.Close()
 		b.Fatalf("start CPU profile: %v", err)
 	}
 	w.cpu = cpu

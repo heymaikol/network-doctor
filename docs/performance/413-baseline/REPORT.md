@@ -1,6 +1,6 @@
 # Issue #413 performance baseline report
 
-Status: publication report. The evidence is the published bundle identified in section 0. This document was prepared outside the repository; no historical document was changed.
+Status: publication report. The evidence is the published bundle identified in section 0. This PR adds a prose-only Corrections section to `docs/performance/watch-one-hour.md` and corrects three of its sentences (commit `e4919f65`). No historical measurement was changed.
 Scope: Watch hour (slots 1A, 1B, 1C-clean, 1D; original 1C reported as an operator deviation), PMTU (2A), route and netlink
 (2B, section 20), headless and profile orchestration (2C, section 21), TUI redraw (2D, synthetic Ascii render only, section 22).
 Slot 3A: analysis-only recovery v2.2 accepted for publication; the collector pairing remains FAILED (sections 13 and 24). No speedup is claimed anywhere in this report.
@@ -22,7 +22,10 @@ Slot 3A: analysis-only recovery v2.2 accepted for publication; the collector pai
 | Item | Value | Evidence |
 |---|---|---|
 | Candidate source (frozen) | `82ec792edc46cad45fae2112749a7ac785a6d4fa` (82ec792e), clean tree | 1A/1B/1C/1C-clean env records; 2A manifest `git_sha`, `git_dirty = False`; a clean-tree record kept in the private evidence (clean, 0 changes) |
-| Base | `a50f49378d1351c52948ec5d62237d96aa0ce951` (origin/main). Ancestor of the candidate; 30 commits between | `git merge-base --is-ancestor`, `git rev-list --count` |
+| Original base | `a50f49378d1351c52948ec5d62237d96aa0ce951`, which was `origin/main` at measurement time. Ancestor of the measured candidate; 30 measurement-tooling commits between them | `git merge-base --is-ancestor`, `git rev-list --count` |
+| Integration merge | `2c364669` merges upstream `f9a3a94a31d4880d7d15e284a53106fa5827d57d` (`origin/main` at integration) into the measured candidate. Parents `82ec792e` and `f9a3a94a`. The measured source is unchanged by the merge | `git rev-list --parents -n1 2c364669` |
+| Upstream changes since the original base | Four commits: `f5919875` (logo added to the website and README), `7a9e6109` (social preview image), `1c0dfb21` (Codecov coverage upload and badges), `f9a3a94a` (unique search descriptions for documentation pages). They change 10 files: `README.md`, `.github/workflows/ci.yml`, `cmd/docsite/main_test.go`, `assets/social-preview.png`, and the `site/` assets, configuration and layout. None overlaps the 17 files the measured candidate changes | `git log --oneline a50f4937..f9a3a94a`; `git diff --name-only a50f4937 f9a3a94a` |
+| Publication and test-tooling commits | `e4919f65` (prose-only historical correction), `c407b0e9` (evidence archive), and the commit that adds `README.md`, `REPORT.md` and `SHA256SUMS`. Test-only lint corrections after publication: `c0b13994`, `8540bd58`, `1010215c`, `f596849a`. These change test code only. The measurements were taken from `82ec792e` before them and are unchanged | `git log --oneline 2c364669..HEAD` |
 | Intermediate candidates in the validation logs | `da255418ae19634bd0c40aa682ddc02fbec27207` and `45dee3ef`. Both are ancestors of 82ec792e and descendants of the base | `git merge-base --is-ancestor` |
 | Binary | `build/diag.test`, sha256 `5cf1ce9b956c765676806ac6e4f23939faf94d16eebf08e40acf797abade3ef4` | `build/build-record.txt`; re-hashed before every 1D process; matches all manifests |
 | Build command | `CGO_ENABLED=0 go test -c -tags integration -o build/diag.test ./internal/diagnostic` | `build/build-record.txt` |
@@ -378,16 +381,22 @@ For traceability only, the superseded original: control 46.65 (39.08 to 57.21), 
 - Median difference: 5.55 ms per 20-pass op (1C-clean). The ranges overlap heavily, so no timing difference is established at
   n=10. The whole-window count is the reliable effect. Timing is not claimed.
 - Allocations: about 14,170 per op for control and 15,590 for invalidate. Bytes per op about 3.1 MB in both arms.
+- Commit status. The off-grid benchmark and its test (`BenchmarkRealWatchInvalidate`, `TestRealWatchInvalidateAddsOneWholePass`) were committed in the measured candidate as `c4fe9f9d` and `ee88544b`. Both 1C manifests record binary sha256 `5cf1ce9b...`, the same build as the measured candidate, so the experiment ran from `82ec792e`. The publication commits do not add the benchmark. The scratch probe in section 9.2 ran at `a50f4937` and is not part of this PR.
 
 ## 9. Historical results and corrections
 
 ### 9.1 Historical numbers remain historical
 
-Historical values (docs/performance/watch-one-hour.md, base a0af7ee, go1.27.0, Fedora 44, kernel 7.2.9): 2.83 ms per scheduled pass
-(incremental), 5.06 ms (fresh), 106.7 MB and 492,672 allocs/hour (incremental), 277.8 MB and 1,279,200 allocs/hour (fresh). Current
-1A medians: 2.40 ms and 2.99 ms per scheduled pass; 108.4 MB and 494,110 allocs/hour; 276.5 MB and 1,282,390 allocs/hour. The
-difference in time per pass (about 15% lower now) mixes toolchain, kernel, harness and load. It is not an optimization result and
-is not attributed to any change.
+Historical values (docs/performance/watch-one-hour.md, base a0af7ee, go1.27.0, Fedora 44, kernel 7.2.9) are medians of 10 processes, in ms per scheduled pass, from the same benchmark total as the current values in section 5.1 (this host, 1A).
+
+| arm | historical | current (1A, p50) | difference |
+|---|---:|---:|---|
+| stable/incremental | 2.83 | 2.40 | 15% lower |
+| stable/fresh | 5.06 | 2.99 | 41% lower; current CV 28.1%, flagged for investigation |
+| events/incremental | 2.79 | 2.74 | 2% lower |
+| events/fresh | 4.94 | 3.59 | 27% lower |
+
+Historical allocations were 492,672 allocs/hour (stable incremental) and 1,279,200 (stable fresh). Current medians are 494,110 and 1,282,390. The timing differences mix toolchain, kernel, harness and host load, so they are not attributable to any change in this issue. They are not optimization results of this issue and must not be read as speedups achieved by it.
 
 ### 9.2 Correction: pass 370 and Invalidate
 
@@ -407,7 +416,7 @@ whole measurement. The evidence does not support that attribution.
   not evidence for an Invalidate cost.
 
 Consequence: the historical events hour cannot attribute any cost to `Invalidate`. The off-grid pair (section 8) isolates its effect
-(one extra whole pass). The historical document is not edited here.
+(one extra whole pass). This PR adds a prose-only Corrections section to the historical document and corrects the three sentences listed there (commit `e4919f65`). No historical measurement was changed.
 
 ## 10. PMTU (slot 2A, clean latency)
 
@@ -485,6 +494,7 @@ What the logs establish:
   from status claims, and this report does not use them.
 
 Pre-existing failure disclosure: in the contrib capture package, the two inbox tests fail on the untouched base (a50f4937). Only that package was run at the base. The full check.sh was not run on the untouched base, and base-wide check.sh status is not established.
+The conductor reports that J independently reproduced the two `contrib/frr-correlation/capture` failures on current upstream main (`f9a3a94a`). No full check.sh run on upstream is claimed.
 
 ### 11.2 Unvalidated ipip-dependent simulation tests (limitation preserved)
 
@@ -533,7 +543,7 @@ The 2C audit records `ok: true`, `failures: []` and `route_unexpected: []` acros
 - **TUI redraw (lane F).** Partly measured (section 22). Documented limitations, accepted for this baseline: synthetic Ascii render only; TrueColor is deferred; no terminal flush, styling or perceived-latency measurement.
 - **External network.** No controlled real-network timing (S8). This limitation is accepted for this baseline.
 - **Slot 3A.** The analysis-only recovery v2.2 is accepted for publication (section 24). The collector pairing is FAILED, and that failure is not reported as successful. Rehearsal outputs are not used as official results.
-- **Syscalls per pass (row SYS).** Qualified: whole-process totals and differential estimates per added pass are accepted for the Watch stable arms (section 24). Exact per-pass attribution remains unmeasured.
+- **Syscalls per pass (row SYS).** SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured. The estimates cover the Watch stable arms (section 24).
 
 ## 14. Remaining evidence gaps and limitations
 
@@ -549,7 +559,7 @@ The 2C audit records `ok: true`, `failures: []` and `route_unexpected: []` acros
 10. Event-window costs are not separated from the 12-pass grid.
 11. The PMTU 50 ms sleeps are inferred from queue-read counts, not observed.
 12. The v6.1 PMTU audit classifier was written after the v4 failure (disclosed in section 10.3).
-13. Network syscall tracing scope (section 15). Per-pass syscall counts are not measured (section 18, row SYS).
+13. Network syscall tracing scope (section 15). SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured (section 18, row SYS).
 14. Uncontrolled desktop activity during 1A (section 2), and turbo and governor not pinned.
 15. Historical comparisons mix toolchain, kernel, harness and load (section 9.1).
 16. Route, headless and TUI are partly measured (sections 20 to 22). The real-network, public-DNS, TrueColor, terminal-flush and perceived-latency measurements listed in section 13 are not measured.
@@ -578,7 +588,7 @@ The 2C audit records `ok: true`, `failures: []` and `route_unexpected: []` acros
 
 ### 14.2 Genuinely missing measurements (not available, or not measured)
 
-- Watch syscalls per pass (row SYS): not measured.
+- Exact per-pass syscall attribution (row SYS): not measured. SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured (section 24).
 - Within-run per-pass percentiles for 1A: not retained by the benchmark, so the 1A table is a percentile of process means (section 4).
 - The 1B `report.md` and `report-with-1A-latency.md` files are empty (0 bytes). The 1B figures come from the derived tables and the raw records, which are verified.
 - Profiles for Slots 2A, 2B, 2C and 2D: none. No pprof was taken in those slots.
@@ -595,11 +605,11 @@ The 2C audit records `ok: true`, `failures: []` and `route_unexpected: []` acros
 3. Caller attribution is incorporated (section 23). The table covers the Watch stable and incremental arms only. The other Watch arms have cross-arm notes only, and Slots 2A to 2D have no profiles.
 4. Slot 1B summary label: the publication copy uses the header `cv_of_run_mean_pass_pct`. The original keeps `between_run_cv_pct` (section 5.5).
 5. Constraint C2 is satisfied for this candidate's changes (conductor decision). The existing budget-test disclosure (section 18.3) is retained without modifying that test.
-6. Exact per-pass syscall attribution remains unmeasured. The qualified whole-process and differential estimates are accepted (section 24; row SYS).
+6. SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured (section 24).
 7. The check.sh disclosures in sections 11.1 and 11.2, and the other validation disclosures, appear unchanged.
 8. Lanes C, D and F: their documented limitations are accepted for this baseline (section 13). No new measurement is required to close the issue.
 9. Original copies with the original home path and account name are not in this bundle. The conductor's decision record states that no waiver was granted for publishing private account names or home paths (`CONDUCTOR-DECISIONS.md`, item 9), and `RESIDUAL-EXCEPTIONS.tsv` has no original-copy category. The portable derivation checks the recorded input hashes instead (section 14.4).
-10. Outstanding CI validation requirements for the repository change are in section 19.
+10. CI validation of the repository change is in section 19.
 11. The release decision stays with the conductor.
 12. Record gap: the bundle's `ORIGINAL-INVENTORY.tsv` and `NORMALIZED-COPIES.tsv` rows for `simulation-netns-NOT-VALIDATED-ipip-absent.log` describe only the private-range IPv4 replacement, and their check column says private-range values only. The three hardware-address replacements (the `02:00:00:00:XX:YY` placeholder form, section 10) are not recorded there. The record gap is still present in the published archive. The bundle owner has raised it with the conductor.
 13. Pinned plan files: the three pinned plan files are withheld from the published archive; `slots/3A/analyzer/dependencies/exec-v2_1/plans/` is absent. Their normalized copies are not the pinned bytes, so `PINS.sha256` fails for them by design. Re-running those pinned plans from the archive is not possible. This is a reproduction limitation, not a verification failure.
@@ -711,7 +721,7 @@ Status vocabulary: **Measured and verified** (data exist, checksum-verified or c
 | S2a | benchmem, wall time, peak RSS for Watch stable, fresh and forced arms | Measured and verified | 1A (10 reps per arm): allocs/hour, alloc bytes/hour, wall per process, peak RSS (section 5) |
 | S2b | Same metrics for outage/recovery and route invalidation | Partially covered | Events arms (1A) include outage and route change, but totals are not separated by window. Off-grid invalidation is in 1C-clean (whole-window count only). Per-window costs need per-pass data (1B) |
 | S2c | pprof CPU and allocation profiles for the Watch scenarios | Partially covered | 1D profiles for stable and events arms (cpu 10 reps, alloc 3 reps). Profiling is not timing. Not profiled: headless, route, PMTU, TUI (no pprof in 2B, 2C or 2D) |
-| S2d | syscall and socket counts for the Watch scenarios | Measured and verified, qualified | Whole-process `strace -f -c` totals for the six Watch arms at N=720 and the stable arms at N=360, with differential estimates per added pass and 95% intervals for the stable arms (section 24). Accepted for publication as analysis only. Exact per-pass attribution is not measured. The original collector pairing is FAILED and is not reported as successful |
+| S2d | syscall and socket counts for the Watch scenarios | Partially covered | Whole-process `strace -f -c` totals for the six Watch arms at N=720 and the stable arms at N=360, with differential estimates per added pass and 95% intervals for the stable arms (section 24). Accepted for publication as analysis only. SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured. The original collector pairing is FAILED and is not reported as successful |
 | S3 | Headless one-shot | Partially covered | 2C: fake one-shot arms (two sizes, json and save) and loopback one-shot with real sockets on 127.0.0.1 (two sizes), section 21. No real-network one-shot |
 | S4 | Linux route and netlink | Partially covered | 2B: mocked parse, host-loopback netlink lookups, namespace netlink lookups, passes and default inventories at three route tiers (10, 100, 1000 IPv6 routes), section 20. No public-network routes |
 | S5 | PMTU | Partially covered | 2A: latency (10 reps; per-pass within-run p50/p95 and per-op), payload benchmarks, RSS, allocs/op. Pprof and per-pass syscall counts not measured. Syscall audits are whole-process, one run per arm (section 10.3) |
@@ -727,7 +737,7 @@ Status vocabulary: **Measured and verified** (data exist, checksum-verified or c
 | ID | Criterion | Status | Evidence or gap |
 |---|---|---|---|
 | A1 | Reproducible baseline report linked to the exact commit and commands; raw measurements retained | Partially covered | Commit and raw outputs are retained and verified, including the 2B, 2C and 2D inventories (section 11.3). Commands are in the plan JSON and manifests (argv). Packaging and verification are in section 19 and in the bundle README |
-| A2 | Clear separation of measured, modeled and speculative figures | Partially covered | Labels are applied throughout, including the derived per-route, per-lookup, per-execution and per-host figures (section 3). No modeled savings or speculative figures appear. The final wording still needs review |
+| A2 | Clear separation of measured, modeled and speculative figures | Partially covered | Labels are applied throughout, including the derived per-route, per-lookup, per-execution and per-host figures (section 3). No modeled savings or speculative figures appear. |
 | A3 | Short ranked hot-path list with per-path call counts and share of workload | Partially covered | Ranked list with shares and denominators (section 23.12). Fixture executions are directly counted (`runs-*/hour`, section 23.10); function invocation counts are inferred from source and labelled as such. CPU leaf samples are not call counts. Per-path CPU call counts cannot be obtained from CPU profiles |
 | A4 | No user-visible behaviour or probe-semantic change | Measured and verified (by diff) | Change surface from base to candidate: 15 test files and 2 docs files; no production code changed. Slots 2B, 2C and 2D used the same frozen candidate. Behaviour tests: check.sh fails on the candidate in the contrib package (section 11.1) |
 
@@ -749,17 +759,17 @@ Status vocabulary: **Measured and verified** (data exist, checksum-verified or c
 | D4 | Allocated bytes per hour | Measured and verified (Watch) | Section 5.2. 2B to 2D report B/op per op |
 | D5 | Allocations per pass | Measured and verified | Section 5.4: allocs/hour divided by 721 (the 721-pass window), with allocs/op at N = 720 shown alongside. 2B to 2D report allocs/op per op |
 | D6 | Peak RSS, MiB | Measured and verified | 1A, 1C, 2A, and now 2B, 2C and 2D per process (sections 20 to 22). Not allocated memory |
-| D7 | Syscalls per pass, where available | Measured and verified, qualified | Whole-process totals and differential estimates per added pass (section 24). Exact per-pass attribution is not measured |
+| D7 | Syscalls per pass, where available | Partially covered | SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured per added pass (section 24) |
 | D8 | At least five ranked CPU and five allocation hotspots, with percentages | Measured and verified | For stable/incremental: five CPU leaves, five allocation-byte sites and five allocation-object sites, with denominators (section 23.12). Other arms in `hotspots.tsv`. 2B to 2D not profiled |
 | D9 | Three workload sizes (small, representative, stress) for route fan-out, TUI rows and multi-profile | Partially covered | Route fan-out: 10, 100 and 1000 IPv6 routes per dump, measured (2B, section 20). TUI rows: 4, 24 and 254 LAN hosts and 14, 200 and 5000 buffered lines, synthetic (2D, section 22). Multi-profile: 1, 4 and 8 synthetic components with fake probes (2C, section 21); no real profile. Watch has one size only |
 | D10 | Repeatability (range or CV); spread above 10 % triggers investigation | Partially covered | CV and ranges reported for every dataset and flags raised (sections 7 and 20 to 22). No 2D arm exceeds 10 % CV. 2B and 2C flagged rows are listed in their sections. Causes not identified |
 | D11 | Before and after deltas for follow-ups | Not applicable | This issue has no follow-up optimization. No delta is claimed |
 | D12 | Historical results as reference only | Measured and verified (as context) | Section 9.1. Cross-version and cross-host differences are not optimization results |
 
-### 18.5 The outstanding syscalls-per-pass requirement (row SYS)
+### 18.5 Syscalls-per-pass requirement (row SYS)
 
 - **Requirement.** Syscall and socket counts per pass for each Watch scenario (stable, fresh, forced, outage/recovery and route invalidation). The same requirement applies to route/netlink, PMTU, headless and TUI when their slots run. It comes from scope item S2d and deliverable D7 ("syscalls/pass where available").
-- **Status: qualified.** Whole-process totals and differential estimates per added pass are accepted for publication for the Watch stable arms (section 24). Exact per-pass attribution remains unmeasured. The original collector pairing is FAILED and is not reported as successful.
+- **Status: partially covered.** SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured for the Watch stable arms (section 24). The original collector pairing is FAILED and is not reported as successful.
 - **What exists, and why it does not satisfy the requirement.**
   - 2A audits: one whole-process strace per PMTU arm, limited to the 2A filter (section 15.1). They are counts for the whole process, one run per arm, not per pass.
   - 2C audit: one whole-process strace per trace of the headless and profile binaries, with the broader network class (section 15.2). These are call records for whole processes, not per pass.
@@ -767,8 +777,8 @@ Status vocabulary: **Measured and verified** (data exist, checksum-verified or c
   - 1A, 1B, 1C and 1C-clean: the environment records state `strace=none`. Timed runs were untraced by design. The 2B, 2C and 2D timed-run provenance lists no tracing wrapper.
   - The collector's `--strace` mode counts syscalls for the whole process (`strace -f -c`). It produces no per-pass values.
   - Whole-process counts and network audit traces are therefore not treated as per-pass syscall counts.
-- **Design status.** No per-pass syscall measurement design is proposed or authorized in this report. Exact per-pass attribution remains unmeasured; the qualified whole-process and differential evidence is accepted (section 24).
-- **Authorization.** No additional syscall-per-pass measurement design is authorized. Row SYS remains not measured.
+- **Design status.** No per-pass syscall measurement design is proposed or authorized in this report. SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured (section 24).
+- **Authorization.** No additional syscall-per-pass measurement is authorized in this report.
 
 ### 18.6 Documented limitations by lane (accepted for this baseline)
 
@@ -778,17 +788,17 @@ Status vocabulary: **Measured and verified** (data exist, checksum-verified or c
 | C | Real-network one-shot and profile; public DNS timing; representative profile against real endpoints (documented limitations) | S3, S6, D9 (part) |
 | F | TrueColor styling (deferred); terminal flush; perceived latency (documented limitations) | S7 (part) |
 | 3A | Analysis-only recovery v2.2 accepted for publication; collector pairing FAILED and not reported as successful | not assigned to a row |
-| All | Exact per-pass syscall attribution (row SYS) | qualified whole-process and differential evidence accepted (section 24); per-pass attribution unmeasured |
+| All | SYS: exact per-pass syscall attribution (row SYS) | qualified coverage through whole-process syscall totals and differential estimates (section 24); exact per-pass attribution was not measured |
 
 ### 18.7 Summary
 
-Measured and verified: S1, S10, A4 (by diff), C1, C3 (by diff), D1, D2, D4, D5, D6, D8, D12. Measured and verified, qualified (whole-process and differential estimates accepted; exact per-pass attribution not measured): S2d, D7, SYS. Satisfied for this candidate's changes (conductor decision): C2; the existing budget-test disclosure is retained (18.3).
-Partially covered: S2b, S2c, S3, S4, S5, S6, S7, S8, S9, S11, A1, A2, A3, D9, D10.
-Exact per-pass syscall attribution (row SYS): not measured. The qualified evidence above is accepted.
+Measured and verified: S1, S10, A4 (by diff), C1, C3 (by diff), D1, D2, D4, D5, D6, D8, D12. Satisfied for this candidate's changes (conductor decision): C2; the existing budget-test disclosure is retained (18.3).
+Partially covered: S2b, S2d, D7 (SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured), S2c, S3, S4, S5, S6, S7, S8, S9, S11, A1, A2, A3, D9, D10.
+SYS: qualified coverage through whole-process syscall totals and differential estimates; exact per-pass attribution was not measured. The qualified evidence above is accepted.
 Slot 3A: analysis-only recovery accepted for publication; collector pairing FAILED (section 24); not assigned to a matrix row.
 Not applicable: D11.
 
-## 19. Packaging, verification and outstanding CI requirements
+## 19. Packaging, verification and CI validation
 
 Packaging (done, as recorded in the bundle):
 
@@ -798,14 +808,15 @@ Packaging (done, as recorded in the bundle):
 - Privacy result for the final bundle: `residual_scan.py` reports 29 residual files, all categorized, with 0 problems. The account name appears in no file. `/home/` appears only in scanner patterns and in one rule sentence, not as a residual path.
 - Evidence outside the repository is referenced by name only in this report. No absolute cache path is used as a link.
 
-Outstanding CI validation requirements for the repository change (not run in this preparation):
+Validation of the integrated candidate (numeric exit statuses; each item names the commit it ran on):
 
-1. The em-dash guard (`TestNoEmDashInTrackedTextFiles`) applies to tracked text. REPORT.md and README.md contain no em dashes. The archive is binary, and the guard reads it as binary (reported by the archive's builder).
-2. Docs link tests and the docs-site stager must pass for the new links. The stager reads only top-level `docs/*.md`, so it does not publish this directory (reported by the archive's builder).
-3. `./scripts/check.sh` must be run on the candidate, and its exit status recorded. It fails on the contrib candidate; that failure is pre-existing (section 11.1). It does not run the bundle verifier, which is why README.md carries the verification commands.
-4. The exhaustive validation in `docs/validation.md` applies to the change and is not run here.
+1. `TestNoEmDashInTrackedTextFiles` (em-dash guard): exit 0 on `f596849a`. REPORT.md and README.md contain no em dashes. The archive is binary to git, so the guard skips it.
+2. Documentation link tests and docs-site Go tests (`go test . ./cmd/docsite/...`): exit 0 on `f596849a`. The stager reads only top-level `docs/*.md`, so it does not publish this directory. A full docsite build needs the wiki sibling, which is not present here, so it was not run.
+3. `./scripts/check.sh`: exit 1 on `f596849a`. The failing tests are the two in `contrib/frr-correlation/capture` (section 11.1), with the same messages as the archived `82ec792e` run. The script does not run the bundle verifier, which is why README.md carries the verification commands.
+4. The exhaustive gate in `docs/validation.md` was run in part. Integration tests for app, diagnostic, peer and simulation: exit 0 (`080b7006`); diagnostic integration and `go vet -tags integration` on the same package: exit 0 (`f596849a`). Race-integration on the same packages: exit 0 (`080b7006`). Netns route subset: exit 0 (`080b7006`; 7 pass, 1 skip). Collector unit tests: exit 0, 61 tests (`080b7006`). golangci-lint, default tags: exit 0, 0 issues (`f596849a`). golangci-lint, integration tags: exit 1, 10 issues, 8 pre-existing and 2 G703 (item 7; `f596849a`). govulncheck: exit 0 (`080b7006`). GoHawk: exit 0 (`080b7006`). The acceptance suite has no tests on Linux. Fuzz targets were not run, and no fuzzed code changed.
 5. The archive is 14,959,899 bytes, below GitHub's 50 MB warning. No size limit applies.
-6. Commit messages and the PR body follow `AGENTS.md`. Nothing is written here.
+6. Commit messages carry no attribution trailers and no em dashes. The PR body is outside this report.
+7. Integration-tag lint, two G703 findings, both gosec taint checks: `watch_hour_profile_integration_test.go:44:23` (the CPU profile output path) and `:39:23` (the profile directory creation). Both derive their path from the profile directory environment variable. `filepath.Clean` does not satisfy the rule. The sanitizers that would satisfy it reject some directory paths, which would change which profile directories the harness accepts, so the findings are left unchanged. Of the five findings named in review, four are fixed in test commits (`c0b13994` G301, `8540bd58` G304, `1010215c` G104, `f596849a` G101). The G703 at line 44 is not fixed. Commit `8540bd58`'s message names it, which is an error in that message, and history is not rewritten. The eight pre-existing findings are not changed.
 
 ## 20. Route and netlink (slot 2B)
 
@@ -1046,7 +1057,7 @@ Syscall6 is the leaf in every sample of the partition. Each row groups samples b
 | PROD | internal/diagnostic.handshakeOn (tlsProbe) | 5 | 0.86% | 0.20% | 0.24% | syscall.write:5 | 0 |
 | SERVER | fixture plainEndpoint/liveServer | 1 | 0.17% | 0.04% | - | syscall.accept4:1 | 0 |
 
-Across the partition, 20 samples fall outside the five-frame lists. Production-side samples (PROD rows) total 309 (53.1% of the site). The SERVER rows (186 samples, 32.0% of the site) are fixture harness work. The RUNTIME `netpoll` row (62 samples) has no production frame on its stack.
+Across the partition, 20 samples fall outside the five-frame lists. Production-side samples (PROD rows) total 309 (53.1% of the site). The SERVER rows (186 samples, 32.0% of the site) are fixture harness work. The RUNTIME `netpoll` row (62 samples) has no production frame on its stack. The partition sums to 582 samples: PROD rows 309 (53.1%), SERVER rows 186 (32.0%), the RUNTIME row 62 (10.7%) and the PROD/STDLIB row 25 (4.3%). The last two rows are the 87 samples outside the production and server totals. The PROD/STDLIB row is standard-library HTTP and HTTPS client transport work in the probe goroutines.
 
 ### 23.4 Runtime scheduler and GC attribution (CPU, flat leaf; cumulative shown separately)
 

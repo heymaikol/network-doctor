@@ -62,11 +62,113 @@ defaults:
         Learn how to simulate network faults with netdoc-sim, run reproducible
         troubleshooting scenarios, and test Network Doctor's diagnoses.
   - scope:
+      path: "docs/installation.md"
+    values:
+      description: >-
+        Install and update Network Doctor with Scoop, Homebrew, or Linux packages.
+        Learn how to verify release artifacts, signatures, and package contents.
+  - scope:
+      path: "docs/release-notes-v2.md"
+    values:
+      description: >-
+        Network Doctor v2.0.0 release notes: offline routing analysis, FRR import,
+        failure simulation, diagnostic corrections, and compatibility changes.
+  - scope:
+      path: "docs/simulation-challenge.md"
+    values:
+      description: >-
+        Reference for netdoc-sim Challenge Mode answers, eligibility, scoring,
+        daily challenges, and authoring playable network faults.
+  - scope:
+      path: "docs/scenario-lab.md"
+    values:
+      description: >-
+        Run deterministic offline network scenarios in the Scenario Lab to test
+        diagnoses without sockets, namespaces, or root access.
+  - scope:
+      path: "docs/reasoning-fuzzer.md"
+    values:
+      description: >-
+        Use the diagnostic reasoning fuzzer to generate offline network worlds,
+        check semantic properties, and replay minimized failures.
+  - scope:
+      path: "docs/reasoning-fuzzer-campaign.md"
+    values:
+      description: >-
+        Review the September 2026 reasoning fuzzer campaign: 100,000 generated
+        cases, semantic property evaluations, seeds, and retained receipts.
+  - scope:
+      path: "docs/simulation-scenarios.md"
+    values:
+      description: >-
+        Author netdoc-sim network scenarios with YAML topology, faults, tests,
+        and expected diagnoses, including routed and dual-stack networks.
+  - scope:
+      path: "docs/simulation-hunts.md"
+    values:
+      description: >-
+        Reproduce netdoc-sim fault campaigns and hunts with deterministic seeds,
+        inspect findings, and automate regression triage.
+  - scope:
+      path: "docs/validation.md"
+    values:
+      description: >-
+        Run Network Doctor validation checks for Go builds, automated tests,
+        race detection, cross-platform compatibility, and simulator scenarios.
+  - scope:
       path: "wiki/Getting-Started.md"
     values:
       description: >-
         Install Network Doctor on Linux, macOS, or Windows, run your first
         diagnosis, and understand DNS, TCP, TLS, and HTTP results in your terminal.
+  - scope:
+      path: "wiki/Understanding-Your-Diagnosis.md"
+    values:
+      description: >-
+        Interpret Network Doctor verdicts, probe rows, and DNS failures. Learn
+        when a problem is on your network or at the service, and what to try next.
+  - scope:
+      path: "wiki/How-Network-Doctor-Works.md"
+    values:
+      description: >-
+        See how Network Doctor uses independent probe paths to distinguish
+        interface, DNS, TCP, TLS, HTTP, proxy, and path-MTU problems.
+  - scope:
+      path: "wiki/Troubleshooting-and-FAQ.md"
+    values:
+      description: >-
+        Troubleshoot unexpected probe results, connectivity failures, DNS
+        errors, VPN issues, and frequently asked Network Doctor questions.
+  - scope:
+      path: "wiki/Challenge-Mode.md"
+    values:
+      description: >-
+        Investigate a broken virtual network in Challenge Mode, then compare
+        your diagnosis and score with Network Doctor's simulator.
+  - scope:
+      path: "wiki/Hunts-and-Triage.md"
+    values:
+      description: >-
+        Generate reproducible netdoc-sim fault hunts, replay seeded cases,
+        validate findings, and triage suspected diagnostic bugs.
+  - scope:
+      path: "wiki/Architecture.md"
+    values:
+      description: >-
+        Explore Network Doctor's Go package architecture, command-line binaries,
+        probe pipeline, diagnostic reports, and simulation layers.
+  - scope:
+      path: "wiki/Development-and-Contributing.md"
+    values:
+      description: >-
+        Contribute to Network Doctor: reproduce bugs, prepare pull requests,
+        run validation tests, and report security issues through the right channels.
+  - scope:
+      path: "wiki/Documentation-Map.md"
+    values:
+      description: >-
+        Find the authoritative source for Network Doctor flags, diagnostics,
+        simulation, and guides, and learn where documentation updates belong.
   - scope:
       path: "wiki/Simulator-Overview.md"
     values:

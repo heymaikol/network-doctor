@@ -55,7 +55,7 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 .topbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem 1.25rem;
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid var(--rule);
@@ -63,11 +63,15 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   font-weight: 700;
   font-size: 1.05rem;
   text-decoration: none;
   color: var(--fg);
 }
+.brand img { flex: none; width: 1.75rem; height: 1.75rem; }
 
 .topnav { display: flex; flex-wrap: wrap; gap: 1rem; }
 .topnav a { font-size: 0.92rem; }

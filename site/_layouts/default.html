@@ -10,13 +10,17 @@
   {%- endcomment -%}
   {% seo %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&#129657;</text></svg>">
+  <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon.ico' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ '/assets/network-doctor-logo-32.png' | relative_url }}">
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
 
   <header class="topbar">
-    <a class="brand" href="{{ '/' | relative_url }}">Network&nbsp;Doctor</a>
+    <a class="brand" href="{{ '/' | relative_url }}">
+      <img src="{{ '/assets/network-doctor-logo-128.png' | relative_url }}" alt="" width="28" height="28">
+      Network&nbsp;Doctor
+    </a>
     <nav class="topnav" aria-label="Project">
       <a href="{{ '/wiki/Getting-Started/' | relative_url }}">Getting started</a>
       <a href="{{ '/docs/reference/' | relative_url }}">Reference</a>

@@ -9,12 +9,15 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The site is assembled from documents nobody edits with the site open: the
 // repository docs and a separate wiki repository. What can silently rot between
 // them is links, so that is what this tests. Titles, anchors, permalinks and
-// metadata are the GitHub Pages plugin set's job and are not restated here.
+// metadata are the GitHub Pages plugin set's job; the per-page descriptions
+// configured for that plugin are checked against the site's navigation below.
 
 // fixture writes a miniature repository: a Jekyll shell, two repository docs,
 // three wiki pages, and two files that are linked to but never published.
@@ -627,6 +630,92 @@ func TestNavigationCoversTheRepositoryDocs(t *testing.T) {
 		url, ok := strings.CutPrefix(strings.TrimSpace(line), "url: ")
 		if ok && strings.HasPrefix(url, "/docs/") && !published[url] {
 			t.Errorf("the navigation lists %s, which docs/ does not publish", url)
+		}
+	}
+}
+
+// When a page has no description override, jekyll-seo-tag uses the site's
+// generic product description. Every linked documentation page needs a unique
+// summary, while the wiki and repository Markdown remain the sole content
+// sources. The site shell owns only these search snippets.
+func TestEveryNavigationPageHasUniqueMetaDescription(t *testing.T) {
+	t.Chdir("../..")
+	navData, err := os.ReadFile(filepath.Join("site", "_data", "nav.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []struct {
+		Items []struct {
+			URL string `yaml:"url"`
+		} `yaml:"items"`
+	}
+	if err := yaml.Unmarshal(navData, &groups); err != nil {
+		t.Fatal(err)
+	}
+
+	configData, err := os.ReadFile(filepath.Join("site", "_config.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Defaults []struct {
+			Scope struct {
+				Path string `yaml:"path"`
+			} `yaml:"scope"`
+			Values struct {
+				Description string `yaml:"description"`
+			} `yaml:"values"`
+		} `yaml:"defaults"`
+	}
+	if err := yaml.Unmarshal(configData, &cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	descriptions := map[string]string{}
+	byText := map[string]string{}
+	for _, entry := range cfg.Defaults {
+		path := entry.Scope.Path
+		if path == "" {
+			continue // global layout and image defaults, not a page
+		}
+		if _, exists := descriptions[path]; exists {
+			t.Errorf("duplicate metadata scope for %s", path)
+		}
+		text := strings.Join(strings.Fields(entry.Values.Description), " ")
+		if text == "" {
+			t.Errorf("missing description for %s", path)
+		}
+		if other, exists := byText[text]; exists {
+			t.Errorf("%s reuses %s's description", path, other)
+		}
+		descriptions[path] = text
+		byText[text] = path
+	}
+
+	linked := map[string]bool{}
+	for _, group := range groups {
+		for _, item := range group.Items {
+			if !strings.HasPrefix(item.URL, "/docs/") && !strings.HasPrefix(item.URL, "/wiki/") {
+				t.Errorf("unexpected navigation URL %q", item.URL)
+				continue
+			}
+			if !strings.HasSuffix(item.URL, "/") {
+				t.Errorf("navigation URL %q is not a directory path", item.URL)
+				continue
+			}
+			path := strings.TrimSuffix(strings.TrimPrefix(item.URL, "/"), "/") + ".md"
+			if linked[path] {
+				t.Errorf("duplicate navigation entry for %s", path)
+			}
+			linked[path] = true
+			if descriptions[path] == "" {
+				t.Errorf("%s has no page-specific description", path)
+			}
+		}
+	}
+	for path := range descriptions {
+		if !linked[path] {
+			t.Errorf("description for %s has no navigation page", path)
 		}
 	}
 }

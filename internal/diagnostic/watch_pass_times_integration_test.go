@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// passTimesEnv turns on per-pass timing in BenchmarkRealWatchPasses. Unset, the
+// watchTimingEnv turns on per-pass timing in BenchmarkRealWatchPasses. Unset, the
 // benchmark runs its ordinary loop and records nothing.
-const passTimesEnv = "NETDOC_WATCH_PASS_TIMES"
+const watchTimingEnv = "NETDOC_WATCH_PASS_TIMES"
 
 func passTimesRequested() bool {
-	return os.Getenv(passTimesEnv) == "1"
+	return os.Getenv(watchTimingEnv) == "1"
 }
 
 // timedPasses runs the initial pass and the n scheduled passes under arm, appending

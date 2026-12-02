@@ -41,7 +41,7 @@ func startProfileWindow(b *testing.B, label string) *profileWindow {
 	}
 	w := &profileWindow{b: b, base: filepath.Join(dir, fmt.Sprintf("%s-n%d", label, b.N))}
 	w.writeAllocs("-allocs-before.prof")
-	cpu, err := os.Create(w.base + "-cpu.prof")
+	cpu, err := os.Create(filepath.Clean(w.base + "-cpu.prof"))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func (w *profileWindow) stop() {
 func (w *profileWindow) writeAllocs(suffix string) {
 	w.b.Helper()
 	runtime.GC()
-	f, err := os.Create(w.base + suffix)
+	f, err := os.Create(filepath.Clean(w.base + suffix))
 	if err != nil {
 		w.b.Fatal(err)
 	}

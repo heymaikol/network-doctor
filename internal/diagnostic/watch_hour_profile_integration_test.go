@@ -36,7 +36,7 @@ func startProfileWindow(b *testing.B, label string) *profileWindow {
 	if dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		b.Fatal(err)
 	}
 	w := &profileWindow{b: b, base: filepath.Join(dir, fmt.Sprintf("%s-n%d", label, b.N))}

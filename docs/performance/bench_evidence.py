@@ -148,23 +148,30 @@ def read_evidence(root, rel):
     operator-selected root is trusted.
 
     Limits. A regular file is read whole into memory, and the collector sets no file-size limit. Legitimate collections
-    have not been shown to need one, so none is imposed here."""
+    have not been shown to need one, so none is imposed here.
+
+    root is either a path, opened and closed here, or a descriptor the caller holds. load_dir holds one for the whole
+    load, so replacing the path between reads cannot redirect them."""
     if not EVIDENCE_OPEN_SUPPORTED:
         raise EvidenceError(f"{root}: this platform cannot open evidence without following links; "
                             "collect and report on Linux")
+    label = root if isinstance(root, str) else "the evidence directory"
     if not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\0" in rel:
-        raise EvidenceError(f"{root}: recorded path {rel!r} must be a relative path")
+        raise EvidenceError(f"{label}: recorded path {rel!r} must be a relative path")
     parts = rel.split("/")
     if any(part in ("", ".", "..") for part in parts):
-        raise EvidenceError(f"{root}: recorded path {rel!r} has an empty, '.' or '..' component")
+        raise EvidenceError(f"{label}: recorded path {rel!r} has an empty, '.' or '..' component")
+    owned = isinstance(root, str)
+    root_fd = open_evidence_root(root) if owned else root
     fds = []
     try:
-        fds.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+        base = root_fd
         for part in parts[:-1]:
-            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
-        fds.append(os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1]))
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base))
+            base = fds[-1]
+        fds.append(os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=base))
         if not stat.S_ISREG(os.fstat(fds[-1]).st_mode):
-            raise EvidenceError(f"{root}: recorded path {rel!r} is not a regular file")
+            raise EvidenceError(f"{label}: recorded path {rel!r} is not a regular file")
         chunks = []
         while True:
             chunk = os.read(fds[-1], 1 << 20)
@@ -172,10 +179,21 @@ def read_evidence(root, rel):
                 return b"".join(chunks)
             chunks.append(chunk)
     except OSError as err:
-        raise EvidenceError(f"{root}: cannot open recorded path {rel!r} inside the directory: {err}")
+        raise EvidenceError(f"{label}: cannot open recorded path {rel!r} inside the directory: {err}")
     finally:
         for fd in fds:
             os.close(fd)
+        if owned:
+            os.close(root_fd)
+
+
+def open_evidence_root(path):
+    """The descriptor of the operator-selected evidence directory. A link at the root is followed, since the operator
+    chose it; nothing beneath the root may be one."""
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as err:
+        raise EvidenceError(f"{path}: cannot open the evidence directory: {err}")
 
 
 def read_text(path):
@@ -632,7 +650,16 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
 
 
 def load_dir(path, instrumented, passtiming=False):
-    manifest_bytes = read_evidence(path, "manifest.json")
+    """The collection at path, verified. The root is opened once and held until the load ends."""
+    root_fd = open_evidence_root(path)
+    try:
+        return _load_dir(path, root_fd, instrumented, passtiming)
+    finally:
+        os.close(root_fd)
+
+
+def _load_dir(path, root_fd, instrumented, passtiming):
+    manifest_bytes = read_evidence(root_fd, "manifest.json")
     try:
         manifest = json.loads(manifest_bytes)
     except ValueError as err:
@@ -660,7 +687,7 @@ def load_dir(path, instrumented, passtiming=False):
 
     records = []
     try:
-        records = [json.loads(line) for line in read_evidence(path, "runs.jsonl").decode("utf-8").splitlines()
+        records = [json.loads(line) for line in read_evidence(root_fd, "runs.jsonl").decode("utf-8").splitlines()
                    if line.strip()]
     except ValueError as err:
         raise EvidenceError(f"{path}: cannot read runs.jsonl: {err}")
@@ -685,11 +712,11 @@ def load_dir(path, instrumented, passtiming=False):
         if rec["exit"] != 0:
             raise EvidenceError(f"{where} exited {rec['exit']}")
         binaries.add(rec["binary_sha256"])
-        raw_bytes = read_evidence(path, rec["raw"])
+        raw_bytes = read_evidence(root_fd, rec["raw"])
         if sha256_bytes(raw_bytes) != rec["raw_sha256"]:
             raise EvidenceError(f"{where}: raw output changed since collection")
         text = raw_bytes.decode("utf-8", errors="replace")
-        stderr_bytes = read_evidence(path, rec["stderr"])
+        stderr_bytes = read_evidence(root_fd, rec["stderr"])
         if sha256_bytes(stderr_bytes) != rec["stderr_sha256"]:
             raise EvidenceError(f"{where}: stderr output changed since collection")
         err_text = stderr_bytes.decode("utf-8", errors="replace")
@@ -707,7 +734,7 @@ def load_dir(path, instrumented, passtiming=False):
         if instrumented and not passtiming:
             if any(line.startswith("strace:") for line in err_text.splitlines()):
                 raise EvidenceError(f"{where}: strace reported an error; no syscall counts")
-            trace_bytes = read_evidence(path, rec["trace"])
+            trace_bytes = read_evidence(root_fd, rec["trace"])
             if sha256_bytes(trace_bytes) != rec["trace_sha256"]:
                 raise EvidenceError(f"{where}: strace summary changed since collection")
             row["counts"], row["total"] = strace_summary_rows(trace_bytes.decode("utf-8", errors="replace"))

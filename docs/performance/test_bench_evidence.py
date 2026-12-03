@@ -1433,5 +1433,75 @@ def stat_mode(path):
     return os.stat(path, follow_symlinks=False).st_mode & 0o777
 
 
+class EvidenceRootAnchoring(unittest.TestCase):
+    """load_dir holds the evidence root's descriptor for the whole load, so replacing the path cannot redirect reads.
+    Scratch fixtures only."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+
+    def test_a_held_root_keeps_reading_the_directory_it_opened(self):
+        out = make_dir(self.root.name, name="ev")
+        manifest, records = load(out)
+        rec = find(records, ARMS[0], 1)
+        original = be.read_evidence(out, rec["raw"])
+        root_fd = be.open_evidence_root(out)
+        try:
+            os.rename(out, out + ".moved")
+            os.mkdir(out)  # an empty directory now sits at the path
+            self.assertEqual(be.read_evidence(root_fd, rec["raw"]), original)
+            with self.assertRaises(be.EvidenceError):
+                be.read_evidence(out, rec["raw"])
+        finally:
+            os.close(root_fd)
+
+    def test_a_root_replaced_between_reads_does_not_redirect_a_load(self):
+        out = make_dir(self.root.name, name="ev")
+        expected = be.load_dir(out, instrumented=False)["rows"]
+        # A complete, valid replacement whose first repetition reads 999 ns/op instead of 101.
+        other = make_dir(self.root.name, name="other")
+        manifest, records = load(other)
+        for rec in records:
+            if rec["arm"] == ARMS[0]:
+                set_raw(other, rec, GO_OUT.format(arm=ARMS[0], iters=720, ns=999, alloc=1))
+        save(other, manifest, records)
+        real_read = be.read_evidence
+        swapped = []
+
+        def swap_after_the_first_read(root, rel):
+            data = real_read(root, rel)
+            if not swapped:
+                swapped.append(True)
+                os.rename(out, out + ".moved")
+                os.rename(other, out)  # the operator's path now names the replacement
+            return data
+        with mock.patch.object(be, "read_evidence", side_effect=swap_after_the_first_read):
+            rows = be.load_dir(out, instrumented=False)["rows"]
+        self.assertTrue(swapped)
+        self.assertEqual(rows, expected)
+        self.assertEqual(rows[ARMS[0]][0]["parsed"]["metrics"]["ns/op"], 101.0)
+
+    def test_the_root_descriptor_is_closed_after_loads_and_refusals(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        out = make_dir(self.root.name, name="ev")
+        bad = make_dir(self.root.name, name="bad")
+        os.remove(os.path.join(bad, "manifest.json"))
+        os.symlink(os.path.join(bad, "runs.jsonl"), os.path.join(bad, "manifest.json"))
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(3):
+            be.load_dir(out, instrumented=False)
+            with self.assertRaises(be.EvidenceError):
+                be.load_dir(bad, instrumented=False)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_a_root_that_is_not_a_directory_is_refused(self):
+        plain = os.path.join(self.root.name, "not-a-directory")
+        write(plain, "x")
+        with self.assertRaisesRegex(be.EvidenceError, "cannot open the evidence directory"):
+            be.load_dir(plain, instrumented=False)
+
+
 if __name__ == "__main__":
     unittest.main()

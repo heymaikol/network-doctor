@@ -263,29 +263,63 @@ func maskRuntimeDirs() error {
 }
 
 // rejectWorkspaceUnderRuntimeDir refuses a workspace that the mask would hide from
-// the holders that must read it. TMPDIR is the only way to reach /run from the
-// workspace, since the default is outside it.
+// the holders that must read it. It compares the path the workspace will occupy,
+// with every symlink followed, so a TMPDIR that reaches a runtime directory through
+// a link, a missing directory or a relative path is refused. The default temporary
+// directory is checked the same way, since it can be a link too. Nothing is
+// created while deciding.
 func rejectWorkspaceUnderRuntimeDir(work string) error {
 	dirs, err := runtimeDirs()
 	if err != nil {
 		return err
 	}
-	// A parent that does not exist yet has no links to resolve, so its lexical
-	// path is the one to check.
-	parent, err := filepath.EvalSymlinks(filepath.Dir(work))
-	if errors.Is(err, fs.ErrNotExist) {
-		parent, err = filepath.Dir(work), nil
-	}
+	resolved, err := resolveWorkspacePath(work)
 	if err != nil {
-		return err
+		return fmt.Errorf("workspace %s: %w", work, err)
 	}
-	resolved := filepath.Join(parent, filepath.Base(work))
 	for _, dir := range dirs {
-		if rel, err := filepath.Rel(dir, resolved); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if pathWithin(resolved, dir) {
 			return fmt.Errorf("workspace %s is under %s, which the simulated nodes mask; set TMPDIR elsewhere", resolved, dir)
 		}
 	}
 	return nil
+}
+
+// resolveWorkspacePath returns the absolute path work will occupy, with every
+// symlink followed. Only the deepest existing ancestor can hold a link, so that
+// one is resolved and the part below it, which does not exist, is appended as
+// written. Anything other than plain absence on the way is an error, so the
+// caller refuses the workspace: a dangling link, or a path through a file.
+func resolveWorkspacePath(work string) (string, error) {
+	abs, err := filepath.Abs(work)
+	if err != nil {
+		return "", err
+	}
+	parts := strings.Split(abs, "/")
+	for i := len(parts); i >= 1; i-- {
+		prefix := strings.Join(parts[:i], "/")
+		if prefix == "" {
+			prefix = "/"
+		}
+		// Lstat, so a dangling link is seen here and reported by EvalSymlinks.
+		if _, err := os.Lstat(prefix); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		resolved, err := filepath.EvalSymlinks(prefix)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(append([]string{resolved}, parts[i:]...)...), nil
+	}
+	return "", errors.New("no existing ancestor")
+}
+
+// pathWithin reports whether p is dir or lies under it. Both are clean absolute
+// paths, and the separator is part of the test, so /run2 is not under /run.
+func pathWithin(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
 }
 
 // passThroughEtcEntry gives the node the host's /etc entry name. A symlink is

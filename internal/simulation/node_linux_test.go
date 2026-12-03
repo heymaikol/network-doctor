@@ -207,6 +207,91 @@ func mustEvalSymlinks(t *testing.T, path string) string {
 	return resolved
 }
 
+// withRuntimeDirs points the runtime directory list at synthetic paths for the
+// rest of one test. It is a package variable, so the test must not be parallel.
+func withRuntimeDirs(t *testing.T, names ...string) {
+	t.Helper()
+	saved := runtimeDirNames
+	runtimeDirNames = names
+	t.Cleanup(func() { runtimeDirNames = saved })
+}
+
+// runtimeLayout builds a synthetic host under a temporary directory: a run
+// directory, a /var/run that links to it, links into it, a link to an ordinary
+// directory, a dangling link, and a regular file. None of it is a real runtime
+// directory; the tests point runtimeDirNames here.
+func runtimeLayout(t *testing.T) string {
+	t.Helper()
+	root := mustEvalSymlinks(t, t.TempDir())
+	for _, dir := range []string{"run/user/1000", "plain", "var", "work"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ln := range [][2]string{
+		{"../run", "var/run"},
+		{"run/user", "runlink"},
+		{"plain", "otherlink"},
+		{"nowhere", "dangling"},
+	} {
+		if err := os.Symlink(ln[0], filepath.Join(root, ln[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// The workspace guard compares where the workspace will be created, with every
+// symlink followed, so no spelling of a path under a runtime directory gets past
+// it. Workspaces that do not reach one are accepted, and nothing is created while
+// deciding.
+func TestWorkspaceGuardFollowsLinksAndRelativePaths(t *testing.T) {
+	root := runtimeLayout(t)
+	withRuntimeDirs(t, filepath.Join(root, "run"), filepath.Join(root, "var", "run"))
+	for _, tc := range []struct {
+		name     string
+		cwd      string // the working directory, when the workspace is relative
+		work     string
+		reject   bool // true: the guard must return an error; false: it must accept
+		existing bool // the workspace already exists, so nothing is created
+	}{
+		{name: "the runtime directory itself", work: filepath.Join(root, "run"), reject: true, existing: true},
+		{name: "an existing directory under it", work: filepath.Join(root, "run/user/1000"), reject: true, existing: true},
+		{name: "a missing leaf under it", work: filepath.Join(root, "run/user/1000/ndoc-x"), reject: true},
+		{name: "a missing directory under a link to it", work: filepath.Join(root, "var/run/missing/ndoc-x"), reject: true},
+		{name: "a missing directory under a custom link into it", work: filepath.Join(root, "runlink/missing/ndoc-x"), reject: true},
+		{name: "a relative name from inside it", cwd: filepath.Join(root, "run/user"), work: "ndoc-x", reject: true},
+		{name: "a relative path through a link in the working directory", cwd: filepath.Join(root, "runlink"), work: "missing/ndoc-x", reject: true},
+		{name: "an absolute path outside", work: filepath.Join(root, "work/ndoc-x")},
+		{name: "missing directories under an ordinary directory", work: filepath.Join(root, "plain/missing/ndoc-x")},
+		{name: "missing directories under a link to an ordinary directory", work: filepath.Join(root, "otherlink/missing/ndoc-x")},
+		{name: "a sibling whose name starts with the runtime name", work: filepath.Join(root, "run2/ndoc-x")},
+		{name: "a relative name from an ordinary directory", cwd: filepath.Join(root, "work"), work: "ndoc-x"},
+		{name: "a dangling link on the path", work: filepath.Join(root, "dangling/ndoc-x"), reject: true},
+		{name: "a regular file where a directory is needed", work: filepath.Join(root, "file/ndoc-x"), reject: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.cwd != "" {
+				t.Chdir(tc.cwd)
+			}
+			err := rejectWorkspaceUnderRuntimeDir(tc.work)
+			if tc.reject && err == nil {
+				t.Errorf("workspace %s was accepted, want it refused", tc.work)
+			}
+			if !tc.reject && err != nil {
+				t.Errorf("workspace %s refused: %v", tc.work, err)
+			}
+			// Deciding must not create anything: a workspace that was missing is still missing.
+			if _, statErr := os.Lstat(tc.work); !tc.existing && statErr == nil {
+				t.Errorf("workspace %s exists after the check", tc.work)
+			}
+		})
+	}
+}
+
 func TestNodeNSSwitchReplacesOnlyTheHostsDatabase(t *testing.T) {
 	for _, tc := range []struct{ name, host, want, wantErr string }{
 		{

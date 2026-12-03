@@ -418,11 +418,13 @@ func readHostFile(path string) ([]byte, bool, error) {
 // node's own resolver. Every other database is copied verbatim, so passwd and
 // the rest behave as they do on the host.
 //
-// glibc matches the database name without regard to case or surrounding
-// spacing, and the last hosts line wins, so every line whose trimmed name is
-// hosts, in any case, goes. A line ending in a backslash continues onto the
-// next line, and glibc versions disagree about how far that goes. The simulator
-// refuses such a file rather than guess which hosts database the host meant.
+// glibc reads the database name exactly, so a "HOSTS:" line is not a hosts line
+// to it and it ignores one. The last "hosts:" line wins, and every line whose
+// trimmed name is hosts, in any case, goes anyway, so no mixed-case copy of the
+// host's rule survives in the node's file. A line ending in a backslash may
+// continue onto the next line, and whether glibc joins it is not settled across
+// the versions tested, so the simulator refuses such a file rather than guess
+// which hosts database the host meant.
 func nodeNSSwitch(host []byte) ([]byte, error) {
 	var out bytes.Buffer
 	for n, line := range strings.SplitAfter(string(host), "\n") {

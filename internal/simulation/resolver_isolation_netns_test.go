@@ -95,6 +95,24 @@ func TestNodeStaticNamesAreLoopbackOnly(t *testing.T) {
 	})
 }
 
+// LOCALDOMAIN is read by glibc as a search suffix. The node's resolv.conf has
+// none, so a short name the node asks for must not gain the launcher's suffix.
+// Not parallel: t.Setenv must run before the director inherits the variable.
+func TestNodeIgnoresLauncherSearchDomain(t *testing.T) {
+	t.Setenv("LOCALDOMAIN", "test")
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		// example.test exists, so only the launcher's suffix could answer example.
+		res := ne.Exec(ctx, "client", []string{"getent", "ahostsv4", "example"}, nil)
+		if res.ExitCode != 2 {
+			t.Fatalf("short name example in client: exit %d, answered %q; want the name absent (exit 2) because the node has no search domain", res.ExitCode, res.Stdout)
+		}
+	})
+}
+
 // inSimulatorDirector runs body inside a real simulator director: this test
 // binary re-run as the director, so the namespaces are the ones a simulation
 // uses. The calling test fails with the director's output if body does.

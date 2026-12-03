@@ -1100,12 +1100,16 @@ func (e *netnsEnv) TrustAnchor(service string) (string, error) {
 // started some other way. The host's proxy variables are stripped too: a
 // simulation must not inherit the operator's proxy configuration, or a
 // scenario's result would depend on whose laptop ran it. A scenario that wants
-// a proxy sets one on its own node.
+// a proxy sets one on its own node. The launcher's resolver settings go for the
+// same reason: LOCALDOMAIN adds a search suffix, RES_OPTIONS tunes the resolver,
+// and HOSTALIASES names a host file of rewrites, and glibc reads each of them in
+// place of the node's own resolv.conf.
 func simEnv() []string {
 	return slices.DeleteFunc(ChildEnv(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(name) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+			"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES":
 			return true
 		}
 		return false

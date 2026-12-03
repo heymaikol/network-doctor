@@ -2,7 +2,22 @@
 
 package simulation
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
+	for _, name := range []string{"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES"} {
+		t.Setenv(name, "launcher-value")
+	}
+	names := envVarNames(simEnv())
+	for _, name := range []string{"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES"} {
+		if slices.Contains(names, name) {
+			t.Errorf("node environment carries %s from the launcher", name)
+		}
+	}
+}
 
 func TestNodeNSSwitchReplacesOnlyTheHostsDatabase(t *testing.T) {
 	for _, tc := range []struct{ name, host, want string }{

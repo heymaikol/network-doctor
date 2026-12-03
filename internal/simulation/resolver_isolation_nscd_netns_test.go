@@ -161,7 +161,7 @@ func serveFakeNscd(c net.Conn) {
 // real resolver.
 func requireNscdControl(t *testing.T) {
 	t.Helper()
-	cmd := exec.Command("getent", "ahostsv4", "example.test")
+	cmd := exec.Command("getent", "ahosts", "example.test")
 	cmd.Env = simEnv()
 	out, err := cmd.Output()
 	if !strings.Contains(string(out), fakeNscdAddress) {

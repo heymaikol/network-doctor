@@ -15,6 +15,20 @@ down: each must be a directory owned by root or by you, and writable by neither 
 are created only after that check, with mode 0700. These are metadata checks of your own account. They do not protect
 against root, nor against any process running under your user id, and they are not a sandbox.
 
+Threat model. Operator-selected paths: the plan, the output directory and the evidence root are chosen by the operator,
+and links at those paths are followed. Untrusted evidence contents: records are data, checked against the manifest and
+the recorded hashes. Those hashes detect accidental change and a mismatched collection; a party able to rewrite a
+directory can rewrite its records, and no content is authenticated. Untrusted plans: a plan runs with the operator's
+privileges, so collect runs one only when its bytes hash to the digest the operator supplied. Reviewed plan integrity:
+the digest is checked against the bytes that are parsed, which come from one read. Filesystem ownership and permissions:
+the checks on output and evidence locations are metadata checks. They are not a defence against root, or against any
+process running under the operator's user id. The binary a plan names is not covered by the digest: its bytes are
+recorded before it runs, but they are not authorized. The collector is not a sandbox, and it does not limit what a
+reviewed command does.
+
+Evidence roots. An evidence directory is opened only where its location passes the checks an output location passes,
+through held descriptors from / down. That establishes where the bytes come from, not that they are authentic.
+
 Contract change. Earlier versions refused only three literal temporary directories. The rule now is the property above, so
 a location under any group-writable or foreign-owned directory is also refused. Locations under ~/.cache and similar
 private directories are unaffected.

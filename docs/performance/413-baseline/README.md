@@ -78,7 +78,7 @@ Four collector versions are named. REPORT.md, section 1A, has the full table, th
 - Historical measured collector (`82ec792e`): `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc`.
 - Archived reproduction collector (inside `evidence.tar.gz`): the same hash, unchanged. It predates every correction.
 - Previously hardened collector (`0eecaedd`): `2c1c4a3b14c39770a2c077474b57dfbb79d5992b7509b736b94cb565ea2eccf7`.
-- Latest maintained collector (`docs/performance/bench_evidence.py` on `issue413/a`): `22f13b3298ec72da33186c1362b52f9a2eb43a9628d558f2b95e1db6e0b6a73e`.
+- Latest maintained collector (`docs/performance/bench_evidence.py` on the PR #522 branch): `dc8184fa3ad61ce29bcb633a1e8fd372e5a0b66670f32a43d69372847dccccf3`.
 
 The archived collectors predate the corrections, which cover the evidence reader, the strace output path, the output directory, the plan reader and descriptor handling. Use the historical reproduction commands above only with trusted, verified evidence. To inspect unfamiliar evidence, use the latest maintained collector.
 

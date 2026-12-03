@@ -47,7 +47,7 @@ Four collector versions are named. They are not interchangeable.
 | Historical measured collector | `git show 82ec792e:docs/performance/bench_evidence.py` | `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc` | Identity of every measurement in this report. The manifests and provenance records name this hash. |
 | Archived reproduction collector | `tools/bench_evidence.py`, `derived/baseline/bench_evidence.py` and `tooling/2C-controls-v4/bench_evidence.py` inside `evidence.tar.gz` | `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc` | Reproduction tooling inside the archive. Byte-identical to the historical collector and unchanged. It predates every correction below. |
 | Previously hardened collector | `docs/performance/bench_evidence.py` at `0eecaedd` | `2c1c4a3b14c39770a2c077474b57dfbb79d5992b7509b736b94cb565ea2eccf7` | Contains the evidence-containment and strace corrections. |
-| Latest maintained collector | `docs/performance/bench_evidence.py` at `50971fd6` and later on `issue413/a` | `22f13b3298ec72da33186c1362b52f9a2eb43a9628d558f2b95e1db6e0b6a73e` | Current source, with all corrections below. Prefer it for inspecting unfamiliar evidence. |
+| Latest maintained collector | `docs/performance/bench_evidence.py` at `50971fd6` and later on the PR #522 branch | `dc8184fa3ad61ce29bcb633a1e8fd372e5a0b66670f32a43d69372847dccccf3` | Current source, with all corrections below. Prefer it for inspecting unfamiliar evidence. |
 
 The corrections changed no measured value and no production Go code. The measurements in this report were taken with the historical collector, before any correction.
 
@@ -60,17 +60,18 @@ Correction 3: hardening from independent review. These corrections are in the la
 - Persistent descriptors. The output directory and the raw directory are held by descriptor for the whole collection, and the evidence root for the whole load. Each run checks that the held directory is still the one at the output path.
 - Exclusive private evidence files. Raw, stderr and trace files are created exclusively, without following links, with mode 0600, relative to the held raw directory and by single-component name. The manifest rewrite opens the existing file without truncation, and it refuses anything that is not a regular file owned by the operator.
 - Plan reading. A plan is read through one descriptor and must be a regular file, so a FIFO, device or directory is refused. A link at the plan path is followed, because the operator selected it. The bytes that are hashed are the bytes that are parsed.
-- Plan pinning. `--plan-sha256` refuses any plan whose bytes differ from the reviewed bytes, before anything is created or run. Pinning establishes byte integrity, not authorization.
+- Plan authorization. `collect` requires `--plan-sha256`, the SHA-256 of the plan the operator reviewed. A missing digest, or bytes that do not hash to it, is refused before anything is parsed, created or run. The digest shows that the bytes are the ones reviewed. It does not show that the commands in them are safe, and the binary a plan names is not covered by it.
+- Evidence root trust. An evidence directory is opened only where its location passes the ownership and write checks an output location passes. These are metadata checks, and they do not authenticate the evidence.
 - Descriptor-based strace output. The trace file is created exclusively in the raw directory. Its descriptor is passed to strace, which writes to `/proc/self/fd/N`, a name that does not resolve through any path. `--` ends strace's options.
 - Descriptor inheritance under `--strace`. The measured program is a child of strace and so inherits the trace file's descriptor as an extra open file. Its argument vector and environment are unchanged, but the process's descriptor state differs from the historical instrumented measurements. Syscall counts from `--strace` runs are therefore not a zero-overhead measurement, and this report makes no claim of zero overhead or exact comparability across arbitrary workloads. Latency runs pass no descriptor.
 - Fail-closed platform requirements. Each entry point that touches the filesystem first checks for the descriptor operations `O_DIRECTORY`, `O_NOFOLLOW`, `O_NONBLOCK` and `dir_fd` support, and refuses by name when one is missing. There is no path-based fallback.
 - Tested support. Linux is the only tested platform.
 
 Trust model and limits.
-- The operator-selected output directory, the evidence root and the execution plans are trusted. Recorded evidence paths are untrusted.
+- The operator selects the output directory, the evidence root and the execution plan. Output and evidence locations are checked by metadata only, and a plan runs only if its bytes hash to the digest the operator supplied. Recorded evidence paths are untrusted.
 - Root and processes running under the operator's own user id are outside the protection boundary. The ownership and permission checks are metadata checks of the operator's account.
 - Plan execution is not sandboxed. A plan is an executable specification, and running it runs its contents with the operator's privileges.
-- Plan pinning establishes byte integrity, not authorization.
+- A reviewed plan is still a program: the digest does not limit what its commands do.
 - Directory permissions do not establish filesystem durability. Keep evidence where it is backed up.
 - Symlinks below the evidence root are refused. A symlinked root that the operator chose is accepted.
 - Regular files are read whole into memory. The collector sets no file-size limit.

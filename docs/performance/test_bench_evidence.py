@@ -60,6 +60,13 @@ def sha(path):
     return be.sha256_file(path)
 
 
+def collect_pinned(plan, out, **kwargs):
+    """collect, authorized by the digest of the plan file as it is when the call is made. The fixture is hashed here, so
+    no test passes a constant digest that would turn a parse error into a mismatch."""
+    with open(plan, "rb") as f:
+        return be.collect(plan, out, plan_sha256=hashlib.sha256(f.read()).hexdigest(), **kwargs)
+
+
 def make_dir(root, arms=ARMS, reps=3, instrumented=False, name="latency", passtiming=False):
     """Write a valid collected directory by hand, the way collect would."""
     out = os.path.join(root, name)
@@ -622,7 +629,7 @@ out.write('PASS\n')
 
     def test_collect_then_report_round_trip(self):
         out = os.path.join(self.root.name, "evidence")
-        be.collect(self.plan(), out, reps=2, repo=self.repo)
+        collect_pinned(self.plan(), out, reps=2, repo=self.repo)
         manifest, records = load(out)
         self.assertTrue(manifest["complete"])
         self.assertEqual(manifest["env"]["git_sha"], self.git("rev-parse", "HEAD").strip())
@@ -643,16 +650,16 @@ out.write('PASS\n')
         write(os.path.join(self.repo, "untracked.txt"), "x")
         out = os.path.join(self.root.name, "dirty")
         with self.assertRaisesRegex(be.EvidenceError, "dirty"):
-            be.collect(self.plan(), out, reps=2, repo=self.repo)
+            collect_pinned(self.plan(), out, reps=2, repo=self.repo)
         os.remove(os.path.join(self.repo, "untracked.txt"))
         os.makedirs(out)
         with self.assertRaisesRegex(be.EvidenceError, "already exists"):
-            be.collect(self.plan(), out, reps=2, repo=self.repo)
+            collect_pinned(self.plan(), out, reps=2, repo=self.repo)
 
     def test_rejects_zero_and_huge_reps(self):
         for reps in (0, 1, be.MAX_REPS + 1):
             with self.subTest(reps=reps), self.assertRaises(be.EvidenceError):
-                be.collect(self.plan(), os.path.join(self.root.name, f"r{reps}"), reps=reps, repo=self.repo)
+                collect_pinned(self.plan(), os.path.join(self.root.name, f"r{reps}"), reps=reps, repo=self.repo)
 
     def plan_split(self, stream):
         child = os.path.join(self.root.name, f"child_split_{stream}.py")
@@ -667,7 +674,7 @@ out.write('PASS\n')
 
     def test_result_and_timing_streams_stay_separate(self):
         out = os.path.join(self.root.name, "split")
-        be.collect(self.plan_split("stderr"), out, reps=2, repo=self.repo, passtiming=True)
+        collect_pinned(self.plan_split("stderr"), out, reps=2, repo=self.repo, passtiming=True)
         _, records = load(out)
         for rec in records:
             raw_path, err_path = os.path.join(out, rec["raw"]), os.path.join(out, rec["stderr"])
@@ -683,7 +690,7 @@ out.write('PASS\n')
 
     def test_timing_written_to_stdout_is_refused(self):
         out = os.path.join(self.root.name, "wrong")
-        be.collect(self.plan_split("stdout"), out, reps=2, repo=self.repo, passtiming=True)
+        collect_pinned(self.plan_split("stdout"), out, reps=2, repo=self.repo, passtiming=True)
         with self.assertRaises(be.EvidenceError):
             be.load_dir(out, instrumented=True, passtiming=True)
 
@@ -696,7 +703,7 @@ out.write('PASS\n')
             {"name": "BenchmarkCollide/x__y", "argv": argv + ["BenchmarkCollide/x__y"]},
         ]}))
         out = os.path.join(self.root.name, "collide")
-        be.collect(plan, out, reps=2, repo=self.repo)
+        collect_pinned(plan, out, reps=2, repo=self.repo)
         rows = be.load_dir(out, instrumented=False)["rows"]
         self.assertEqual(len(rows["BenchmarkCollide/x/y"]), 2)
         self.assertEqual(len(rows["BenchmarkCollide/x__y"]), 2)
@@ -716,7 +723,7 @@ out.write('PASS\n')
              "argv": [sys.executable, "-I", "-c", wrap, launcher, "BenchmarkFake/events/fresh"]},
         ]}))
         out = os.path.join(self.root.name, "wrapped")
-        be.collect(plan, out, reps=2, repo=self.repo)
+        collect_pinned(plan, out, reps=2, repo=self.repo)
         manifest, records = load(out)
         self.assertEqual(manifest["binary"], os.path.realpath(launcher))
         self.assertEqual(manifest["binary_sha256"], sha(launcher))
@@ -735,8 +742,8 @@ out.write('PASS\n')
     def test_round_trip_reports_both_kinds(self):
         lat_out = os.path.join(self.root.name, "lat")
         pt_out = os.path.join(self.root.name, "pt")
-        be.collect(self.plan_passtiming(), lat_out, reps=2, repo=self.repo)
-        be.collect(self.plan_passtiming(), pt_out, reps=2, repo=self.repo, passtiming=True)
+        collect_pinned(self.plan_passtiming(), lat_out, reps=2, repo=self.repo)
+        collect_pinned(self.plan_passtiming(), pt_out, reps=2, repo=self.repo, passtiming=True)
         manifest, _ = load(pt_out)
         self.assertTrue(manifest["passtiming"])
         self.assertTrue(manifest["instrumented"])
@@ -745,7 +752,7 @@ out.write('PASS\n')
     def test_ordinary_collect_refuses_when_env_is_set(self):
         os.environ[be.PASS_TIMES_ENV] = "1"
         with self.assertRaisesRegex(be.EvidenceError, "is set"):
-            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
+            collect_pinned(self.plan_passtiming(), os.path.join(self.root.name, "x"), reps=2, repo=self.repo)
 
     def test_profile_dir_env_refuses_every_collector_mode(self):
         for value in ("profiles", ""):  # set but empty still counts as set
@@ -754,19 +761,19 @@ out.write('PASS\n')
                     out = os.path.join(self.root.name, f"profiled-{label}-{value or 'empty'}")
                     plan = self.plan_passtiming() if label == "passtiming" else self.plan()
                     with self.assertRaisesRegex(be.EvidenceError, "NETDOC_HOUR_PROFILE_DIR is set"):
-                        be.collect(plan, out, reps=2, repo=self.repo, **kwargs)
+                        collect_pinned(plan, out, reps=2, repo=self.repo, **kwargs)
                     self.assertFalse(os.path.exists(out))
 
     def test_passtiming_refuses_strace_and_missing_passes(self):
         with self.assertRaisesRegex(be.EvidenceError, "separate runs"):
-            be.collect(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,
+            collect_pinned(self.plan_passtiming(), os.path.join(self.root.name, "a"), reps=2,
                        repo=self.repo, strace=True, passtiming=True)
         with self.assertRaisesRegex(be.EvidenceError, "passtiming needs"):
-            be.collect(self.plan(), os.path.join(self.root.name, "b"), reps=2, repo=self.repo, passtiming=True)
+            collect_pinned(self.plan(), os.path.join(self.root.name, "b"), reps=2, repo=self.repo, passtiming=True)
 
     def test_passtiming_without_a_line_is_refused_on_load(self):
         out = os.path.join(self.root.name, "silent")
-        be.collect(self.plan_passtiming(child=self.child), out, reps=2, repo=self.repo, passtiming=True)
+        collect_pinned(self.plan_passtiming(child=self.child), out, reps=2, repo=self.repo, passtiming=True)
         with self.assertRaisesRegex(be.EvidenceError, "found 0"):
             be.load_dir(out, instrumented=True, passtiming=True)
 
@@ -1222,7 +1229,7 @@ class StraceInvocation(unittest.TestCase):
         out = os.path.join(self.root.name, "evidence")
         with mock.patch.dict(os.environ, {"PATH": os.path.dirname(self.fake) + os.pathsep + os.environ["PATH"]}):
             os.environ.pop(be.PASS_TIMES_ENV, None)
-            be.collect(plan, out, reps=2, repo=repo, strace=True)
+            collect_pinned(plan, out, reps=2, repo=repo, strace=True)
         manifest, _records = load(out)
         self.assertEqual(manifest["env"]["strace_version"], "strace -- version FAKE")
         self.assertEqual({c["argv0"] for c in self.calls()}, {self.fake})
@@ -1236,7 +1243,7 @@ class StraceInvocation(unittest.TestCase):
                 {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": [sys.executable, "-I", "-c", "pass"]}]}))
             out = os.path.join(self.root.name, "never-created")
             with self.assertRaisesRegex(be.EvidenceError, "--strace needs strace on PATH"):
-                be.collect(plan, out, reps=2, repo=self.root.name, strace=True)
+                collect_pinned(plan, out, reps=2, repo=self.root.name, strace=True)
             self.assertFalse(os.path.exists(out))
 
     @unittest.skipUnless(REAL_STRACE, "strace is not installed")
@@ -1326,7 +1333,7 @@ class OutputLocation(unittest.TestCase):
         os.environ.pop(be.PROFILE_DIR_ENV, None)
 
     def collect(self, out):
-        return be.collect(self.plan, out, reps=2, repo=self.repo)
+        return collect_pinned(self.plan, out, reps=2, repo=self.repo)
 
     def test_collect_itself_refuses_a_world_writable_location(self):
         out = os.path.join(self.shared, "ev")
@@ -1599,6 +1606,90 @@ class PlanHandling(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
 
+    MARK_CHILD = (
+        "import sys\n"
+        "open(sys.argv[1], 'w').write(sys.argv[2])\n"
+        "print('goos: linux\\ngoarch: amd64\\npkg: fake\\ncpu: Fake CPU')\n"
+        "print(sys.argv[3] + '-4\\t\\t5\\t\\t1.0 ns/op\\t\\t7.0 alloc-bytes/hour')\n"
+        "print('PASS')\n"
+    )
+
+    def plan_text(self, marker, value):
+        """A plan whose one arm writes value to marker, then reports a valid result. Harmless: it writes one file."""
+        child = os.path.join(self.root.name, "mark.py")
+        write(child, self.MARK_CHILD)
+        return json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", child, marker, value, ARM_NAME]}]})
+
+    def test_a_plan_without_a_pin_is_refused_before_anything_runs(self):
+        marker = os.path.join(self.root.name, "ran.txt")
+        plan = os.path.join(self.root.name, "plan-marks.json")
+        write(plan, self.plan_text(marker, "REVIEWED"))
+        out = os.path.join(self.root.name, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "needs --plan-sha256"):
+            be.collect(plan, out, reps=2, repo=self.repo, plan_sha256=None)
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(out))
+
+    def test_the_command_line_refuses_a_plan_without_a_pin_before_anything_runs(self):
+        marker = os.path.join(self.root.name, "ran.txt")
+        plan = os.path.join(self.root.name, "plan-marks.json")
+        write(plan, self.plan_text(marker, "REVIEWED"))
+        out = os.path.join(self.root.name, "ev")
+        cwd = os.getcwd()
+        os.chdir(self.repo)  # the command line records the repository it runs in
+        self.addCleanup(os.chdir, cwd)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = be.main(["collect", plan, "--out", out, "--reps", "2"])
+        self.assertEqual(code, 1)
+        self.assertIn("needs --plan-sha256", err.getvalue())
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_plan_replaced_after_review_is_refused_and_its_substitute_never_runs(self):
+        marker = os.path.join(self.root.name, "ran.txt")
+        plan = os.path.join(self.root.name, "plan-marks.json")
+        write(plan, self.plan_text(marker, "REVIEWED"))
+        with open(plan, "rb") as f:
+            reviewed = hashlib.sha256(f.read()).hexdigest()
+        write(plan, self.plan_text(marker, "SUBSTITUTED"))  # the file changed after the operator reviewed it
+        out = os.path.join(self.root.name, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "authorized"):
+            be.collect(plan, out, reps=2, repo=self.repo, plan_sha256=reviewed)
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(out))
+
+    def test_bytes_substituted_after_they_are_read_do_not_change_what_runs(self):
+        marker = os.path.join(self.root.name, "ran.txt")
+        plan = os.path.join(self.root.name, "plan-marks.json")
+        reviewed_text = self.plan_text(marker, "REVIEWED")
+        write(plan, reviewed_text)
+        reviewed = hashlib.sha256(reviewed_text.encode("utf-8")).hexdigest()
+        substitute_text = self.plan_text(marker, "SUBSTITUTED")
+        real_read = be.read_plan
+
+        def swap_after_read(path):
+            data = real_read(path)
+            write(plan, substitute_text)  # swapped once the reviewed bytes have been read
+            return data
+        out = os.path.join(self.root.name, "ev")
+        with mock.patch.object(be, "read_plan", side_effect=swap_after_read):
+            be.collect(plan, out, reps=2, repo=self.repo, plan_sha256=reviewed)
+        with open(marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "REVIEWED")
+        manifest, _ = load(out)
+        self.assertEqual(manifest["plan_sha256"], reviewed)
+
+    def test_a_wrong_pin_is_reported_before_the_plan_is_parsed(self):
+        garbage = os.path.join(self.root.name, "garbage.json")
+        write(garbage, "not json")
+        with self.assertRaisesRegex(be.EvidenceError, "authorized"):
+            be.collect(garbage, os.path.join(self.root.name, "ev"), reps=2, repo=self.repo, plan_sha256="0" * 64)
+        with self.assertRaisesRegex(be.EvidenceError, "is not JSON"):
+            be.load_plan(garbage, expected_sha256=hashlib.sha256(b"not json").hexdigest())
+
+
 class CanonicalOutput(unittest.TestCase):
     """The location checked, the location created and the paths handed to strace are one directory, even for an output
     name that goes through a symlink and back up. Scratch fixtures only, with a fake strace."""
@@ -1636,7 +1727,7 @@ class CanonicalOutput(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.root.name, "evidence")))
 
     def test_an_output_name_through_a_symlink_is_one_location_for_every_file(self):
-        be.collect(self.plan, "alias/../evidence", reps=2, repo=self.repo, strace=True)
+        collect_pinned(self.plan, "alias/../evidence", reps=2, repo=self.repo, strace=True)
         canonical = os.path.join(self.root.name, "deep", "evidence")
         self.assertFalse(os.path.exists(os.path.join(self.root.name, "evidence")))
         manifest, records = load(canonical)
@@ -1675,7 +1766,7 @@ class DescriptorCapabilities(unittest.TestCase):
                     be.read_plan(self.plan)
                 fresh = os.path.join(self.root.name, f"fresh-{name}")
                 with self.assertRaisesRegex(be.EvidenceError, name):
-                    be.collect(self.plan, fresh, reps=2, repo=self.root.name)
+                    collect_pinned(self.plan, fresh, reps=2, repo=self.root.name)
                 self.assertFalse(os.path.exists(fresh))
 
     def test_the_platform_flag_refuses_before_any_operation(self):
@@ -1684,7 +1775,7 @@ class DescriptorCapabilities(unittest.TestCase):
             with self.assertRaisesRegex(be.EvidenceError, "cannot open evidence without following links"):
                 be.load_dir(self.out, instrumented=False)
             with self.assertRaisesRegex(be.EvidenceError, "cannot open evidence without following links"):
-                be.collect(self.plan, fresh, reps=2, repo=self.root.name)
+                collect_pinned(self.plan, fresh, reps=2, repo=self.root.name)
         self.assertFalse(os.path.exists(fresh))
 
     def test_the_real_platform_provides_every_operation_and_nothing_is_missing(self):
@@ -1716,7 +1807,7 @@ class OwnershipAndCreation(unittest.TestCase):
         os.environ.pop(be.PROFILE_DIR_ENV, None)
 
     def collect(self, out):
-        return be.collect(self.plan, out, reps=2, repo=self.repo)
+        return collect_pinned(self.plan, out, reps=2, repo=self.repo)
 
     def test_a_group_writable_ancestor_is_refused_live(self):
         group = os.path.join(self.root.name, "group")
@@ -1836,7 +1927,7 @@ class OutputFiles(unittest.TestCase):
         return f"{be.quote(ARM_NAME, safe='')}-r{rep:03d}.strace"
 
     def collect(self, out, **kwargs):
-        return be.collect(self.plan, out, reps=2, repo=self.repo, strace=True, **kwargs)
+        return collect_pinned(self.plan, out, reps=2, repo=self.repo, strace=True, **kwargs)
 
     def test_a_planted_symlink_at_the_trace_name_is_refused_and_its_target_kept(self):
         out = os.path.join(self.root.name, "ev")

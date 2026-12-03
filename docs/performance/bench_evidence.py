@@ -5,10 +5,10 @@ Standard library only, no network.
 
 Trust model. A plan is an executable specification. collect runs the programs its arms name, with the operator's
 privileges and environment, so running a plan is running its contents. Trust the contents you reviewed, not the path:
-pin them with --plan-sha256, and a run refuses any other bytes. Plans written by an agent, or obtained from an untrusted
-source, must be reviewed and pinned before they are run; the collector does not sandbox them. The output directory is
-operator-selected and must not be writable by other users. Evidence directories are data: their records are checked, and
-no recorded path is trusted (see read_evidence).
+collect requires --plan-sha256, the digest of the bytes you reviewed, and refuses any other bytes or a missing digest.
+Plans written by an agent, or obtained from an untrusted source, must be reviewed and pinned before they are run; the
+collector does not sandbox them. The output directory is operator-selected and must not be writable by other users.
+Evidence directories are data: their records are checked, and no recorded path is trusted (see read_evidence).
 
 Directory trust. The output location and every existing directory above it are checked through open descriptors, from /
 down: each must be a directory owned by root or by you, and writable by neither its group nor others. Missing components
@@ -504,8 +504,13 @@ def read_plan(path):
         os.close(fd)
 
 
-def load_plan(path, passtiming=False):
+def load_plan(path, passtiming=False, expected_sha256=None):
+    """The plan at path, parsed from the bytes read. When expected_sha256 is given, those bytes must hash to it before
+    anything in them is parsed or any path in them is examined."""
     raw = read_plan(path)
+    digest = sha256_bytes(raw)
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise EvidenceError("plan bytes do not match the authorized SHA-256; nothing was run")
     try:
         plan = json.loads(raw)
     except ValueError as err:
@@ -558,7 +563,7 @@ def load_plan(path, passtiming=False):
         clean.append(entry)
     if len(binaries) != 1:
         raise EvidenceError("all arms must run one binary; use one directory per binary")
-    return {"workload": workload.strip(), "arms": clean, "plan_sha256": hashlib.sha256(raw).hexdigest()}, binaries.pop()
+    return {"workload": workload.strip(), "arms": clean, "plan_sha256": digest}, binaries.pop()
 
 
 def strace_summary_rows(text):
@@ -761,7 +766,9 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None, raw_fd=None):
     return record
 
 
-def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False, plan_sha256=None):
+def collect(plan_path, out, reps, plan_sha256, strace=False, repo=".", passtiming=False):
+    """Run every arm of a plan. plan_sha256 is required: the SHA-256 of the plan bytes the operator reviewed. The plan is
+    refused unless its bytes hash to it, and that check comes before anything is parsed, executed or created."""
     require_descriptor_support(str(out))
     check_out_location(out)  # first, so a refused location costs nothing else
     if not MIN_REPS <= reps <= MAX_REPS:
@@ -773,14 +780,14 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False, plan
         raise EvidenceError(f"{PROFILE_DIR_ENV} is set; unset it, profiles would contaminate this collection")
     if not passtiming and os.environ.get(PASS_TIMES_ENV) is not None:
         raise EvidenceError(f"{PASS_TIMES_ENV} is set; unset it for latency runs, or use --passtiming")
-    plan, binary = load_plan(plan_path, passtiming)
-    if plan_sha256 is not None:
-        # The operator's authorization of an executable plan: the exact bytes reviewed, and no others.
-        if not re.fullmatch(r"[0-9a-fA-F]{64}", plan_sha256):
-            raise EvidenceError("--plan-sha256 must be 64 hexadecimal digits")
-        if plan["plan_sha256"] != plan_sha256.lower():
-            raise EvidenceError(f"plan bytes hash to {plan['plan_sha256']}, not the authorized {plan_sha256.lower()}; "
-                                "nothing was run")
+    # The operator's authorization of an executable plan: the exact bytes reviewed, and no others. It is required, and
+    # checked against the bytes read before they are parsed. A digest shows the bytes are the ones reviewed; it does not
+    # show that the commands in them are safe to run.
+    if plan_sha256 is None:
+        raise EvidenceError("collect needs --plan-sha256: the SHA-256 of the plan you reviewed; nothing was run")
+    if not isinstance(plan_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", plan_sha256):
+        raise EvidenceError("--plan-sha256 must be 64 hexadecimal digits")
+    plan, binary = load_plan(plan_path, passtiming, expected_sha256=plan_sha256.lower())
     child_env = dict(os.environ, **{PASS_TIMES_ENV: "1"}) if passtiming else None
     strace_exe = resolve_strace() if strace else None
     env = capture_env(repo)
@@ -1158,7 +1165,7 @@ def main(argv=None):
     c = sub.add_parser("collect", help="run every arm once per repetition and keep the raw evidence")
     c.add_argument("plan", help="plan JSON naming the binary and argv of each arm")
     c.add_argument("--plan-sha256", metavar="HEX",
-                   help="authorize the plan: refuse unless its bytes hash to this SHA-256 (pin any plan you did not write)")
+                   help="required: the SHA-256 of the plan you reviewed; collect refuses unless the plan's bytes hash to it")
     c.add_argument("--out", required=True,
                    help="fresh, private directory for the evidence; shared directories are refused")
     c.add_argument("--reps", type=int, required=True, help=f"repetitions, {MIN_REPS} to {MAX_REPS}")

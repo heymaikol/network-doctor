@@ -109,7 +109,16 @@ def read_evidence(root, rel):
     component can be a link, and a link swapped in after an open cannot redirect the walk. The final open is
     non-blocking, so a FIFO, device or socket cannot hang the reader, and fstat refuses anything that is not a
     regular file. The caller hashes and parses these same bytes. The root may be a symlink the operator chose; nothing
-    beneath it may be one."""
+    beneath it may be one.
+
+    Assumptions. Each file is read once, through one descriptor, and the bytes hashed are the bytes parsed. Files are
+    not read together as a snapshot, so a writer that changes one file while another is read is not detected beyond
+    the recorded hashes. The recorded hashes detect accidental change and mismatched collections; a party able to
+    rewrite the directory can also rewrite its records, so the check is not protection against that party. The
+    operator-selected root is trusted.
+
+    Limits. A regular file is read whole into memory, and the collector sets no file-size limit. Legitimate collections
+    have not been shown to need one, so none is imposed here."""
     if not EVIDENCE_OPEN_SUPPORTED:
         raise EvidenceError(f"{root}: this platform cannot open evidence without following links; "
                             "collect and report on Linux")
@@ -420,7 +429,16 @@ def parse_go_output(text):
     }
 
 
-def run_once(arm, rep, pos, out, binary, strace, env=None):
+def resolve_strace():
+    """The strace executable, resolved once to an absolute path. The version probe and every measured run use that
+    path, so a relative PATH entry cannot select a different program partway through a collection."""
+    found = shutil.which("strace")
+    if found is None:
+        raise EvidenceError("--strace needs strace on PATH; syscall counts are not measured")
+    return os.path.abspath(found)
+
+
+def run_once(arm, rep, pos, out, binary, strace_exe, env=None):
     # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
     # interrupted. Add a bounded wait when the collector runs unattended.
     # Percent-encoding is one-to-one; "/" -> "__" was not, since arm names may contain "__".
@@ -432,10 +450,12 @@ def run_once(arm, rep, pos, out, binary, strace, env=None):
     stderr_path = os.path.join(out, stderr_rel)
     argv = list(arm["argv"])
     trace_rel = trace_path = None
-    if strace:
+    if strace_exe:
         trace_rel = os.path.join("raw", stem + ".strace")
-        trace_path = os.path.join(out, trace_rel)
-        argv = ["strace", "-f", "-c", "-o", trace_path, *argv]
+        # strace treats an output name that begins with '|' or '!' as a command to run. An absolute path never begins
+        # that way, and '--' ends strace's own options, so the plan's wrapper and arguments are never read as options.
+        trace_path = os.path.abspath(os.path.join(out, trace_rel))
+        argv = [strace_exe, "-f", "-c", "-o", trace_path, "--", *argv]
     before_procs = procs_running()
     binary_sha = sha256_file(binary)
     with open(raw_path, "wb") as raw, open(stderr_path, "wb") as err:
@@ -478,13 +498,12 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
         raise EvidenceError(f"{PASS_TIMES_ENV} is set; unset it for latency runs, or use --passtiming")
     plan, binary = load_plan(plan_path, passtiming)
     child_env = dict(os.environ, **{PASS_TIMES_ENV: "1"}) if passtiming else None
-    if strace and not shutil.which("strace"):
-        raise EvidenceError("--strace needs strace on PATH; syscall counts are not measured")
+    strace_exe = resolve_strace() if strace else None
     env = capture_env(repo)
     if env["git_dirty"]:
         raise EvidenceError("working tree is dirty; commit or set the changes aside, then measure one clean SHA")
     if strace:
-        env["strace_version"] = (probe(["strace", "-V"]) or "unknown").splitlines()[0]
+        env["strace_version"] = (probe([strace_exe, "-V"]) or "unknown").splitlines()[0]
     try:
         os.makedirs(out)
     except FileExistsError:
@@ -513,7 +532,7 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
         for rep in range(1, reps + 1):
             shift = (rep - 1) % len(arms)
             for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
-                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace, child_env), sort_keys=True) + "\n")
+                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace_exe, child_env), sort_keys=True) + "\n")
                 runs.flush()
     manifest["complete"] = True
     manifest["finished_utc"] = utc_now()

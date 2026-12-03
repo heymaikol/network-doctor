@@ -223,7 +223,8 @@ func buildNodeEtc(dir, node, resolver string) error {
 // runtimeDirNames are the host paths that hold daemon sockets. glibc reaches nscd
 // through the path it was compiled with, and a network namespace does not scope
 // Unix socket paths, so a node would otherwise be answered from the host's nscd
-// cache, and from any systemd or other daemon socket under /run.
+// cache, and from any systemd or other daemon socket under /run. Only the ones
+// that exist when a node starts are masked; see maskRuntimeDirs.
 var runtimeDirNames = []string{"/run", "/var/run"}
 
 // runtimeDirs returns the real paths of the host's runtime directories, skipping
@@ -260,10 +261,11 @@ func runtimeDirs() ([]string, error) {
 	return dirs, nil
 }
 
-// maskRuntimeDirs covers the host's runtime directories with an empty tmpfs in
-// this holder's mount namespace, so the node sees no host socket under them. The
-// mount is private to the holder, and a socket the host creates later under the
-// host's /run is hidden from the node the same way.
+// maskRuntimeDirs covers the host's runtime directories that exist now with an
+// empty tmpfs in this holder's mount namespace, so the node sees no host socket
+// under them. The mount is private to the holder, so a socket the host creates
+// later under a masked directory is hidden the same way. A directory that is
+// absent now is not masked, and one created later stays visible to the node.
 func maskRuntimeDirs() error {
 	dirs, err := runtimeDirs()
 	if err != nil {
@@ -468,12 +470,15 @@ func readHostFile(path string) ([]byte, bool, error) {
 // the rest behave as they do on the host.
 //
 // glibc reads the database name exactly, so a "HOSTS:" line is not a hosts line
-// to it and it ignores one. The last "hosts:" line wins, and every line whose
-// trimmed name is hosts, in any case, goes anyway, so no mixed-case copy of the
-// host's rule survives in the node's file. A line ending in a backslash may
-// continue onto the next line, and whether glibc joins it is not settled across
-// the versions tested, so the simulator refuses such a file rather than guess
-// which hosts database the host meant.
+// to it and it ignores one. That holds on glibc 2.36, 2.39, 2.41, 2.42, 2.43 and
+// 2.44. The last "hosts:" line wins, and every line whose trimmed name is hosts,
+// in any case, goes anyway, so no mixed-case copy of the host's rule survives in
+// the node's file.
+//
+// A line ending in a backslash is refused. None of those glibc versions joins it
+// to the next line, so the refusal is conservative policy, not evidence that glibc
+// disagrees. Earlier results that suggested a join came from a fixture that wrote
+// a literal backslash and n rather than a newline.
 func nodeNSSwitch(host []byte) ([]byte, error) {
 	var out bytes.Buffer
 	for n, line := range strings.SplitAfter(string(host), "\n") {

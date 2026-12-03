@@ -25,7 +25,9 @@ import (
 // resolver its resolv.conf names. Network namespaces do not scope path-based
 // Unix sockets, so a glibc NSS module that talks to a host daemon, such as
 // systemd-resolved's socket under /run, reaches that daemon from inside the
-// node unless the node's own name service rules it out.
+// node unless the node's own name service rules it out. glibc also asks nscd's
+// socket under /var/run for names, and the node's runtime directory masks keep
+// that socket out as well.
 
 // simulatorDirectorFlag marks the copy of this test binary that
 // inSimulatorDirector launches as a director, so it runs the test body rather
@@ -255,7 +257,8 @@ func TestResolverlessNodeHasNoHostNameservers(t *testing.T) {
 // no search or domain. A hostname of node.test makes the suffix test, and the
 // zone serves example.test, so a short name would resolve through the suffix.
 // The hostname is set in a UTS namespace of the command's own, so the host's name
-// is untouched. Where the runtime denies that namespace, the test skips.
+// is untouched. Where the runtime denies that namespace, the test uses the
+// director's own name if it ends in .test, and otherwise skips.
 func TestNodeHostnameGivesNoSearchDomain(t *testing.T) {
 	t.Parallel()
 	inSimulatorDirector(t, func(t *testing.T) {

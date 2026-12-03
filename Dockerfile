@@ -29,10 +29,11 @@ ARG TARGETARCH
 # A local `docker build` with no --build-arg gets "dev", which is the truth
 # about a local build and is what the recorded challenge result should say.
 ARG VERSION=dev
-# CGO_ENABLED=0 for the same reason the packages use it: a cgo netdoc links this
-# image's glibc, so its name lookups depend on the NSS modules installed here,
-# which the simulation does not choose. A static netdoc uses only the name
-# service the simulated node provides. -s -w matches the release build's flags.
+# CGO_ENABLED=0 matches the release build, which is static, so this image runs
+# the binary that ships. The image is Alpine, which uses musl and not glibc: musl
+# does not read nsswitch.conf and takes names from /etc/hosts and resolv.conf, so
+# the glibc NSS rules in docs/simulation.md do not apply here. -s -w matches the
+# release build's flags.
 ENV CGO_ENABLED=0 GOOS=linux
 RUN GOARCH="$TARGETARCH" go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/netdoc . && \
     GOARCH="$TARGETARCH" go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/netdoc-sim ./cmd/netdoc-sim

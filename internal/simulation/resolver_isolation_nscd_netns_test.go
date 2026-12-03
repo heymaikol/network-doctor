@@ -21,11 +21,12 @@ import (
 // path, so a node that could see the host's socket would be answered from the
 // host's cache, with no resolver of the node's own involved. These tests stand
 // up a fake nscd on that path inside the director's private /run and check that
-// no node sees it, whether it existed before the node started or not.
+// no node sees it. The socket may exist before the node starts or appear after,
+// provided the directory it is in was masked when the node started.
 
 // glibcNscdSocket is the path glibc connects to. On distributions where /var/run
-// links to /run it lands in the director's private /run; otherwise it lands in a
-// private /var/run that stageHostRun also covers.
+// links to /run it lands in the director's private /run; otherwise it lands in
+// /var/run, which stageHostRun covers when that is a directory.
 const glibcNscdSocket = "/var/run/nscd/socket"
 
 // nscdLen is a name's length in the wire format. Request keys are capped at 4096
@@ -209,8 +210,8 @@ func TestNodeLookupsIgnoreHostNscd(t *testing.T) {
 	})
 }
 
-// Started after the node: a socket a host daemon creates later must not appear
-// in an existing node either.
+// Started after the node: a socket a host daemon creates later, in a runtime
+// directory that existed when the node started, must not appear in that node.
 func TestNodeLookupsIgnoreHostNscdStartedLater(t *testing.T) {
 	t.Parallel()
 	inSimulatorDirector(t, func(t *testing.T) {

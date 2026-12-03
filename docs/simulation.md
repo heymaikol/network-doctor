@@ -110,8 +110,10 @@ forwards the resolved absolute path into the namespaces. The order is:
 One trap: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step 2
 finds nothing there, so build `netdoc-sim` or pass `-netdoc`. A cgo build's
 glibc lookups stay inside the node as well: each node has its own `/etc`, with
-its own name-service switch, hosts table and resolver file, and `/run` is masked
-there, so glibc cannot reach the host's nscd or resolver sockets.
+its own name-service switch, hosts table and resolver file, and the host's
+runtime directories that exist when the node starts (`/run`, and `/var/run` when
+it is a directory of its own) are masked there, so glibc cannot reach the host's
+nscd or resolver sockets through them.
 
 A run needs no root, sudo, or setuid helper. The launcher re-executes a director
 inside a new user, network, and mount namespace, with the caller's uid mapped to
@@ -333,12 +335,18 @@ other `/etc` entries carried through. The switch is the host's with every
 `hosts` line replaced by `hosts: files dns`. It is read from `/etc/nsswitch.conf`,
 or from the distribution's `/usr/etc/nsswitch.conf` when `/etc` has none. A
 dangling link or a non-file there stops the run, and so does a line that
-continues with a backslash, since glibc versions disagree about where it ends. A
-node without a resolver gets no nameserver. Every node's `resolv.conf` carries
+ends in a backslash. The tested glibc versions (2.36, 2.39, 2.41, 2.42, 2.43 and
+2.44) match the database name `hosts` exactly, and none joins such a line to the
+next one, so the refusal is conservative policy, not a disagreement between glibc
+versions. Earlier results that suggested a join came from a fixture that wrote a
+literal backslash and n rather than a newline. A node without a resolver gets no
+nameserver. Every node's `resolv.conf` carries
 `domain .`, which sets the search suffix to nothing: without a `search` or
 `domain` line glibc and Go take a suffix from the hostname, so a short name could
-resolve through the host's domain. Each node's `/run` and `/var/run` are masked
-with an empty tmpfs, which hides nscd's socket and systemd's sockets. The host's
+resolve through the host's domain. Each node masks the host's runtime directories
+that exist when it starts, `/run` and a separate `/var/run`, with an empty tmpfs,
+which hides nscd's socket and systemd's sockets. A directory under another masked
+one is covered by that mask and is not mounted again. The host's
 files are not changed. `netdoc` runs unmodified in
 the selected client node, so the simulator does not reimplement probes or
 verdict logic.
@@ -510,9 +518,16 @@ integration tests unless it exposes a reason to verify namespace behavior.
   bash, or `$ENV` for `sh`. A startup file can export a variable the simulator
   filtered, such as `LOCALDOMAIN` or `RESOLV_*`. `LD_PRELOAD` and
   `LD_LIBRARY_PATH` are not filtered either.
-- The nscd and systemd masks follow the host's layout. `/var/run` is masked as
-  its own directory unless it links to `/run`. Where `/run` does not exist there
-  is nothing to mask. A `TMPDIR` under `/run` is refused, since the masked
-  directory would hide the workspace the holders read. Fedora's glibc has no nscd
+- The nscd and systemd masks are made when a node starts, from the runtime
+  directories that exist then. `/run` and a separate `/var/run` that are absent
+  at that moment are not masked, and a directory the host creates later is not
+  masked either, so a socket there stays visible to the node. A `/var/run` that
+  links to `/run` is covered by the `/run` mask. A `/var/run` that is a regular
+  file stops the node at start, since nothing can be mounted over it.
+- The workspace check follows every symlink on the path, including directories
+  that do not exist yet under a link, and resolves a relative `TMPDIR` against
+  the working directory. A workspace under `/run` or `/var/run` by any of those
+  routes is refused before anything is created, and so is a path through a
+  dangling link or a regular file. Fedora's glibc has no nscd
   client, so the nscd bypass cannot happen there, and the nscd tests skip with
   that reason.

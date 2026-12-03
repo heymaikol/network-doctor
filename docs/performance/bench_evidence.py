@@ -206,8 +206,8 @@ def read_evidence(root, rel):
     Assumptions. Each file is read once, through one descriptor, and the bytes hashed are the bytes parsed. Files are
     not read together as a snapshot, so a writer that changes one file while another is read is not detected beyond
     the recorded hashes. The recorded hashes detect accidental change and mismatched collections; a party able to
-    rewrite the directory can also rewrite its records, so the check is not protection against that party. The
-    operator-selected root is trusted.
+    rewrite the directory can also rewrite its records, so the check is not protection against that party. The root's
+    location is checked when it is opened (see open_evidence_root); its contents are not authenticated by that check.
 
     Limits. A regular file is read whole into memory, and the collector sets no file-size limit. Legitimate collections
     have not been shown to need one, so none is imposed here.
@@ -249,12 +249,21 @@ def read_evidence(root, rel):
 
 def open_evidence_root(path):
     """The descriptor of the operator-selected evidence directory. A link at the root is followed, since the operator
-    chose it; nothing beneath the root may be one."""
+    chose it. The directory it resolves to is then checked the way an output location is: every directory on the
+    resolved path, from / down, must be owned by root or by the operator and writable by neither its group nor others,
+    and each is opened without following links from the one before (walk_trusted). Only the final descriptor is kept.
+    Nothing beneath the root may be a link (see read_evidence)."""
     require_descriptor_support(path)
     try:
-        return os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    except OSError as err:
+        chain, missing = walk_trusted(os.path.realpath(path), path)
+    except EvidenceError as err:
         raise EvidenceError(f"{path}: cannot open the evidence directory: {err}")
+    for fd in chain[:-1]:
+        os.close(fd)
+    if missing:
+        os.close(chain[-1])
+        raise EvidenceError(f"{path}: cannot open the evidence directory: {os.sep.join(missing)} does not exist")
+    return chain[-1]
 
 
 def read_text(path):
@@ -361,14 +370,14 @@ def validate_directory(fd, path, out):
     if not stat.S_ISDIR(st.st_mode):
         raise EvidenceError(f"{out} is under {path}, which is not a directory")
     if st.st_uid not in (0, os.geteuid()):
-        raise EvidenceError(f"{out} is under {path}, which is owned by user {st.st_uid}, not by you or root; keep raw "
-                            "outputs in a directory you own")
+        raise EvidenceError(f"{out} is under {path}, which is owned by user {st.st_uid}, not by you or root; "
+                            "keep it in a directory you own")
     if st.st_mode & stat.S_IWOTH:
-        raise EvidenceError(f"{out} is under {path}, which other users can write; keep raw outputs in a directory only "
-                            "you can write, such as ~/.cache")
+        raise EvidenceError(f"{out} is under {path}, which other users can write; keep it in a directory only you can "
+                            "write, such as ~/.cache")
     if st.st_mode & stat.S_IWGRP:
-        raise EvidenceError(f"{out} is under {path}, which group members can write; keep raw outputs in a directory only "
-                            "you can write, such as ~/.cache")
+        raise EvidenceError(f"{out} is under {path}, which group members can write; keep it in a directory only you "
+                            "can write, such as ~/.cache")
 
 
 def walk_trusted(canonical, out):

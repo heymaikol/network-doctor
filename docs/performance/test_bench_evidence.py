@@ -976,15 +976,18 @@ class EvidenceContainment(unittest.TestCase):
         self.refuse(out, manifest, records, "is not a regular file")
 
     def test_socket_is_refused(self):
-        # AF_UNIX paths are limited to 108 bytes, and the scratch TMPDIR is too long for one, so this case uses a
-        # short root. It never calls collect, so the collector's refusal of /tmp output does not apply.
-        short = tempfile.mkdtemp(prefix="s", dir="/tmp")
-        self.addCleanup(shutil.rmtree, short, True)
-        out = make_dir(short)
+        # AF_UNIX paths are limited to 108 bytes and the scratch TMPDIR is longer, so the socket is bound by a short
+        # relative name from inside raw/. The collection stays under the test's own directory.
+        out = make_dir(self.root.name)
         manifest, records = load(out)
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.addCleanup(listener.close)
-        listener.bind(os.path.join(out, "raw", "sock"))
+        cwd = os.getcwd()
+        os.chdir(os.path.join(out, "raw"))
+        try:
+            listener.bind("sock")
+        finally:
+            os.chdir(cwd)
         rec = find(records, ARMS[0], 1)
         rec["raw"] = "raw/sock"
         self.refuse(out, manifest, records, "cannot open recorded path")
@@ -1540,6 +1543,124 @@ class EvidenceRootAnchoring(unittest.TestCase):
         write(plain, "x")
         with self.assertRaisesRegex(be.EvidenceError, "cannot open the evidence directory"):
             be.load_dir(plain, instrumented=False)
+
+
+class EvidenceRootTrust(unittest.TestCase):
+    """The evidence root is opened only where its location passes the checks an output location passes. Group-writable
+    and world-writable ancestors are live fixtures: directories this test owns. Another owner needs privileges this test
+    does not have, so those cases are mocked, and the test says so."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+
+    def as_owned_by_another(self, target):
+        """MOCKED: the directory at target is this user's, but its descriptor reports owner 4242."""
+        real_fstat = os.fstat
+
+        def foreign(fd):
+            st = real_fstat(fd)
+            if os.readlink(f"/proc/self/fd/{fd}") == target:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 4242, st.st_gid, st.st_size,
+                                       int(st.st_atime), int(st.st_mtime), int(st.st_ctime)))
+            return st
+        return mock.patch.object(be.os, "fstat", side_effect=foreign)
+
+    def test_a_root_under_a_group_writable_ancestor_is_refused(self):
+        group = os.path.join(self.root.name, "group")
+        os.mkdir(group)
+        out = make_dir(group, name="ev")
+        os.chmod(group, 0o770)
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            be.load_dir(out, instrumented=False)
+
+    def test_a_root_under_a_world_writable_ancestor_is_refused(self):
+        shared = os.path.join(self.root.name, "shared")
+        os.mkdir(shared)
+        out = make_dir(shared, name="ev")
+        os.chmod(shared, 0o777)
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_dir(out, instrumented=False)
+
+    def test_a_root_reached_through_a_link_into_a_shared_directory_is_refused(self):
+        shared = os.path.join(self.root.name, "shared")
+        os.mkdir(shared)
+        out = make_dir(shared, name="ev")
+        os.chmod(shared, 0o1777)
+        link = os.path.join(self.root.name, "current")
+        os.symlink(out, link)
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_dir(link, instrumented=False)
+
+    def test_a_root_owned_by_another_user_is_refused_mocked(self):
+        out = make_dir(self.root.name, name="ev")
+        with self.as_owned_by_another(os.path.realpath(out)):
+            with self.assertRaisesRegex(be.EvidenceError, "owned by user 4242"):
+                be.load_dir(out, instrumented=False)
+
+    def test_a_root_under_an_ancestor_owned_by_another_user_is_refused_mocked(self):
+        owned = os.path.join(self.root.name, "owned")
+        os.mkdir(owned)
+        out = make_dir(owned, name="ev")
+        with self.as_owned_by_another(os.path.realpath(owned)):
+            with self.assertRaisesRegex(be.EvidenceError, "owned by user 4242"):
+                be.load_dir(out, instrumented=False)
+
+    def test_a_root_replaced_by_a_link_after_it_is_resolved_is_refused(self):
+        out = make_dir(self.root.name, name="ev")
+        planted = make_dir(self.root.name, name="planted")
+        real_realpath = os.path.realpath
+        swapped = []
+
+        def swap_after_resolution(path, *args, **kwargs):
+            resolved = real_realpath(path, *args, **kwargs)
+            if not swapped:
+                swapped.append(True)
+                os.rename(resolved, resolved + ".moved")
+                os.symlink(planted, resolved)  # the resolved name now leads to another collection
+            return resolved
+        with mock.patch.object(os.path, "realpath", side_effect=swap_after_resolution):
+            with self.assertRaisesRegex(be.EvidenceError, "not a plain directory"):
+                be.load_dir(out, instrumented=False)
+        self.assertTrue(swapped)
+
+    def test_a_read_only_collection_in_a_trusted_directory_loads(self):
+        out = make_dir(self.root.name, name="ro")
+        os.chmod(out, 0o555)
+        self.addCleanup(os.chmod, out, 0o755)
+        rows = be.load_dir(out, instrumented=False)["rows"]
+        self.assertEqual(len(rows[ARMS[0]]), 3)
+
+    def test_a_link_into_a_trusted_directory_loads(self):
+        trusted = os.path.join(self.root.name, "trusted")
+        os.mkdir(trusted)
+        out = make_dir(trusted, name="ev")
+        link = os.path.join(self.root.name, "current")
+        os.symlink(out, link)
+        self.assertEqual(be.load_dir(link, instrumented=False)["rows"],
+                         be.load_dir(out, instrumented=False)["rows"])
+
+    def test_a_missing_root_is_refused(self):
+        with self.assertRaisesRegex(be.EvidenceError, "does not exist"):
+            be.load_dir(os.path.join(self.root.name, "missing"), instrumented=False)
+
+    def test_the_root_descriptors_are_closed_on_success_and_every_refusal(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        good = make_dir(self.root.name, name="good")
+        group = os.path.join(self.root.name, "group")
+        os.mkdir(group)
+        make_dir(group, name="ev")
+        os.chmod(group, 0o770)
+        plain = os.path.join(self.root.name, "plain")
+        write(plain, "x")
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(2):
+            be.load_dir(good, instrumented=False)
+            for bad in (os.path.join(group, "ev"), plain, os.path.join(self.root.name, "missing")):
+                with self.assertRaises(be.EvidenceError):
+                    be.load_dir(bad, instrumented=False)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
 
 
 class PlanHandling(unittest.TestCase):

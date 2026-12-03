@@ -244,6 +244,102 @@ func runtimeLayout(t *testing.T) string {
 	return root
 }
 
+// A directory that lies under another runtime directory is masked by that mask,
+// so it is not listed again: a second mount there would fail once the outer mask
+// has emptied its parent.
+func TestRuntimeDirsLeaveOutDirectoriesUnderAnotherMask(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, root string)
+		names []string
+		want  []string
+	}{
+		{
+			name:  "a link to run is one directory",
+			names: []string{"run", "var/run"},
+			want:  []string{"run"},
+		},
+		{
+			name: "separate directories are both kept",
+			setup: func(t *testing.T, root string) {
+				must(t, os.Remove(filepath.Join(root, "var/run")))
+				must(t, os.Mkdir(filepath.Join(root, "var/run"), 0o750))
+			},
+			names: []string{"run", "var/run"},
+			want:  []string{"run", "var/run"},
+		},
+		{
+			name: "a link into run is covered by it",
+			setup: func(t *testing.T, root string) {
+				must(t, os.Mkdir(filepath.Join(root, "run/varrun"), 0o750))
+				must(t, os.Remove(filepath.Join(root, "var/run")))
+				must(t, os.Symlink("../run/varrun", filepath.Join(root, "var/run")))
+			},
+			names: []string{"run", "var/run"},
+			want:  []string{"run"},
+		},
+		{
+			name: "the same, with the inner name listed first",
+			setup: func(t *testing.T, root string) {
+				must(t, os.Mkdir(filepath.Join(root, "run/varrun"), 0o750))
+				must(t, os.Remove(filepath.Join(root, "var/run")))
+				must(t, os.Symlink("../run/varrun", filepath.Join(root, "var/run")))
+			},
+			names: []string{"var/run", "run"},
+			want:  []string{"run"},
+		},
+		{
+			name: "a link two levels into run is covered by it",
+			setup: func(t *testing.T, root string) {
+				must(t, os.MkdirAll(filepath.Join(root, "run/a/b"), 0o750))
+				must(t, os.Remove(filepath.Join(root, "var/run")))
+				must(t, os.Symlink("../run/a/b", filepath.Join(root, "var/run")))
+			},
+			names: []string{"run", "var/run"},
+			want:  []string{"run"},
+		},
+		{
+			name: "a missing directory is skipped",
+			setup: func(t *testing.T, root string) {
+				must(t, os.Remove(filepath.Join(root, "var/run")))
+			},
+			names: []string{"run", "var/run"},
+			want:  []string{"run"},
+		},
+		{
+			name: "a name that only shares a prefix is not nested",
+			setup: func(t *testing.T, root string) {
+				must(t, os.Mkdir(filepath.Join(root, "run2"), 0o750))
+			},
+			names: []string{"run", "run2"},
+			want:  []string{"run", "run2"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := runtimeLayout(t)
+			if tc.setup != nil {
+				tc.setup(t, root)
+			}
+			var names []string
+			for _, n := range tc.names {
+				names = append(names, filepath.Join(root, n))
+			}
+			withRuntimeDirs(t, names...)
+			got, err := runtimeDirs()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			for _, w := range tc.want {
+				want = append(want, filepath.Join(root, w))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("runtimeDirs() = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // The workspace guard compares where the workspace will be created, with every
 // symlink followed, so no spelling of a path under a runtime directory gets past
 // it. Workspaces that do not reach one are accepted, and nothing is created while
@@ -289,6 +385,14 @@ func TestWorkspaceGuardFollowsLinksAndRelativePaths(t *testing.T) {
 				t.Errorf("workspace %s exists after the check", tc.work)
 			}
 		})
+	}
+}
+
+// must fails the test on an error from a setup step.
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

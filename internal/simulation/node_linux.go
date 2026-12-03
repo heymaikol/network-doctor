@@ -227,19 +227,34 @@ func buildNodeEtc(dir, node, resolver string) error {
 var runtimeDirNames = []string{"/run", "/var/run"}
 
 // runtimeDirs returns the real paths of the host's runtime directories, skipping
-// any that do not exist and any that resolve to one already listed.
+// any that do not exist, any that resolve to one already listed, and any that lie
+// under another listed one. A directory under another is already hidden by that
+// mask, and mounting it again fails once the outer mask has emptied its parent.
 func runtimeDirs() ([]string, error) {
-	var dirs []string
+	var resolved []string
 	for _, name := range runtimeDirNames {
-		resolved, err := filepath.EvalSymlinks(name)
+		r, err := filepath.EvalSymlinks(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(dirs, resolved) {
-			dirs = append(dirs, resolved)
+		if !slices.Contains(resolved, r) {
+			resolved = append(resolved, r)
+		}
+	}
+	var dirs []string
+	for _, d := range resolved {
+		covered := false
+		for _, o := range resolved {
+			if o != d && pathWithin(d, o) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			dirs = append(dirs, d)
 		}
 	}
 	return dirs, nil

@@ -1568,5 +1568,57 @@ class PlanHandling(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
 
 
+class CanonicalOutput(unittest.TestCase):
+    """The location checked, the location created and the paths handed to strace are one directory, even for an output
+    name that goes through a symlink and back up. Scratch fixtures only, with a fake strace."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.child = os.path.join(self.root.name, "child.py")
+        write(self.child, CollectEndToEnd.CHILD)
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", self.child, ARM_NAME]}]}))
+        self.log = os.path.join(self.root.name, "calls.jsonl")
+        fakebin = os.path.join(self.root.name, "fakebin")
+        make_fake_strace(fakebin)
+        patcher = mock.patch.dict(os.environ, {"FAKE_STRACE_LOG": self.log,
+                                               "PATH": fakebin + os.pathsep + os.environ["PATH"]})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+        deep = os.path.join(self.root.name, "deep", "x")
+        os.makedirs(deep)
+        os.symlink(deep, os.path.join(self.root.name, "alias"))
+        previous = os.getcwd()
+        os.chdir(self.root.name)
+        self.addCleanup(os.chdir, previous)
+
+    def test_the_checked_location_is_the_created_location(self):
+        canonical, fd = be.create_output_directory("alias/../evidence")
+        os.close(fd)
+        self.assertEqual(canonical, os.path.realpath("alias/../evidence"))
+        self.assertTrue(os.path.isdir(canonical))
+        self.assertFalse(os.path.exists(os.path.join(self.root.name, "evidence")))
+
+    def test_an_output_name_through_a_symlink_is_one_location_for_every_file(self):
+        be.collect(self.plan, "alias/../evidence", reps=2, repo=self.repo, strace=True)
+        canonical = os.path.join(self.root.name, "deep", "evidence")
+        self.assertFalse(os.path.exists(os.path.join(self.root.name, "evidence")))
+        manifest, records = load(canonical)
+        self.assertEqual(len(records), 2)
+        with open(self.log, encoding="utf-8") as f:
+            calls = [json.loads(line) for line in f]
+        trace_paths = [c["argv"][c["argv"].index("-o") + 1] for c in calls if c["argv"] != ["-V"]]
+        self.assertTrue(trace_paths)
+        for path in trace_paths:
+            self.assertTrue(path.startswith(canonical + os.sep), path)
+        for rec in records:
+            self.assertTrue(os.path.exists(os.path.join(canonical, rec["trace"])))
+
+
 if __name__ == "__main__":
     unittest.main()

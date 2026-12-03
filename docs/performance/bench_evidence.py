@@ -327,11 +327,13 @@ def create_output_directory(out):
     """Create the fresh, private evidence directory. The parent is opened first and checked through that descriptor,
     and the directory is made relative to it, so the directory checked is the one created, even if a path component
     is replaced after the check. Returns the canonical path and an open descriptor for the new directory."""
-    absolute = os.path.abspath(out)
-    name = os.path.basename(absolute)
+    # Split the name as the kernel will resolve it. abspath would normalise ".." lexically, so "link/../out" could be
+    # checked at one place and created at another.
+    stripped = out.rstrip("/")
+    name = os.path.basename(stripped)
     if name in ("", ".", ".."):
         raise EvidenceError(f"{out} must name a new directory")
-    parent = os.path.dirname(absolute)
+    parent = os.path.dirname(stripped) or "."
     os.makedirs(parent, exist_ok=True)
     parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -585,7 +587,7 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
         trace_rel = os.path.join("raw", stem + ".strace")
         # strace treats an output name that begins with '|' or '!' as a command to run. An absolute path never begins
         # that way, and '--' ends strace's own options, so the plan's wrapper and arguments are never read as options.
-        trace_path = os.path.abspath(os.path.join(out, trace_rel))
+        trace_path = os.path.realpath(os.path.join(out, trace_rel))  # resolved as the kernel resolves it
         argv = [strace_exe, "-f", "-c", "-o", trace_path, "--", *argv]
     before_procs = procs_running()
     binary_sha = sha256_file(binary)

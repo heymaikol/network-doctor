@@ -71,6 +71,16 @@ env -i HOME="$(mktemp -d)" TMPDIR="$SCRATCH/tmp" PATH=/usr/bin:/bin LANG=C.UTF-8
 
 Expected: `Ran 61 tests` and `OK`. The tests create Go toolchain telemetry state under `$HOME/.config/go/telemetry`, including an `upload.token` file. Use a disposable HOME, as above, and delete it afterwards. Do not run the tests with your own HOME.
 
+## Collector versions and trust
+
+Three collector versions are involved. The full table and the trust model are in REPORT.md, section 1A.
+
+- Historical measured collector (`82ec792e`): `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc`.
+- Archived reproduction collector (inside `evidence.tar.gz`): the same hash, unchanged.
+- Maintained collector (`docs/performance/bench_evidence.py` at the head of `issue413/a`): `2c1c4a3b14c39770a2c077474b57dfbb79d5992b7509b736b94cb565ea2eccf7`.
+
+The archived collectors predate the security corrections. The corrections change how recorded paths are read and how strace is invoked. Use the historical reproduction commands above only with trusted, verified evidence. To inspect unfamiliar evidence, use the maintained collector.
+
 ## Notes
 
 - Lane letters (A to I) in REPORT.md name the workstreams that produced the evidence. They identify workstreams, not people, and carry no authority.

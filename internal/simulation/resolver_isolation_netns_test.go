@@ -70,6 +70,31 @@ func TestNodeNameServiceOffersOnlyFilesAndDNS(t *testing.T) {
 	})
 }
 
+// The files source answers from the node's /etc/hosts before DNS runs, so a
+// host entry would win inside the node. The node sees only its own table.
+func TestNodeStaticNamesAreLoopbackOnly(t *testing.T) {
+	t.Parallel()
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		res := ne.Exec(ctx, "client", []string{"cat", "/etc/hosts"}, nil)
+		if res.Err != nil || res.ExitCode != 0 {
+			t.Fatalf("read hosts in client: exit %d, err %v", res.ExitCode, res.Err)
+		}
+		if string(res.Stdout) != nodeHosts {
+			t.Errorf("node /etc/hosts = %q, want only the node's loopback table %q", res.Stdout, nodeHosts)
+		}
+		// localhost is the one static name every node needs, and it must still
+		// resolve to the node's own loopback.
+		res = ne.Exec(ctx, "client", []string{"getent", "ahostsv4", "localhost"}, nil)
+		if res.ExitCode != 0 || !strings.Contains(string(res.Stdout), "127.0.0.1") {
+			t.Errorf("getent localhost: exit %d, answered %q", res.ExitCode, res.Stdout)
+		}
+	})
+}
+
 // inSimulatorDirector runs body inside a real simulator director: this test
 // binary re-run as the director, so the namespaces are the ones a simulation
 // uses. The calling test fails with the director's output if body does.

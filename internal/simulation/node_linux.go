@@ -29,6 +29,15 @@ const resolvConf = "/etc/resolv.conf"
 // scope path-based sockets, so the node would be answered by the host.
 const nsswitchConf = "/etc/nsswitch.conf"
 
+// hostsFile is the static name table the files source reads before DNS. The
+// host's copy can map a name to an address the node was never meant to reach,
+// so every node gets its own table instead.
+const hostsFile = "/etc/hosts"
+
+// nodeHosts is each node's static table: loopback only, so localhost still
+// resolves to the node's own loopback and no host entry does.
+const nodeHosts = "127.0.0.1 localhost\n::1 localhost\n"
+
 // RunNode is the node holder: the process that owns one simulated machine's
 // network and mount namespaces. It is spawned by the director as
 // `netdoc-sim __node <config.json>` with those namespaces already created by
@@ -47,6 +56,9 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 		return fmt.Errorf("%s: %w", cfgPath, err)
 	}
 	if err := bindNSSwitch(filepath.Dir(cfgPath), cfg.Name); err != nil {
+		return err
+	}
+	if err := bindNodeFile(filepath.Dir(cfgPath), cfg.Name, "hosts", hostsFile, []byte(nodeHosts)); err != nil {
 		return err
 	}
 	if cfg.Resolver != "" {

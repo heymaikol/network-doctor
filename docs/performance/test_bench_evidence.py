@@ -1363,18 +1363,22 @@ class OutputLocation(unittest.TestCase):
         parent = os.path.join(self.root.name, "parent")
         os.mkdir(parent)
         out = os.path.join(parent, "ev")
-        real_check = be.check_out_location
-        calls = []
+        real_walk = be.trusted_walk
+        walks, swapped = [], []
 
-        def swap_after_the_creation_check(path):
-            real_check(path)
-            calls.append(path)
-            if len(calls) == 2:  # the first call is collect's own; the second is the check in creation
-                os.rename(parent, parent + ".moved")
-                os.symlink(self.shared, parent)
-        with mock.patch.object(be, "check_out_location", side_effect=swap_after_the_creation_check):
+        def swap_after_the_creation_walk(path, label, allow_missing):
+            result = real_walk(path, label, allow_missing)
+            if path == out:  # collect's check is the first walk of this location; creation's is the second
+                walks.append(path)
+                if len(walks) == 2 and not swapped:
+                    swapped.append(True)
+                    os.rename(parent, parent + ".moved")
+                    os.symlink(self.shared, parent)
+            return result
+        with mock.patch.object(be, "trusted_walk", side_effect=swap_after_the_creation_walk):
             with self.assertRaises(be.EvidenceError):
                 self.collect(out)
+        self.assertTrue(swapped)
         self.assertFalse(os.path.exists(os.path.join(self.shared, "ev")))
         self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "ev")))
 
@@ -1607,19 +1611,22 @@ class EvidenceRootTrust(unittest.TestCase):
                 be.load_dir(out, instrumented=False)
 
     def test_a_root_replaced_by_a_link_after_it_is_resolved_is_refused(self):
+        # The walk classifies each entry with stat, then opens it without following links. Replacing the entry with a
+        # link between those two steps must refuse the run, not redirect it. The swap happens inside the walk, after
+        # the stat that classified the entry as a directory.
         out = make_dir(self.root.name, name="ev")
         planted = make_dir(self.root.name, name="planted")
-        real_realpath = os.path.realpath
+        real_stat = os.stat
         swapped = []
 
-        def swap_after_resolution(path, *args, **kwargs):
-            resolved = real_realpath(path, *args, **kwargs)
-            if not swapped:
+        def swap_after_the_entry_is_classified(path, *args, **kwargs):
+            result = real_stat(path, *args, **kwargs)
+            if path == "ev" and "dir_fd" in kwargs and not swapped:
                 swapped.append(True)
-                os.rename(resolved, resolved + ".moved")
-                os.symlink(planted, resolved)  # the resolved name now leads to another collection
-            return resolved
-        with mock.patch.object(os.path, "realpath", side_effect=swap_after_resolution):
+                os.rename(out, out + ".moved")
+                os.symlink(planted, out)
+            return result
+        with mock.patch.object(be.os, "stat", side_effect=swap_after_the_entry_is_classified):
             with self.assertRaisesRegex(be.EvidenceError, "not a plain directory"):
                 be.load_dir(out, instrumented=False)
         self.assertTrue(swapped)
@@ -1965,37 +1972,44 @@ class OwnershipAndCreation(unittest.TestCase):
     def test_a_parent_substituted_before_creation_is_refused_and_nothing_is_created(self):
         parent = os.path.join(self.root.name, "parent")
         os.mkdir(parent)
-        real_check = be.check_out_location
-        calls = []
+        out = os.path.join(parent, "new", "ev")
+        real_walk = be.trusted_walk
+        walks, swapped = [], []
 
-        def swap_after_the_creation_check(path):
-            real_check(path)
-            calls.append(path)
-            if len(calls) == 2:  # collect's own check is the first; creation's check is the second
-                os.rename(parent, parent + ".moved")
-                os.symlink(self.shared, parent)
-        with mock.patch.object(be, "check_out_location", side_effect=swap_after_the_creation_check):
+        def swap_after_the_creation_walk(path, label, allow_missing):
+            result = real_walk(path, label, allow_missing)
+            if path == out:  # collect's check is the first walk of this location; creation's is the second
+                walks.append(path)
+                if len(walks) == 2 and not swapped:
+                    swapped.append(True)
+                    os.rename(parent, parent + ".moved")
+                    os.symlink(self.shared, parent)
+            return result
+        with mock.patch.object(be, "trusted_walk", side_effect=swap_after_the_creation_walk):
             with self.assertRaises(be.EvidenceError):
-                self.collect(os.path.join(parent, "new", "ev"))
+                self.collect(out)
+        self.assertTrue(swapped)
         self.assertFalse(os.path.exists(os.path.join(self.shared, "new")))
         self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "new")))
 
     def test_a_parent_moved_after_its_descriptor_is_acquired_is_refused(self):
         parent = os.path.join(self.root.name, "parent")
         os.mkdir(parent)
-        parent_real = os.path.realpath(parent)
-        real_walk = be.walk_trusted
-        moved = []
+        out = os.path.join(parent, "ev")
+        real_walk = be.trusted_walk
+        walks, moved = [], []
 
-        def move_after_the_walk(canonical, out):
-            result = real_walk(canonical, out)
-            if canonical == parent_real and not moved:
-                moved.append(True)
-                os.rename(parent, parent + ".moved")  # the held descriptor now names the moved directory
+        def move_after_the_creation_walk(path, label, allow_missing):
+            result = real_walk(path, label, allow_missing)
+            if path == out:  # collect's check is the first walk of this location; creation's is the second
+                walks.append(path)
+                if len(walks) == 2 and not moved:
+                    moved.append(True)
+                    os.rename(parent, parent + ".moved")  # the held descriptor now names the moved directory
             return result
-        with mock.patch.object(be, "walk_trusted", side_effect=move_after_the_walk):
+        with mock.patch.object(be, "trusted_walk", side_effect=move_after_the_creation_walk):
             with self.assertRaisesRegex(be.EvidenceError, "moved during creation"):
-                self.collect(os.path.join(parent, "ev"))
+                self.collect(out)
         self.assertTrue(moved)
         self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "ev")))
         self.assertFalse(os.path.exists(os.path.join(parent, "ev")))
@@ -2017,6 +2031,146 @@ class OwnershipAndCreation(unittest.TestCase):
         self.collect(out)
         for path in (os.path.join(self.root.name, "n1"), os.path.join(self.root.name, "n1", "n2"), out):
             self.assertEqual(stat_mode(path), 0o700, path)
+
+
+class TrustedPaths(unittest.TestCase):
+    """Every directory on an operator's path is validated before a link in it is followed, so a link in a shared or
+    group-writable directory cannot choose where evidence is read from or written to. The directories are this test's
+    own, and their modes are set here. Scratch fixtures only; no benchmark runs."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+
+    def directory(self, name, mode=None):
+        path = os.path.join(self.root.name, name)
+        os.mkdir(path)
+        if mode is not None:
+            os.chmod(path, mode)
+        return path
+
+    def test_an_evidence_root_reached_through_a_link_in_a_group_writable_directory_is_refused(self):
+        out = make_dir(self.directory("target"), name="ev")
+        holder = self.directory("holder", 0o770)  # the link lives where group members can write it
+        os.symlink(out, os.path.join(holder, "current"))
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            be.load_dir(os.path.join(holder, "current"), instrumented=False)
+
+    def test_an_evidence_root_reached_through_a_link_in_a_world_writable_directory_is_refused(self):
+        out = make_dir(self.directory("target"), name="ev")
+        holder = self.directory("holder", 0o777)
+        os.symlink(out, os.path.join(holder, "current"))
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_dir(os.path.join(holder, "current"), instrumented=False)
+
+    def test_an_output_through_a_link_in_a_shared_directory_is_refused(self):
+        target = self.directory("target")
+        shared = self.directory("shared", 0o1777)
+        os.symlink(target, os.path.join(shared, "alias"))
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.create_output_directory(os.path.join(shared, "alias", "new"))
+        self.assertFalse(os.path.exists(os.path.join(target, "new")))
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.check_out_location(os.path.join(shared, "alias", "new"))
+
+    def test_a_trusted_link_into_an_untrusted_directory_is_refused(self):
+        group = self.directory("group", 0o770)
+        make_dir(group, name="ev")
+        trusted = self.directory("trusted")
+        os.symlink(os.path.join(group, "ev"), os.path.join(trusted, "lnk"))
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            be.load_dir(os.path.join(trusted, "lnk"), instrumented=False)
+
+    def test_a_relative_link_inside_a_trusted_directory_is_followed(self):
+        trusted = self.directory("trusted")
+        real = os.path.join(trusted, "real")
+        os.mkdir(real)
+        out = make_dir(real, name="ev")
+        os.symlink("real", os.path.join(trusted, "lnk"))
+        self.assertEqual(be.load_dir(os.path.join(trusted, "lnk", "ev"), instrumented=False)["rows"],
+                         be.load_dir(out, instrumented=False)["rows"])
+
+    def test_an_absolute_link_inside_a_trusted_directory_is_followed(self):
+        trusted = self.directory("trusted")
+        out = make_dir(self.directory("real"), name="ev")
+        os.symlink(os.path.dirname(out), os.path.join(trusted, "lnk"))
+        self.assertEqual(be.load_dir(os.path.join(trusted, "lnk", "ev"), instrumented=False)["rows"],
+                         be.load_dir(out, instrumented=False)["rows"])
+
+    def test_parent_components_follow_the_filesystem_not_the_spelling(self):
+        # Lexically, "lnk/../ev" is ev beside lnk. The kernel goes through the link first, to deep/inner, so it is
+        # deep/ev. The two collections differ in repetitions, so the wrong reading would be caught.
+        trusted = self.directory("trusted")
+        deep = os.path.join(trusted, "deep")
+        os.mkdir(deep)
+        inner = os.path.join(deep, "inner")
+        os.mkdir(inner)
+        through_link = make_dir(deep, name="ev", reps=3)
+        make_dir(trusted, name="ev", reps=2)
+        os.symlink(inner, os.path.join(trusted, "lnk"))
+        rows = be.load_dir(os.path.join(trusted, "lnk", "..", "ev"), instrumented=False)["rows"]
+        self.assertEqual(rows, be.load_dir(through_link, instrumented=False)["rows"])
+        self.assertNotEqual(rows, be.load_dir(os.path.join(trusted, "ev"), instrumented=False)["rows"])
+
+    def test_a_loop_of_links_is_refused(self):
+        trusted = self.directory("trusted")
+        os.symlink(os.path.join(trusted, "b"), os.path.join(trusted, "a"))
+        os.symlink(os.path.join(trusted, "a"), os.path.join(trusted, "b"))
+        with self.assertRaisesRegex(be.EvidenceError, "too many symbolic links"):
+            be.load_dir(os.path.join(trusted, "a", "ev"), instrumented=False)
+
+    def test_missing_output_components_are_created_privately_after_validation(self):
+        trusted = self.directory("trusted")
+        canonical, out_fd = be.create_output_directory(os.path.join(trusted, "new1", "new2", "ev"))
+        os.close(out_fd)
+        self.assertEqual(canonical, os.path.join(os.path.realpath(trusted), "new1", "new2", "ev"))
+        for path in (os.path.join(trusted, "new1"), os.path.join(trusted, "new1", "new2")):
+            self.assertEqual(stat_mode(path), 0o700, path)
+
+    def test_a_missing_component_under_an_untrusted_directory_creates_nothing(self):
+        group = self.directory("group", 0o770)
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            be.create_output_directory(os.path.join(group, "n1", "ev"))
+        self.assertFalse(os.path.exists(os.path.join(group, "n1")))
+
+    def test_a_missing_component_followed_by_dotdot_is_refused_as_the_kernel_refuses_it(self):
+        trusted = self.directory("trusted")
+        with self.assertRaisesRegex(be.EvidenceError, "does not exist"):
+            be.create_output_directory(os.path.join(trusted, "missing", "..", "ev"))
+        self.assertFalse(os.path.exists(os.path.join(trusted, "ev")))
+
+    def test_a_trailing_slash_on_a_file_is_refused(self):
+        trusted = self.directory("trusted")
+        plain = os.path.join(trusted, "plain")
+        write(plain, "x")
+        with self.assertRaisesRegex(be.EvidenceError, "is not a directory"):
+            be.load_dir(plain + "/", instrumented=False)
+
+    def test_relative_paths_are_taken_from_the_working_directory_and_checked(self):
+        trusted = self.directory("trusted")
+        out = make_dir(trusted, name="ev")
+        cwd = os.getcwd()
+        os.chdir(trusted)
+        self.addCleanup(os.chdir, cwd)
+        self.assertEqual(be.load_dir("ev", instrumented=False)["rows"], be.load_dir(out, instrumented=False)["rows"])
+
+    def test_resolution_releases_every_descriptor_on_success_and_on_refusal(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        trusted = self.directory("trusted")
+        good = make_dir(trusted, name="ev")
+        group = self.directory("group", 0o770)
+        os.symlink(os.path.join(trusted, "missing-target"), os.path.join(trusted, "dangling"))
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(2):
+            be.load_dir(good, instrumented=False)
+            with self.assertRaises(be.EvidenceError):
+                be.load_dir(os.path.join(trusted, "dangling"), instrumented=False)
+            with self.assertRaises(be.EvidenceError):
+                be.create_output_directory(os.path.join(group, "n1", "ev"))
+            with self.assertRaises(be.EvidenceError):
+                be.create_output_directory(os.path.join(trusted, "missing", "..", "ev"))
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
 
 
 class OutputFiles(unittest.TestCase):

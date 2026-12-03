@@ -77,6 +77,7 @@ per-pass numbers, and this script never divides them by a pass count.
 """
 
 import argparse
+import collections
 import hashlib
 import json
 import math
@@ -182,20 +183,21 @@ def sha256_bytes(data):
 
 # The reader needs descriptor-relative opens and no-follow. Without them it refuses; it never falls back.
 EVIDENCE_OPEN_SUPPORTED = (all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK"))
-                           and os.open in os.supports_dir_fd)
+                           and all(fn in os.supports_dir_fd for fn in (os.open, os.stat, os.readlink)))
 
 
 REQUIRED_DESCRIPTOR_OPS = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
 
 
 DIR_FD_OPEN = os.open in getattr(os, "supports_dir_fd", set())  # the real os.open, recorded before any test hook
+DIR_FD_STAT_LINK = all(fn in getattr(os, "supports_dir_fd", set()) for fn in (os.stat, os.readlink))
 
 
 def descriptor_capabilities():
     """The descriptor operations this platform provides, by name. The platform facts are fixed at import, so a hook that
     replaces os.open during a test does not change what the platform offers."""
     present = {name for name in REQUIRED_DESCRIPTOR_OPS if hasattr(os, name)}
-    if DIR_FD_OPEN:
+    if DIR_FD_OPEN and DIR_FD_STAT_LINK:
         present.add("dir_fd")
     return present
 
@@ -262,22 +264,19 @@ def read_evidence(root, rel):
 
 
 def open_evidence_root(path):
-    """The descriptor of the operator-selected evidence directory. A link at the root is followed, since the operator
-    chose it. The directory it resolves to is then checked the way an output location is: every directory on the
-    resolved path, from / down, must be owned by root or by the operator and writable by neither its group nor others,
-    and each is opened without following links from the one before (walk_trusted). Only the final descriptor is kept.
-    Nothing beneath the root may be a link (see read_evidence)."""
+    """The descriptor of the operator-selected evidence directory. The path is resolved by trusted_walk: a link is
+    followed only from a directory that was validated, and every directory on the resolved path must be owned by root
+    or by the operator and writable by neither its group nor others. The root must exist and must be a directory.
+    Only the final descriptor is returned. Nothing beneath the root may be a link (see read_evidence)."""
     require_descriptor_support(path)
     try:
-        chain, missing = walk_trusted(os.path.realpath(path), path)
+        trusted = trusted_walk(path, path, allow_missing=False)
     except EvidenceError as err:
         raise EvidenceError(f"{path}: cannot open the evidence directory: {err}")
-    for fd in chain[:-1]:
-        os.close(fd)
-    if missing:
-        os.close(chain[-1])
-        raise EvidenceError(f"{path}: cannot open the evidence directory: {os.sep.join(missing)} does not exist")
-    return chain[-1]
+    if trusted.entry is not None:
+        os.close(trusted.fd)
+        raise EvidenceError(f"{path}: cannot open the evidence directory: {path} is not a directory")
+    return trusted.fd
 
 
 def read_text(path):
@@ -394,40 +393,104 @@ def validate_directory(fd, path, out):
                             "can write, such as ~/.cache")
 
 
-def walk_trusted(canonical, out):
-    """Descriptors for the existing components of a canonical path, from / down. Each component is opened without
-    following links relative to the one before, and validated before the next is opened. Returns (chain, missing): the
-    chain holds the open descriptors, its last element is the deepest existing directory, and missing lists the components
-    that do not exist. The caller owns the chain and closes it."""
-    require_descriptor_support(out)
-    chain = [os.open("/", os.O_RDONLY | os.O_DIRECTORY)]
+MAX_LINK_FOLLOWS = 40  # the kernel's own bound on symbolic links in one path walk
+MAX_PATH_STEPS = 4096  # bounds the components a walk handles, including those that links add
+Trusted = collections.namedtuple("Trusted", "fd where missing entry")
+
+
+def trusted_walk(path, label, allow_missing):
+    """Resolve path through descriptors, as the kernel resolves it, validating each directory before anything in it is
+    read. The walk starts at /. Each directory is opened without following links and validated (validate_directory)
+    before its entries are looked at. A link is read only from a directory already validated, and its target is
+    resolved from that directory, or from / when the target is absolute. '..' opens the real parent, so the walk
+    follows the filesystem and not the spelling: nothing is normalized lexically, and nothing is resolved by realpath
+    first. A relative path is taken from the working directory, whose own ancestors are validated like any others.
+    Returns Trusted(fd, where, missing, entry). fd is the deepest validated directory the path reaches, and where is
+    its canonical path as it was when validated. When the last component is not a directory, entry names it inside
+    fd, and the caller opens it. Components that do not exist are an error unless allow_missing is set; then they are
+    listed in order in missing, and nothing is created here. A missing component followed by '..' is refused, as the
+    kernel refuses it. Every descriptor the walk opens is closed on every exit except the one returned."""
+    require_descriptor_support(label)
+    if not isinstance(path, str) or not path or "\0" in path:
+        raise EvidenceError(f"{label}: not a usable path")
+    if not os.path.isabs(path):
+        try:
+            path = os.path.join(os.getcwd(), path)
+        except OSError as err:
+            raise EvidenceError(f"{label}: cannot read the working directory ({err})")
+    held, kept = [], None
+
+    def open_directory(name, base):
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
+        except OSError as err:
+            raise EvidenceError(f"{label}: {name!r} is not a plain directory ({err})")
+        held.append(fd)
+        where = canonical_fd_path(fd)
+        validate_directory(fd, where, label)
+        return fd, where
+
     try:
-        validate_directory(chain[0], "/", out)
-        parts = [part for part in canonical.split(os.sep) if part]
-        for index, name in enumerate(parts):
+        root = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        held.append(root)
+        validate_directory(root, "/", label)
+        cur, where = root, "/"
+        pending = collections.deque(path.split("/"))
+        follows = steps = 0
+        missing, entry = [], None
+        while pending:
+            steps += 1
+            if steps > MAX_PATH_STEPS:
+                raise EvidenceError(f"{label}: {path} has too many components")
+            name = pending.popleft()
+            if name in ("", "."):
+                continue
+            if missing:
+                if name == "..":
+                    raise EvidenceError(f"{label}: {path} goes through {missing[0]}, which does not exist")
+                missing.append(name)
+                continue
+            if name == "..":
+                cur, where = open_directory("..", cur)
+                continue
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=chain[-1])
+                st = os.stat(name, dir_fd=cur, follow_symlinks=False)
             except FileNotFoundError:
-                return chain, parts[index:]
-            except OSError as err:
-                raise EvidenceError(f"{out} is under {os.sep.join(['', *parts[:index + 1]])}, which is not a plain "
-                                    f"directory ({err})")
-            chain.append(fd)
-            validate_directory(fd, os.sep + os.sep.join(parts[: index + 1]), out)
-        return chain, []
-    except BaseException:
-        for fd in chain:
-            os.close(fd)
-        raise
+                if not allow_missing:
+                    raise EvidenceError(f"{label}: {path} does not exist")
+                missing.append(name)
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                follows += 1
+                if follows > MAX_LINK_FOLLOWS:
+                    raise EvidenceError(f"{label}: {path} follows too many symbolic links")
+                target = os.readlink(name, dir_fd=cur)
+                if target.startswith("/"):
+                    cur, where = root, "/"
+                pending.extendleft(reversed(target.split("/")))
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                cur, where = open_directory(name, cur)
+                continue
+            if pending:
+                raise EvidenceError(f"{label}: {path} goes through {name}, which is not a directory")
+            entry = name
+        kept = Trusted(cur, where, missing, entry)
+        return kept
+    finally:
+        for fd in held:
+            if kept is None or fd != kept.fd:
+                os.close(fd)
 
 
 def check_out_location(out):
-    """Refuse an output location that other users can write, that group members can write, or that another user owns.
-    Every existing directory on the canonical path is validated through its own descriptor before the next is opened,
-    so a component replaced during the check is refused rather than followed. Nothing is created here."""
-    chain, _missing = walk_trusted(os.path.realpath(out), out)
-    for fd in chain:
-        os.close(fd)
+    """Refuse an output location that another user can write, that group members can write, or that another user owns.
+    The whole location is resolved by trusted_walk, so a link is followed only from a validated directory, and a link
+    inside an untrusted directory is refused along with its target. Nothing is created here."""
+    trusted = trusted_walk(out, out, allow_missing=True)
+    os.close(trusted.fd)
+    if trusted.entry is not None:
+        raise EvidenceError(f"{out} exists and is not a directory")
 
 
 def canonical_fd_path(fd):
@@ -439,43 +502,38 @@ def canonical_fd_path(fd):
 
 
 def create_output_directory(out):
-    """Create the fresh, private evidence directory. Every existing ancestor of the operator's location is validated
-    through held descriptors before anything is created, so a refused location leaves nothing behind. Missing components
-    are created relative to the deepest validated ancestor with mode 0700, and each is checked after creation. The final
-    directory's canonical location is read from its own descriptor, not from a pathname."""
+    """Create the fresh, private evidence directory. The whole location is resolved by trusted_walk before anything is
+    created, so an untrusted directory anywhere on the way, including one a link leads through, refuses the run and
+    leaves nothing behind. Missing components are created relative to the deepest validated directory, with mode
+    0700, and each is validated after creation. Before the first is made, that deepest directory must still be where
+    it was validated. The new directory's canonical location is read from its own descriptor, not from a pathname."""
     require_descriptor_support(out)
     stripped = out.rstrip("/")
-    name = os.path.basename(stripped)
-    if name in ("", ".", ".."):
+    if os.path.basename(stripped) in ("", ".", ".."):
         raise EvidenceError(f"{out} must name a new directory")
-    parent = os.path.dirname(stripped) or "."
-    canonical_parent = os.path.realpath(parent)  # resolved as the kernel resolves it
-    check_out_location(os.path.join(canonical_parent, name))
-    chain, missing = walk_trusted(canonical_parent, out)
-    created, out_fd = [], None  # (parent descriptor, name) for each directory this call made
+    trusted = trusted_walk(stripped, out, allow_missing=True)
+    held, created, out_fd = [trusted.fd], [], None  # (parent descriptor, name) for each directory this call made
     try:
-        base = chain[-1]
-        for component in missing:
+        if trusted.entry is not None or not trusted.missing:
+            raise EvidenceError(f"{out} already exists; choose a fresh directory")
+        if canonical_fd_path(trusted.fd) != trusted.where:
+            raise EvidenceError(f"{out}: its parent directory moved during creation; nothing was created in it")
+        base = trusted.fd
+        for component in trusted.missing:
             os.mkdir(component, 0o700, dir_fd=base)
             created.append((base, component))
             base = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
-            chain.append(base)
+            held.append(base)
             if stat.S_IMODE(os.fstat(base).st_mode) & 0o077:
                 raise EvidenceError(f"{out}: a directory created for it is not private")
-        where = canonical_fd_path(base)
-        if where != canonical_parent:
-            raise EvidenceError(f"{out}: its parent directory moved during creation; nothing was created in it")
-        os.mkdir(name, 0o700, dir_fd=base)
-        created.append((base, name))
-        out_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
-        canonical = canonical_fd_path(out_fd)
-        if canonical != os.path.join(where, name):
+            validate_directory(base, canonical_fd_path(base), out)
+        canonical = canonical_fd_path(base)
+        if canonical != os.path.join(trusted.where, *trusted.missing):
             raise EvidenceError(f"{out}: its directory moved during creation")
         created.clear()
+        out_fd = base
         return canonical, out_fd
     except BaseException as err:
-        if out_fd is not None:
-            os.close(out_fd)
         for base_fd, component in reversed(created):  # undo only what this call made
             try:
                 os.rmdir(component, dir_fd=base_fd)
@@ -487,8 +545,9 @@ def create_output_directory(out):
             raise EvidenceError(f"cannot create {out}: {err}") from err
         raise
     finally:
-        for fd in chain:
-            os.close(fd)
+        for fd in held:
+            if fd != out_fd:
+                os.close(fd)
 
 
 def assert_same_directory(path, fd):

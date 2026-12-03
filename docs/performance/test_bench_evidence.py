@@ -1070,6 +1070,9 @@ import json, os, sys
 argv = sys.argv[1:]
 with open(os.environ["FAKE_STRACE_LOG"], "a") as f:
     f.write(json.dumps({"argv0": sys.argv[0], "argv": argv}) + "\\n")
+move_from = os.environ.get("FAKE_MOVE_FROM")
+if move_from and os.path.exists(move_from):  # a test may move the output directory while strace runs
+    os.rename(move_from, os.environ["FAKE_MOVE_TO"])
 if argv == ["-V"]:
     print("strace -- version FAKE")
     sys.exit(0)
@@ -1148,7 +1151,8 @@ class StraceInvocation(unittest.TestCase):
         self.assertEqual(rec["exit"], 0)
         trace_arg = self.last_call()["argv"][self.last_call()["argv"].index("-o") + 1]
         self.assertTrue(os.path.isabs(trace_arg))
-        self.assertEqual(trace_arg, os.path.abspath(os.path.join(out, rec["trace"])))
+        # strace is given the trace descriptor, /proc/self/fd/N, not a name (see run_once); the file is checked below.
+        self.assertRegex(trace_arg, r"^/proc/self/fd/[0-9]+$")
         self.assertTrue(os.path.exists(os.path.join(out, rec["trace"])))
 
     def test_output_names_that_strace_would_pipe_are_never_passed_as_is(self):
@@ -1641,8 +1645,8 @@ class CanonicalOutput(unittest.TestCase):
             calls = [json.loads(line) for line in f]
         trace_paths = [c["argv"][c["argv"].index("-o") + 1] for c in calls if c["argv"] != ["-V"]]
         self.assertTrue(trace_paths)
-        for path in trace_paths:
-            self.assertTrue(path.startswith(canonical + os.sep), path)
+        for path in trace_paths:  # the trace is a descriptor, so its location is checked through the records below
+            self.assertRegex(path, r"^/proc/self/fd/[0-9]+$")
         for rec in records:
             self.assertTrue(os.path.exists(os.path.join(canonical, rec["trace"])))
 
@@ -1801,6 +1805,141 @@ class OwnershipAndCreation(unittest.TestCase):
         self.collect(out)
         for path in (os.path.join(self.root.name, "n1"), os.path.join(self.root.name, "n1", "n2"), out):
             self.assertEqual(stat_mode(path), 0o700, path)
+
+
+class OutputFiles(unittest.TestCase):
+    """Every evidence file is created relative to the held raw directory, exclusively and privately. The trace descriptor
+    is passed to strace, and the run refuses when the directory it holds is moved or replaced. Fake strace unless a test
+    says real strace; real strace only runs /bin/true."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.child = os.path.join(self.root.name, "child.py")
+        write(self.child, CollectEndToEnd.CHILD)
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", self.child, ARM_NAME]}]}))
+        self.log = os.path.join(self.root.name, "calls.jsonl")
+        fakebin = os.path.join(self.root.name, "fakebin")
+        make_fake_strace(fakebin)
+        patcher = mock.patch.dict(os.environ, {"FAKE_STRACE_LOG": self.log,
+                                               "PATH": fakebin + os.pathsep + os.environ["PATH"]})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+        self.arm = {"name": ARM_NAME, "argv": ["/bin/true"]}
+
+    def trace_name(self, rep=1):
+        return f"{be.quote(ARM_NAME, safe='')}-r{rep:03d}.strace"
+
+    def collect(self, out, **kwargs):
+        return be.collect(self.plan, out, reps=2, repo=self.repo, strace=True, **kwargs)
+
+    def test_a_planted_symlink_at_the_trace_name_is_refused_and_its_target_kept(self):
+        out = os.path.join(self.root.name, "ev")
+        victim = os.path.join(self.root.name, "victim.txt")
+        write(victim, "KEEP")
+        real_procs = be.procs_running
+        planted = []
+
+        def plant():
+            if not planted:
+                planted.append(True)
+                os.symlink(victim, os.path.join(out, "raw", self.trace_name()))
+            return real_procs()
+        with mock.patch.object(be, "procs_running", side_effect=plant):
+            with self.assertRaisesRegex(be.EvidenceError, "already exists"):
+                self.collect(out)
+        with open(victim, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "KEEP")
+
+    def test_an_existing_trace_file_is_refused(self):
+        out = os.path.join(self.root.name, "ev")
+        os.makedirs(os.path.join(out, "raw"))
+        write(os.path.join(out, "raw", self.trace_name()), "old")
+        with self.assertRaisesRegex(be.EvidenceError, "already exists"):
+            be.run_once(self.arm, 1, 1, out, "/bin/true", os.path.join(self.root.name, "fakebin", "strace"), None)
+
+    def test_a_raw_directory_substituted_during_the_collection_is_refused(self):
+        out = os.path.join(self.root.name, "ev")
+        elsewhere = os.path.join(self.root.name, "elsewhere")
+        os.mkdir(elsewhere)
+        real_run = be.run_once
+        swapped = []
+
+        def substitute_after_the_first_run(*args, **kwargs):
+            result = real_run(*args, **kwargs)
+            if not swapped:
+                swapped.append(True)
+                os.rename(os.path.join(out, "raw"), os.path.join(out, "raw.moved"))
+                os.symlink(elsewhere, os.path.join(out, "raw"))
+            return result
+        with mock.patch.object(be, "run_once", side_effect=substitute_after_the_first_run):
+            with self.assertRaisesRegex(be.EvidenceError, "replaced during the collection"):
+                self.collect(out)
+        self.assertEqual(os.listdir(elsewhere), [])
+
+    def test_evidence_files_and_the_trace_file_are_private(self):
+        out = os.path.join(self.root.name, "ev")
+        self.collect(out)
+        names = [os.path.join(out, "raw", name) for name in os.listdir(os.path.join(out, "raw"))]
+        self.assertTrue(any(name.endswith(".strace") for name in names))
+        for path in names + [os.path.join(out, "manifest.json"), os.path.join(out, "runs.jsonl")]:
+            self.assertEqual(stat_mode(path), 0o600, path)
+
+    def test_the_trace_descriptor_is_released_on_success_and_on_refusal(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        out = os.path.join(self.root.name, "ev")
+        os.makedirs(os.path.join(out, "raw"))
+        raw_fd = os.open(os.path.join(out, "raw"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        strace = os.path.join(self.root.name, "fakebin", "strace")
+        try:
+            before = len(os.listdir("/proc/self/fd"))
+            be.run_once(self.arm, 1, 1, out, "/bin/true", strace, None, raw_fd=raw_fd)
+            with self.assertRaises(be.EvidenceError):  # the same trace name again: refused before strace starts
+                be.run_once(self.arm, 1, 1, out, "/bin/true", strace, None, raw_fd=raw_fd)
+            self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+        finally:
+            os.close(raw_fd)
+
+    def test_a_directory_moved_during_execution_is_refused(self):
+        out = os.path.join(self.root.name, "ev")
+        moved = out + ".moved"
+        with mock.patch.dict(os.environ, {"FAKE_MOVE_FROM": out, "FAKE_MOVE_TO": moved}):
+            with self.assertRaisesRegex(be.EvidenceError, "moved or replaced during the collection"):
+                self.collect(out)
+        self.assertTrue(os.path.isdir(moved))
+
+    @unittest.skipUnless(REAL_STRACE, "strace is not installed")
+    def test_real_strace_writes_a_private_trace_that_parses(self):
+        out = os.path.join(self.root.name, "real")
+        os.makedirs(os.path.join(out, "raw"))
+        real = os.path.abspath(REAL_STRACE)
+        rec = be.run_once(self.arm, 1, 1, out, "/bin/true", real, None)
+        self.assertEqual(rec["exit"], 0)
+        trace = os.path.join(out, rec["trace"])
+        self.assertEqual(stat_mode(trace), 0o600)
+        self.assertEqual(sha(trace), rec["trace_sha256"])
+        with open(trace, encoding="utf-8") as f:
+            calls, total = be.strace_summary_rows(f.read())
+        self.assertGreater(total, 0)
+        self.assertTrue(calls)
+
+    def test_a_manifest_rewrite_refuses_a_fifo_without_blocking(self):
+        directory = os.path.join(self.root.name, "fifo-dir")
+        os.mkdir(directory)
+        os.mkfifo(os.path.join(directory, "manifest.json"))
+        code = ("import os, sys; sys.path.insert(0, %r); import bench_evidence as be; "
+                "d = os.open(%r, os.O_RDONLY | os.O_DIRECTORY); "
+                "be.write_json_at(d, 'manifest.json', {'x': 1}, create=False)"
+                % (os.path.dirname(be.__file__), directory))
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("cannot write manifest.json", done.stderr)
 
 
 if __name__ == "__main__":

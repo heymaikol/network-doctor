@@ -106,18 +106,31 @@ def create_private(name, dir_fd=None, text=False):
 
 
 def write_json_at(dir_fd, name, obj, create):
-    """The manifest, written through the directory's descriptor. A rewrite opens the existing file without creating it
-    and without following a link."""
-    flags = os.O_WRONLY | os.O_NOFOLLOW | ((os.O_CREAT | os.O_EXCL) if create else os.O_TRUNC)
+    """The manifest, written through the directory's descriptor. A creation is exclusive. A rewrite opens the existing
+    file without truncating it, without following a link and without blocking on a FIFO. Only a regular file this user
+    owns is truncated and written."""
+    if create:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    else:
+        flags = os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     try:
         fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
     except FileExistsError:
         raise EvidenceError(f"{name} already exists; evidence files are created new")
     except OSError as err:
         raise EvidenceError(f"cannot write {name}: {err}")
-    with os.fdopen(fd, "w") as f:
-        json.dump(obj, f, indent=2, sort_keys=True)
-        f.write("\n")
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise EvidenceError(f"{name} is not a regular file")
+        if st.st_uid != os.geteuid():
+            raise EvidenceError(f"{name} is not owned by you")
+        os.ftruncate(fd, 0)
+        view = memoryview((json.dumps(obj, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        while view:
+            view = view[os.write(fd, view):]
+    finally:
+        os.close(fd)
 
 
 def sha256_fd(fd):
@@ -440,7 +453,11 @@ def create_output_directory(out):
 def assert_same_directory(path, fd):
     """The directory at path must still be the one held by fd. A replaced directory means a path was changed under
     the run, so the collection stops."""
-    now, held = os.stat(path), os.fstat(fd)
+    try:
+        now = os.stat(path)
+    except FileNotFoundError:
+        raise EvidenceError(f"{path} was moved or replaced during the collection; refusing to continue")
+    held = os.fstat(fd)
     if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
         raise EvidenceError(f"{path} was replaced during the collection; refusing to continue")
 
@@ -655,33 +672,54 @@ def resolve_strace():
     return os.path.abspath(found)
 
 
-def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
+def run_once(arm, rep, pos, out, binary, strace_exe, env=None, raw_fd=None):
+    """One run of one arm. Every evidence file is created relative to raw_fd, the held raw directory, by a single-component
+    name, so no path is resolved again after the directory was validated. Without raw_fd (direct callers only) the raw
+    directory is opened here from out and closed on return.
+
+    Under strace the trace file is created exclusively in the raw directory and its descriptor is passed to strace with
+    pass_fds. strace is told to write to /proc/self/fd/N, which names that file and no path, and '--' ends strace's
+    options. Descriptor inheritance: the measured program is a child of strace, so it also inherits the trace descriptor,
+    which is an extra open file in its process. It does not change its argv or environment, but it is present, so
+    syscall counts from strace runs are not a zero-overhead measurement of the program."""
     # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
     # interrupted. Add a bounded wait when the collector runs unattended.
     # Percent-encoding is one-to-one; "/" -> "__" was not, since arm names may contain "__".
     stem = f"{quote(arm['name'], safe='')}-r{rep:03d}"
-    raw_rel = os.path.join("raw", stem + ".txt")
+    raw_name, stderr_name, trace_name = stem + ".txt", stem + ".stderr", stem + ".strace"
+    raw_rel = os.path.join("raw", raw_name)
     # stderr gets its own file: an interleaved stderr write can split a Go result line.
-    stderr_rel = os.path.join("raw", stem + ".stderr")
+    stderr_rel = os.path.join("raw", stderr_name)
+    trace_rel = os.path.join("raw", trace_name) if strace_exe else None
     argv = list(arm["argv"])
-    trace_rel = trace_path = None
-    if strace_exe:
-        trace_rel = os.path.join("raw", stem + ".strace")
-        # strace treats an output name that begins with '|' or '!' as a command to run. An absolute path never begins
-        # that way, and '--' ends strace's own options, so the plan's wrapper and arguments are never read as options.
-        trace_path = os.path.realpath(os.path.join(out, trace_rel))  # resolved as the kernel resolves it
-        argv = [strace_exe, "-f", "-c", "-o", trace_path, "--", *argv]
     before_procs = procs_running()
     binary_sha = sha256_file(binary)
-
-    def at(rel):  # created relative to the held directory when there is one, otherwise by path
-        return (rel, out_fd) if out_fd is not None else (os.path.join(out, rel), None)
-    with create_private(*at(raw_rel)) as raw, create_private(*at(stderr_rel)) as err:
-        start = time.perf_counter()
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err, env=env)
-        _, status, usage = os.wait4(proc.pid, 0)
-        wall = time.perf_counter() - start
-        raw_sha, stderr_sha = sha256_fd(raw.fileno()), sha256_fd(err.fileno())
+    own_fd = raw_fd is None
+    if own_fd:
+        raw_fd = os.open(os.path.join(out, "raw"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with create_private(raw_name, dir_fd=raw_fd) as raw, create_private(stderr_name, dir_fd=raw_fd) as err:
+            trace = create_private(trace_name, dir_fd=raw_fd) if strace_exe else None
+            pass_fds = ()
+            try:
+                if trace is not None:
+                    # strace treats an output name beginning with '|' or '!' as a command. /proc/self/fd/N cannot begin
+                    # that way, and it names the trace file this run created.
+                    argv = [strace_exe, "-f", "-c", "-o", f"/proc/self/fd/{trace.fileno()}", "--", *argv]
+                    pass_fds = (trace.fileno(),)
+                start = time.perf_counter()
+                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err, env=env,
+                                        pass_fds=pass_fds)
+                _, status, usage = os.wait4(proc.pid, 0)
+                wall = time.perf_counter() - start
+                raw_sha, stderr_sha = sha256_fd(raw.fileno()), sha256_fd(err.fileno())
+                trace_sha = sha256_fd(trace.fileno()) if trace is not None else None
+            finally:
+                if trace is not None:
+                    trace.close()
+    finally:
+        if own_fd:
+            os.close(raw_fd)
     proc.returncode = os.waitstatus_to_exitcode(status)
     record = {
         "arm": arm["name"],
@@ -701,7 +739,7 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
     }
     if trace_rel:
         record["trace"] = trace_rel
-        record["trace_sha256"] = sha256_file(trace_path)
+        record["trace_sha256"] = trace_sha
     return record
 
 
@@ -735,36 +773,40 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False, plan
     out, out_fd = create_output_directory(out)
     try:
         os.mkdir("raw", 0o700, dir_fd=out_fd)
-        arms = plan["arms"]
-        manifest = {
-            "tool": TOOL,
-            "workload": plan["workload"],
-            "instrumented": strace or passtiming,
-            "passtiming": passtiming,
-            "reps": reps,
-            "complete": False,
-            "plan_sha256": plan["plan_sha256"],
-            "binary": binary,
-            "binary_sha256": sha256_file(binary),
-            "build": build_settings(binary),
-            "env": env,
-            "arms": arms,
-            "created_utc": utc_now(),
-            "finished_utc": None,
-        }
-        write_json_at(out_fd, "manifest.json", manifest, create=True)
-        with create_private("runs.jsonl", dir_fd=out_fd, text=True) as runs:
-            for rep in range(1, reps + 1):
-                shift = (rep - 1) % len(arms)
-                for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
-                    assert_same_directory(out, out_fd)
-                    runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace_exe, child_env, out_fd=out_fd),
-                                          sort_keys=True)
-                               + "\n")
-                    runs.flush()
-        manifest["complete"] = True
-        manifest["finished_utc"] = utc_now()
-        write_json_at(out_fd, "manifest.json", manifest, create=False)
+        raw_fd = os.open("raw", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=out_fd)
+        try:
+            arms = plan["arms"]
+            manifest = {
+                "tool": TOOL,
+                "workload": plan["workload"],
+                "instrumented": strace or passtiming,
+                "passtiming": passtiming,
+                "reps": reps,
+                "complete": False,
+                "plan_sha256": plan["plan_sha256"],
+                "binary": binary,
+                "binary_sha256": sha256_file(binary),
+                "build": build_settings(binary),
+                "env": env,
+                "arms": arms,
+                "created_utc": utc_now(),
+                "finished_utc": None,
+            }
+            write_json_at(out_fd, "manifest.json", manifest, create=True)
+            with create_private("runs.jsonl", dir_fd=out_fd, text=True) as runs:
+                for rep in range(1, reps + 1):
+                    shift = (rep - 1) % len(arms)
+                    for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
+                        assert_same_directory(out, out_fd)
+                        assert_same_directory(os.path.join(out, "raw"), raw_fd)
+                        record = run_once(arm, rep, pos, out, binary, strace_exe, child_env, raw_fd=raw_fd)
+                        runs.write(json.dumps(record, sort_keys=True) + "\n")
+                        runs.flush()
+            manifest["complete"] = True
+            manifest["finished_utc"] = utc_now()
+            write_json_at(out_fd, "manifest.json", manifest, create=False)
+        finally:
+            os.close(raw_fd)
     finally:
         os.close(out_fd)
     return out

@@ -73,7 +73,7 @@ Expected: `Ran 61 tests` and `OK`. The tests create Go toolchain telemetry state
 
 ## Collector versions and trust
 
-Four collector versions are named. REPORT.md, section 1A, has the full table, the corrections and the trust model.
+The principal collector versions are listed below. REPORT.md, section 1A, has the full table, the corrections and the trust model.
 
 - Historical measured collector (`82ec792e`): `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc`.
 - Archived reproduction collector (inside `evidence.tar.gz`): the same hash, unchanged. It predates every correction.
@@ -81,6 +81,17 @@ Four collector versions are named. REPORT.md, section 1A, has the full table, th
 - Latest maintained collector (`docs/performance/bench_evidence.py` at `d47f02aa`, on the PR #522 branch): `24fd2da668ad5e01959dd2dcace210e46d15e953040f4aa7a033f2468cc191d1`.
 
 The archived collectors predate the corrections, which cover the evidence reader, the strace output path, the output directory, the plan reader and descriptor handling. Use the historical reproduction commands above only with trusted, verified evidence. To inspect unfamiliar evidence, use the latest maintained collector.
+
+## Collector contracts
+
+- Plan authorization: `collect` requires `--plan-sha256`, the SHA-256 of the plan the operator reviewed. Plan bytes are verified before they are parsed or executed. The digest does not authenticate executable bytes or make the plan's commands safe.
+- Paths: input and output directories must be owned by root or by the operator and must not be writable by their group or by others. Relative and absolute symlinks are resolved through validated descriptors, and each directory is validated before its entries are followed.
+- Executables: the measured binary, arm programs, wrappers, strace, git and go are validated as regular files owned by root or by the operator, writable neither by their group nor by others, and executable by the operator. Validation and execution are separate operations.
+- Platform: Linux only. Unsupported descriptor operations fail closed.
+- Tests: run the test suite with TMPDIR set to a private directory owned by the operator, outside the system temporary directories.
+- Compatibility: the archived reproduction collectors are unchanged, and the latest maintained collector regenerates the archived reports (see REPORT.md, section 1A).
+- Measurement comparability: under `--strace` the measured program inherits the trace file's descriptor. Syscall counts from those runs are not zero-overhead measurements, and comparability across arbitrary workloads is not claimed.
+- Limitations: root and processes under the operator's user id are outside the protection boundary. Plan execution is not sandboxed. Executable bytes are not authenticated by the digest. Wrapper-internal commands, interpreters, shared libraries and environment dependencies are not comprehensively verified. There is no filesystem durability guarantee. Regular-file reads are unbounded. Hard links, mount boundaries and non-atomic cross-file snapshots are outside the guarantee. Executable replacement between validation and execution is not prevented. No comprehensive execution integrity is claimed.
 
 ## Notes
 

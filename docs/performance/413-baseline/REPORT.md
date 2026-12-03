@@ -40,7 +40,7 @@ Slot 3A: analysis-only recovery v2.2 accepted for publication; the collector pai
 
 ## 1A. Collector versions, corrections and trust model
 
-Four collector versions are named. They are not interchangeable.
+The table names each collector version with its hash and its use. The versions are not interchangeable.
 
 | version | where it is | complete SHA-256 | use |
 |---|---|---|---|
@@ -53,6 +53,8 @@ Four collector versions are named. They are not interchangeable.
 
 The corrections changed no measured value and no production Go code. The measurements in this report were taken with the historical collector, before any correction.
 
+Historical compatibility. The archived reproduction collectors are unchanged. The latest maintained collector regenerates the nine archived reports byte for byte from a fresh extraction of the archive (9 of 9, exit 0, at `c5440908`).
+
 Correction 1: descriptor-relative evidence containment. A collected directory's recorded raw, stderr and trace paths, and its `manifest.json` and `runs.jsonl`, are untrusted input. The historical reader opened them by joining the directory with the recorded name, so an absolute or `../` name could read a file outside the directory, and a FIFO or device could block the reader. The reader now opens each path component relative to its parent directory with `O_NOFOLLOW`, opens the final file non-blocking, and requires a regular file by `fstat`. The hash and the parse use the same bytes. Symlinks below the evidence root are refused.
 
 Correction 2: strace command injection. An strace output name that begins with `|` or `!` is a command to run. The historical collector passed the operator's output directory as that name, so a relative output such as `|command` ran through a shell. The collector now resolves strace once to an absolute path, uses a descriptor-based trace output, and places `--` before the plan's argument list.
@@ -64,8 +66,8 @@ Correction 3: hardening from independent review. These corrections are in the la
 - Plan reading. A plan is read through one descriptor and must be a regular file, so a FIFO, device or directory is refused. A link at the plan path is followed, because the operator selected it. The bytes that are hashed are the bytes that are parsed.
 - Plan authorization. `collect` requires `--plan-sha256`, the SHA-256 of the plan the operator reviewed. A missing digest, or bytes that do not hash to it, is refused before anything is parsed, created or run. The digest shows that the bytes are the ones reviewed. It does not show that the commands in them are safe, and the binary a plan names is not covered by it.
 - Evidence root trust. An evidence directory is opened only where its location passes the ownership and write checks an output location passes. These are metadata checks, and they do not authenticate the evidence.
-- Trusted path resolution. The output location, output creation and the evidence root are all resolved through descriptors from `/`. Each directory is validated before a link in it is followed, so a link in a group-writable or world-writable directory cannot choose the location. `..` follows the filesystem, not the spelling. A walk follows at most 40 links and 4096 components.
-- Executable validation. The measured binary, a direct arm's program, a wrapper, strace and the git and go probes are validated through descriptors: a regular file that root or the operator owns, writable by neither its group nor others, and executable by the operator. A bare name is searched in PATH; if the first match fails validation the run is refused, not given to a later entry. A wrapped arm records its wrapper by the validated path, so the recorded argv[0] of a wrapper changes from a bare name to that path.
+- Trusted path resolution. The output location, output creation and the evidence root are all resolved through descriptors from `/`. Each directory is validated before a link in it is followed, so a link in a group-writable or world-writable directory cannot choose the location. `..` follows the filesystem, not the spelling. A walk follows at most 40 links and 4096 components. Relative and absolute symlinks are resolved by the walk itself, and each directory is validated before its entries are followed.
+- Executable validation. The measured binary, a direct arm's program, a wrapper, strace and the git and go probes are validated through descriptors: a regular file that root or the operator owns, writable by neither its group nor others, and executable by the operator. A bare name is searched in PATH; if the first match fails validation the run is refused, not given to a later entry. A wrapped arm records its wrapper by the validated path, so the recorded argv[0] of a wrapper changes from a bare name to that path. Validation and execution are separate operations. Validation returns the validated spelling, and the run executes that spelling afterwards, so a replacement between the two is not prevented.
 - Descriptor-based strace output. The trace file is created exclusively in the raw directory. Its descriptor is passed to strace, which writes to `/proc/self/fd/N`, a name that does not resolve through any path. `--` ends strace's options.
 - Descriptor inheritance under `--strace`. The measured program is a child of strace and so inherits the trace file's descriptor as an extra open file. Its argument vector and environment are unchanged, but the process's descriptor state differs from the historical instrumented measurements. Syscall counts from `--strace` runs are therefore not a zero-overhead measurement, and this report makes no claim of zero overhead or exact comparability across arbitrary workloads. Latency runs pass no descriptor.
 - Fail-closed platform requirements. Each entry point that touches the filesystem first checks for the descriptor operations `O_DIRECTORY`, `O_NOFOLLOW`, `O_NONBLOCK` and `dir_fd` support, and refuses by name when one is missing. There is no path-based fallback.
@@ -91,6 +93,7 @@ Trust model and limits.
 Warnings.
 - The archived collectors predate every correction above. Use the historical reproduction tooling only with trusted, verified evidence.
 - For inspecting unfamiliar evidence, use the latest maintained collector.
+- The test suite creates scratch evidence under TMPDIR. Run it with TMPDIR set to a private directory owned by the operator, outside the system temporary directories.
 - Before these corrections, SonarCloud reported 11 vulnerabilities on pull request #522. Its conductor record classifies seven as genuine, corrected at source, and four as false positives. SonarCloud findings are tracked in the pull request, not in this report. This report does not claim that SonarCloud has accepted any correction.
 
 ## 2. Environment and toolchain
@@ -695,7 +698,7 @@ Derivation procedure:
 - `derived/baseline/derive_baseline.original.py` is the original-host script. It is historical: it reads the original cache and is not runnable from the bundle.
 - `derived/baseline/derive_baseline_portable.py` is the portable procedure. It resolves its inputs from the bundle root (`slots/1A/latency` and `slots/1B/passtiming`), so it must run from a copy of the whole bundle, not from a copy of `derived/baseline` alone.
 - Running either derivation inside the checksum-verified evidence tree overwrites generated files under `derived/baseline/outputs/` and invalidates the bundle's checksum inventory. Run it only in a scratch copy. The exact commands are in README.md.
-- The unit tests (`test_bench_evidence.py`, 61 tests) pass in a scratch copy with a durable TMPDIR. With an empty HOME they create Go toolchain telemetry state under `$HOME/.config/go/telemetry`, including an `upload.token` file. Use a disposable HOME and delete it afterwards.
+- The unit tests (`test_bench_evidence.py`, 61 tests) pass in a scratch copy with TMPDIR set to a private directory owned by the operator, outside the system temporary directories. With an empty HOME they create Go toolchain telemetry state under `$HOME/.config/go/telemetry`, including an `upload.token` file. Use a disposable HOME and delete it afterwards.
 
 ## 15. Syscall tracing: what each audit does and does not prove
 

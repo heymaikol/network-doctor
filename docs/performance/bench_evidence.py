@@ -10,6 +10,24 @@ source, must be reviewed and pinned before they are run; the collector does not 
 operator-selected and must not be writable by other users. Evidence directories are data: their records are checked, and
 no recorded path is trusted (see read_evidence).
 
+Directory trust. The output location and every existing directory above it are checked through open descriptors, from /
+down: each must be a directory owned by root or by you, and writable by neither its group nor others. Missing components
+are created only after that check, with mode 0700. These are metadata checks of your own account. They do not protect
+against root, nor against any process running under your user id, and they are not a sandbox.
+
+Contract change. Earlier versions refused only three literal temporary directories. The rule now is the property above, so
+a location under any group-writable or foreign-owned directory is also refused. Locations under ~/.cache and similar
+private directories are unaffected.
+
+Durability. Validating a directory establishes trust in its location at the time of the check. It does not make the
+directory durable: the collector promises nothing about the evidence surviving later cleanup, reboots or filesystem
+failure. Keep evidence somewhere you back up.
+
+Platform. The collector needs Linux: it reads /proc, and it refuses, by name, any platform that lacks the descriptor
+operations (O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK, dir_fd support). There is no fallback to path-based opens.
+
+Descriptor inheritance. Under strace the measured program inherits the trace file's descriptor (see run_once).
+
   collect PLAN.json --out DIR --reps N [--strace]
       Run every arm of PLAN once per repetition, rotating the arm order by one
       each repetition. Write DIR/manifest.json, DIR/runs.jsonl and DIR/raw/.

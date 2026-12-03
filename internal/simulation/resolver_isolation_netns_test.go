@@ -95,6 +95,32 @@ func TestNodeStaticNamesAreLoopbackOnly(t *testing.T) {
 	})
 }
 
+// The simulated resolver drops every query in broken-dns. A name it serves must
+// stay unanswered inside the node: a host resolver that knows the name would
+// otherwise hide the injected outage.
+func TestNodeResolverOutageIsNotAnsweredByTheHost(t *testing.T) {
+	t.Parallel()
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		s, err := LibraryScenario("broken-dns")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ne := prepareScenarioNetwork(ctx, t, s)
+		if _, err := ne.ApplyFaults(ctx, s.Faults); err != nil {
+			t.Fatal(err)
+		}
+
+		// connectivitycheck.gstatic.com is served by the simulated internet node,
+		// and it is a real public name the host's own resolver can answer.
+		res := ne.Exec(ctx, "client", []string{"getent", "ahostsv4", "connectivitycheck.gstatic.com"}, nil)
+		if res.ExitCode == 0 {
+			t.Fatalf("name answered inside the outage: %q", res.Stdout)
+		}
+	})
+}
+
 // LOCALDOMAIN is read by glibc as a search suffix. The node's resolv.conf has
 // none, so a short name the node asks for must not gain the launcher's suffix.
 // Not parallel: t.Setenv must run before the director inherits the variable.
@@ -144,6 +170,11 @@ func prepareLibraryNetwork(ctx context.Context, t *testing.T, name string) *netn
 	if err != nil {
 		t.Fatal(err)
 	}
+	return prepareScenarioNetwork(ctx, t, s)
+}
+
+func prepareScenarioNetwork(ctx context.Context, t *testing.T, s *Scenario) *netnsEnv {
+	t.Helper()
 	env, err := DefaultBackend(false, nil).Prepare(ctx, s, NewID())
 	if env != nil {
 		t.Cleanup(func() {

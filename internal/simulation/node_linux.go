@@ -4,11 +4,13 @@ package simulation
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +22,12 @@ import (
 // writable from the director's user namespace, and would not be touched even
 // if it were.
 const resolvConf = "/etc/resolv.conf"
+
+// nsswitchConf is the name-service switch glibc reads for every lookup. The
+// host's copy can name a source that answers from a host daemon over a Unix
+// socket, such as systemd-resolved's resolve module. Network namespaces do not
+// scope path-based sockets, so the node would be answered by the host.
+const nsswitchConf = "/etc/nsswitch.conf"
 
 // RunNode is the node holder: the process that owns one simulated machine's
 // network and mount namespaces. It is spawned by the director as
@@ -37,6 +45,9 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 	var cfg nodeConfig
 	if err := json.Unmarshal(blob, &cfg); err != nil {
 		return fmt.Errorf("%s: %w", cfgPath, err)
+	}
+	if err := bindNSSwitch(filepath.Dir(cfgPath), cfg.Name); err != nil {
+		return err
 	}
 	if cfg.Resolver != "" {
 		if err := bindResolver(filepath.Dir(cfgPath), cfg.Name, cfg.Resolver); err != nil {
@@ -167,4 +178,57 @@ func bindResolver(dir, node, resolver string) error {
 		return fmt.Errorf("bind %s over %s: %w", src, resolvConf, err)
 	}
 	return nil
+}
+
+// bindNSSwitch gives this node nodeNSSwitch's version of the host's switch. A
+// host without the file has no switch to inherit, so nothing is replaced.
+func bindNSSwitch(dir, node string) error {
+	host, err := os.ReadFile(nsswitchConf)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return bindNodeFile(dir, node, "nsswitch.conf", nsswitchConf, nodeNSSwitch(host))
+}
+
+// bindNodeFile writes content into the holder's workspace and bind-mounts it
+// over target in this process's private mount namespace, so the host's file is
+// untouched and every other node keeps its own. A target the host does not have
+// is skipped: there is nothing for the node to inherit.
+func bindNodeFile(dir, node, kind, target string, content []byte) error {
+	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	src := filepath.Join(dir, node+"-"+kind)
+	// #nosec G306 -- generated name-service files are world-readable and contain no secret.
+	if err := os.WriteFile(src, content, 0o644); err != nil {
+		return err
+	}
+	if err := syscall.Mount(src, target, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind %s over %s: %w", src, target, err)
+	}
+	return nil
+}
+
+// nodeNSSwitch returns the host's name-service switch with its hosts database
+// replaced by "files dns": the node's own /etc/hosts, then the node's own
+// resolver. Every other database is copied verbatim, so passwd and the rest
+// behave as they do on the host.
+func nodeNSSwitch(host []byte) []byte {
+	var out bytes.Buffer
+	for _, line := range strings.SplitAfter(string(host), "\n") {
+		if key, _, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(key) == "hosts" {
+			continue
+		}
+		out.WriteString(line)
+	}
+	if n := out.Len(); n > 0 && out.Bytes()[n-1] != '\n' {
+		out.WriteByte('\n')
+	}
+	out.WriteString("hosts: files dns\n")
+	return out.Bytes()
 }

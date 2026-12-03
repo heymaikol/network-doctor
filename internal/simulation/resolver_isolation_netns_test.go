@@ -265,17 +265,25 @@ func TestNodeHostnameGivesNoSearchDomain(t *testing.T) {
 		if !slices.Contains(strings.Split(string(res.Stdout), "\n"), "domain .") {
 			t.Errorf("client resolv.conf has no \"domain .\" line, so the hostname can supply a suffix:\n%s", res.Stdout)
 		}
-		res = ne.Exec(ctx, "client", []string{"unshare", "-u", "true"}, nil)
-		if res.ExitCode != 0 {
-			t.Skipf("this runtime gives the node no UTS namespace: exit %d, %s", res.ExitCode, res.Stderr)
-		}
+		// The node sets its own hostname in a UTS namespace of its own, where the
+		// runtime lets it. Rootless containers usually do not, and then the node
+		// shares the director's name, which the container can set to a name under
+		// .test with --hostname.
 		res = ne.Exec(ctx, "client", []string{"unshare", "-u", "sh", "-c",
-			"hostname node.test >/dev/null 2>&1 || exit 90; exec getent ahostsv4 example"}, nil)
-		if res.ExitCode == 90 {
-			t.Skip("the node's command cannot set a hostname here (no hostname command, or no permission)")
+			"hostname node.test && echo SET && exec getent ahostsv4 example"}, nil)
+		out := string(res.Stdout)
+		if rest, ok := strings.CutPrefix(out, "SET\n"); ok {
+			out = rest
+		} else {
+			host, _ := os.Hostname()
+			if !strings.HasSuffix(host, ".test") {
+				t.Skipf("the node cannot set its own hostname here (%s), and the host name %q is not under .test; run the container with --hostname NAME.test to exercise this", strings.TrimSpace(string(res.Stderr)), host)
+			}
+			res = ne.Exec(ctx, "client", []string{"getent", "ahostsv4", "example"}, nil)
+			out = string(res.Stdout)
 		}
-		if strings.TrimSpace(string(res.Stdout)) != "" {
-			t.Errorf("short name example resolved through a hostname suffix: %q", res.Stdout)
+		if strings.TrimSpace(out) != "" {
+			t.Errorf("short name example resolved through a hostname suffix: %q", out)
 		}
 	})
 }

@@ -1238,7 +1238,9 @@ class StraceInvocation(unittest.TestCase):
         self.assertEqual({c["argv0"] for c in self.calls()}, {self.fake})
 
     def test_missing_strace_is_a_clean_refusal_before_anything_is_created(self):
-        with mock.patch.object(be.shutil, "which", return_value=None):
+        empty = os.path.join(self.root.name, "empty-path")  # PATH with no strace in it: the lookup finds nothing
+        os.mkdir(empty)
+        with mock.patch.dict(os.environ, {"PATH": empty}):
             with self.assertRaisesRegex(be.EvidenceError, "--strace needs strace on PATH"):
                 be.resolve_strace()
             plan = os.path.join(self.root.name, "plan.json")
@@ -2170,6 +2172,210 @@ class TrustedPaths(unittest.TestCase):
                 be.create_output_directory(os.path.join(group, "n1", "ev"))
             with self.assertRaises(be.EvidenceError):
                 be.create_output_directory(os.path.join(trusted, "missing", "..", "ev"))
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+
+class ExecutableTrust(unittest.TestCase):
+    """Every program the collector runs is validated before it runs: the measured binary, a direct arm's program, a
+    wrapper, strace, and the git and go probes. The programs here are harmless: each writes one marker file. Locations
+    and modes are live fixtures this test owns. A foreign owner needs privileges this test does not have, so that case
+    is mocked, and the test says so."""
+
+    TOOL = (
+        "import sys\n"
+        "open(sys.argv[1], 'w').write(sys.argv[2])\n"
+        "print('goos: linux\\ngoarch: amd64\\npkg: fake\\ncpu: Fake CPU')\n"
+        "print(sys.argv[3] + '-4\\t\\t5\\t\\t1.0 ns/op\\t\\t7.0 alloc-bytes/hour')\n"
+        "print('PASS')\n"
+    )
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.marker = os.path.join(self.root.name, "ran.txt")
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+
+    def directory(self, name, mode=None):
+        path = os.path.join(self.root.name, name)
+        os.mkdir(path)
+        if mode is not None:
+            os.chmod(path, mode)
+        return path
+
+    def tool(self, directory, name="tool", mode=0o755):
+        path = os.path.join(directory, name)
+        write(path, f"#!{sys.executable} -I\n" + self.TOOL)
+        os.chmod(path, mode)
+        return path
+
+    def plan(self, arms, name="plan.json"):
+        path = os.path.join(self.root.name, name)
+        write(path, json.dumps({"workload": "fake", "arms": arms}))
+        return path
+
+    def arm(self, program, value="REVIEWED"):
+        return {"name": ARM_NAME, "argv": [program, self.marker, value, ARM_NAME]}
+
+    def test_a_world_writable_executable_is_refused_before_anything_runs(self):
+        tool = self.tool(self.directory("bin"), mode=0o777)
+        out = os.path.join(self.root.name, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            collect_pinned(self.plan([self.arm(tool)]), out, reps=2, repo=self.repo)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_group_writable_executable_is_refused_before_anything_runs(self):
+        tool = self.tool(self.directory("bin"), mode=0o775)
+        out = os.path.join(self.root.name, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            collect_pinned(self.plan([self.arm(tool)]), out, reps=2, repo=self.repo)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(os.path.exists(out))
+
+    def test_an_executable_under_a_world_writable_directory_is_refused(self):
+        tool = self.tool(self.directory("shared", 0o777))
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_plan(self.plan([self.arm(tool)]))
+
+    def test_an_executable_reached_through_a_link_in_a_shared_directory_is_refused(self):
+        tool = self.tool(self.directory("bin"))
+        shared = self.directory("shared", 0o1777)
+        os.symlink(tool, os.path.join(shared, "tool"))
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_plan(self.plan([self.arm(os.path.join(shared, "tool"))]))
+
+    def test_an_executable_owned_by_another_user_is_refused_mocked(self):
+        # MOCKED: the program is this user's file, and its descriptor reports another owner. A live foreign owner needs
+        # root, which this test does not use.
+        tool = self.tool(self.directory("bin"))
+        target = os.path.realpath(tool)
+        real_fstat = os.fstat
+
+        def foreign(fd):
+            st = real_fstat(fd)
+            if os.readlink(f"/proc/self/fd/{fd}") == target:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 4242, st.st_gid, st.st_size,
+                                       int(st.st_atime), int(st.st_mtime), int(st.st_ctime)))
+            return st
+        with mock.patch.object(be.os, "fstat", side_effect=foreign):
+            with self.assertRaisesRegex(be.EvidenceError, "owned by user 4242"):
+                be.load_plan(self.plan([self.arm(tool)]))
+
+    def test_a_trusted_executable_and_a_link_to_it_in_a_trusted_directory_run(self):
+        bin_dir = self.directory("bin")
+        tool = self.tool(bin_dir)
+        os.symlink(tool, os.path.join(bin_dir, "alias"))
+        out = os.path.join(self.root.name, "ev")
+        collect_pinned(self.plan([self.arm(os.path.join(bin_dir, "alias"))]), out, reps=2, repo=self.repo)
+        manifest, _ = load(out)
+        self.assertEqual(manifest["binary"], os.path.realpath(tool))
+        self.assertEqual(manifest["arms"][0]["argv"][0], os.path.realpath(tool))
+        with open(self.marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "REVIEWED")
+
+    def test_a_wrapper_under_a_world_writable_directory_is_refused(self):
+        wrapper = self.tool(self.directory("shared", 0o777), name="wrap")
+        measured = self.tool(self.directory("bin"))
+        plan = self.plan([{"name": ARM_NAME, "binary": measured,
+                           "argv": [wrapper, measured, self.marker, "REVIEWED", ARM_NAME]}])
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            be.load_plan(plan)
+
+    def test_a_trusted_wrapper_runs_the_measured_binary_by_its_validated_spelling(self):
+        if not os.path.exists("/usr/bin/env"):
+            self.skipTest("needs /usr/bin/env as the wrapper")
+        bin_dir = self.directory("bin")
+        measured = self.tool(bin_dir)
+        alias = os.path.join(bin_dir, "alias")
+        os.symlink(measured, alias)
+        out = os.path.join(self.root.name, "ev")
+        plan = self.plan([{"name": ARM_NAME, "binary": measured,
+                           "argv": ["/usr/bin/env", "-i", alias, self.marker, "REVIEWED", ARM_NAME]}])
+        collect_pinned(plan, out, reps=2, repo=self.repo)
+        manifest, _ = load(out)
+        self.assertEqual(manifest["arms"][0]["argv"][0], "/usr/bin/env")
+        # The argument that named the measured binary through a link now names its validated spelling instead.
+        self.assertEqual(manifest["arms"][0]["argv"][2], measured)
+        self.assertEqual(manifest["binary"], os.path.realpath(measured))
+        with open(self.marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "REVIEWED")
+
+    def test_a_bare_wrapper_name_is_taken_from_path_and_its_validated_spelling_is_recorded(self):
+        if not os.path.exists("/usr/bin/env"):
+            self.skipTest("needs /usr/bin/env")
+        bin_dir = self.directory("bin")
+        os.symlink("/usr/bin/env", os.path.join(bin_dir, "envwrap"))
+        measured = self.tool(bin_dir)
+        out = os.path.join(self.root.name, "ev")
+        plan = self.plan([{"name": ARM_NAME, "binary": measured,
+                           "argv": ["envwrap", "-i", measured, self.marker, "REVIEWED", ARM_NAME]}])
+        with mock.patch.dict(os.environ, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}):
+            collect_pinned(plan, out, reps=2, repo=self.repo)
+        manifest, _ = load(out)
+        self.assertEqual(manifest["arms"][0]["argv"][0], os.path.join(bin_dir, "envwrap"))
+
+    def test_a_bare_wrapper_found_first_in_an_untrusted_path_entry_is_refused_not_replaced(self):
+        if not os.path.exists("/usr/bin/env"):
+            self.skipTest("needs /usr/bin/env")
+        shared = self.directory("shared", 0o777)
+        os.symlink("/usr/bin/env", os.path.join(shared, "envwrap"))
+        bin_dir = self.directory("bin")
+        os.symlink("/usr/bin/env", os.path.join(bin_dir, "envwrap"))
+        measured = self.tool(bin_dir)
+        plan = self.plan([{"name": ARM_NAME, "binary": measured,
+                           "argv": ["envwrap", "-i", measured, self.marker, "REVIEWED", ARM_NAME]}])
+        with mock.patch.dict(os.environ, {"PATH": shared + os.pathsep + bin_dir}):
+            with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+                be.load_plan(plan)
+
+    def test_a_strace_on_an_untrusted_path_is_refused_not_used(self):
+        shared = self.directory("shared", 0o777)
+        fake = os.path.join(shared, "strace")
+        write(fake, "#!/bin/sh\nexit 0\n")
+        os.chmod(fake, 0o755)
+        with mock.patch.dict(os.environ, {"PATH": shared}):
+            with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+                be.resolve_strace()
+
+    def test_git_on_an_untrusted_path_is_refused_rather_than_run(self):
+        shared = self.directory("shared", 0o777)
+        fake = os.path.join(shared, "git")
+        write(fake, "#!/bin/sh\necho 0000000000000000000000000000000000000000\n")
+        os.chmod(fake, 0o755)
+        with mock.patch.dict(os.environ, {"PATH": shared}):
+            with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+                be.git(self.repo, "rev-parse", "HEAD")
+
+    def test_a_go_probe_on_an_untrusted_path_is_refused_rather_than_taken_as_its_output(self):
+        shared = self.directory("shared", 0o777)
+        fake = os.path.join(shared, "go")
+        write(fake, "#!/bin/sh\necho go0.0.0\n")
+        os.chmod(fake, 0o755)
+        with mock.patch.dict(os.environ, {"PATH": shared}):
+            with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+                be.probe(["go", "version"])
+
+    def test_the_system_links_of_the_root_directory_are_followed(self):
+        if not os.path.exists("/bin/sh"):
+            self.skipTest("needs /bin/sh")
+        _plan, binary = be.load_plan(self.plan([{"name": ARM_NAME, "argv": ["/bin/sh"]}]))
+        self.assertEqual(binary, os.path.realpath("/bin/sh"))
+
+    def test_validation_releases_every_descriptor_on_success_and_refusal(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        good = self.plan([self.arm(self.tool(self.directory("bin")))], name="good.json")
+        bad = self.plan([self.arm(self.tool(self.directory("shared", 0o777)))], name="bad.json")
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(2):
+            be.load_plan(good)
+            with self.assertRaises(be.EvidenceError):
+                be.load_plan(bad)
         self.assertEqual(len(os.listdir("/proc/self/fd")), before)
 
 

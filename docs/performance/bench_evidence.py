@@ -29,6 +29,16 @@ reviewed command does.
 Evidence roots. An evidence directory is opened only where its location passes the checks an output location passes,
 through held descriptors from / down. That establishes where the bytes come from, not that they are authentic.
 
+Executable trust. Every program the collector runs is validated before it runs: the measured binary, the program of a
+direct arm, the wrapper of a wrapped arm, strace, and the git and go probes. Each is resolved by trusted_walk and must
+be a regular file that root or the operator owns, writable by neither its group nor others. A name without a slash is
+searched in PATH, as subprocess searches it: the first executable there is the program, and it is refused if it fails
+validation, never replaced by a later entry. A wrapped arm runs its wrapper by the validated spelling, and the argument
+that names the measured binary is replaced by that spelling. These are metadata checks. They do not cover the
+interpreters, shared libraries or environment a program depends on, or what a wrapper runs after it starts, and root or
+a process under the operator's user id can replace any of them. The plan digest authenticates the plan bytes, not
+executable bytes.
+
 Contract change. Earlier versions refused only three literal temporary directories. The rule now is the property above, so
 a location under any group-writable or foreign-owned directory is also refused. Locations under ~/.cache and similar
 private directories are unaffected.
@@ -42,7 +52,7 @@ operations (O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK, dir_fd support). There is no fa
 
 Descriptor inheritance. Under strace the measured program inherits the trace file's descriptor (see run_once).
 
-  collect PLAN.json --out DIR --reps N [--strace]
+  collect PLAN.json --plan-sha256 HEX --out DIR --reps N [--strace]
       Run every arm of PLAN once per repetition, rotating the arm order by one
       each repetition. Write DIR/manifest.json, DIR/runs.jsonl and DIR/raw/.
       Each run records its exit status, wall time, peak RSS and CPU from
@@ -84,7 +94,6 @@ import math
 import os
 import platform
 import re
-import shutil
 import stat
 import statistics
 import subprocess
@@ -288,9 +297,13 @@ def read_text(path):
 
 
 def probe(argv, strip=True):
-    """Stdout of a best-effort probe, or None if the tool is missing or fails."""
+    """Stdout of a best-effort probe, or None if the tool is missing or fails. The program is validated like any other
+    the collector runs: an untrusted one is refused, not treated as missing."""
+    found = trusted_executable(argv[0], argv[0], search_path=True)
+    if found is None:
+        return None
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        result = subprocess.run([found[0], *argv[1:]], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode != 0:
@@ -299,8 +312,11 @@ def probe(argv, strip=True):
 
 
 def git(repo, *args):
+    found = trusted_executable("git", "git", search_path=True)
+    if found is None:
+        raise EvidenceError(f"{repo} is not a git checkout; the manifest needs a commit SHA")
     try:
-        result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True)
+        result = subprocess.run([found[0], "-C", repo, *args], capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError):
         raise EvidenceError(f"{repo} is not a git checkout; the manifest needs a commit SHA")
     return result.stdout.strip()
@@ -562,6 +578,66 @@ def assert_same_directory(path, fd):
         raise EvidenceError(f"{path} was replaced during the collection; refusing to continue")
 
 
+def trusted_executable(name, label, search_path=False):
+    """The validated executable a name selects, as (spelling, canonical, device, inode), or None when search_path finds
+    no program.
+
+    The spelling is an absolute path, made from the name, or from the PATH entry the name was found in, and the working
+    directory. trusted_walk validates it, and the collector runs that spelling, so the program that runs is the one
+    validated. The canonical path is the file's own path, and the device and inode identify the file. A name without a
+    slash is searched in PATH as subprocess searches it: the first entry naming an existing, executable file is the
+    program. A program that fails validation is refused; a later entry is never tried. The file must be a regular file
+    that root or the operator owns, writable by neither its group nor others, and executable by the operator. These are
+    metadata checks."""
+    if search_path and os.sep not in name:
+        spelling = None
+        for directory in os.get_exec_path():
+            base = directory if os.path.isabs(directory) else os.path.join(os.getcwd(), directory)
+            candidate = os.path.join(base, name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                spelling = candidate
+                break
+        if spelling is None:
+            return None
+    else:
+        spelling = name if os.path.isabs(name) else os.path.join(os.getcwd(), name)
+    trusted = trusted_walk(spelling, label, allow_missing=False)
+    if trusted.entry is None:
+        os.close(trusted.fd)
+        raise EvidenceError(f"{label}: {spelling} is a directory, not an executable file")
+    try:
+        fd = os.open(trusted.entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=trusted.fd)
+    except OSError as err:
+        raise EvidenceError(f"{label}: cannot open {spelling}: {err}")
+    finally:
+        os.close(trusted.fd)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise EvidenceError(f"{label}: {spelling} is not an executable file: it is not a regular file")
+        if st.st_uid not in (0, os.geteuid()):
+            raise EvidenceError(f"{label}: {spelling} is owned by user {st.st_uid}, not by you or root")
+        if st.st_mode & stat.S_IWOTH:
+            raise EvidenceError(f"{label}: other users can write {spelling}, so they could replace the program it runs")
+        if st.st_mode & stat.S_IWGRP:
+            raise EvidenceError(f"{label}: group members can write {spelling}, so they could replace the program")
+        if not os.access(spelling, os.X_OK):
+            raise EvidenceError(f"{label}: {spelling} is not an executable file for you")
+        return spelling, canonical_fd_path(fd), st.st_dev, st.st_ino
+    finally:
+        os.close(fd)
+
+
+def same_file(path, identity):
+    """Whether path names the file with this device and inode. It only finds the argument of a wrapper that names the
+    measured binary. The program runs by its validated spelling, never by this name."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    return (st.st_dev, st.st_ino) == identity
+
+
 def read_plan(path):
     """The bytes of an operator-selected plan, read through one descriptor. Only a regular file is accepted: a FIFO or
     device would block the reader, and a directory is not a plan. The hash and the parse use these same bytes. A link
@@ -619,22 +695,28 @@ def load_plan(path, passtiming=False, expected_sha256=None):
             raise EvidenceError(f"arm {name!r} needs a non-empty argv list of strings")
         declared = arm.get("binary")
         if declared is None:
-            binary = os.path.realpath(argv[0])
+            # Direct: argv[0] is the measured program, named by a path. Nothing is searched in PATH.
+            _spelling, binary, _dev, _ino = trusted_executable(argv[0], f"arm {name!r}")
             invocation = [binary, *argv[1:]]
         else:
             # A wrapper (for example unshare) runs first: the measured binary is declared explicitly
             # and must be the one executable argument of the invocation, exactly once.
             if not isinstance(declared, str) or not declared:
                 raise EvidenceError(f"arm {name!r}: binary must be a non-empty path")
-            binary = os.path.realpath(declared)
-            hits = sum(1 for a in argv if os.path.realpath(a) == binary)
-            if hits != 1:
-                raise EvidenceError(f"arm {name!r}: declared binary must appear exactly once in argv, found {hits}")
+            wrapper = trusted_executable(argv[0], f"arm {name!r} wrapper", search_path=True)
+            if wrapper is None:
+                raise EvidenceError(f"arm {name!r}: wrapper {argv[0]!r} is not an executable on PATH")
+            measured, binary, dev, ino = trusted_executable(declared, f"arm {name!r}")
+            hits = [i for i, a in enumerate(argv) if same_file(a, (dev, ino))]
+            if len(hits) != 1:
+                raise EvidenceError(f"arm {name!r}: declared binary must appear exactly once in argv, "
+                                    f"found {len(hits)}")
             invocation = list(argv)
+            invocation[0] = wrapper[0]
+            if hits[0] != 0:
+                invocation[hits[0]] = measured
         if os.path.basename(binary) in ("go", "go.exe"):
             raise EvidenceError(f"arm {name!r} runs go; build the test binary and measure that instead")
-        if not os.path.isfile(binary) or not os.access(binary, os.X_OK):
-            raise EvidenceError(f"arm {name!r}: measured binary is not an executable file: {binary}")
         binaries.add(binary)
         entry = {"name": name, "argv": invocation, "binary": binary}
         if passtiming:
@@ -769,12 +851,13 @@ def parse_go_output(text):
 
 
 def resolve_strace():
-    """The strace executable, resolved once to an absolute path. The version probe and every measured run use that
-    path, so a relative PATH entry cannot select a different program partway through a collection."""
-    found = shutil.which("strace")
+    """The strace executable: the validated spelling of the first executable named strace on PATH. The version probe and
+    every measured run use that spelling, so no other program can be selected partway through a collection, and strace
+    runs the traced program by its absolute spelling rather than by a PATH search of its own."""
+    found = trusted_executable("strace", "strace", search_path=True)
     if found is None:
         raise EvidenceError("--strace needs strace on PATH; syscall counts are not measured")
-    return os.path.abspath(found)
+    return found[0]
 
 
 def run_once(arm, rep, pos, out, binary, strace_exe, env=None, raw_fd=None):

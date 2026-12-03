@@ -322,20 +322,58 @@ def dirname(path):
     return os.path.basename(os.path.normpath(path))
 
 
+def validate_directory(fd, path, out):
+    """A directory held by descriptor is trusted for evidence only if it is a directory, owned by root or by the operator,
+    and writable by neither its group nor others. These are metadata properties of the operator's account. They do not
+    protect against root, or against processes running under the operator's own user id."""
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode):
+        raise EvidenceError(f"{out} is under {path}, which is not a directory")
+    if st.st_uid not in (0, os.geteuid()):
+        raise EvidenceError(f"{out} is under {path}, which is owned by user {st.st_uid}, not by you or root; keep raw "
+                            "outputs in a directory you own")
+    if st.st_mode & stat.S_IWOTH:
+        raise EvidenceError(f"{out} is under {path}, which other users can write; keep raw outputs in a directory only "
+                            "you can write, such as ~/.cache")
+    if st.st_mode & stat.S_IWGRP:
+        raise EvidenceError(f"{out} is under {path}, which group members can write; keep raw outputs in a directory only "
+                            "you can write, such as ~/.cache")
+
+
+def walk_trusted(canonical, out):
+    """Descriptors for the existing components of a canonical path, from / down. Each component is opened without
+    following links relative to the one before, and validated before the next is opened. Returns (chain, missing): the
+    chain holds the open descriptors, its last element is the deepest existing directory, and missing lists the components
+    that do not exist. The caller owns the chain and closes it."""
+    require_descriptor_support(out)
+    chain = [os.open("/", os.O_RDONLY | os.O_DIRECTORY)]
+    try:
+        validate_directory(chain[0], "/", out)
+        parts = [part for part in canonical.split(os.sep) if part]
+        for index, name in enumerate(parts):
+            try:
+                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=chain[-1])
+            except FileNotFoundError:
+                return chain, parts[index:]
+            except OSError as err:
+                raise EvidenceError(f"{out} is under {os.sep.join(['', *parts[:index + 1]])}, which is not a plain "
+                                    f"directory ({err})")
+            chain.append(fd)
+            validate_directory(fd, os.sep + os.sep.join(parts[: index + 1]), out)
+        return chain, []
+    except BaseException:
+        for fd in chain:
+            os.close(fd)
+        raise
+
+
 def check_out_location(out):
-    """Refuse an output location that other local users can write to. Every existing directory on the canonical path,
-    from the path itself up to the root, must not be writable by others. Canonical means symlinks are resolved first,
-    so an alias to a shared directory is judged by where it really is. The rule is a property of the directory, not a
-    list of names, so it covers every shared directory on every host."""
-    path = os.path.realpath(out)
-    while True:
-        if os.path.isdir(path) and os.stat(path).st_mode & stat.S_IWOTH:
-            raise EvidenceError(f"{out} is under {path}, which other users can write; keep raw outputs in a directory "
-                                "only you can write, such as ~/.cache")
-        parent = os.path.dirname(path)
-        if parent == path:
-            return
-        path = parent
+    """Refuse an output location that other users can write, that group members can write, or that another user owns.
+    Every existing directory on the canonical path is validated through its own descriptor before the next is opened,
+    so a component replaced during the check is refused rather than followed. Nothing is created here."""
+    chain, _missing = walk_trusted(os.path.realpath(out), out)
+    for fd in chain:
+        os.close(fd)
 
 
 def canonical_fd_path(fd):
@@ -347,37 +385,56 @@ def canonical_fd_path(fd):
 
 
 def create_output_directory(out):
-    """Create the fresh, private evidence directory. The parent is opened first and checked through that descriptor,
-    and the directory is made relative to it, so the directory checked is the one created, even if a path component
-    is replaced after the check. Returns the canonical path and an open descriptor for the new directory."""
+    """Create the fresh, private evidence directory. Every existing ancestor of the operator's location is validated
+    through held descriptors before anything is created, so a refused location leaves nothing behind. Missing components
+    are created relative to the deepest validated ancestor with mode 0700, and each is checked after creation. The final
+    directory's canonical location is read from its own descriptor, not from a pathname."""
     require_descriptor_support(out)
-    # Split the name as the kernel will resolve it. abspath would normalise ".." lexically, so "link/../out" could be
-    # checked at one place and created at another.
     stripped = out.rstrip("/")
     name = os.path.basename(stripped)
     if name in ("", ".", ".."):
         raise EvidenceError(f"{out} must name a new directory")
     parent = os.path.dirname(stripped) or "."
-    os.makedirs(parent, exist_ok=True)
-    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    canonical_parent = os.path.realpath(parent)  # resolved as the kernel resolves it
+    check_out_location(os.path.join(canonical_parent, name))
+    chain, missing = walk_trusted(canonical_parent, out)
+    created, out_fd = [], None  # (parent descriptor, name) for each directory this call made
     try:
-        where = canonical_fd_path(parent_fd)
-        check_out_location(os.path.join(where, name))
-        try:
-            os.mkdir(name, 0o700, dir_fd=parent_fd)
-        except FileExistsError:
-            raise EvidenceError(f"{out} already exists; choose a fresh directory")
-        out_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
-        canonical = os.path.join(where, name)
-        try:
-            check_out_location(canonical)
-        except EvidenceError:
-            os.close(out_fd)
-            os.rmdir(name, dir_fd=parent_fd)
-            raise
+        base = chain[-1]
+        for component in missing:
+            os.mkdir(component, 0o700, dir_fd=base)
+            created.append((base, component))
+            base = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
+            chain.append(base)
+            if stat.S_IMODE(os.fstat(base).st_mode) & 0o077:
+                raise EvidenceError(f"{out}: a directory created for it is not private")
+        where = canonical_fd_path(base)
+        if where != canonical_parent:
+            raise EvidenceError(f"{out}: its parent directory moved during creation; nothing was created in it")
+        os.mkdir(name, 0o700, dir_fd=base)
+        created.append((base, name))
+        out_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=base)
+        canonical = canonical_fd_path(out_fd)
+        if canonical != os.path.join(where, name):
+            raise EvidenceError(f"{out}: its directory moved during creation")
+        created.clear()
         return canonical, out_fd
+    except BaseException as err:
+        if out_fd is not None:
+            os.close(out_fd)
+        for base_fd, component in reversed(created):  # undo only what this call made
+            try:
+                os.rmdir(component, dir_fd=base_fd)
+            except OSError:
+                pass
+        if isinstance(err, FileExistsError):
+            raise EvidenceError(f"{out} already exists; choose a fresh directory") from err
+        if isinstance(err, OSError) and not isinstance(err, EvidenceError):
+            raise EvidenceError(f"cannot create {out}: {err}") from err
+        raise
     finally:
-        os.close(parent_fd)
+        for fd in chain:
+            os.close(fd)
 
 
 def assert_same_directory(path, fd):

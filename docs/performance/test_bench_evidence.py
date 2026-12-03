@@ -1688,5 +1688,120 @@ class DescriptorCapabilities(unittest.TestCase):
         self.assertTrue(be.EVIDENCE_OPEN_SUPPORTED)
 
 
+class OwnershipAndCreation(unittest.TestCase):
+    """The output location is validated through held descriptors from / down, before anything is created, and the
+    created directories are private. Group-writable ancestors are live fixtures (directories this test owns). A foreign
+    owner needs privileges this test does not have, so that case is mocked, and the test says so."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.child = os.path.join(self.root.name, "child.py")
+        write(self.child, CollectEndToEnd.CHILD)
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", self.child, ARM_NAME]}]}))
+        self.shared = os.path.join(self.root.name, "shared")
+        os.mkdir(self.shared)
+        os.chmod(self.shared, 0o1777)
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+
+    def collect(self, out):
+        return be.collect(self.plan, out, reps=2, repo=self.repo)
+
+    def test_a_group_writable_ancestor_is_refused_live(self):
+        group = os.path.join(self.root.name, "group")
+        os.mkdir(group)
+        os.chmod(group, 0o770)  # a directory this test owns; no privilege is needed
+        with self.assertRaisesRegex(be.EvidenceError, "group members can write"):
+            self.collect(os.path.join(group, "ev"))
+        self.assertFalse(os.path.exists(os.path.join(group, "ev")))
+
+    def test_a_foreign_owned_ancestor_is_refused_mocked(self):
+        # MOCKED: the directory is owned by this user; the descriptor's metadata is replaced to report another owner.
+        # A live foreign owner needs root, which this test does not use.
+        owned = os.path.join(self.root.name, "owned")
+        os.mkdir(owned)
+        target = os.path.realpath(owned)
+        real_fstat = os.fstat
+
+        def foreign(fd):
+            st = real_fstat(fd)
+            if os.readlink(f"/proc/self/fd/{fd}") == target:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, 4242, st.st_gid, st.st_size,
+                                       int(st.st_atime), int(st.st_mtime), int(st.st_ctime)))
+            return st
+        with mock.patch.object(be.os, "fstat", side_effect=foreign):
+            with self.assertRaisesRegex(be.EvidenceError, "owned by user 4242"):
+                self.collect(os.path.join(owned, "ev"))
+        self.assertFalse(os.path.exists(os.path.join(owned, "ev")))
+
+    def test_a_rejected_parent_with_missing_descendants_leaves_nothing_behind(self):
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            self.collect(os.path.join(self.shared, "a", "b", "ev"))
+        self.assertFalse(os.path.exists(os.path.join(self.shared, "a")))
+
+    def test_a_parent_substituted_before_creation_is_refused_and_nothing_is_created(self):
+        parent = os.path.join(self.root.name, "parent")
+        os.mkdir(parent)
+        real_check = be.check_out_location
+        calls = []
+
+        def swap_after_the_creation_check(path):
+            real_check(path)
+            calls.append(path)
+            if len(calls) == 2:  # collect's own check is the first; creation's check is the second
+                os.rename(parent, parent + ".moved")
+                os.symlink(self.shared, parent)
+        with mock.patch.object(be, "check_out_location", side_effect=swap_after_the_creation_check):
+            with self.assertRaises(be.EvidenceError):
+                self.collect(os.path.join(parent, "new", "ev"))
+        self.assertFalse(os.path.exists(os.path.join(self.shared, "new")))
+        self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "new")))
+
+    def test_a_parent_moved_after_its_descriptor_is_acquired_is_refused(self):
+        parent = os.path.join(self.root.name, "parent")
+        os.mkdir(parent)
+        parent_real = os.path.realpath(parent)
+        real_walk = be.walk_trusted
+        moved = []
+
+        def move_after_the_walk(canonical, out):
+            result = real_walk(canonical, out)
+            if canonical == parent_real and not moved:
+                moved.append(True)
+                os.rename(parent, parent + ".moved")  # the held descriptor now names the moved directory
+            return result
+        with mock.patch.object(be, "walk_trusted", side_effect=move_after_the_walk):
+            with self.assertRaisesRegex(be.EvidenceError, "moved during creation"):
+                self.collect(os.path.join(parent, "ev"))
+        self.assertTrue(moved)
+        self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "ev")))
+        self.assertFalse(os.path.exists(os.path.join(parent, "ev")))
+
+    def test_the_final_directory_is_reported_at_its_canonical_location(self):
+        deep = os.path.join(self.root.name, "deep", "x")
+        os.makedirs(deep)
+        os.symlink(deep, os.path.join(self.root.name, "alias"))
+        previous = os.getcwd()
+        os.chdir(self.root.name)
+        self.addCleanup(os.chdir, previous)
+        canonical, fd = be.create_output_directory("alias/../new/ev")
+        os.close(fd)
+        self.assertEqual(canonical, os.path.realpath("alias/../new/ev"))
+        self.assertTrue(os.path.isdir(canonical))
+
+    def test_intermediate_directories_created_for_an_output_are_private(self):
+        out = os.path.join(self.root.name, "n1", "n2", "ev")
+        self.collect(out)
+        for path in (os.path.join(self.root.name, "n1"), os.path.join(self.root.name, "n1", "n2"), out):
+            self.assertEqual(stat_mode(path), 0o700, path)
+
+
 if __name__ == "__main__":
     unittest.main()

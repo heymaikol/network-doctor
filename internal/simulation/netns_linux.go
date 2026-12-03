@@ -409,7 +409,9 @@ func (e *netnsEnv) startHolder(ctx context.Context, np *nodeProc) error {
 	}
 	// #nosec G204 -- self comes from os.Executable and path is this run's private config.
 	cmd := exec.CommandContext(e.holderCtx, self, NodeCommand, path)
-	cmd.Env = ChildEnv()
+	// A holder serves the node's DNS and proxy services, so it carries the same
+	// filtered environment as the commands run inside the node.
+	cmd.Env = simEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:   syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
 		Unshareflags: syscall.CLONE_NEWNS,
@@ -1101,13 +1103,18 @@ func (e *netnsEnv) TrustAnchor(service string) (string, error) {
 // simulation must not inherit the operator's proxy configuration, or a
 // scenario's result would depend on whose laptop ran it. A scenario that wants
 // a proxy sets one on its own node. The launcher's resolver settings go for the
-// same reason: LOCALDOMAIN adds a search suffix, RES_OPTIONS tunes the resolver,
-// and HOSTALIASES names a host file of rewrites, and glibc reads each of them in
-// place of the node's own resolv.conf.
+// same reason: glibc reads them from the environment in place of the node's own
+// resolv.conf and nsswitch.conf. LOCALDOMAIN adds a search suffix, RES_OPTIONS
+// tunes the resolver, HOSTALIASES names a host file of rewrites, and the
+// RESOLV_ family overrides host.conf and trim-domain behaviour.
 func simEnv() []string {
 	return slices.DeleteFunc(ChildEnv(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		switch strings.ToUpper(name) {
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "RESOLV_") {
+			return true
+		}
+		switch upper {
 		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
 			"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES":
 			return true

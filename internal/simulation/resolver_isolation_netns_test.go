@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +139,45 @@ func TestNodeIgnoresLauncherSearchDomain(t *testing.T) {
 			t.Fatalf("short name example in client: exit %d, answered %q; want the name absent (exit 2) because the node has no search domain", res.ExitCode, res.Stdout)
 		}
 	})
+}
+
+// A holder runs the node's own services and Exec runs its commands, so both must
+// carry the resolver-setting filter. Not parallel: t.Setenv must run before the
+// director inherits the variables.
+func TestNodeHolderAndCommandsDropResolverSettings(t *testing.T) {
+	for _, name := range resolverEnvNames {
+		t.Setenv(name, "launcher-value")
+	}
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		for _, node := range []string{"client", "server"} {
+			raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", ne.byName[node].pid))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, kv := range strings.Split(string(raw), "\x00") {
+				if name, _, _ := strings.Cut(kv, "="); isResolverEnvName(name) {
+					t.Errorf("holder of %s carries %s", node, name)
+				}
+			}
+		}
+		res := ne.Exec(ctx, "client", []string{"env"}, nil)
+		if res.Err != nil || res.ExitCode != 0 {
+			t.Fatalf("env in client: exit %d, err %v", res.ExitCode, res.Err)
+		}
+		for _, line := range strings.Split(string(res.Stdout), "\n") {
+			if name, _, _ := strings.Cut(line, "="); isResolverEnvName(name) {
+				t.Errorf("command environment carries %s", name)
+			}
+		}
+	})
+}
+
+func isResolverEnvName(name string) bool {
+	return slices.Contains(resolverEnvNames, name) || strings.HasPrefix(name, "RESOLV_")
 }
 
 // inSimulatorDirector runs body inside a real simulator director: this test

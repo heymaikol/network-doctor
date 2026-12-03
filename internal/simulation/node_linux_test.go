@@ -7,12 +7,22 @@ import (
 	"testing"
 )
 
+// resolverEnvNames are the environment variables glibc reads as resolver
+// settings. RESOLV_* is glibc's own prefix for host.conf and trim-domain
+// overrides, so a variable with that prefix is dropped even if it is new.
+var resolverEnvNames = []string{
+	"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES",
+	"RESOLV_HOST_CONF", "RESOLV_MULTI", "RESOLV_REORDER",
+	"RESOLV_ADD_TRIM_DOMAINS", "RESOLV_OVERRIDE_TRIM_DOMAINS",
+	"RESOLV_FUTURE_SETTING",
+}
+
 func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
-	for _, name := range []string{"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES"} {
+	for _, name := range resolverEnvNames {
 		t.Setenv(name, "launcher-value")
 	}
 	names := envVarNames(simEnv())
-	for _, name := range []string{"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES"} {
+	for _, name := range resolverEnvNames {
 		if slices.Contains(names, name) {
 			t.Errorf("node environment carries %s from the launcher", name)
 		}

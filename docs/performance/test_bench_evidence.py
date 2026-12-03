@@ -6,8 +6,10 @@ Run from the repository root:
 
 import contextlib
 import io
+import socket
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -882,6 +884,183 @@ class PassTimingDirectories(unittest.TestCase):
         save(pt, manifest, [r for r in records if r["arm"] != "BenchmarkRealWatchPasses/events/fresh"])
         with self.assertRaisesRegex(be.EvidenceError, "runs missing"):
             be.load_dir(pt, instrumented=True, passtiming=True)
+
+
+class EvidenceContainment(unittest.TestCase):
+    """Recorded paths and fixed-name files are untrusted. Each case changes one recorded path, or the type of one file,
+    in a valid collection and requires a refusal. Scratch fixtures only; no benchmark runs."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.outside = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.root.cleanup()
+        self.outside.cleanup()
+
+    def outside_file(self, name="outside.txt", ns=999999):
+        path = os.path.join(self.outside.name, name)
+        write(path, GO_OUT.format(arm=ARMS[0], iters=720, ns=ns, alloc=1))
+        return path
+
+    def collection(self):
+        out = make_dir(self.root.name)
+        manifest, records = load(out)
+        return out, manifest, records
+
+    def refuse(self, out, manifest, records, pattern):
+        save(out, manifest, records)
+        with self.assertRaisesRegex(be.EvidenceError, pattern):
+            be.load_dir(out, instrumented=False)
+
+    def run_loader_in_subprocess(self, out):
+        code = ("import sys; sys.path.insert(0, %r); import bench_evidence as be; "
+                "be.load_dir(%r, instrumented=False)" % (os.path.dirname(be.__file__), out))
+        # A blocked open would hang here until the timeout, and the test would fail instead of hanging the suite.
+        return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=30)
+
+    def test_absolute_raw_path_is_refused(self):
+        out, manifest, records = self.collection()
+        target = self.outside_file()
+        rec = find(records, ARMS[0], 1)
+        rec["raw"], rec["raw_sha256"] = target, sha(target)
+        self.refuse(out, manifest, records, "must be a relative path")
+
+    def test_parent_traversal_is_refused(self):
+        out, manifest, records = self.collection()
+        target = self.outside_file()
+        rec = find(records, ARMS[0], 1)
+        rec["raw"] = os.path.relpath(target, out)
+        rec["raw_sha256"] = sha(target)
+        self.refuse(out, manifest, records, "empty, '.' or '..' component")
+
+    def test_symlink_escaping_the_root_is_refused(self):
+        out, manifest, records = self.collection()
+        target = self.outside_file()
+        os.symlink(target, os.path.join(out, "raw", "link.txt"))
+        rec = find(records, ARMS[0], 1)
+        rec["raw"], rec["raw_sha256"] = "raw/link.txt", sha(target)
+        self.refuse(out, manifest, records, "cannot open recorded path")
+
+    def test_symlink_inside_the_root_is_refused_too(self):
+        out, manifest, records = self.collection()
+        rec = find(records, ARMS[0], 1)
+        os.symlink(os.path.join(out, rec["raw"]), os.path.join(out, "raw", "alias.txt"))
+        rec["raw"] = "raw/alias.txt"
+        self.refuse(out, manifest, records, "cannot open recorded path")
+
+    def test_symlinked_parent_directory_is_refused(self):
+        out, manifest, records = self.collection()
+        elsewhere = os.path.join(self.outside.name, "elsewhere")
+        os.mkdir(elsewhere)
+        write(os.path.join(elsewhere, "raw.txt"), GO_OUT.format(arm=ARMS[0], iters=720, ns=1, alloc=1))
+        os.symlink(elsewhere, os.path.join(out, "linked"))
+        rec = find(records, ARMS[0], 1)
+        rec["raw"] = "linked/raw.txt"
+        rec["raw_sha256"] = sha(os.path.join(elsewhere, "raw.txt"))
+        self.refuse(out, manifest, records, "cannot open recorded path")
+
+    def test_directory_named_by_a_record_is_refused(self):
+        out, manifest, records = self.collection()
+        rec = find(records, ARMS[0], 1)
+        rec["raw"] = "raw"
+        self.refuse(out, manifest, records, "is not a regular file")
+
+    def test_socket_is_refused(self):
+        # AF_UNIX paths are limited to 108 bytes, and the scratch TMPDIR is too long for one, so this case uses a
+        # short root. It never calls collect, so the collector's refusal of /tmp output does not apply.
+        short = tempfile.mkdtemp(prefix="s", dir="/tmp")
+        self.addCleanup(shutil.rmtree, short, True)
+        out = make_dir(short)
+        manifest, records = load(out)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(os.path.join(out, "raw", "sock"))
+        rec = find(records, ARMS[0], 1)
+        rec["raw"] = "raw/sock"
+        self.refuse(out, manifest, records, "cannot open recorded path")
+
+    def test_fifo_is_refused_without_hanging(self):
+        out, manifest, records = self.collection()
+        os.mkfifo(os.path.join(out, "raw", "blocker.fifo"))
+        rec = find(records, ARMS[0], 1)
+        rec["raw"] = "raw/blocker.fifo"
+        save(out, manifest, records)
+        done = self.run_loader_in_subprocess(out)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is not a regular file", done.stderr)
+
+    def test_manifest_symlink_is_refused(self):
+        out, _manifest, _records = self.collection()
+        copy = self.outside_file("manifest-copy.json")
+        with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
+            write(copy, f.read())
+        os.remove(os.path.join(out, "manifest.json"))
+        os.symlink(copy, os.path.join(out, "manifest.json"))
+        with self.assertRaisesRegex(be.EvidenceError, "cannot open recorded path 'manifest.json'"):
+            be.load_dir(out, instrumented=False)
+
+    def test_manifest_directory_is_refused(self):
+        out, _manifest, _records = self.collection()
+        os.remove(os.path.join(out, "manifest.json"))
+        os.mkdir(os.path.join(out, "manifest.json"))
+        with self.assertRaisesRegex(be.EvidenceError, "is not a regular file"):
+            be.load_dir(out, instrumented=False)
+
+    def test_runs_jsonl_fifo_is_refused_without_hanging(self):
+        out, _manifest, _records = self.collection()
+        os.remove(os.path.join(out, "runs.jsonl"))
+        os.mkfifo(os.path.join(out, "runs.jsonl"))
+        done = self.run_loader_in_subprocess(out)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is not a regular file", done.stderr)
+
+    def test_safe_relative_path_in_a_subdirectory_is_read_and_checked(self):
+        out, manifest, records = self.collection()
+        rec = find(records, ARMS[0], 1)
+        os.mkdir(os.path.join(out, "raw", "sub"))
+        moved = os.path.join("raw", "sub", "moved.txt")
+        os.replace(os.path.join(out, rec["raw"]), os.path.join(out, moved))
+        rec["raw"] = moved
+        save(out, manifest, records)
+        rows = be.load_dir(out, instrumented=False)["rows"]
+        self.assertEqual(rows[ARMS[0]][0]["parsed"]["metrics"]["ns/op"], 101.0)
+
+    def test_symlinked_root_chosen_by_the_operator_is_allowed(self):
+        out, _manifest, _records = self.collection()
+        link = os.path.join(self.outside.name, "root-link")
+        os.symlink(out, link)
+        self.assertEqual(len(be.load_dir(link, instrumented=False)["rows"]), 2)
+
+    def test_a_parent_swapped_after_it_is_opened_does_not_redirect_the_read(self):
+        out, _manifest, records = self.collection()
+        rec = find(records, ARMS[0], 1)
+        expected = be.read_evidence(out, rec["raw"])
+        elsewhere = os.path.join(self.outside.name, "swap")
+        os.mkdir(elsewhere)
+        write(os.path.join(elsewhere, os.path.basename(rec["raw"])), "OTHER CONTENT")
+        real_open = os.open
+        swapped = []
+
+        def swapping_open(path, flags, mode=0o777, *, dir_fd=None):
+            fd = real_open(path, flags, mode) if dir_fd is None else real_open(path, flags, mode, dir_fd=dir_fd)
+            if dir_fd is not None and path == "raw" and not swapped:
+                swapped.append(True)  # the walk now holds a descriptor for raw/; replace the name behind it
+                os.rename(os.path.join(out, "raw"), os.path.join(out, "raw-moved"))
+                os.symlink(elsewhere, os.path.join(out, "raw"))
+            return fd
+
+        with mock.patch.object(be.os, "open", side_effect=swapping_open):
+            got = be.read_evidence(out, rec["raw"])
+        self.assertTrue(swapped)
+        self.assertEqual(got, expected)
+        self.assertNotIn(b"OTHER CONTENT", got)
+
+    def test_unsupported_platform_refuses_instead_of_falling_back(self):
+        out, _manifest, _records = self.collection()
+        with mock.patch.object(be, "EVIDENCE_OPEN_SUPPORTED", False):
+            with self.assertRaisesRegex(be.EvidenceError, "cannot open evidence without following links"):
+                be.load_dir(out, instrumented=False)
 
 
 if __name__ == "__main__":

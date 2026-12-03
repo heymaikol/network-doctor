@@ -303,14 +303,24 @@ func rejectWorkspaceUnderRuntimeDir(work string) error {
 }
 
 // resolveWorkspacePath returns the absolute path work will occupy, with every
-// symlink followed. Only the deepest existing ancestor can hold a link, so that
-// one is resolved and the part below it, which does not exist, is appended as
-// written. Anything other than plain absence on the way is an error, so the
-// caller refuses the workspace: a dangling link, or a path through a file.
+// symlink followed. work comes from workspaceFor, already cleaned, so its only
+// ".." are leading ones. The kernel reads those against the physical working
+// directory when createWorkspace makes the directory, so they are joined onto
+// that directory, not onto $PWD, which os.Getwd can return and which may name a
+// symlink. Only the deepest existing ancestor can hold a link, so that one is
+// resolved and the part below it, which does not exist, is appended as written.
+// Anything other than plain absence on the way is an error, so the caller refuses
+// the workspace: a dangling link, a path through a file, or no working directory.
 func resolveWorkspacePath(work string) (string, error) {
-	abs, err := filepath.Abs(work)
-	if err != nil {
-		return "", err
+	var abs string
+	if filepath.IsAbs(work) {
+		abs = filepath.Clean(work)
+	} else {
+		wd, err := syscall.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("working directory: %w", err)
+		}
+		abs = filepath.Join(wd, work)
 	}
 	parts := strings.Split(abs, "/")
 	for i := len(parts); i >= 1; i-- {

@@ -4,10 +4,15 @@ package simulation
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -386,6 +391,253 @@ func TestWorkspaceGuardFollowsLinksAndRelativePaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+// guardHelperID is a run id of the length isRunID requires.
+const guardHelperID = "0123456789abcdef01234567"
+
+// The workspace guard must judge the directory the kernel will create the
+// workspace in. A relative TMPDIR resolves against the physical working
+// directory, not against $PWD: a shell's $PWD can name a symlink, and resolving
+// ".." against it takes a different directory from the one the kernel uses.
+//
+// Each case runs the guard in a child process, as Prepare does, so the child has
+// its own physical working directory and its own $PWD. The child reports the
+// path the guard resolved and the real path of the directory it created. The
+// parent requires those to be the same place, and nothing else to change.
+func TestWorkspaceGuardUsesThePhysicalWorkingDirectory(t *testing.T) {
+	cases := []struct {
+		name      string
+		cwd       string // physical working directory of the child, under the layout
+		pwd       string // $PWD the child inherits, under the layout; it may name a link
+		tmpdir    string // TMPDIR; @ROOT@ stands for the layout root
+		deleteCwd bool   // remove the working directory before the guard runs
+		refuse    bool
+		want      string // with !refuse: the directory the workspace is created in
+		wantErr   string // with refuse: a substring the refusal must contain
+	}{
+		{name: "logical outside, physical inside, parent escapes the mask",
+			cwd: "run/user", pwd: "safe/runlink", tmpdir: "..", refuse: true},
+		{name: "logical outside, physical inside, missing parent",
+			cwd: "run/user", pwd: "safe/runlink", tmpdir: "../missing-parent", refuse: true},
+		{name: "logical inside, physical outside, parent is valid",
+			cwd: "work", pwd: "run/alias", tmpdir: "..", want: "."},
+		{name: "logical inside, physical outside, sibling is valid",
+			cwd: "work", pwd: "run/alias", tmpdir: "../sub", want: "sub"},
+		{name: "physical inside, logical equal, parent is the mask",
+			cwd: "run/user", pwd: "run/user", tmpdir: "..", refuse: true},
+		{name: "relative without parents, inside the mask",
+			cwd: "run/user", pwd: "run/user", tmpdir: "ws", refuse: true},
+		{name: "relative without parents, outside the mask",
+			cwd: "work", pwd: "work", tmpdir: "ws", want: "work/ws"},
+		{name: "several parents out of the mask",
+			cwd: "run/user", pwd: "run/user", tmpdir: "../../work/deep", want: "work/deep"},
+		{name: "several parents back into the mask",
+			cwd: "safe", pwd: "safe", tmpdir: "../run/user/../user/x", refuse: true},
+		{name: "missing directories under a link into the mask",
+			cwd: "safe", pwd: "safe", tmpdir: "runlink/a/b", refuse: true},
+		{name: "embedded link and parent cleaned before creation, outside",
+			cwd: "work", pwd: "work", tmpdir: "../safe/runlink/../x", want: "safe/x"},
+		{name: "embedded link and parent cleaned into the mask",
+			cwd: "work", pwd: "work", tmpdir: "../safe/runlink/../../run/user", refuse: true},
+		{name: "absolute path outside the mask",
+			cwd: "safe", pwd: "safe", tmpdir: "@ROOT@/work/abs", want: "work/abs"},
+		{name: "absolute path inside the mask",
+			cwd: "safe", pwd: "safe", tmpdir: "@ROOT@/run/user/abs", refuse: true},
+		{name: "absolute path through a link into the mask",
+			cwd: "work", pwd: "work", tmpdir: "@ROOT@/safe/runlink/abs", refuse: true},
+		{name: "logical PWD missing, physical outside",
+			cwd: "work", pwd: "missing/logical", tmpdir: "..", want: "."},
+		{name: "logical PWD missing, physical inside",
+			cwd: "run/user", pwd: "missing/logical", tmpdir: "..", refuse: true},
+		{name: "working directory removed",
+			cwd: "doomed", pwd: "doomed", tmpdir: "ws", deleteCwd: true, refuse: true,
+			wantErr: "working directory"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := guardLayout(t)
+			before := treeOf(t, root)
+			tmpdir := strings.ReplaceAll(tc.tmpdir, "@ROOT@", root)
+			lines := runGuardChild(t, root, tc.cwd, tc.pwd, tmpdir, tc.deleteCwd)
+
+			var refusal, created, resolved string
+			for _, line := range lines {
+				switch {
+				case strings.HasPrefix(line, "refused "):
+					refusal = strings.TrimPrefix(line, "refused ")
+				case strings.HasPrefix(line, "created "):
+					created = strings.TrimPrefix(line, "created ")
+				case strings.HasPrefix(line, "resolved "):
+					resolved = strings.TrimPrefix(line, "resolved ")
+				}
+			}
+			after := treeOf(t, root)
+			if tc.refuse {
+				if refusal == "" || created != "" {
+					t.Fatalf("want refused, got refusal %q created %q", refusal, created)
+				}
+				if tc.wantErr != "" && !strings.Contains(refusal, tc.wantErr) {
+					t.Errorf("refusal %q does not say %q", refusal, tc.wantErr)
+				}
+				wantTree := maps.Clone(before)
+				if tc.deleteCwd {
+					for k := range wantTree {
+						if k == "doomed" || strings.HasPrefix(k, "doomed/") {
+							delete(wantTree, k)
+						}
+					}
+				}
+				if !maps.Equal(after, wantTree) {
+					t.Errorf("refused workspace changed the tree: %v", treeDiff(wantTree, after))
+				}
+				return
+			}
+			if refusal != "" || created == "" {
+				t.Fatalf("want created, got refusal %q created %q", refusal, created)
+			}
+			workspace := filepath.Join(root, tc.want, "netdoc-sim-"+guardHelperID)
+			if created != workspace {
+				t.Errorf("created %s, want %s", created, workspace)
+			}
+			if resolved != workspace {
+				t.Errorf("guard resolved %s, want %s", resolved, workspace)
+			}
+			rel, err := filepath.Rel(root, workspace)
+			must(t, err)
+			if after[rel] != fs.ModeDir.String() {
+				t.Errorf("workspace %s is not a directory in the tree", rel)
+			}
+			// Only the workspace and the directories above it may have appeared.
+			for k := range after {
+				if _, ok := before[k]; ok {
+					continue
+				}
+				if k != rel && !strings.HasPrefix(rel, k+string(filepath.Separator)) && !strings.HasPrefix(k, rel+string(filepath.Separator)) {
+					t.Errorf("unexpected new entry %s", k)
+				}
+			}
+		})
+	}
+}
+
+// TestWorkspaceGuardHelperProcess is the child of
+// TestWorkspaceGuardUsesThePhysicalWorkingDirectory. It runs the steps
+// netnsBackend.Prepare runs, and only when NETDOC_GUARD_HELPER is set.
+func TestWorkspaceGuardHelperProcess(t *testing.T) {
+	if os.Getenv("NETDOC_GUARD_HELPER") != "1" {
+		t.Skip("runs only as a child of TestWorkspaceGuardUsesThePhysicalWorkingDirectory")
+	}
+	runtimeDirNames = strings.Split(os.Getenv("GUARD_RUNTIME"), "\n")
+	if os.Getenv("GUARD_DELETE_CWD") == "1" {
+		wd, err := syscall.Getwd()
+		must(t, err)
+		must(t, os.Remove(wd))
+	}
+	id := os.Getenv("GUARD_ID")
+	work := workspaceFor(id)
+	if resolved, err := resolveWorkspacePath(work); err == nil {
+		fmt.Printf("GUARD resolved %s\n", resolved)
+	}
+	if err := rejectWorkspaceUnderRuntimeDir(work); err != nil {
+		fmt.Printf("GUARD refused %v\n", err)
+		return
+	}
+	created, err := createWorkspace(id)
+	must(t, err)
+	// Measure what was created from the kernel's working directory, not $PWD.
+	physical := created
+	if !filepath.IsAbs(created) {
+		wd, err := syscall.Getwd()
+		must(t, err)
+		physical = filepath.Join(wd, created)
+	}
+	real, err := filepath.EvalSymlinks(physical)
+	must(t, err)
+	fmt.Printf("GUARD created %s\n", real)
+}
+
+// guardLayout builds a synthetic host under a temporary directory. run is the
+// masked runtime directory; alias is logically inside it and physically outside,
+// and runlink is logically outside it and physically inside.
+func guardLayout(t *testing.T) string {
+	t.Helper()
+	root := mustEvalSymlinks(t, t.TempDir())
+	for _, dir := range []string{"run/user", "work", "safe", "doomed"} {
+		must(t, os.MkdirAll(filepath.Join(root, dir), 0o750))
+	}
+	must(t, os.Symlink("../work", filepath.Join(root, "run", "alias")))
+	must(t, os.Symlink("../run/user", filepath.Join(root, "safe", "runlink")))
+	return root
+}
+
+// runGuardChild runs TestWorkspaceGuardHelperProcess in the physical directory
+// cwd with $PWD set to pwd, and returns the lines it reported after "GUARD ".
+func runGuardChild(t *testing.T, root, cwd, pwd, tmpdir string, deleteCwd bool) []string {
+	t.Helper()
+	exe, err := os.Executable()
+	must(t, err)
+	env := []string{
+		"NETDOC_GUARD_HELPER=1",
+		"PWD=" + filepath.Join(root, pwd),
+		"TMPDIR=" + tmpdir,
+		"GUARD_ID=" + guardHelperID,
+		"GUARD_RUNTIME=" + filepath.Join(root, "run"),
+	}
+	if deleteCwd {
+		env = append(env, "GUARD_DELETE_CWD=1")
+	}
+	// #nosec G204 G702 -- exe is this test binary, re-run to act as the guard's child.
+	cmd := exec.Command(exe, "-test.run=^TestWorkspaceGuardHelperProcess$", "-test.count=1")
+	cmd.Dir = filepath.Join(root, cwd)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("guard child: %v\n%s", err, out)
+	}
+	var lines []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if rest, ok := strings.CutPrefix(line, "GUARD "); ok {
+			lines = append(lines, rest)
+		}
+	}
+	return lines
+}
+
+// treeOf maps each path under root, relative to it, to its file type.
+func treeOf(t *testing.T, root string) map[string]string {
+	t.Helper()
+	tree := map[string]string{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		tree[rel] = d.Type().String()
+		return nil
+	})
+	must(t, err)
+	return tree
+}
+
+// treeDiff describes how two trees differ, for a failure message.
+func treeDiff(want, got map[string]string) []string {
+	var diff []string
+	for k := range want {
+		if _, ok := got[k]; !ok {
+			diff = append(diff, "missing "+k)
+		}
+	}
+	for k := range got {
+		if _, ok := want[k]; !ok {
+			diff = append(diff, "extra "+k)
+		}
+	}
+	slices.Sort(diff)
+	return diff
 }
 
 // must fails the test on an error from a setup step.

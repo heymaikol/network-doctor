@@ -1,0 +1,149 @@
+//go:build netns_integration && linux
+
+package simulation
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A simulated node is a machine, so its names may be answered only by the
+// resolver its resolv.conf names. Network namespaces do not scope path-based
+// Unix sockets, so a glibc NSS module that talks to a host daemon, such as
+// systemd-resolved's socket under /run, reaches that daemon from inside the
+// node unless the node's own name service rules it out.
+
+// simulatorDirectorFlag marks the copy of this test binary that
+// inSimulatorDirector launches as a director, so it runs the test body rather
+// than launching another director.
+var simulatorDirectorFlag = flag.Bool("simulator-director", false, "internal: run this test body inside a simulator director")
+
+func TestNodeNameLookupsUseOnlyTheSimulatedResolver(t *testing.T) {
+	t.Parallel()
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		// The default getent path is glibc NSS, the same one curl, ping and nc use.
+		res := ne.Exec(ctx, "client", []string{"getent", "ahostsv4", "example.test"}, nil)
+		if res.Err != nil || res.ExitCode != 0 {
+			t.Fatalf("getent example.test in client: exit %d, err %v, stderr %q", res.ExitCode, res.Err, res.Stderr)
+		}
+		if !strings.Contains(string(res.Stdout), "10.77.0.20") {
+			t.Fatalf("getent example.test answered %q, want the simulated zone's 10.77.0.20", res.Stdout)
+		}
+	})
+}
+
+func TestNodeNameServiceOffersOnlyFilesAndDNS(t *testing.T) {
+	t.Parallel()
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		hostBefore := readHostNSSwitch(t)
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		res := ne.Exec(ctx, "client", []string{"cat", "/etc/nsswitch.conf"}, nil)
+		if res.Err != nil || res.ExitCode != 0 {
+			t.Fatalf("read nsswitch.conf in client: exit %d, err %v", res.ExitCode, res.Err)
+		}
+		sources := hostsSources(string(res.Stdout))
+		if len(sources) == 0 {
+			t.Fatalf("node nsswitch.conf has no hosts database:\n%s", res.Stdout)
+		}
+		for _, source := range sources {
+			if source != "files" && source != "dns" {
+				t.Errorf("node hosts database includes %q; a node's names may come only from files and dns, sources %v", source, sources)
+			}
+		}
+		if hostAfter := readHostNSSwitch(t); hostAfter != hostBefore {
+			t.Error("the host's nsswitch.conf changed while the simulation ran")
+		}
+	})
+}
+
+// inSimulatorDirector runs body inside a real simulator director: this test
+// binary re-run as the director, so the namespaces are the ones a simulation
+// uses. The calling test fails with the director's output if body does.
+func inSimulatorDirector(t *testing.T, body func(t *testing.T)) {
+	t.Helper()
+	if *simulatorDirectorFlag {
+		body(t)
+		return
+	}
+	requireBackend(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	code, err := LaunchDirector(context.Background(), self, []string{
+		"-test.run=^" + t.Name() + "$", "-simulator-director",
+	}, nil, &log, &log)
+	if err != nil || code != 0 {
+		t.Fatalf("director exit %d (%v):\n%s", code, err, log.String())
+	}
+}
+
+// prepareLibraryNetwork builds a built-in scenario and returns its namespace
+// backend, cleaned up when the test ends.
+func prepareLibraryNetwork(ctx context.Context, t *testing.T, name string) *netnsEnv {
+	t.Helper()
+	s, err := LibraryScenario(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := DefaultBackend(false, nil).Prepare(ctx, s, NewID())
+	if env != nil {
+		t.Cleanup(func() {
+			if info := env.Cleanup(context.Background(), false); !info.Done || len(info.Errors) > 0 {
+				t.Errorf("cleanup: done=%t errors=%v", info.Done, info.Errors)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env.(*netnsEnv)
+}
+
+// hostsSources returns the sources named on the hosts line, without the
+// bracketed actions such as [NOTFOUND=return] that follow them.
+func hostsSources(conf string) []string {
+	for _, line := range strings.Split(conf, "\n") {
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = line[:i]
+		}
+		key, rest, ok := strings.Cut(line, ":")
+		if !ok || strings.TrimSpace(key) != "hosts" {
+			continue
+		}
+		var sources []string
+		for _, field := range strings.Fields(rest) {
+			if !strings.HasPrefix(field, "[") {
+				sources = append(sources, field)
+			}
+		}
+		return sources
+	}
+	return nil
+}
+
+// readHostNSSwitch returns the host's nsswitch.conf, or "" when it has none,
+// so the test can show the simulation left the host's copy alone.
+func readHostNSSwitch(t *testing.T) string {
+	t.Helper()
+	blob, err := os.ReadFile("/etc/nsswitch.conf")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(blob)
+}

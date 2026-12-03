@@ -367,11 +367,34 @@ func inSimulatorDirector(t *testing.T, body func(t *testing.T)) {
 	}
 	var log bytes.Buffer
 	code, err := LaunchDirector(context.Background(), self, []string{
-		"-test.run=^" + t.Name() + "$", "-simulator-director",
+		"-test.run=^" + t.Name() + "$", "-test.v", "-simulator-director",
 	}, nil, &log, &log)
 	if err != nil || code != 0 {
 		t.Fatalf("director exit %d (%v):\n%s", code, err, log.String())
 	}
+	// The director exits 0 when its body skips, so the skip is passed on here.
+	if skipped := directorSkip(log.String()); skipped != "" {
+		t.Skip(skipped)
+	}
+}
+
+// directorSkip returns the skip the director printed for the test body, with its
+// reason, or "" when the body ran. Without it a skipped body would pass. Go
+// prints the reason's indented lines before the "--- SKIP:" header.
+func directorSkip(out string) string {
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "--- SKIP:") {
+			continue
+		}
+		var msg []string
+		for j := i - 1; j >= 0 && strings.HasPrefix(lines[j], " "); j-- {
+			msg = append([]string{strings.TrimSpace(lines[j])}, msg...)
+		}
+		msg = append(msg, line)
+		return "run in the simulator director: " + strings.Join(msg, " ")
+	}
+	return ""
 }
 
 // prepareLibraryNetwork builds a built-in scenario and returns its namespace

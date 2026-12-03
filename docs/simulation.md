@@ -107,11 +107,10 @@ forwards the resolved absolute path into the namespaces. The order is:
    the right name this OS will not execute is skipped rather than preferred.
 3. A `netdoc` on `$PATH`.
 
-Two traps: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step
-2 finds nothing there, so build `netdoc-sim` or pass `-netdoc`. And build netdoc
-with `CGO_ENABLED=0`, or a cgo build may resolve through the host's system
-resolver rather than the node's private `/etc/resolv.conf`, testing the host
-instead of the simulation.
+One trap: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step 2
+finds nothing there, so build `netdoc-sim` or pass `-netdoc`. A cgo build's
+glibc lookups stay inside the node as well, because each node has its own
+name-service switch, `/etc/hosts` and `/etc/resolv.conf`.
 
 A run needs no root, sudo, or setuid helper. The launcher re-executes a director
 inside a new user, network, and mount namespace, with the caller's uid mapped to
@@ -325,7 +324,10 @@ launcher                         host namespaces, no privileges
 
 Each logical segment is one bridge. A node interface is a veth peer attached to
 that bridge; a router is an ordinary node attached to multiple segments. Each
-node gets a private generated `/etc/resolv.conf`. `netdoc` runs unmodified in
+node gets private generated `/etc/resolv.conf`, `/etc/nsswitch.conf` and
+`/etc/hosts` files, so its names are answered by its own resolver and its own
+loopback table, never by the host's resolver, hosts file or name services. The
+host's files are not changed. `netdoc` runs unmodified in
 the selected client node, so the simulator does not reimplement probes or
 verdict logic.
 
@@ -477,3 +479,9 @@ integration tests unless it exposes a reason to verify namespace behavior.
   application.
 - Campaigns are sequential fault-injection runs, not network-performance or
   statistical-significance tooling.
+- A node is a network and mount namespace, not a sandbox. A network namespace
+  does not scope path-based Unix sockets, so a process inside a node can still
+  connect to host sockets such as systemd-resolved's
+  `/run/systemd/resolve/io.systemd.Resolve`, and the user's `/run/user` is
+  visible. Glibc name lookups are confined to the node's own files and resolver,
+  but a direct client of a host resolver, such as `resolvectl`, is not.

@@ -495,7 +495,7 @@ func nodeNSSwitch(host []byte) ([]byte, error) {
 		code, _, _ := strings.Cut(line, "#")
 		code = strings.TrimSpace(code)
 		if strings.HasSuffix(code, `\`) {
-			return nil, fmt.Errorf("line %d of the host's nsswitch.conf continues onto the next line with a backslash; the simulator cannot tell which hosts database that file means, so it does not build the node's name service from it", n+1)
+			return nil, fmt.Errorf("line %d of the host's nsswitch.conf ends in a backslash; the simulator does not guess how such a line is read, so it does not build the node's name service from it", n+1)
 		}
 		if key, _, ok := strings.Cut(code, ":"); ok && strings.EqualFold(strings.TrimSpace(key), "hosts") {
 			continue

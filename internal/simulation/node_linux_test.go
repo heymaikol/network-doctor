@@ -3,6 +3,7 @@
 package simulation
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,24 @@ func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
 	for _, name := range resolverEnvNames {
 		if slices.Contains(names, name) {
 			t.Errorf("node environment carries %s from the launcher", name)
+		}
+	}
+}
+
+// Setup commands, such as the ip and nft calls the director makes, run with the
+// same filtered environment as a node command. The probe prints its environment
+// to stderr and fails, so run returns it in the error.
+func TestSetupCommandsDropLauncherResolverSettings(t *testing.T) {
+	for _, name := range resolverEnvNames {
+		t.Setenv(name, "launcher-value")
+	}
+	err := (&netnsEnv{backend: &netnsBackend{}}).run(context.Background(), "sh", "-c", "env >&2; exit 1")
+	if err == nil {
+		t.Fatal("the probe command did not fail, so its environment was not captured")
+	}
+	for _, name := range resolverEnvNames {
+		if strings.Contains(err.Error(), name+"=") {
+			t.Errorf("setup command environment carries %s from the launcher", name)
 		}
 	}
 }

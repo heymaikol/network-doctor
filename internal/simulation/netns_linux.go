@@ -203,7 +203,7 @@ const directorTeardownGrace = 10 * time.Second
 func LaunchDirector(ctx context.Context, self string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	// #nosec G204 -- self comes from os.Executable and argv is built as discrete arguments.
 	cmd := exec.CommandContext(ctx, self, argv...)
-	cmd.Env = ChildEnv()
+	cmd.Env = resolverlessEnv()
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
@@ -1101,17 +1101,12 @@ func (e *netnsEnv) TrustAnchor(service string) (string, error) {
 	return "", fmt.Errorf("unknown tls service %q", service)
 }
 
-// simEnv is the environment commands run with inside a node. It starts from
-// ChildEnv, so no GitHub credential reaches a node even if the director was
-// started some other way. The host's proxy variables are stripped too: a
-// simulation must not inherit the operator's proxy configuration, or a
-// scenario's result would depend on whose laptop ran it. A scenario that wants
-// a proxy sets one on its own node. The launcher's resolver settings go for the
-// same reason: glibc reads them from the environment in place of the node's own
-// resolv.conf and nsswitch.conf. LOCALDOMAIN adds a search suffix, RES_OPTIONS
-// tunes the resolver, HOSTALIASES names a host file of rewrites, and the
-// RESOLV_ family overrides host.conf and trim-domain behaviour.
-func simEnv() []string {
+// resolverlessEnv is ChildEnv without the variables glibc reads as resolver
+// settings. The launcher's values would replace the resolv.conf and nsswitch.conf
+// the director and its setup commands rely on: LOCALDOMAIN adds a search suffix,
+// RES_OPTIONS tunes the resolver, HOSTALIASES names a host file of rewrites, and
+// the RESOLV_ family overrides host.conf and trim-domain behaviour.
+func resolverlessEnv() []string {
 	return slices.DeleteFunc(ChildEnv(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		upper := strings.ToUpper(name)
@@ -1119,8 +1114,24 @@ func simEnv() []string {
 			return true
 		}
 		switch upper {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
-			"LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES":
+		case "LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES":
+			return true
+		}
+		return false
+	})
+}
+
+// simEnv is the environment commands run with inside a node. It starts from
+// resolverlessEnv, so no GitHub credential reaches a node even if the director was
+// started some other way. The host's proxy and CA variables are stripped too: a
+// simulation must not inherit the operator's proxy configuration, or a scenario's
+// result would depend on whose laptop ran it. A scenario that wants a proxy sets
+// one on its own node.
+func simEnv() []string {
+	return slices.DeleteFunc(resolverlessEnv(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(name) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
 			return true
 		}
 		return false
@@ -1263,7 +1274,7 @@ func (e *netnsEnv) run(ctx context.Context, argv ...string) error {
 	}
 	// #nosec G204 -- validated simulator operations build argv; no shell interprets it.
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = ChildEnv()
+	cmd.Env = resolverlessEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

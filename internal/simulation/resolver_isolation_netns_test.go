@@ -8,9 +8,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -464,4 +466,26 @@ func readHostNSSwitch(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(blob)
+}
+
+// LaunchDirector starts the director in new namespaces with the filtered
+// environment, so a launcher's resolver setting does not reach the director or
+// the holders it starts. The probe is env, which prints its environment.
+func TestDirectorDropsLauncherResolverSettings(t *testing.T) {
+	for _, name := range resolverEnvNames {
+		t.Setenv(name, "launcher-value")
+	}
+	probe, err := exec.LookPath("env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if _, err := LaunchDirector(context.Background(), probe, nil, nil, &out, io.Discard); err != nil {
+		t.Fatalf("LaunchDirector: %v", err)
+	}
+	for _, name := range resolverEnvNames {
+		if strings.Contains(out.String(), name+"=") {
+			t.Errorf("director environment carries %s from the launcher", name)
+		}
+	}
 }

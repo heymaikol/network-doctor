@@ -30,14 +30,14 @@ func profileFixtureSelection(target *Target) ProbeSelection {
 
 // Replace native Run bodies before sharing, so counters measure actual work,
 // rather than the component rows that still run their own schedulers.
-func githubProbeFixture(t testing.TB, shared bool, counts *sync.Map, result func(int, ProbeID) ProbeResult) [][]Probe {
+func profileProbeFixture(t testing.TB, targets []string, shared bool, counts *sync.Map, result func(int, ProbeID) ProbeResult) [][]Probe {
 	t.Helper()
 	var pass *ProfilePass
 	if shared {
 		pass = NewProfilePass(nil)
 	}
-	graphs := make([][]Probe, len(githubFixtureTargets))
-	for component, raw := range githubFixtureTargets {
+	graphs := make([][]Probe, len(targets))
+	for component, raw := range targets {
 		target, err := ParseTarget(raw)
 		if err != nil {
 			t.Fatal(err)
@@ -93,7 +93,7 @@ func TestProfilePassGitHubExecutionCount(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		t.Run(fmt.Sprintf("shared=%t", shared), func(t *testing.T) {
 			var counts sync.Map
-			graphs := githubProbeFixture(t, shared, &counts, nil)
+			graphs := profileProbeFixture(t, githubFixtureTargets, shared, &counts, nil)
 			nodes := 0
 			for _, probes := range graphs {
 				nodes += len(probes)
@@ -148,8 +148,8 @@ func TestProfilePassMatchesIndependentDiagnosis(t *testing.T) {
 					return r
 				}
 				var independentCounts, sharedCounts sync.Map
-				independent := githubProbeFixture(t, false, &independentCounts, fixture)
-				shared := githubProbeFixture(t, true, &sharedCounts, fixture)
+				independent := profileProbeFixture(t, githubFixtureTargets, false, &independentCounts, fixture)
+				shared := profileProbeFixture(t, githubFixtureTargets, true, &sharedCounts, fixture)
 				want, got := runProfileFixture(independent), runProfileFixture(shared)
 				for i, raw := range githubFixtureTargets {
 					if !reflect.DeepEqual(got[i], want[i]) {
@@ -314,7 +314,7 @@ func BenchmarkProfilePassGitHub(b *testing.B) {
 					return ProbeResult{Status: StatusPass, Detail: string(digest[:])}
 				}
 				for range b.N {
-					runProfileFixture(githubProbeFixture(b, shared, &counts, fixture))
+					runProfileFixture(profileProbeFixture(b, githubFixtureTargets, shared, &counts, fixture))
 				}
 				b.ReportMetric(float64(fixtureExecutionCount(&counts))/float64(b.N), "executions/pass")
 			})

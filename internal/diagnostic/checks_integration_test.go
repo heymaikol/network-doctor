@@ -14,9 +14,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
+	"runtime"
+	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -154,6 +158,108 @@ func TestPMTUProbeLoopbackSilentPeerDoesNotWarn(t *testing.T) {
 	if r.Status != want {
 		t.Errorf("silent-but-healthy peer = %+v, want %v (%d KiB must fit in its receive buffer)", r, want, pmtuPayloadSize>>10)
 	}
+}
+
+// BenchmarkPMTUProbeLoopback runs the real path-MTU probe once per iteration,
+// against a loopback peer that drains every byte it is sent. One iteration is a
+// whole pass: the dial, the send-buffer and queue readings, the 24 KiB write,
+// and the acknowledgement watch.
+//
+// Every pass must come back PASS and must deliver the full payload to the peer.
+// A WARN or N/A would time the 2 s stall or an early exit instead of a healthy
+// pass, so the benchmark fails rather than report one.
+//
+// Beyond ns/op it reports:
+//   - p50-ns and p95-ns over the individual pass durations. A mean hides the
+//     difference between a pass that never waits and one that does.
+//   - queue-samples/op, the send-queue reads per pass. A pass that never waits
+//     reads it twice: once before the write, once in the acknowledgement watch.
+//     More reads mean the watch slept its pmtuQueueSample interval.
+//   - peer-bytes/op, the payload bytes the peer application read. These are
+//     application bytes, not wire bytes: TCP and IP headers, handshake packets
+//     and ACKs are not included.
+//
+// The peer runs in this process, so allocs/op and CPU include it and the
+// per-pass context the harness builds. Loopback has a 64 KiB MTU, so its
+// segmentation says nothing about a 1500-byte path. Use a fixed -benchtime=Nx:
+// each pass leaves a TIME_WAIT socket on the client's ephemeral port.
+func BenchmarkPMTUProbeLoopback(b *testing.B) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		b.Skip("no send-queue reading on this platform, so a pass cannot reach PASS")
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		b.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	// The peer accepts each connection and drains it until the client closes.
+	var accepted, peerBytes atomic.Int64
+	var peers sync.WaitGroup
+	acceptDone := make(chan struct{})
+	go func() {
+		defer close(acceptDone)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			peers.Add(1)
+			go func() {
+				defer peers.Done()
+				defer conn.Close()
+				n, _ := io.Copy(io.Discard, conn)
+				peerBytes.Add(n)
+			}()
+		}
+	}()
+
+	// A copy of the production netops, with only the send-queue read counted.
+	var queueReads atomic.Int64
+	ops := *defaultOps
+	ops.queued = func(c net.Conn) (int, error) {
+		queueReads.Add(1)
+		return socketQueued(c)
+	}
+	probe := ops.pmtuProbe(port, ProtoNone)
+	deps := map[ProbeID]ProbeResult{ProbeTargetTCP: {SelectedIP: net.ParseIP("127.0.0.1")}}
+	passes := make([]time.Duration, b.N)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), DefaultProbeTimeout)
+		start := time.Now()
+		r := probe(ctx, deps)
+		passes[i] = time.Since(start)
+		cancel()
+		if r.Status != StatusPass {
+			b.Fatalf("pass %d = %v (%s); only a healthy PASS is timed", i, r.Status, r.Detail)
+		}
+	}
+	b.StopTimer()
+
+	// Closing the listener discards any connection still waiting to be accepted,
+	// and its payload then never reaches the peer. So wait for every accept, then
+	// close, then wait for each peer to reach EOF, which the clients already sent.
+	acceptBy := time.Now().Add(DefaultProbeTimeout)
+	for accepted.Load() < int64(b.N) && time.Now().Before(acceptBy) {
+		time.Sleep(time.Millisecond)
+	}
+	ln.Close()
+	<-acceptDone
+	peers.Wait()
+	if got, want := peerBytes.Load(), int64(b.N)*pmtuPayloadSize; got != want {
+		b.Fatalf("peer read %d bytes over %d passes, want %d", got, b.N, want)
+	}
+
+	slices.Sort(passes)
+	b.ReportMetric(float64(passes[len(passes)/2]), "p50-ns")
+	b.ReportMetric(float64(passes[len(passes)*95/100]), "p95-ns")
+	b.ReportMetric(float64(queueReads.Load())/float64(b.N), "queue-samples/op")
+	b.ReportMetric(float64(peerBytes.Load())/float64(b.N), "peer-bytes/op")
 }
 
 // socketQueued is the reading the whole probe now rests on, so check it against

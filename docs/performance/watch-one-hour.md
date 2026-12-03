@@ -116,7 +116,8 @@ Two schedules:
 - `events`: the target stops before pass 150 and restarts before pass 153, so
   passes 150 to 152 fail. Pass 250 moves every route answer to another
   interface with no event sent to the session. Pass 370 calls `Invalidate` on
-  the session, which is the route-change notification the session gets.
+  the session, which the schedule presents as a route-change notification. In
+  this schedule that call adds no full pass (see Corrections).
 
 Three arms per schedule:
 
@@ -352,7 +353,9 @@ cumulative, and its caller was not traced.
   reused HTTP row was discarded once and confirmed.
 - Linux route-event invalidation: the route change at pass 250 is caught by the
   rows that read the route, which the session never saw as an event. The
-  `Invalidate` call at pass 370 forces a whole measurement.
+  `Invalidate` call at pass 370 does not force a whole measurement. Pass 370 is
+  a whole pass on the 60 s refresh grid, which the route change at pass 250
+  sets (see Corrections).
   `TestRealWatchRouteChangeRerunsReusedRows` covers the same path on real
   sockets. The netns test `TestRouteEventsReachTheSessionFromTheKernel`
   (`netns_integration` tag) covers the kernel route-event feed. It ran on this
@@ -460,9 +463,10 @@ run changed the host's routes, firewall or interfaces.
   CPU figures, as the batch 2 outlier shows. Medians are reported with ranges;
   differences inside the range are not claimed.
 - The system ran other work during the runs. Load was 1.7 to 2.4.
-- The events schedule is one outage, one route change and one `Invalidate`. A
-  real hour can contain many more, and each costs a discarded attempt or a
-  whole measurement.
+- The events schedule is one outage, one route change and one `Invalidate`. In
+  that schedule the `Invalidate` adds no full pass (see Corrections). A real
+  hour can contain many more, and each costs a discarded attempt or a whole
+  measurement.
 - The benchmark never calls `FollowRouteEvents`, so the incremental arm gets no
   route events. That is the best case for savings. Without events, `watchMaxAge`
   is the only bound on staleness.
@@ -508,3 +512,25 @@ accepts) reproduces the hour totals exactly:
 
 Baseline wall times (2.73 to 2.95 ms incremental, 4.72 to 5.20 ms fresh per
 op, from the earlier three-run benchmark) agree with the batch medians above.
+
+## Corrections
+
+These corrections change prose only. The schedules, the harness and every
+recorded measurement are unchanged.
+
+- Invalidate at pass 370 (events schedule). Earlier text said the `Invalidate`
+  call at pass 370 forces a whole measurement. That is wrong. The route change
+  at pass 250 realigns the 12-pass refresh grid: 250 mod 12 = 10, 370 mod 12 =
+  10, and 370 - 250 = 10 x 12. Pass 370 is therefore a whole pass on the grid
+  whether or not `Invalidate` is called. The full-pass list from pass 249 to
+  pass 370 is identical with and without the call (65 full passes in both).
+  Removing the route change moves the grid to 249, 261, ..., 369. So in the
+  events schedule the `Invalidate` call changes no decision, and that schedule
+  does not measure invalidation cost. Invalidation cost needs an off-grid
+  schedule. This was checked with a scratch probe that is not committed to the
+  repository.
+- Harness output merges streams. `docs/performance/watch_one_hour_cpu.py` runs
+  the benchmark with `stderr=subprocess.STDOUT`, so stdout and stderr go to one
+  output file. Do not run it with `NETDOC_WATCH_PASS_TIMES=1`. That setting
+  writes the pass-time line to stderr, which would be merged into the captured
+  benchmark output.

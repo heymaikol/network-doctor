@@ -1940,6 +1940,31 @@ func TestPMTUPayloadShape(t *testing.T) {
 	}
 }
 
+// pmtuPayloadSink keeps each built payload live, so the build cannot be elided.
+var pmtuPayloadSink []byte
+
+// BenchmarkPMTUPayload measures only the client-side build of the path-MTU
+// payload: one allocation of pmtuPayloadSize and the fill, with no socket. It
+// is the part of a pass that does not touch the network.
+//
+// There is no size variant. pmtuPayloadSize is a constant, and a smaller
+// payload stops forcing multiple TCP segments, which is what the probe
+// measures. The two protocols differ only in the TLS record header, so they are
+// the one dimension worth separating.
+func BenchmarkPMTUPayload(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		proto Proto
+	}{{"plain", ProtoNone}, {"tls", ProtoTLSHTTP}} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				pmtuPayloadSink = pmtuPayload(tc.proto)
+			}
+		})
+	}
+}
+
 // A server that connects but never sends a banner is a WARN (the port
 // answered, the service didn't) with the explicit no-banner detail, once the
 // read deadline hits.

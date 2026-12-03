@@ -1063,5 +1063,236 @@ class EvidenceContainment(unittest.TestCase):
                 be.load_dir(out, instrumented=False)
 
 
+FAKE_STRACE = """#!PYEXE
+import json, os, sys
+argv = sys.argv[1:]
+with open(os.environ["FAKE_STRACE_LOG"], "a") as f:
+    f.write(json.dumps({"argv0": sys.argv[0], "argv": argv}) + "\\n")
+if argv == ["-V"]:
+    print("strace -- version FAKE")
+    sys.exit(0)
+out = argv[argv.index("-o") + 1]
+if out[:1] in ("|", "!"):
+    sys.exit(0)  # real strace would run this name as a command; the fake records the call and writes nothing
+with open(out, "w") as f:
+    f.write("% time     seconds  usecs/call     calls    errors syscall\\n------ ----------- ----------- --------- --------- ------\\n100.00    0.000001           1         1           read\\n------ ----------- ----------- --------- --------- ------\\n100.00    0.000001           1         1           total\\n")
+sys.exit(0)
+"""
+
+REAL_STRACE = shutil.which("strace")
+
+
+def make_fake_strace(directory):
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, "strace")
+    write(path, FAKE_STRACE.replace("PYEXE", sys.executable))
+    os.chmod(path, 0o755)
+    return path
+
+
+def make_git_repo(root):
+    repo = os.path.join(root, "repo")
+    os.makedirs(repo)
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    subprocess.run(["git", "-C", repo, "init", "-q"], check=True, env=env)
+    subprocess.run(["git", "-C", repo, "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=env)
+    return repo
+
+
+class StraceInvocation(unittest.TestCase):
+    """How collect and run_once start strace. A fake strace records each call, so the argument vector is checked
+    exactly. Real strace runs only on /bin/true, to show that no shell executes an output name."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.log = os.path.join(self.root.name, "calls.jsonl")
+        patcher = mock.patch.dict(os.environ, {"FAKE_STRACE_LOG": self.log})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.fake = make_fake_strace(os.path.join(self.root.name, "fakebin"))
+        self.arm = {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": ["/bin/true"]}
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def last_call(self):
+        calls = self.calls()
+        self.assertTrue(calls, "the strace executable given to run_once was not run")
+        return calls[-1]
+
+    def run_tolerant(self, *args):
+        """run_once, except that a trace the collector cannot find returns None instead of raising, so the test can
+        report the defect it is checking for. Any other error still propagates."""
+        try:
+            return be.run_once(*args)
+        except FileNotFoundError:
+            return None
+
+    def in_root(self):
+        previous = os.getcwd()
+        os.chdir(self.root.name)
+        self.addCleanup(os.chdir, previous)
+
+    def test_relative_output_with_shell_characters_gets_an_absolute_trace_path(self):
+        self.in_root()
+        out = "dir with |pipe !bang #hash $dollar"
+        os.makedirs(os.path.join(out, "raw"))
+        rec = be.run_once(self.arm, 1, 1, out, "/bin/true", self.fake, None)
+        self.assertEqual(rec["exit"], 0)
+        trace_arg = self.last_call()["argv"][self.last_call()["argv"].index("-o") + 1]
+        self.assertTrue(os.path.isabs(trace_arg))
+        self.assertEqual(trace_arg, os.path.abspath(os.path.join(out, rec["trace"])))
+        self.assertTrue(os.path.exists(os.path.join(out, rec["trace"])))
+
+    def test_output_names_that_strace_would_pipe_are_never_passed_as_is(self):
+        self.in_root()
+        for out in ("|piped", "!banged"):
+            with self.subTest(out=out):
+                os.makedirs(os.path.join(out, "raw"), exist_ok=True)
+                self.run_tolerant(self.arm, 1, 1, out, "/bin/true", self.fake, None)
+                trace_arg = self.last_call()["argv"][self.last_call()["argv"].index("-o") + 1]
+                self.assertTrue(os.path.isabs(trace_arg))
+                self.assertNotIn(trace_arg[:1], ("|", "!"))
+
+    def test_separator_precedes_the_measured_program_and_its_wrapper(self):
+        self.in_root()
+        os.makedirs(os.path.join("out", "raw"))
+        wrapper = {"name": "BenchmarkRealWatchPasses/events/fresh",
+                   "argv": ["/usr/bin/env", "-i", "-c", "--help", "/bin/true"]}
+        be.run_once(wrapper, 1, 1, "out", "/bin/true", self.fake, None)
+        argv = self.last_call()["argv"]
+        self.assertEqual(argv[0:4], ["-f", "-c", "-o", argv[3]])
+        self.assertEqual(argv[4], "--")
+        self.assertEqual(argv[5:], wrapper["argv"])
+        self.assertEqual(argv.count("--"), 1)
+
+    def test_the_resolved_strace_is_the_one_executed(self):
+        self.in_root()
+        os.makedirs(os.path.join("out", "raw"))
+        be.run_once(self.arm, 1, 1, "out", "/bin/true", self.fake, None)
+        self.assertEqual(self.last_call()["argv0"], self.fake)
+
+    def test_relative_path_entry_is_resolved_to_an_absolute_strace(self):
+        self.in_root()
+        make_fake_strace("relbin")
+        with mock.patch.dict(os.environ, {"PATH": "relbin"}):
+            exe = be.resolve_strace()
+        self.assertTrue(os.path.isabs(exe))
+        self.assertTrue(exe.endswith(os.path.join("relbin", "strace")))
+        os.makedirs(os.path.join("out", "raw"))
+        rec = be.run_once(self.arm, 1, 1, "out", "/bin/true", exe, None)
+        self.assertEqual(rec["exit"], 0)
+        self.assertEqual(self.last_call()["argv0"], exe)
+
+    def test_no_shell_is_started_for_strace(self):
+        self.in_root()
+        os.makedirs(os.path.join("|shell", "raw"))
+        real_popen = subprocess.Popen
+        seen = []
+
+        def spy(argv, *args, **kwargs):
+            seen.append((list(argv), kwargs.get("shell", False)))
+            return real_popen(argv, *args, **kwargs)
+        with mock.patch.object(be.subprocess, "Popen", side_effect=spy):
+            self.run_tolerant(self.arm, 1, 1, "|shell", "/bin/true", self.fake, None)
+        self.assertEqual(seen[0][0][0], self.fake)
+        self.assertFalse(seen[0][1])
+        self.assertNotIn("/bin/sh", seen[0][0])
+
+    def test_collect_runs_the_resolved_strace_for_the_probe_and_every_run(self):
+        repo = make_git_repo(self.root.name)
+        child = os.path.join(self.root.name, "child.py")
+        write(child, CollectEndToEnd.CHILD)
+        plan = os.path.join(self.root.name, "plan.json")
+        argv = [sys.executable, "-I", child]
+        write(plan, json.dumps({"workload": "fake", "arms": [
+            {"name": "BenchmarkRealWatchPasses/stable/incremental",
+             "argv": argv + ["BenchmarkRealWatchPasses/stable/incremental"]}]}))
+        out = os.path.join(self.root.name, "evidence")
+        with mock.patch.dict(os.environ, {"PATH": os.path.dirname(self.fake) + os.pathsep + os.environ["PATH"]}):
+            os.environ.pop(be.PASS_TIMES_ENV, None)
+            be.collect(plan, out, reps=2, repo=repo, strace=True)
+        manifest, _records = load(out)
+        self.assertEqual(manifest["env"]["strace_version"], "strace -- version FAKE")
+        self.assertEqual({c["argv0"] for c in self.calls()}, {self.fake})
+
+    def test_missing_strace_is_a_clean_refusal_before_anything_is_created(self):
+        with mock.patch.object(be.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(be.EvidenceError, "--strace needs strace on PATH"):
+                be.resolve_strace()
+            plan = os.path.join(self.root.name, "plan.json")
+            write(plan, json.dumps({"workload": "fake", "arms": [
+                {"name": "BenchmarkRealWatchPasses/stable/incremental", "argv": [sys.executable, "-I", "-c", "pass"]}]}))
+            out = os.path.join(self.root.name, "never-created")
+            with self.assertRaisesRegex(be.EvidenceError, "--strace needs strace on PATH"):
+                be.collect(plan, out, reps=2, repo=self.root.name, strace=True)
+            self.assertFalse(os.path.exists(out))
+
+    @unittest.skipUnless(REAL_STRACE, "strace is not installed")
+    def test_real_strace_does_not_run_a_shell_for_a_pipe_or_bang_output_name(self):
+        self.in_root()
+        exe = os.path.abspath(REAL_STRACE)
+        for out, marker in (("|touch PWNED #", "PWNED"), ("!touch PWNED2 #", "PWNED2")):
+            with self.subTest(out=out):
+                os.makedirs(os.path.join(out, "raw"))
+                rec = self.run_tolerant(self.arm, 1, 1, out, "/bin/true", exe, None)
+                self.assertFalse(os.path.exists(marker), "a shell ran the output name")
+                self.assertIsNotNone(rec, "the trace was not written where the collector expects it")
+                self.assertEqual(rec["exit"], 0)
+                self.assertTrue(os.path.exists(os.path.join(out, rec["trace"])))
+
+    @unittest.skipUnless(REAL_STRACE, "strace is not installed")
+    def test_real_strace_writes_a_summary_for_an_ordinary_relative_output(self):
+        self.in_root()
+        os.makedirs(os.path.join("plain-out", "raw"))
+        rec = be.run_once(self.arm, 1, 1, "plain-out", "/bin/true", os.path.abspath(REAL_STRACE), None)
+        self.assertEqual(rec["exit"], 0)
+        with open(os.path.join("plain-out", rec["trace"]), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(sha(os.path.join("plain-out", rec["trace"])), rec["trace_sha256"])
+        calls, total = be.strace_summary_rows(text)
+        self.assertGreater(total, 0)
+
+
+@unittest.skipUnless(os.path.isdir("/proc/self/fd"), "counts descriptors through /proc")
+class DescriptorLifetime(unittest.TestCase):
+    """Every refusal and every success returns to the same number of open descriptors."""
+
+    def test_read_evidence_leaves_no_descriptor_open_on_any_path(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        out = make_dir(root.name)
+        manifest, records = load(out)
+        good = find(records, ARMS[0], 1)["raw"]
+        os.symlink(os.path.join(out, good), os.path.join(out, "raw", "link.txt"))
+        os.mkdir(os.path.join(out, "raw", "dir"))
+        os.mkfifo(os.path.join(out, "raw", "fifo"))
+        refused = ["/etc/hostname", "../x", "raw/link.txt", "raw/dir", "raw/fifo", "raw/missing.txt", "", "raw/./x"]
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(5):
+            for rel in refused:
+                with self.subTest(rel=rel), self.assertRaises(be.EvidenceError):
+                    be.read_evidence(out, rel)
+            self.assertTrue(be.read_evidence(out, good))  # the success path returns its descriptors too
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_load_dir_refusals_leave_no_descriptor_open(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        out = make_dir(root.name)
+        os.remove(os.path.join(out, "manifest.json"))
+        os.symlink(os.path.join(out, "runs.jsonl"), os.path.join(out, "manifest.json"))
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(5):
+            with self.assertRaises(be.EvidenceError):
+                be.load_dir(out, instrumented=False)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+
 if __name__ == "__main__":
     unittest.main()

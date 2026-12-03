@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -232,13 +233,49 @@ func TestResolverlessNodeHasNoHostNameservers(t *testing.T) {
 			t.Fatalf("read resolv.conf in server: exit %d, err %v", res.ExitCode, res.Err)
 		}
 		for _, line := range strings.Split(string(res.Stdout), "\n") {
-			if f := strings.Fields(line); len(f) > 0 && (f[0] == "nameserver" || f[0] == "search" || f[0] == "domain") {
+			f := strings.Fields(line)
+			if len(f) == 0 {
+				continue
+			}
+			// "domain ." is the node's own: it sets no suffix.
+			if f[0] == "nameserver" || f[0] == "search" || (f[0] == "domain" && (len(f) < 2 || f[1] != ".")) {
 				t.Errorf("resolverless server carries %q from the host's resolver file", line)
 			}
 		}
 		res = ne.Exec(ctx, "server", []string{"getent", "ahostsv4", "example.test"}, nil)
 		if strings.TrimSpace(string(res.Stdout)) != "" {
 			t.Errorf("resolverless server answered example.test: %q", res.Stdout)
+		}
+	})
+}
+
+// glibc takes a search suffix from the node's hostname when its resolv.conf names
+// no search or domain. A hostname of node.test makes the suffix test, and the
+// zone serves example.test, so a short name would resolve through the suffix.
+// The hostname is set in a UTS namespace of the command's own, so the host's name
+// is untouched. Where the runtime denies that namespace, the test skips.
+func TestNodeHostnameGivesNoSearchDomain(t *testing.T) {
+	t.Parallel()
+	inSimulatorDirector(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		ne := prepareLibraryNetwork(ctx, t, "healthy")
+
+		res := ne.Exec(ctx, "client", []string{"cat", "/etc/resolv.conf"}, nil)
+		if !slices.Contains(strings.Split(string(res.Stdout), "\n"), "domain .") {
+			t.Errorf("client resolv.conf has no \"domain .\" line, so the hostname can supply a suffix:\n%s", res.Stdout)
+		}
+		res = ne.Exec(ctx, "client", []string{"unshare", "-u", "true"}, nil)
+		if res.ExitCode != 0 {
+			t.Skipf("this runtime gives the node no UTS namespace: exit %d, %s", res.ExitCode, res.Stderr)
+		}
+		res = ne.Exec(ctx, "client", []string{"unshare", "-u", "sh", "-c",
+			"hostname node.test >/dev/null 2>&1 || exit 90; exec getent ahostsv4 example"}, nil)
+		if res.ExitCode == 90 {
+			t.Skip("the node's command cannot set a hostname here (no hostname command, or no permission)")
+		}
+		if strings.TrimSpace(string(res.Stdout)) != "" {
+			t.Errorf("short name example resolved through a hostname suffix: %q", res.Stdout)
 		}
 	})
 }
@@ -252,6 +289,12 @@ func TestResolverlessNodeHasNoHostNameservers(t *testing.T) {
 // synthetic /etc before anything is removed.
 func stageHostEtc(t *testing.T, files map[string]string, absent ...string) {
 	t.Helper()
+	// The host's switch is often a symlink into a directory this stage does not
+	// carry, so the stage always has its own.
+	if _, set := files["nsswitch.conf"]; !set {
+		files = maps.Clone(files)
+		files["nsswitch.conf"] = "passwd: files\nhosts: files dns\n"
+	}
 	stage := t.TempDir()
 	if err := syscall.Mount("tmpfs", stage, "tmpfs", 0, "mode=0755"); err != nil {
 		t.Fatalf("mount staging tmpfs: %v", err)

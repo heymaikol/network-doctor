@@ -278,14 +278,17 @@ func nodeEtcContents(resolver string) (map[string][]byte, error) {
 	return files, nil
 }
 
-// resolvConfContents names the node's resolver. A node without one gets no
-// nameserver line, so glibc and musl query the node's own loopback instead of
-// any host resolver. The file still exists, so the host's is never inherited.
+// resolvConfContents names the node's resolver. "domain ." sets the node's search
+// suffix to nothing. Without a search or domain line, glibc and Go take a suffix
+// from the hostname, so a node named host.example would resolve the short name
+// example through example, and the simulated zone may serve that name. A node
+// without a resolver gets no nameserver line, so glibc and musl query the node's
+// own loopback instead of any host resolver.
 func resolvConfContents(resolver string) []byte {
 	if resolver == "" {
-		return []byte("# This simulated node has no resolver configured.\n")
+		return []byte("domain .\n")
 	}
-	return []byte("nameserver " + resolver + "\n")
+	return []byte("domain .\nnameserver " + resolver + "\n")
 }
 
 // hostNSSwitch returns the host's name-service switch, or nil when neither

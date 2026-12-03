@@ -29,10 +29,10 @@ ARG TARGETARCH
 # A local `docker build` with no --build-arg gets "dev", which is the truth
 # about a local build and is what the recorded challenge result should say.
 ARG VERSION=dev
-# CGO_ENABLED=0 for the same reason the packages use it: a cgo netdoc can
-# resolve through the host's glibc resolver instead of the simulated node's
-# private /etc/resolv.conf, which would test this container instead of the
-# simulation. -s -w matches the release build's flags.
+# CGO_ENABLED=0 for the same reason the packages use it: a cgo netdoc links this
+# image's glibc, so its name lookups depend on the NSS modules installed here,
+# which the simulation does not choose. A static netdoc uses only the name
+# service the simulated node provides. -s -w matches the release build's flags.
 ENV CGO_ENABLED=0 GOOS=linux
 RUN GOARCH="$TARGETARCH" go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/netdoc . && \
     GOARCH="$TARGETARCH" go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/netdoc-sim ./cmd/netdoc-sim
@@ -60,12 +60,13 @@ RUN apk add --no-cache \
 COPY --from=build /out/netdoc /usr/bin/netdoc
 COPY --from=build /out/netdoc-sim /usr/bin/netdoc-sim
 
-# Unprivileged by default, and it costs nothing: a simulation needs no
-# capability at all. It creates a user namespace, and the kernel gives it root
-# over the namespaces it just made and nothing else. Running as a normal user
-# means the --cap-add SYS_ADMIN that Docker's default seccomp profile requires
-# to permit clone(CLONE_NEWUSER) unlocks the syscall filter without arming the
-# capability for a process that could use it. See docs/simulation.md.
+# Unprivileged by default. A simulation needs no capability of its own: it
+# creates a user namespace, and the kernel gives the process root over the
+# namespaces it made and nothing else. Docker's default seccomp profile refuses
+# clone(CLONE_NEWUSER) unless the container has CAP_SYS_ADMIN, so the Docker
+# command in the docs adds that capability to unlock the filter. Running as this
+# unprivileged user means the process cannot use the capability itself. See
+# docs/simulation.md.
 RUN adduser -D -u 1000 netdoc
 USER netdoc
 ENV HOME=/home/netdoc

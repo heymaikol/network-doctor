@@ -72,7 +72,7 @@ func (b *netnsBackend) Capabilities(ctx context.Context) Capabilities {
 			"create a user namespace mapping your uid to root inside it (no host privileges are gained)",
 			"create network and mount namespaces, a bridge, and veth pairs inside them",
 			"set addresses, routes, nftables rules and tc qdiscs inside those namespaces only",
-			"bind-mount generated /etc/resolv.conf, /etc/nsswitch.conf and /etc/hosts files inside a simulated node's private mount namespace",
+			"give each simulated node a private /etc, and mask /run and /var/run, inside its mount namespace",
 			"run the netdoc binary inside a simulated node",
 		},
 	}

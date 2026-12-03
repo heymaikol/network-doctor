@@ -109,8 +109,9 @@ forwards the resolved absolute path into the namespaces. The order is:
 
 One trap: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step 2
 finds nothing there, so build `netdoc-sim` or pass `-netdoc`. A cgo build's
-glibc lookups stay inside the node as well, because each node has its own
-name-service switch, `/etc/hosts` and `/etc/resolv.conf`.
+glibc lookups stay inside the node as well: each node has its own `/etc`, with
+its own name-service switch, hosts table and resolver file, and `/run` is masked
+there, so glibc cannot reach the host's nscd or resolver sockets.
 
 A run needs no root, sudo, or setuid helper. The launcher re-executes a director
 inside a new user, network, and mount namespace, with the caller's uid mapped to
@@ -324,10 +325,21 @@ launcher                         host namespaces, no privileges
 
 Each logical segment is one bridge. A node interface is a veth peer attached to
 that bridge; a router is an ordinary node attached to multiple segments. Each
-node gets private generated `/etc/resolv.conf`, `/etc/nsswitch.conf` and
-`/etc/hosts` files, so its names are answered by its own resolver and its own
-loopback table, never by the host's resolver, hosts file or name services. The
-host's files are not changed. `netdoc` runs unmodified in
+node gets its own `/etc`, a tmpfs in its mount namespace, so its names are
+answered by its own resolver and its own loopback table, never by the host's
+resolver, hosts file or name services. It holds the node's `nsswitch.conf`,
+`hosts` and `resolv.conf`, a `host.conf` when the host has one, and the host's
+other `/etc` entries carried through. The switch is the host's with every
+`hosts` line replaced by `hosts: files dns`. It is read from `/etc/nsswitch.conf`,
+or from the distribution's `/usr/etc/nsswitch.conf` when `/etc` has none. A
+dangling link or a non-file there stops the run, and so does a line that
+continues with a backslash, since glibc versions disagree about where it ends. A
+node without a resolver gets no nameserver. Every node's `resolv.conf` carries
+`domain .`, which sets the search suffix to nothing: without a `search` or
+`domain` line glibc and Go take a suffix from the hostname, so a short name could
+resolve through the host's domain. Each node's `/run` and `/var/run` are masked
+with an empty tmpfs, which hides nscd's socket and systemd's sockets. The host's
+files are not changed. `netdoc` runs unmodified in
 the selected client node, so the simulator does not reimplement probes or
 verdict logic.
 
@@ -479,9 +491,28 @@ integration tests unless it exposes a reason to verify namespace behavior.
   application.
 - Campaigns are sequential fault-injection runs, not network-performance or
   statistical-significance tooling.
-- A node is a network and mount namespace, not a sandbox. A network namespace
-  does not scope path-based Unix sockets, so a process inside a node can still
-  connect to host sockets such as systemd-resolved's
-  `/run/systemd/resolve/io.systemd.Resolve`, and the user's `/run/user` is
-  visible. Glibc name lookups are confined to the node's own files and resolver,
-  but a direct client of a host resolver, such as `resolvectl`, is not.
+- A node is a network and mount namespace, not a sandbox, and the simulator is
+  not a security boundary for the code it runs. The node's name service and
+  `/run` keep ordinary processes from reaching the host's resolver, nscd and
+  systemd sockets. A process that is root inside a node has the simulator's user
+  namespace, though, and can unmount what the simulator mounted: `umount /run`
+  succeeds inside a node, and the host's `/run` view comes back for that node.
+  The simulator does not lock those mounts. Unix sockets outside `/run` and
+  `/var/run`, such as a socket in `/tmp`, are still reachable from a node, since a
+  network namespace does not scope path-based sockets.
+- A node's `/etc` is a copy made when the node starts. The host's later new
+  files do not reach it. Entries the node carries through from the host's `/etc`
+  are the host's own files, so an in-place edit or a new file in a carried
+  directory is visible in the node, while a rename over a carried file is not.
+- The challenge shell is `$SHELL`, or `/bin/sh` when `$SHELL` is not absolute,
+  run with `-i`. It is an interactive shell, not a login shell, so it reads its
+  own startup file after the simulator has set its environment: `~/.bashrc` for
+  bash, or `$ENV` for `sh`. A startup file can export a variable the simulator
+  filtered, such as `LOCALDOMAIN` or `RESOLV_*`. `LD_PRELOAD` and
+  `LD_LIBRARY_PATH` are not filtered either.
+- The nscd and systemd masks follow the host's layout. `/var/run` is masked as
+  its own directory unless it links to `/run`. Where `/run` does not exist there
+  is nothing to mask. A `TMPDIR` under `/run` is refused, since the masked
+  directory would hide the workspace the holders read. Fedora's glibc has no nscd
+  client, so the nscd bypass cannot happen there, and the nscd tests skip with
+  that reason.

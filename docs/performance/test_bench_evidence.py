@@ -1380,6 +1380,33 @@ class OutputLocation(unittest.TestCase):
             with self.assertRaisesRegex(be.EvidenceError, "replaced during the collection"):
                 self.collect(out)
 
+    def test_collect_releases_its_descriptors_on_success_and_on_every_refusal(self):
+        if not os.path.isdir("/proc/self/fd"):
+            self.skipTest("counts descriptors through /proc")
+        shared_alias = os.path.join(self.root.name, "alias-to-shared")
+        os.symlink(self.shared, shared_alias)
+        real_run = be.run_once
+        replaced = []
+
+        def replace_after_the_first_run(*args, **kwargs):
+            result = real_run(*args, **kwargs)
+            if not replaced:
+                replaced.append(True)
+                os.rename(run_out, run_out + ".moved")
+                os.mkdir(run_out)
+            return result
+        before = len(os.listdir("/proc/self/fd"))
+        self.collect(os.path.join(self.root.name, "ok"))
+        with self.assertRaises(be.EvidenceError):
+            be.collect(self.plan, os.path.join(self.root.name, "pinned"), reps=2, repo=self.repo, plan_sha256="0" * 64)
+        with self.assertRaises(be.EvidenceError):
+            self.collect(os.path.join(shared_alias, "ev"))
+        run_out = os.path.join(self.root.name, "replaced")
+        with mock.patch.object(be, "run_once", side_effect=replace_after_the_first_run):
+            with self.assertRaises(be.EvidenceError):
+                self.collect(run_out)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
     def test_evidence_is_private_and_created_new(self):
         out = os.path.join(self.root.name, "ev")
         self.collect(out)

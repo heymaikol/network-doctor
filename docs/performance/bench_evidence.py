@@ -45,6 +45,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import statistics
 import subprocess
 import sys
@@ -93,12 +94,49 @@ def write_json(path, obj):
         f.write("\n")
 
 
-def load_json(path):
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+# The reader needs descriptor-relative opens and no-follow. Without them it refuses; it never falls back.
+EVIDENCE_OPEN_SUPPORTED = (all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK"))
+                           and os.open in os.supports_dir_fd)
+
+
+def read_evidence(root, rel):
+    """The bytes of one file that a collected directory names. Evidence records are untrusted, so the file is reached
+    through descriptors. Each directory component is opened relative to the one before it with O_NOFOLLOW, so no
+    component can be a link, and a link swapped in after an open cannot redirect the walk. The final open is
+    non-blocking, so a FIFO, device or socket cannot hang the reader, and fstat refuses anything that is not a
+    regular file. The caller hashes and parses these same bytes. The root may be a symlink the operator chose; nothing
+    beneath it may be one."""
+    if not EVIDENCE_OPEN_SUPPORTED:
+        raise EvidenceError(f"{root}: this platform cannot open evidence without following links; "
+                            "collect and report on Linux")
+    if not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\0" in rel:
+        raise EvidenceError(f"{root}: recorded path {rel!r} must be a relative path")
+    parts = rel.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise EvidenceError(f"{root}: recorded path {rel!r} has an empty, '.' or '..' component")
+    fds = []
     try:
-        with open(path, "rb") as f:
-            return json.load(f)
-    except (OSError, ValueError) as err:
-        raise EvidenceError(f"cannot read {path}: {err}")
+        fds.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+        for part in parts[:-1]:
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        fds.append(os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1]))
+        if not stat.S_ISREG(os.fstat(fds[-1]).st_mode):
+            raise EvidenceError(f"{root}: recorded path {rel!r} is not a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fds[-1], 1 << 20)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+    except OSError as err:
+        raise EvidenceError(f"{root}: cannot open recorded path {rel!r} inside the directory: {err}")
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def read_text(path):
@@ -484,7 +522,11 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
 
 
 def load_dir(path, instrumented, passtiming=False):
-    manifest = load_json(os.path.join(path, "manifest.json"))
+    manifest_bytes = read_evidence(path, "manifest.json")
+    try:
+        manifest = json.loads(manifest_bytes)
+    except ValueError as err:
+        raise EvidenceError(f"cannot read {path}/manifest.json: {err}")
     if not isinstance(manifest, dict) or manifest.get("tool") != TOOL:
         raise EvidenceError(f"{path} is not a {TOOL} directory")
     if manifest.get("complete") is not True:
@@ -508,9 +550,9 @@ def load_dir(path, instrumented, passtiming=False):
 
     records = []
     try:
-        with open(os.path.join(path, "runs.jsonl")) as f:
-            records = [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError) as err:
+        records = [json.loads(line) for line in read_evidence(path, "runs.jsonl").decode("utf-8").splitlines()
+                   if line.strip()]
+    except ValueError as err:
         raise EvidenceError(f"{path}: cannot read runs.jsonl: {err}")
     expected = {(a, r) for a in arm_names for r in range(1, reps + 1)}
     seen = set()
@@ -533,16 +575,14 @@ def load_dir(path, instrumented, passtiming=False):
         if rec["exit"] != 0:
             raise EvidenceError(f"{where} exited {rec['exit']}")
         binaries.add(rec["binary_sha256"])
-        raw_path = os.path.join(path, rec["raw"])
-        if sha256_file(raw_path) != rec["raw_sha256"]:
+        raw_bytes = read_evidence(path, rec["raw"])
+        if sha256_bytes(raw_bytes) != rec["raw_sha256"]:
             raise EvidenceError(f"{where}: raw output changed since collection")
-        with open(raw_path, "rb") as f:
-            text = f.read().decode("utf-8", errors="replace")
-        stderr_path = os.path.join(path, rec["stderr"])
-        if sha256_file(stderr_path) != rec["stderr_sha256"]:
+        text = raw_bytes.decode("utf-8", errors="replace")
+        stderr_bytes = read_evidence(path, rec["stderr"])
+        if sha256_bytes(stderr_bytes) != rec["stderr_sha256"]:
             raise EvidenceError(f"{where}: stderr output changed since collection")
-        with open(stderr_path, "rb") as f:
-            err_text = f.read().decode("utf-8", errors="replace")
+        err_text = stderr_bytes.decode("utf-8", errors="replace")
         parsed = parse_go_output(text)
         # The arm is the whole sub-benchmark path under the top-level name: "BenchmarkX/stable/incremental".
         if rec["arm"] not in (parsed["base"], parsed["name"]):
@@ -557,11 +597,10 @@ def load_dir(path, instrumented, passtiming=False):
         if instrumented and not passtiming:
             if any(line.startswith("strace:") for line in err_text.splitlines()):
                 raise EvidenceError(f"{where}: strace reported an error; no syscall counts")
-            trace_path = os.path.join(path, rec["trace"])
-            if sha256_file(trace_path) != rec["trace_sha256"]:
+            trace_bytes = read_evidence(path, rec["trace"])
+            if sha256_bytes(trace_bytes) != rec["trace_sha256"]:
                 raise EvidenceError(f"{where}: strace summary changed since collection")
-            with open(trace_path, encoding="utf-8", errors="replace") as f:
-                row["counts"], row["total"] = strace_summary_rows(f.read())
+            row["counts"], row["total"] = strace_summary_rows(trace_bytes.decode("utf-8", errors="replace"))
         if passtiming:
             row["pass_ns"] = parse_passtiming(err_text, parsed["iters"], rec["arm"],
                                               arm_passes[rec["arm"]], where)
@@ -579,7 +618,7 @@ def load_dir(path, instrumented, passtiming=False):
     return {
         "path": path,
         "manifest": manifest,
-        "manifest_sha256": sha256_file(os.path.join(path, "manifest.json")),
+        "manifest_sha256": sha256_bytes(manifest_bytes),
         "arms": arm_names,
         "reps": reps,
         "rows": rows,

@@ -22,6 +22,10 @@ import (
 // tree of it, mounted over this path in that node's mount namespace only.
 const hostEtc = "/etc"
 
+// vendorEtc holds a distribution's default copies of the files in hostEtc. It is
+// read only for the name-service switch, and only when hostEtc has none.
+const vendorEtc = "/usr/etc"
+
 // nodeEtcFiles are the host entries the simulator writes itself instead of
 // binding through. They are the files glibc reads for name service: the switch
 // that orders the sources, the static table the files source reads, the
@@ -251,7 +255,7 @@ func passThroughEtcEntry(root, name string) error {
 // resolver file names the node's own resolver, or none, so the host's
 // nameservers never reach a node.
 func nodeEtcContents(resolver string) (map[string][]byte, error) {
-	host, _, err := readOptionalFile(filepath.Join(hostEtc, "nsswitch.conf"))
+	host, err := hostNSSwitch(hostEtc, vendorEtc)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +268,7 @@ func nodeEtcContents(resolver string) (map[string][]byte, error) {
 		"hosts":         []byte(nodeHosts),
 		"resolv.conf":   resolvConfContents(resolver),
 	}
-	hostConf, present, err := readOptionalFile(filepath.Join(hostEtc, "host.conf"))
+	hostConf, present, err := readHostFile(filepath.Join(hostEtc, "host.conf"))
 	if err != nil {
 		return nil, err
 	}
@@ -284,12 +288,46 @@ func resolvConfContents(resolver string) []byte {
 	return []byte("nameserver " + resolver + "\n")
 }
 
-// readOptionalFile returns a file's contents and whether the file exists.
-func readOptionalFile(path string) ([]byte, bool, error) {
-	blob, err := os.ReadFile(path)
+// hostNSSwitch returns the host's name-service switch, or nil when neither
+// directory has one, in which case the node's switch is only its generated
+// hosts line. The host's /etc copy wins. The vendor copy in /usr/etc is read only
+// when /etc has no file at all, since that is the layout a distribution ships
+// without an administrator's file. A broken entry is an error, never a silent
+// fallback, because a dangling symlink means the host is misconfigured.
+func hostNSSwitch(etc, vendor string) ([]byte, error) {
+	for _, dir := range []string{etc, vendor} {
+		blob, present, err := readHostFile(filepath.Join(dir, "nsswitch.conf"))
+		if err != nil {
+			return nil, err
+		}
+		if present {
+			return blob, nil
+		}
+	}
+	return nil, nil
+}
+
+// readHostFile returns a host file's contents and whether the host has the file.
+// A missing path is absent. A symlink that does not resolve, or a path that is
+// not a regular file once resolved, is an error: the host is broken, and a node
+// must not quietly stop inheriting the file.
+func readHostFile(path string) ([]byte, bool, error) {
+	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
+	if err != nil {
+		return nil, false, err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		if info, err = os.Stat(path); err != nil {
+			return nil, false, fmt.Errorf("%s is a symlink that does not resolve: %w", path, err)
+		}
+	}
+	if !info.Mode().IsRegular() {
+		return nil, false, fmt.Errorf("%s is not a regular file or a symlink to one", path)
+	}
+	blob, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false, err
 	}

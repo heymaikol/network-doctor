@@ -3,6 +3,8 @@
 package simulation
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +29,119 @@ func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
 		if slices.Contains(names, name) {
 			t.Errorf("node environment carries %s from the launcher", name)
 		}
+	}
+}
+
+// The host's switch is found in /etc, then in the vendor copy under /usr/etc, and
+// a broken entry is an error rather than a fallback. Each case builds the node's
+// switch from what discovery returned.
+func TestHostNSSwitchDiscovery(t *testing.T) {
+	put := func(t *testing.T, path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(t *testing.T, target, path string) {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const generated = "hosts: files dns\n"
+	for _, tc := range []struct {
+		name, want, wantErr string
+		setup               func(t *testing.T, etc, vendor string)
+	}{
+		{
+			name: "regular file in etc",
+			want: "passwd: files\nhosts: files dns\n",
+			setup: func(t *testing.T, etc, _ string) {
+				put(t, filepath.Join(etc, "nsswitch.conf"), "passwd: files\nhosts: resolve dns\n")
+			},
+		},
+		{
+			name: "valid symlink in etc",
+			want: "hosts: files dns\n",
+			setup: func(t *testing.T, etc, _ string) {
+				target := filepath.Join(t.TempDir(), "nsswitch.conf")
+				put(t, target, "hosts: resolve dns\n")
+				link(t, target, filepath.Join(etc, "nsswitch.conf"))
+			},
+		},
+		{
+			name:    "dangling symlink in etc, with a vendor copy",
+			wantErr: "does not resolve",
+			setup: func(t *testing.T, etc, vendor string) {
+				link(t, filepath.Join(t.TempDir(), "gone"), filepath.Join(etc, "nsswitch.conf"))
+				put(t, filepath.Join(vendor, "nsswitch.conf"), "hosts: dns\n")
+			},
+		},
+		{
+			name:    "symlink to a directory",
+			wantErr: "not a regular file",
+			setup: func(t *testing.T, etc, _ string) {
+				link(t, t.TempDir(), filepath.Join(etc, "nsswitch.conf"))
+			},
+		},
+		{
+			name:    "directory in place of the file",
+			wantErr: "not a regular file",
+			setup: func(t *testing.T, etc, _ string) {
+				if err := os.Mkdir(filepath.Join(etc, "nsswitch.conf"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "absent from etc, vendor copy used",
+			want: "passwd: files\nhosts: files dns\n",
+			setup: func(t *testing.T, _, vendor string) {
+				put(t, filepath.Join(vendor, "nsswitch.conf"), "passwd: files\nhosts: dns\n")
+			},
+		},
+		{
+			name:    "absent from etc, dangling vendor copy",
+			wantErr: "does not resolve",
+			setup: func(t *testing.T, _, vendor string) {
+				link(t, filepath.Join(t.TempDir(), "gone"), filepath.Join(vendor, "nsswitch.conf"))
+			},
+		},
+		{
+			name: "etc wins, and a broken vendor copy is not read",
+			want: "hosts: files dns\n",
+			setup: func(t *testing.T, etc, vendor string) {
+				put(t, filepath.Join(etc, "nsswitch.conf"), "hosts: resolve dns\n")
+				link(t, filepath.Join(t.TempDir(), "gone"), filepath.Join(vendor, "nsswitch.conf"))
+			},
+		},
+		{
+			name:  "absent from both, only the generated hosts line",
+			want:  generated,
+			setup: func(t *testing.T, _, _ string) {},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			etc, vendor := t.TempDir(), t.TempDir()
+			tc.setup(t, etc, vendor)
+			host, err := hostNSSwitch(etc, vendor)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("hostNSSwitch error = %v, want one naming %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("hostNSSwitch: %v", err)
+			}
+			got, err := nodeNSSwitch(host)
+			if err != nil {
+				t.Fatalf("nodeNSSwitch: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("node switch =\n%q\nwant\n%q", got, tc.want)
+			}
+		})
 	}
 }
 

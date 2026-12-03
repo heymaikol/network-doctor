@@ -38,35 +38,52 @@ Slot 3A: analysis-only recovery v2.2 accepted for publication; the collector pai
 | Slot 2D execution record | Official directory `2D/official/20261202T051920Z` produced by operator v2.1 (`operator_sha256` f5d01e4f...), with pins written before the pilot. Root SHA-256 `5a0ec24fbcfaba12097bac7af1d7d772548dc839d9aae795eb0cbc8f8e358052`, matching the retained root line. The executor is named by the conductor as A; the official environment record does not name the executor | official `env.txt`, `pins/v2-PINS.txt`, `ROOT_SHA256SUMS.retained.txt` |
 | Evidence inventories (verified in section 11.3) | 2B `runs/slot2B/SHA256SUMS`, sha256 `5d2d6bf026a54d270b7aaed108a6ef256fb96c1af3bed21a5adc303f8a1a1150` (634 entries). 2C `2C/runs-v4/20261202T044354Z/SHA256SUMS`, sha256 `e6ecf9ad1784f18da878dc4b4c69dcc26e36298045d69865be7414575ad42edc` (806 entries). 2D official `SHA256SUMS`, sha256 `5a0ec24fbcfaba12097bac7af1d7d772548dc839d9aae795eb0cbc8f8e358052` (sidecar and retained root line agree; root SHA-256 confirmed by the conductor and recomputed here) | recomputed for this document |
 
-## 1A. Collector versions and security corrections
+## 1A. Collector versions, corrections and trust model
 
-Three collector versions are involved. They are not interchangeable.
+Four collector versions are named. They are not interchangeable.
 
 | version | where it is | complete SHA-256 | use |
 |---|---|---|---|
 | Historical measured collector | `git show 82ec792e:docs/performance/bench_evidence.py` | `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc` | Identity of every measurement in this report. The manifests and provenance records name this hash. |
-| Archived reproduction collector | `tools/bench_evidence.py`, `derived/baseline/bench_evidence.py` and `tooling/2C-controls-v4/bench_evidence.py` inside `evidence.tar.gz` | `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc` | Reproduction tooling inside the archive. Byte-identical to the historical collector and unchanged. |
-| Maintained collector | `docs/performance/bench_evidence.py` at the head of branch `issue413/a` | `2c1c4a3b14c39770a2c077474b57dfbb79d5992b7509b736b94cb565ea2eccf7` | Current source, with the security corrections below. Prefer it for inspecting unfamiliar evidence. |
+| Archived reproduction collector | `tools/bench_evidence.py`, `derived/baseline/bench_evidence.py` and `tooling/2C-controls-v4/bench_evidence.py` inside `evidence.tar.gz` | `b4752a2ba0247f8f54623f04465658899b7f15b236dec1088d3a5a83861b90bc` | Reproduction tooling inside the archive. Byte-identical to the historical collector and unchanged. It predates every correction below. |
+| Previously hardened collector | `docs/performance/bench_evidence.py` at `0eecaedd` | `2c1c4a3b14c39770a2c077474b57dfbb79d5992b7509b736b94cb565ea2eccf7` | Contains the evidence-containment and strace corrections. |
+| Latest maintained collector | `docs/performance/bench_evidence.py` at `50971fd6` and later on `issue413/a` | `22f13b3298ec72da33186c1362b52f9a2eb43a9628d558f2b95e1db6e0b6a73e` | Current source, with all corrections below. Prefer it for inspecting unfamiliar evidence. |
 
-The corrections changed no measured value and no production Go code. The measurements above were taken before them.
+The corrections changed no measured value and no production Go code. The measurements in this report were taken with the historical collector, before any correction.
 
-Descriptor-relative evidence containment. A collected directory's recorded raw, stderr and trace paths, and its `manifest.json` and `runs.jsonl`, are untrusted input. The historical reader opened them by joining the directory with the recorded name, so an absolute or `../` name could read a file outside the directory, and a FIFO or device could block the reader. The maintained reader opens each path component relative to its parent directory with `O_NOFOLLOW`, opens the final file non-blocking, and requires a regular file by `fstat`. The hash and the parse use the same bytes. Platforms without these operations refuse rather than fall back.
+Correction 1: descriptor-relative evidence containment. A collected directory's recorded raw, stderr and trace paths, and its `manifest.json` and `runs.jsonl`, are untrusted input. The historical reader opened them by joining the directory with the recorded name, so an absolute or `../` name could read a file outside the directory, and a FIFO or device could block the reader. The reader now opens each path component relative to its parent directory with `O_NOFOLLOW`, opens the final file non-blocking, and requires a regular file by `fstat`. The hash and the parse use the same bytes. Symlinks below the evidence root are refused.
 
-strace command injection. An strace output name that begins with `|` or `!` is a command to run. The historical collector passed the operator's output directory as that name, so a relative output such as `|command` ran through a shell. The maintained collector resolves strace once to an absolute path, uses an absolute trace path, and places `--` before the plan's argument list.
+Correction 2: strace command injection. An strace output name that begins with `|` or `!` is a command to run. The historical collector passed the operator's output directory as that name, so a relative output such as `|command` ran through a shell. The collector now resolves strace once to an absolute path, uses a descriptor-based trace output, and places `--` before the plan's argument list.
+
+Correction 3: hardening from independent review. These corrections are in the latest maintained collector. They address defects found in review, beyond the scanner findings.
+- Output directory validation. The location is checked through held descriptors from `/` down. Every existing ancestor must be a directory owned by root or by the operator, and writable neither by its group nor by others. Missing components are created only after that check, with mode 0700, and each is checked after creation. A refused location leaves nothing behind. The historical rule refused only three literal temporary directories. The current rule is this ownership and mode property, so a location under any group-writable or foreign-owned directory is also refused. Locations under private directories such as `~/.cache` are unaffected.
+- Persistent descriptors. The output directory and the raw directory are held by descriptor for the whole collection, and the evidence root for the whole load. Each run checks that the held directory is still the one at the output path.
+- Exclusive private evidence files. Raw, stderr and trace files are created exclusively, without following links, with mode 0600, relative to the held raw directory and by single-component name. The manifest rewrite opens the existing file without truncation, and it refuses anything that is not a regular file owned by the operator.
+- Plan reading. A plan is read through one descriptor and must be a regular file, so a FIFO, device or directory is refused. A link at the plan path is followed, because the operator selected it. The bytes that are hashed are the bytes that are parsed.
+- Plan pinning. `--plan-sha256` refuses any plan whose bytes differ from the reviewed bytes, before anything is created or run. Pinning establishes byte integrity, not authorization.
+- Descriptor-based strace output. The trace file is created exclusively in the raw directory. Its descriptor is passed to strace, which writes to `/proc/self/fd/N`, a name that does not resolve through any path. `--` ends strace's options.
+- Descriptor inheritance under `--strace`. The measured program is a child of strace and so inherits the trace file's descriptor as an extra open file. Its argument vector and environment are unchanged, but the process's descriptor state differs from the historical instrumented measurements. Syscall counts from `--strace` runs are therefore not a zero-overhead measurement, and this report makes no claim of zero overhead or exact comparability across arbitrary workloads. Latency runs pass no descriptor.
+- Fail-closed platform requirements. Each entry point that touches the filesystem first checks for the descriptor operations `O_DIRECTORY`, `O_NOFOLLOW`, `O_NONBLOCK` and `dir_fd` support, and refuses by name when one is missing. There is no path-based fallback.
+- Tested support. Linux is the only tested platform.
 
 Trust model and limits.
-- The operator-selected root directory and the execution plans are trusted. Plans are operator-authored argument lists.
-- Recorded evidence paths are untrusted.
+- The operator-selected output directory, the evidence root and the execution plans are trusted. Recorded evidence paths are untrusted.
+- Root and processes running under the operator's own user id are outside the protection boundary. The ownership and permission checks are metadata checks of the operator's account.
+- Plan execution is not sandboxed. A plan is an executable specification, and running it runs its contents with the operator's privileges.
+- Plan pinning establishes byte integrity, not authorization.
+- Directory permissions do not establish filesystem durability. Keep evidence where it is backed up.
 - Symlinks below the evidence root are refused. A symlinked root that the operator chose is accepted.
-- Unsupported descriptor operations fail closed. Linux is the tested platform.
-- A regular file is read whole into memory. The collector sets no file-size limit.
-- Concurrent mutation of several files during collection or reading is outside the integrity guarantee. The recorded hashes detect accidental change and mismatched collections. They do not protect against a party that can rewrite both the data and its records.
+- Regular files are read whole into memory. The collector sets no file-size limit.
 - Hard links and mount boundaries that exist before collection are not prohibited.
-- This is not a general-purpose sandbox for hostile filesystems.
+- Concurrent mutation of several files during collection or loading is outside the integrity guarantee. The recorded hashes detect accidental change and mismatched collections. They do not protect against a party that can rewrite both the data and its records.
+- Executable replacement between hashing and execution is not prevented.
+- Unsupported descriptor operations fail closed. Linux is the tested platform.
+- The collector is not a general-purpose sandbox for hostile filesystems.
 
 Warnings.
-- The archived collectors predate these corrections. Use the maintained collector to inspect unfamiliar evidence. Use the historical reproduction tooling only with trusted, verified evidence.
-- SonarCloud reported 11 vulnerabilities on pull request #522 before these corrections. Independent source review is recorded in the conductor's decision record: seven findings were genuine and were corrected at source, and four were false positives. This report does not restate the per-finding status. SonarCloud's analysis of the corrected commit is not reviewed here, and no SonarCloud issue status has been changed.
+- The archived collectors predate every correction above. Use the historical reproduction tooling only with trusted, verified evidence.
+- For inspecting unfamiliar evidence, use the latest maintained collector.
+- Before these corrections, SonarCloud reported 11 vulnerabilities on pull request #522. Its conductor record classifies seven as genuine, corrected at source, and four as false positives. SonarCloud findings are tracked in the pull request, not in this report. This report does not claim that SonarCloud has accepted any correction.
 
 ## 2. Environment and toolchain
 

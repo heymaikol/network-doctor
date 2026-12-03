@@ -140,6 +140,30 @@ EVIDENCE_OPEN_SUPPORTED = (all(hasattr(os, name) for name in ("O_NOFOLLOW", "O_D
                            and os.open in os.supports_dir_fd)
 
 
+REQUIRED_DESCRIPTOR_OPS = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")
+
+
+DIR_FD_OPEN = os.open in getattr(os, "supports_dir_fd", set())  # the real os.open, recorded before any test hook
+
+
+def descriptor_capabilities():
+    """The descriptor operations this platform provides, by name. The platform facts are fixed at import, so a hook that
+    replaces os.open during a test does not change what the platform offers."""
+    present = {name for name in REQUIRED_DESCRIPTOR_OPS if hasattr(os, name)}
+    if DIR_FD_OPEN:
+        present.add("dir_fd")
+    return present
+
+
+def require_descriptor_support(label):
+    """Refuse, before any filesystem operation, a platform that lacks a descriptor operation. There is no fallback to
+    path-based opens: those trust names, which is the thing this code avoids."""
+    missing = sorted((set(REQUIRED_DESCRIPTOR_OPS) | {"dir_fd"}) - descriptor_capabilities())
+    if missing or not EVIDENCE_OPEN_SUPPORTED:
+        detail = ", ".join(missing) or "the platform check"
+        raise EvidenceError(f"{label}: this platform cannot open evidence without following links (missing {detail}); "
+                            "collect and report on Linux")
+
 def read_evidence(root, rel):
     """The bytes of one file that a collected directory names. Evidence records are untrusted, so the file is reached
     through descriptors. Each directory component is opened relative to the one before it with O_NOFOLLOW, so no
@@ -159,10 +183,8 @@ def read_evidence(root, rel):
 
     root is either a path, opened and closed here, or a descriptor the caller holds. load_dir holds one for the whole
     load, so replacing the path between reads cannot redirect them."""
-    if not EVIDENCE_OPEN_SUPPORTED:
-        raise EvidenceError(f"{root}: this platform cannot open evidence without following links; "
-                            "collect and report on Linux")
     label = root if isinstance(root, str) else "the evidence directory"
+    require_descriptor_support(label)
     if not isinstance(rel, str) or not rel or os.path.isabs(rel) or "\0" in rel:
         raise EvidenceError(f"{label}: recorded path {rel!r} must be a relative path")
     parts = rel.split("/")
@@ -197,6 +219,7 @@ def read_evidence(root, rel):
 def open_evidence_root(path):
     """The descriptor of the operator-selected evidence directory. A link at the root is followed, since the operator
     chose it; nothing beneath the root may be one."""
+    require_descriptor_support(path)
     try:
         return os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as err:
@@ -327,6 +350,7 @@ def create_output_directory(out):
     """Create the fresh, private evidence directory. The parent is opened first and checked through that descriptor,
     and the directory is made relative to it, so the directory checked is the one created, even if a path component
     is replaced after the check. Returns the canonical path and an open descriptor for the new directory."""
+    require_descriptor_support(out)
     # Split the name as the kernel will resolve it. abspath would normalise ".." lexically, so "link/../out" could be
     # checked at one place and created at another.
     stripped = out.rstrip("/")
@@ -368,6 +392,7 @@ def read_plan(path):
     """The bytes of an operator-selected plan, read through one descriptor. Only a regular file is accepted: a FIFO or
     device would block the reader, and a directory is not a plan. The hash and the parse use these same bytes. A link
     at the plan path is followed, since the operator selected it."""
+    require_descriptor_support(path)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError as err:
@@ -624,6 +649,7 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
 
 
 def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False, plan_sha256=None):
+    require_descriptor_support(str(out))
     check_out_location(out)  # first, so a refused location costs nothing else
     if not MIN_REPS <= reps <= MAX_REPS:
         raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")

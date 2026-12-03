@@ -1647,5 +1647,46 @@ class CanonicalOutput(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(canonical, rec["trace"])))
 
 
+class DescriptorCapabilities(unittest.TestCase):
+    """Every entry point refuses, before any filesystem operation, a platform that lacks a descriptor operation, and
+    names the operation. Mocked: the capability set is replaced, since no platform lacking these operations is available
+    here. The last test uses the real platform and checks that nothing is created when the collector refuses."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.out = make_dir(self.root.name, name="ev")
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", "-c", "pass"]}]}))
+        self.everything = {"O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK", "dir_fd"}
+
+    def test_each_missing_operation_is_named_by_every_entry_point(self):
+        for name in sorted(self.everything):
+            with self.subTest(missing=name), mock.patch.object(
+                    be, "descriptor_capabilities", create=True, return_value=self.everything - {name}):
+                with self.assertRaisesRegex(be.EvidenceError, name):
+                    be.load_dir(self.out, instrumented=False)
+                with self.assertRaisesRegex(be.EvidenceError, name):
+                    be.read_plan(self.plan)
+                fresh = os.path.join(self.root.name, f"fresh-{name}")
+                with self.assertRaisesRegex(be.EvidenceError, name):
+                    be.collect(self.plan, fresh, reps=2, repo=self.root.name)
+                self.assertFalse(os.path.exists(fresh))
+
+    def test_the_platform_flag_refuses_before_any_operation(self):
+        fresh = os.path.join(self.root.name, "fresh-flag")
+        with mock.patch.object(be, "EVIDENCE_OPEN_SUPPORTED", False):
+            with self.assertRaisesRegex(be.EvidenceError, "cannot open evidence without following links"):
+                be.load_dir(self.out, instrumented=False)
+            with self.assertRaisesRegex(be.EvidenceError, "cannot open evidence without following links"):
+                be.collect(self.plan, fresh, reps=2, repo=self.root.name)
+        self.assertFalse(os.path.exists(fresh))
+
+    def test_the_real_platform_provides_every_operation_and_nothing_is_missing(self):
+        self.assertEqual(be.descriptor_capabilities(), self.everything)
+        self.assertTrue(be.EVIDENCE_OPEN_SUPPORTED)
+
+
 if __name__ == "__main__":
     unittest.main()

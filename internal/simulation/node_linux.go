@@ -46,7 +46,7 @@ const nodeHosts = "127.0.0.1 localhost\n::1 localhost\n"
 // It never touches the network itself. The director does the wiring from
 // outside via nsenter, which keeps the holder small enough to read in one go.
 func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stderr io.Writer) (err error) {
-	// #nosec G304 -- production supplies a run-owned path; the internal command can select another, but this unprivileged read is parsed before use and performs no write.
+	// #nosec G304 G703 -- production supplies a run-owned path; the internal command can select another, but this unprivileged read is parsed before use and performs no write.
 	blob, err := os.ReadFile(cfgPath)
 	if err != nil {
 		return err
@@ -187,7 +187,9 @@ func buildNodeEtc(dir, node, resolver string) error {
 		return fmt.Errorf("node %s: %w", node, err)
 	}
 	root := filepath.Join(dir, node+"-etc")
-	if err := os.Mkdir(root, 0o755); err != nil {
+	// The tmpfs mounted here sets its own mode, so the mount point's is only 0750.
+	// #nosec G703 -- root is inside this holder's own workspace, named by its config file.
+	if err := os.Mkdir(root, 0o750); err != nil {
 		return err
 	}
 	if err := syscall.Mount("tmpfs", root, "tmpfs", 0, "mode=0755"); err != nil {
@@ -206,7 +208,7 @@ func buildNodeEtc(dir, node, resolver string) error {
 		}
 	}
 	for name, content := range files {
-		// #nosec G306 -- generated name-service files are world-readable and contain no secret.
+		// #nosec G306 G703 -- generated name-service files are world-readable and contain no secret, and root is this holder's own workspace.
 		if err := os.WriteFile(filepath.Join(root, name), content, 0o644); err != nil {
 			return err
 		}
@@ -304,11 +306,13 @@ func passThroughEtcEntry(root, name string) error {
 		}
 		return os.Symlink(target, dst)
 	case mode.IsDir():
-		if err := os.Mkdir(dst, 0o755); err != nil {
+		// #nosec G703 -- dst is inside this holder's own tmpfs root, which is named by its workspace.
+		if err := os.Mkdir(dst, 0o750); err != nil {
 			return err
 		}
 		return syscall.Mount(src, dst, "", syscall.MS_BIND|syscall.MS_REC, "")
 	case mode.IsRegular():
+		// #nosec G302 G304 G703 -- dst is a name this holder just chose inside its own tmpfs root, created exclusively, and it is world-readable like the host's file it copies.
 		f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err != nil {
 			return err
@@ -401,6 +405,7 @@ func readHostFile(path string) ([]byte, bool, error) {
 	if !info.Mode().IsRegular() {
 		return nil, false, fmt.Errorf("%s is not a regular file or a symlink to one", path)
 	}
+	// #nosec G304 -- path is a fixed host configuration file under /etc or /usr/etc, read only to be carried into the node.
 	blob, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false, err

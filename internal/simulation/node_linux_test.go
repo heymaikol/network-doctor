@@ -38,7 +38,7 @@ func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
 func TestHostNSSwitchDiscovery(t *testing.T) {
 	put := func(t *testing.T, path, body string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -88,7 +88,7 @@ func TestHostNSSwitchDiscovery(t *testing.T) {
 			name:    "directory in place of the file",
 			wantErr: "not a regular file",
 			setup: func(t *testing.T, etc, _ string) {
-				if err := os.Mkdir(filepath.Join(etc, "nsswitch.conf"), 0o755); err != nil {
+				if err := os.Mkdir(filepath.Join(etc, "nsswitch.conf"), 0o750); err != nil {
 					t.Fatal(err)
 				}
 			},

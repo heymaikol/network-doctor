@@ -28,6 +28,13 @@ import (
 // private /var/run that stageHostRun also covers.
 const glibcNscdSocket = "/var/run/nscd/socket"
 
+// nscdLen is a name's length in the wire format. Request keys are capped at 4096
+// bytes by serveFakeNscd, so the narrowing cannot overflow.
+func nscdLen(name []byte) int32 {
+	// #nosec G115 -- len(name) is at most 4097: serveFakeNscd rejects longer keys.
+	return int32(len(name))
+}
+
 // fakeNscdAddress is the IPv4 answer the fake gives example.test. The simulated
 // zone answers 10.77.0.20, so this address can only come from the host's cache.
 const fakeNscdAddress = "192.0.2.99"
@@ -74,7 +81,7 @@ func stageHostRun(t *testing.T) {
 // host socket.
 func listenHostSocket(t *testing.T, path string, serve func(net.Conn)) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	ln, err := net.Listen("unix", path)
@@ -130,7 +137,7 @@ func serveFakeNscd(c net.Conn) {
 			_ = binary.Write(c, binary.NativeEndian, [6]int32{nscdProtocolVersion, 0, 0, 0, 0, 1})
 			return
 		}
-		_ = binary.Write(c, binary.NativeEndian, [6]int32{nscdProtocolVersion, 1, 1, 4, int32(len(nameBytes)), 0})
+		_ = binary.Write(c, binary.NativeEndian, [6]int32{nscdProtocolVersion, 1, 1, 4, nscdLen(nameBytes), 0})
 		_, _ = c.Write(v4)
 		_, _ = c.Write([]byte{nscdAFInet})
 		_, _ = c.Write(nameBytes)
@@ -139,7 +146,7 @@ func serveFakeNscd(c net.Conn) {
 			_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 0, 0, 0, 0, 0, 0, 1})
 			return
 		}
-		_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 1, int32(len(nameBytes)), 0, nscdAFInet, 4, 1, 0})
+		_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 1, nscdLen(nameBytes), 0, nscdAFInet, 4, 1, 0})
 		_, _ = c.Write(nameBytes)
 		_, _ = c.Write(v4)
 	case nscdGetHostByNameV6:
@@ -147,7 +154,7 @@ func serveFakeNscd(c net.Conn) {
 			_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 0, 0, 0, 0, 0, 0, 1})
 			return
 		}
-		_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 1, int32(len(nameBytes)), 0, nscdAFInet6, 16, 1, 0})
+		_ = binary.Write(c, binary.NativeEndian, [8]int32{nscdProtocolVersion, 1, nscdLen(nameBytes), 0, nscdAFInet6, 16, 1, 0})
 		_, _ = c.Write(nameBytes)
 		_, _ = c.Write(v6)
 	}

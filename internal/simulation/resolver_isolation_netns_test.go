@@ -329,7 +329,7 @@ func stageHostEtc(t *testing.T, files map[string]string, absent ...string) {
 		}
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(stage, name), []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(stage, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,12 +344,13 @@ func replaceHostFile(t *testing.T, name, content string) {
 	t.Helper()
 	path := filepath.Join(hostEtc, name)
 	tmp := path + ".new"
-	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(tmp, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
 	}
+	// #nosec G304 -- path is the synthetic host file this test just wrote.
 	if got, err := os.ReadFile(path); err != nil || string(got) != content {
 		t.Fatalf("host %s after rename = %q, %v; want %q", path, got, err, content)
 	}

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest import mock
 
 import bench_evidence as be
@@ -1292,6 +1293,144 @@ class DescriptorLifetime(unittest.TestCase):
             with self.assertRaises(be.EvidenceError):
                 be.load_dir(out, instrumented=False)
         self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+
+ARM_NAME = "BenchmarkRealWatchPasses/stable/incremental"
+
+
+class OutputLocation(unittest.TestCase):
+    """collect() refuses shared locations itself, creates the evidence directory and its files through a held descriptor,
+    and stops if the directory is replaced during the run. Scratch fixtures only; no benchmark runs."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.child = os.path.join(self.root.name, "child.py")
+        write(self.child, CollectEndToEnd.CHILD)
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", self.child, ARM_NAME]}]}))
+        self.shared = os.path.join(self.root.name, "shared")
+        os.mkdir(self.shared)
+        os.chmod(self.shared, 0o1777)
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+
+    def collect(self, out):
+        return be.collect(self.plan, out, reps=2, repo=self.repo)
+
+    def test_collect_itself_refuses_a_world_writable_location(self):
+        out = os.path.join(self.shared, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            self.collect(out)
+        self.assertFalse(os.path.exists(out))
+
+    def test_an_alias_to_a_shared_directory_is_refused(self):
+        alias = os.path.join(self.root.name, "alias")
+        os.symlink(self.shared, alias)
+        with self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+            self.collect(os.path.join(alias, "ev"))
+        self.assertFalse(os.path.exists(os.path.join(self.shared, "ev")))
+
+    def test_the_system_temporary_directories_are_refused_by_collect(self):
+        for base in ("/tmp", "/var/tmp"):
+            path = os.path.join(base, f"netdoc-ev-refused-{os.getpid()}-{uuid.uuid4().hex}")
+            self.addCleanup(shutil.rmtree, path, True)  # only a collector that wrongly accepts leaves anything behind
+            with self.subTest(path=path), self.assertRaisesRegex(be.EvidenceError, "other users can write"):
+                self.collect(path)
+            self.assertFalse(os.path.exists(path))
+
+    def test_a_parent_replaced_after_the_check_does_not_receive_the_output(self):
+        parent = os.path.join(self.root.name, "parent")
+        os.mkdir(parent)
+        out = os.path.join(parent, "ev")
+        real_check = be.check_out_location
+        calls = []
+
+        def swap_after_the_creation_check(path):
+            real_check(path)
+            calls.append(path)
+            if len(calls) == 2:  # the first call is collect's own; the second is the check in creation
+                os.rename(parent, parent + ".moved")
+                os.symlink(self.shared, parent)
+        with mock.patch.object(be, "check_out_location", side_effect=swap_after_the_creation_check):
+            with self.assertRaises(be.EvidenceError):
+                self.collect(out)
+        self.assertFalse(os.path.exists(os.path.join(self.shared, "ev")))
+        self.assertFalse(os.path.exists(os.path.join(parent + ".moved", "ev")))
+
+    def test_a_directory_replaced_during_the_run_stops_the_collection(self):
+        out = os.path.join(self.root.name, "ev")
+        real_run = be.run_once
+        replaced = []
+
+        def replace_after_the_first_run(*args, **kwargs):
+            result = real_run(*args, **kwargs)
+            if not replaced:
+                replaced.append(True)
+                os.rename(out, out + ".moved")
+                os.mkdir(out)
+            return result
+        with mock.patch.object(be, "run_once", side_effect=replace_after_the_first_run):
+            with self.assertRaisesRegex(be.EvidenceError, "replaced during the collection"):
+                self.collect(out)
+
+    def test_evidence_is_private_and_created_new(self):
+        out = os.path.join(self.root.name, "ev")
+        self.collect(out)
+        self.assertEqual(stat_mode(out), 0o700)
+        self.assertEqual(stat_mode(os.path.join(out, "raw")), 0o700)
+        for name in ("manifest.json", "runs.jsonl"):
+            self.assertEqual(stat_mode(os.path.join(out, name)), 0o600, name)
+        for name in os.listdir(os.path.join(out, "raw")):
+            self.assertEqual(stat_mode(os.path.join(out, "raw", name)), 0o600, name)
+
+    def test_a_planted_symlink_at_a_raw_output_is_refused_and_its_target_kept(self):
+        out = os.path.join(self.root.name, "ev")
+        victim = os.path.join(self.root.name, "victim.txt")
+        write(victim, "KEEP")
+        real_procs = be.procs_running
+        planted = []
+
+        def plant():
+            if not planted:  # once, before the first run's evidence file is created
+                planted.append(True)
+                stem = f"{be.quote(ARM_NAME, safe='')}-r001"
+                os.symlink(victim, os.path.join(out, "raw", stem + ".txt"))
+            return real_procs()
+        with mock.patch.object(be, "procs_running", side_effect=plant):
+            with self.assertRaisesRegex(be.EvidenceError, "already exists"):
+                self.collect(out)
+        with open(victim, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "KEEP")
+
+    def test_a_symlink_substituted_for_the_manifest_is_refused_and_its_target_kept(self):
+        out = os.path.join(self.root.name, "ev")
+        victim = os.path.join(self.root.name, "victim-manifest.json")
+        write(victim, "KEEP")
+        real_run = be.run_once
+        swapped = []
+
+        def substitute_after_the_first_run(*args, **kwargs):
+            result = real_run(*args, **kwargs)
+            if not swapped:
+                swapped.append(True)
+                os.remove(os.path.join(out, "manifest.json"))
+                os.symlink(victim, os.path.join(out, "manifest.json"))
+            return result
+        with mock.patch.object(be, "run_once", side_effect=substitute_after_the_first_run):
+            with self.assertRaisesRegex(be.EvidenceError, "cannot write manifest.json"):
+                self.collect(out)
+        with open(victim, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "KEEP")
+
+
+def stat_mode(path):
+    return os.stat(path, follow_symlinks=False).st_mode & 0o777
 
 
 if __name__ == "__main__":

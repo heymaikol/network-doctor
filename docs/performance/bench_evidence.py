@@ -59,8 +59,6 @@ MAX_REPS = 100
 MAX_ARMS = 50
 CV_INVESTIGATE_PCT = 10.0
 TOP_SYSCALLS = 10
-# Raw outputs and profiles must not land in a system temp directory.
-FORBIDDEN_OUT = ("/tmp", "/var/tmp", "/dev/shm")
 ARM_NAME = re.compile(r"^Benchmark[A-Za-z0-9_]+(/[A-Za-z0-9_.=+,:-]+)*$")
 UNIT = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(/[A-Za-z][A-Za-z0-9_-]*)?$")
 RESULT = re.compile(r"^Benchmark\S+\s+\d+\s")
@@ -88,10 +86,42 @@ def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def write_json(path, obj):
-    with open(path, "w") as f:
+def create_private(name, dir_fd=None, text=False):
+    """A new evidence file: created exclusively, never through a link, and readable only by its owner. Relative to
+    dir_fd when one is given, so the name is resolved in the directory the collector holds."""
+    try:
+        fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    except FileExistsError:
+        raise EvidenceError(f"{name} already exists; evidence files are created new")
+    except OSError as err:
+        raise EvidenceError(f"cannot create {name}: {err}")
+    return os.fdopen(fd, "w" if text else "wb")
+
+
+def write_json_at(dir_fd, name, obj, create):
+    """The manifest, written through the directory's descriptor. A rewrite opens the existing file without creating it
+    and without following a link."""
+    flags = os.O_WRONLY | os.O_NOFOLLOW | ((os.O_CREAT | os.O_EXCL) if create else os.O_TRUNC)
+    try:
+        fd = os.open(name, flags, 0o600, dir_fd=dir_fd)
+    except FileExistsError:
+        raise EvidenceError(f"{name} already exists; evidence files are created new")
+    except OSError as err:
+        raise EvidenceError(f"cannot write {name}: {err}")
+    with os.fdopen(fd, "w") as f:
         json.dump(obj, f, indent=2, sort_keys=True)
         f.write("\n")
+
+
+def sha256_fd(fd):
+    """SHA-256 of what a descriptor holds, read through the same descriptor the bytes were written through."""
+    digest, offset = hashlib.sha256(), 0
+    while True:
+        chunk = os.pread(fd, 1 << 20, offset)
+        if not chunk:
+            return digest.hexdigest()
+        digest.update(chunk)
+        offset += len(chunk)
 
 
 def sha256_bytes(data):
@@ -245,10 +275,66 @@ def dirname(path):
 
 
 def check_out_location(out):
-    real = os.path.realpath(out)
-    for root in FORBIDDEN_OUT:
-        if real == root or real.startswith(root + os.sep):
-            raise EvidenceError(f"{out} is under {root}; keep raw outputs somewhere durable, such as ~/.cache")
+    """Refuse an output location that other local users can write to. Every existing directory on the canonical path,
+    from the path itself up to the root, must not be writable by others. Canonical means symlinks are resolved first,
+    so an alias to a shared directory is judged by where it really is. The rule is a property of the directory, not a
+    list of names, so it covers every shared directory on every host."""
+    path = os.path.realpath(out)
+    while True:
+        if os.path.isdir(path) and os.stat(path).st_mode & stat.S_IWOTH:
+            raise EvidenceError(f"{out} is under {path}, which other users can write; keep raw outputs in a directory "
+                                "only you can write, such as ~/.cache")
+        parent = os.path.dirname(path)
+        if parent == path:
+            return
+        path = parent
+
+
+def canonical_fd_path(fd):
+    """The canonical path of the directory a descriptor holds. Linux only: the collector already reads /proc."""
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError as err:
+        raise EvidenceError(f"cannot resolve the output directory through its descriptor ({err}); collect on Linux")
+
+
+def create_output_directory(out):
+    """Create the fresh, private evidence directory. The parent is opened first and checked through that descriptor,
+    and the directory is made relative to it, so the directory checked is the one created, even if a path component
+    is replaced after the check. Returns the canonical path and an open descriptor for the new directory."""
+    absolute = os.path.abspath(out)
+    name = os.path.basename(absolute)
+    if name in ("", ".", ".."):
+        raise EvidenceError(f"{out} must name a new directory")
+    parent = os.path.dirname(absolute)
+    os.makedirs(parent, exist_ok=True)
+    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        where = canonical_fd_path(parent_fd)
+        check_out_location(os.path.join(where, name))
+        try:
+            os.mkdir(name, 0o700, dir_fd=parent_fd)
+        except FileExistsError:
+            raise EvidenceError(f"{out} already exists; choose a fresh directory")
+        out_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+        canonical = os.path.join(where, name)
+        try:
+            check_out_location(canonical)
+        except EvidenceError:
+            os.close(out_fd)
+            os.rmdir(name, dir_fd=parent_fd)
+            raise
+        return canonical, out_fd
+    finally:
+        os.close(parent_fd)
+
+
+def assert_same_directory(path, fd):
+    """The directory at path must still be the one held by fd. A replaced directory means a path was changed under
+    the run, so the collection stops."""
+    now, held = os.stat(path), os.fstat(fd)
+    if (now.st_dev, now.st_ino) != (held.st_dev, held.st_ino):
+        raise EvidenceError(f"{path} was replaced during the collection; refusing to continue")
 
 
 def load_plan(path, passtiming=False):
@@ -438,16 +524,14 @@ def resolve_strace():
     return os.path.abspath(found)
 
 
-def run_once(arm, rep, pos, out, binary, strace_exe, env=None):
+def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
     # ponytail: no per-run timeout, so a hung arm holds the measurement slot until
     # interrupted. Add a bounded wait when the collector runs unattended.
     # Percent-encoding is one-to-one; "/" -> "__" was not, since arm names may contain "__".
     stem = f"{quote(arm['name'], safe='')}-r{rep:03d}"
     raw_rel = os.path.join("raw", stem + ".txt")
-    raw_path = os.path.join(out, raw_rel)
     # stderr gets its own file: an interleaved stderr write can split a Go result line.
     stderr_rel = os.path.join("raw", stem + ".stderr")
-    stderr_path = os.path.join(out, stderr_rel)
     argv = list(arm["argv"])
     trace_rel = trace_path = None
     if strace_exe:
@@ -458,11 +542,15 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None):
         argv = [strace_exe, "-f", "-c", "-o", trace_path, "--", *argv]
     before_procs = procs_running()
     binary_sha = sha256_file(binary)
-    with open(raw_path, "wb") as raw, open(stderr_path, "wb") as err:
+
+    def at(rel):  # created relative to the held directory when there is one, otherwise by path
+        return (rel, out_fd) if out_fd is not None else (os.path.join(out, rel), None)
+    with create_private(*at(raw_rel)) as raw, create_private(*at(stderr_rel)) as err:
         start = time.perf_counter()
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=raw, stderr=err, env=env)
         _, status, usage = os.wait4(proc.pid, 0)
         wall = time.perf_counter() - start
+        raw_sha, stderr_sha = sha256_fd(raw.fileno()), sha256_fd(err.fileno())
     proc.returncode = os.waitstatus_to_exitcode(status)
     record = {
         "arm": arm["name"],
@@ -475,9 +563,9 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None):
         "sys_s": usage.ru_stime,
         "procs_running_before": before_procs,
         "raw": raw_rel,
-        "raw_sha256": sha256_file(raw_path),
+        "raw_sha256": raw_sha,
         "stderr": stderr_rel,
-        "stderr_sha256": sha256_file(stderr_path),
+        "stderr_sha256": stderr_sha,
         "binary_sha256": binary_sha,
     }
     if trace_rel:
@@ -487,6 +575,7 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None):
 
 
 def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
+    check_out_location(out)  # first, so a refused location costs nothing else
     if not MIN_REPS <= reps <= MAX_REPS:
         raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")
     if strace and passtiming:
@@ -504,39 +593,41 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
         raise EvidenceError("working tree is dirty; commit or set the changes aside, then measure one clean SHA")
     if strace:
         env["strace_version"] = (probe([strace_exe, "-V"]) or "unknown").splitlines()[0]
+    out, out_fd = create_output_directory(out)
     try:
-        os.makedirs(out)
-    except FileExistsError:
-        raise EvidenceError(f"{out} already exists; choose a fresh directory")
-    os.mkdir(os.path.join(out, "raw"))
-    arms = plan["arms"]
-    manifest = {
-        "tool": TOOL,
-        "workload": plan["workload"],
-        "instrumented": strace or passtiming,
-        "passtiming": passtiming,
-        "reps": reps,
-        "complete": False,
-        "plan_sha256": plan["plan_sha256"],
-        "binary": binary,
-        "binary_sha256": sha256_file(binary),
-        "build": build_settings(binary),
-        "env": env,
-        "arms": arms,
-        "created_utc": utc_now(),
-        "finished_utc": None,
-    }
-    manifest_path = os.path.join(out, "manifest.json")
-    write_json(manifest_path, manifest)
-    with open(os.path.join(out, "runs.jsonl"), "w") as runs:
-        for rep in range(1, reps + 1):
-            shift = (rep - 1) % len(arms)
-            for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
-                runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace_exe, child_env), sort_keys=True) + "\n")
-                runs.flush()
-    manifest["complete"] = True
-    manifest["finished_utc"] = utc_now()
-    write_json(manifest_path, manifest)
+        os.mkdir("raw", 0o700, dir_fd=out_fd)
+        arms = plan["arms"]
+        manifest = {
+            "tool": TOOL,
+            "workload": plan["workload"],
+            "instrumented": strace or passtiming,
+            "passtiming": passtiming,
+            "reps": reps,
+            "complete": False,
+            "plan_sha256": plan["plan_sha256"],
+            "binary": binary,
+            "binary_sha256": sha256_file(binary),
+            "build": build_settings(binary),
+            "env": env,
+            "arms": arms,
+            "created_utc": utc_now(),
+            "finished_utc": None,
+        }
+        write_json_at(out_fd, "manifest.json", manifest, create=True)
+        with create_private("runs.jsonl", dir_fd=out_fd, text=True) as runs:
+            for rep in range(1, reps + 1):
+                shift = (rep - 1) % len(arms)
+                for pos, arm in enumerate(arms[shift:] + arms[:shift], 1):
+                    assert_same_directory(out, out_fd)
+                    runs.write(json.dumps(run_once(arm, rep, pos, out, binary, strace_exe, child_env, out_fd=out_fd),
+                                          sort_keys=True)
+                               + "\n")
+                    runs.flush()
+        manifest["complete"] = True
+        manifest["finished_utc"] = utc_now()
+        write_json_at(out_fd, "manifest.json", manifest, create=False)
+    finally:
+        os.close(out_fd)
     return out
 
 
@@ -858,7 +949,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     c = sub.add_parser("collect", help="run every arm once per repetition and keep the raw evidence")
     c.add_argument("plan", help="plan JSON naming the binary and argv of each arm")
-    c.add_argument("--out", required=True, help="fresh directory for the evidence (not under /tmp)")
+    c.add_argument("--out", required=True,
+                   help="fresh, private directory for the evidence; shared directories are refused")
     c.add_argument("--reps", type=int, required=True, help=f"repetitions, {MIN_REPS} to {MAX_REPS}")
     c.add_argument("--strace", action="store_true", help="collect syscall counts instead of latency")
     c.add_argument("--passtiming", action="store_true",
@@ -871,7 +963,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "collect":
-            check_out_location(args.out)
             print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.', passtiming=args.passtiming)}")
         else:
             sys.stdout.write(report(args.dir, args.syscalls, args.pass_dir))

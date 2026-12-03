@@ -311,6 +311,10 @@ func (b *netnsBackend) Prepare(ctx context.Context, s *Scenario, id string) (Env
 	// gone, rather than trusting the one written into its record. Exclusive, and
 	// done before there is an Env to hand back, so e.work only ever names a
 	// directory this call created, and Cleanup can only ever remove that one.
+	// Checked first, so a refused path leaves nothing behind.
+	if err := rejectWorkspaceUnderRuntimeDir(workspaceFor(id)); err != nil {
+		return nil, err
+	}
 	work, err := createWorkspace(id)
 	if err != nil {
 		return nil, err

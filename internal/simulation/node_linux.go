@@ -58,6 +58,9 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 	if err := buildNodeEtc(filepath.Dir(cfgPath), cfg.Name, cfg.Resolver); err != nil {
 		return err
 	}
+	if err := maskRuntimeDirs(); err != nil {
+		return fmt.Errorf("node %s: %w", cfg.Name, err)
+	}
 	if cfg.EnableIPv6 {
 		if err := enableIPv6(); err != nil {
 			return err
@@ -211,6 +214,74 @@ func buildNodeEtc(dir, node, resolver string) error {
 	// Recursive, so the bind mounts made under root come along with it.
 	if err := syscall.Mount(root, hostEtc, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
 		return fmt.Errorf("node %s: mount private %s over %s: %w", node, hostEtc, hostEtc, err)
+	}
+	return nil
+}
+
+// runtimeDirNames are the host paths that hold daemon sockets. glibc reaches nscd
+// through the path it was compiled with, and a network namespace does not scope
+// Unix socket paths, so a node would otherwise be answered from the host's nscd
+// cache, and from any systemd or other daemon socket under /run.
+var runtimeDirNames = []string{"/run", "/var/run"}
+
+// runtimeDirs returns the real paths of the host's runtime directories, skipping
+// any that do not exist and any that resolve to one already listed.
+func runtimeDirs() ([]string, error) {
+	var dirs []string
+	for _, name := range runtimeDirNames {
+		resolved, err := filepath.EvalSymlinks(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(dirs, resolved) {
+			dirs = append(dirs, resolved)
+		}
+	}
+	return dirs, nil
+}
+
+// maskRuntimeDirs covers the host's runtime directories with an empty tmpfs in
+// this holder's mount namespace, so the node sees no host socket under them. The
+// mount is private to the holder, and a socket the host creates later under the
+// host's /run is hidden from the node the same way.
+func maskRuntimeDirs() error {
+	dirs, err := runtimeDirs()
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if err := syscall.Mount("tmpfs", dir, "tmpfs", 0, "mode=0755"); err != nil {
+			return fmt.Errorf("mask %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// rejectWorkspaceUnderRuntimeDir refuses a workspace that the mask would hide from
+// the holders that must read it. TMPDIR is the only way to reach /run from the
+// workspace, since the default is outside it.
+func rejectWorkspaceUnderRuntimeDir(work string) error {
+	dirs, err := runtimeDirs()
+	if err != nil {
+		return err
+	}
+	// A parent that does not exist yet has no links to resolve, so its lexical
+	// path is the one to check.
+	parent, err := filepath.EvalSymlinks(filepath.Dir(work))
+	if errors.Is(err, fs.ErrNotExist) {
+		parent, err = filepath.Dir(work), nil
+	}
+	if err != nil {
+		return err
+	}
+	resolved := filepath.Join(parent, filepath.Base(work))
+	for _, dir := range dirs {
+		if rel, err := filepath.Rel(dir, resolved); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("workspace %s is under %s, which the simulated nodes mask; set TMPDIR elsewhere", resolved, dir)
+		}
 	}
 	return nil
 }

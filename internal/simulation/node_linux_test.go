@@ -145,6 +145,49 @@ func TestHostNSSwitchDiscovery(t *testing.T) {
 	}
 }
 
+// /var/run is usually a link to /run, which must be masked once, not twice. The
+// workspace may not sit under either, since the holders must still see it.
+func TestRuntimeDirsAreMaskedOnceAndWorkspaceAvoidsThem(t *testing.T) {
+	dirs, err := runtimeDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		if seen[dir] {
+			t.Errorf("runtime directory %s is listed twice: %v", dir, dirs)
+		}
+		seen[dir] = true
+	}
+	if _, err := os.Stat("/run"); err == nil && !seen["/run"] && !seen[mustEvalSymlinks(t, "/run")] {
+		t.Errorf("/run exists but is not among the masked directories %v", dirs)
+	}
+	for _, tc := range []struct {
+		work    string
+		refused bool
+	}{
+		{work: filepath.Join(t.TempDir(), "netdoc-sim-x"), refused: false},
+		{work: "/run/netdoc-sim-x", refused: true},
+	} {
+		err := rejectWorkspaceUnderRuntimeDir(tc.work)
+		if tc.refused && err == nil {
+			t.Errorf("workspace %s was accepted under a masked runtime directory", tc.work)
+		}
+		if !tc.refused && err != nil {
+			t.Errorf("workspace %s refused: %v", tc.work, err)
+		}
+	}
+}
+
+func mustEvalSymlinks(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func TestNodeNSSwitchReplacesOnlyTheHostsDatabase(t *testing.T) {
 	for _, tc := range []struct{ name, host, want, wantErr string }{
 		{

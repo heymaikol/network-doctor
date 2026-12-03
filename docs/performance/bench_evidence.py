@@ -3,6 +3,13 @@
 
 Standard library only, no network.
 
+Trust model. A plan is an executable specification. collect runs the programs its arms name, with the operator's
+privileges and environment, so running a plan is running its contents. Trust the contents you reviewed, not the path:
+pin them with --plan-sha256, and a run refuses any other bytes. Plans written by an agent, or obtained from an untrusted
+source, must be reviewed and pinned before they are run; the collector does not sandbox them. The output directory is
+operator-selected and must not be writable by other users. Evidence directories are data: their records are checked, and
+no recorded path is trusted (see read_evidence).
+
   collect PLAN.json --out DIR --reps N [--strace]
       Run every arm of PLAN once per repetition, rotating the arm order by one
       each repetition. Write DIR/manifest.json, DIR/runs.jsonl and DIR/raw/.
@@ -355,9 +362,31 @@ def assert_same_directory(path, fd):
         raise EvidenceError(f"{path} was replaced during the collection; refusing to continue")
 
 
+def read_plan(path):
+    """The bytes of an operator-selected plan, read through one descriptor. Only a regular file is accepted: a FIFO or
+    device would block the reader, and a directory is not a plan. The hash and the parse use these same bytes. A link
+    at the plan path is followed, since the operator selected it."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as err:
+        raise EvidenceError(f"cannot open plan {path}: {err}")
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise EvidenceError(f"plan {path} is not a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+    except OSError as err:
+        raise EvidenceError(f"cannot read plan {path}: {err}")
+    finally:
+        os.close(fd)
+
+
 def load_plan(path, passtiming=False):
-    with open(path, "rb") as f:
-        raw = f.read()
+    raw = read_plan(path)
     try:
         plan = json.loads(raw)
     except ValueError as err:
@@ -592,7 +621,7 @@ def run_once(arm, rep, pos, out, binary, strace_exe, env=None, out_fd=None):
     return record
 
 
-def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
+def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False, plan_sha256=None):
     check_out_location(out)  # first, so a refused location costs nothing else
     if not MIN_REPS <= reps <= MAX_REPS:
         raise EvidenceError(f"--reps must be {MIN_REPS} to {MAX_REPS}, got {reps}")
@@ -604,6 +633,13 @@ def collect(plan_path, out, reps, strace=False, repo=".", passtiming=False):
     if not passtiming and os.environ.get(PASS_TIMES_ENV) is not None:
         raise EvidenceError(f"{PASS_TIMES_ENV} is set; unset it for latency runs, or use --passtiming")
     plan, binary = load_plan(plan_path, passtiming)
+    if plan_sha256 is not None:
+        # The operator's authorization of an executable plan: the exact bytes reviewed, and no others.
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", plan_sha256):
+            raise EvidenceError("--plan-sha256 must be 64 hexadecimal digits")
+        if plan["plan_sha256"] != plan_sha256.lower():
+            raise EvidenceError(f"plan bytes hash to {plan['plan_sha256']}, not the authorized {plan_sha256.lower()}; "
+                                "nothing was run")
     child_env = dict(os.environ, **{PASS_TIMES_ENV: "1"}) if passtiming else None
     strace_exe = resolve_strace() if strace else None
     env = capture_env(repo)
@@ -976,6 +1012,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     c = sub.add_parser("collect", help="run every arm once per repetition and keep the raw evidence")
     c.add_argument("plan", help="plan JSON naming the binary and argv of each arm")
+    c.add_argument("--plan-sha256", metavar="HEX",
+                   help="authorize the plan: refuse unless its bytes hash to this SHA-256 (pin any plan you did not write)")
     c.add_argument("--out", required=True,
                    help="fresh, private directory for the evidence; shared directories are refused")
     c.add_argument("--reps", type=int, required=True, help=f"repetitions, {MIN_REPS} to {MAX_REPS}")
@@ -990,7 +1028,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "collect":
-            print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.', passtiming=args.passtiming)}")
+            print(f"collected: {collect(args.plan, args.out, args.reps, strace=args.strace, repo='.', passtiming=args.passtiming, plan_sha256=args.plan_sha256)}")
         else:
             sys.stdout.write(report(args.dir, args.syscalls, args.pass_dir))
     except (EvidenceError, OSError, subprocess.CalledProcessError) as err:

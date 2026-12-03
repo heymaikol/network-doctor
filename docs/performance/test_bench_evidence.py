@@ -5,6 +5,7 @@ Run from the repository root:
 """
 
 import contextlib
+import hashlib
 import io
 import socket
 import json
@@ -1501,6 +1502,70 @@ class EvidenceRootAnchoring(unittest.TestCase):
         write(plain, "x")
         with self.assertRaisesRegex(be.EvidenceError, "cannot open the evidence directory"):
             be.load_dir(plain, instrumented=False)
+
+
+class PlanHandling(unittest.TestCase):
+    """A plan is read as a regular file, and a pinned plan is collected only if its bytes are the ones pinned. Scratch
+    fixtures only; the pinned collection runs a harmless Python child, never a Network Doctor workload."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.addCleanup(self.root.cleanup)
+        self.repo = make_git_repo(self.root.name)
+        self.child = os.path.join(self.root.name, "child.py")
+        write(self.child, CollectEndToEnd.CHILD)
+        self.plan = os.path.join(self.root.name, "plan.json")
+        write(self.plan, json.dumps({"workload": "fake", "arms": [
+            {"name": ARM_NAME, "argv": [sys.executable, "-I", self.child, ARM_NAME]}]}))
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(be.PASS_TIMES_ENV, None)
+        os.environ.pop(be.PROFILE_DIR_ENV, None)
+
+    def test_a_fifo_plan_is_refused_without_hanging(self):
+        fifo = os.path.join(self.root.name, "plan.fifo")
+        os.mkfifo(fifo)
+        code = ("import sys; sys.path.insert(0, %r); import bench_evidence as be; be.load_plan(%r)"
+                % (os.path.dirname(be.__file__), fifo))  # the entry point collect uses
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("is not a regular file", done.stderr)
+
+    def test_a_directory_plan_is_refused(self):
+        directory = os.path.join(self.root.name, "plan-dir")
+        os.mkdir(directory)
+        with self.assertRaisesRegex(be.EvidenceError, "is not a regular file"):
+            be.load_plan(directory)
+
+    def test_a_pin_that_differs_from_the_plan_refuses_before_anything_is_created(self):
+        out = os.path.join(self.root.name, "ev")
+        with self.assertRaisesRegex(be.EvidenceError, "authorized"):
+            be.collect(self.plan, out, reps=2, repo=self.repo, plan_sha256="0" * 64)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_malformed_pin_is_refused(self):
+        with self.assertRaisesRegex(be.EvidenceError, "64 hexadecimal digits"):
+            be.collect(self.plan, os.path.join(self.root.name, "ev"), reps=2, repo=self.repo, plan_sha256="not-a-hash")
+
+    def test_a_pinned_plan_is_collected_and_its_bytes_are_recorded(self):
+        out = os.path.join(self.root.name, "ev")
+        with open(self.plan, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        be.collect(self.plan, out, reps=2, repo=self.repo, plan_sha256=digest.upper())
+        manifest, records = load(out)
+        self.assertTrue(manifest["complete"])
+        self.assertEqual(manifest["plan_sha256"], digest)
+        self.assertEqual(len(records), 2)
+
+    def test_the_command_line_refuses_a_plan_whose_bytes_differ_from_the_pin(self):
+        out = os.path.join(self.root.name, "ev")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = be.main(["collect", self.plan, "--out", out, "--reps", "2", "--plan-sha256", "1" * 64])
+        self.assertEqual(code, 1)
+        self.assertIn("authorized", err.getvalue())
+        self.assertFalse(os.path.exists(out))
 
 
 if __name__ == "__main__":

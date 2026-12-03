@@ -4,6 +4,7 @@ package simulation
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func TestNodeCommandsDropLauncherResolverSettings(t *testing.T) {
 }
 
 func TestNodeNSSwitchReplacesOnlyTheHostsDatabase(t *testing.T) {
-	for _, tc := range []struct{ name, host, want string }{
+	for _, tc := range []struct{ name, host, want, wantErr string }{
 		{
 			name: "systemd-resolved host",
 			host: "# keep me\npasswd: files systemd\nhosts:      files myhostname mdns4_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] dns\nnetworks: files dns\n",
@@ -46,8 +47,44 @@ func TestNodeNSSwitchReplacesOnlyTheHostsDatabase(t *testing.T) {
 			host: "passwd: files\n",
 			want: "passwd: files\nhosts: files dns\n",
 		},
+		{
+			name: "database name in other cases and spacing",
+			host: "HOSTS : resolve dns\npasswd: files\nHosts:\tfiles\n",
+			want: "passwd: files\nhosts: files dns\n",
+		},
+		{
+			name: "every hosts line is removed, since the last one wins",
+			host: "hosts: dns\nhosts: resolve\n",
+			want: "hosts: files dns\n",
+		},
+		{
+			name: "comment ending in a backslash does not continue",
+			host: "# note \\\nhosts: dns\n",
+			want: "# note \\\nhosts: files dns\n",
+		},
+		{
+			name:    "continued hosts line is refused",
+			host:    "hosts: files \\\n resolve dns\n",
+			wantErr: "line 1",
+		},
+		{
+			name:    "a continued line cannot hide a hosts line",
+			host:    "passwd: files \\\nhosts: dns\n",
+			wantErr: "line 1",
+		},
 	} {
-		if got := string(nodeNSSwitch([]byte(tc.host))); got != tc.want {
+		got, err := nodeNSSwitch([]byte(tc.host))
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%s: err = %v, want an error naming %s", tc.name, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: unexpected error %v", tc.name, err)
+			continue
+		}
+		if string(got) != tc.want {
 			t.Errorf("%s: nodeNSSwitch =\n%q\nwant\n%q", tc.name, got, tc.want)
 		}
 	}

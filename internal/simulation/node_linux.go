@@ -202,7 +202,11 @@ func bindNSSwitch(dir, node string) error {
 	if err != nil {
 		return err
 	}
-	return bindNodeFile(dir, node, "nsswitch.conf", nsswitchConf, nodeNSSwitch(host))
+	content, err := nodeNSSwitch(host)
+	if err != nil {
+		return err
+	}
+	return bindNodeFile(dir, node, "nsswitch.conf", nsswitchConf, content)
 }
 
 // bindNodeFile writes content into the holder's workspace and bind-mounts it
@@ -226,14 +230,25 @@ func bindNodeFile(dir, node, kind, target string, content []byte) error {
 	return nil
 }
 
-// nodeNSSwitch returns the host's name-service switch with its hosts database
-// replaced by "files dns": the node's own /etc/hosts, then the node's own
-// resolver. Every other database is copied verbatim, so passwd and the rest
-// behave as they do on the host.
-func nodeNSSwitch(host []byte) []byte {
+// nodeNSSwitch returns the host's name-service switch with every hosts database
+// removed and "hosts: files dns" appended: the node's own /etc/hosts, then the
+// node's own resolver. Every other database is copied verbatim, so passwd and
+// the rest behave as they do on the host.
+//
+// glibc matches the database name without regard to case or surrounding
+// spacing, and the last hosts line wins, so every line whose trimmed name is
+// hosts, in any case, goes. A line ending in a backslash continues onto the
+// next line, and glibc versions disagree about how far that goes. The simulator
+// refuses such a file rather than guess which hosts database the host meant.
+func nodeNSSwitch(host []byte) ([]byte, error) {
 	var out bytes.Buffer
-	for _, line := range strings.SplitAfter(string(host), "\n") {
-		if key, _, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(key) == "hosts" {
+	for n, line := range strings.SplitAfter(string(host), "\n") {
+		code, _, _ := strings.Cut(line, "#")
+		code = strings.TrimSpace(code)
+		if strings.HasSuffix(code, `\`) {
+			return nil, fmt.Errorf("line %d of the host's nsswitch.conf continues onto the next line with a backslash; the simulator cannot tell which hosts database that file means, so it does not build the node's name service from it", n+1)
+		}
+		if key, _, ok := strings.Cut(code, ":"); ok && strings.EqualFold(strings.TrimSpace(key), "hosts") {
 			continue
 		}
 		out.WriteString(line)
@@ -242,5 +257,5 @@ func nodeNSSwitch(host []byte) []byte {
 		out.WriteByte('\n')
 	}
 	out.WriteString("hosts: files dns\n")
-	return out.Bytes()
+	return out.Bytes(), nil
 }

@@ -3,6 +3,9 @@ layout: default
 ---
 <article class="prose">
   {{ content }}
+  {% if page.url == '/wiki/Getting-Started/' or page.url == '/wiki/Internet-Keeps-Disconnecting/' %}
+  <script src="{{ '/assets/watch-video.js' | relative_url }}" defer></script>
+  {% endif %}
   {%- if page.source %}
   <hr>
   <p class="editlink">

@@ -180,3 +180,57 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
     padding-top: 1rem;
   }
 }
+
+
+/* The demonstration contacts YouTube only after activation. */
+.watch-video {
+  margin: 1rem 0;
+}
+
+.watch-video button,
+.watch-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+
+.watch-video button {
+  background: linear-gradient(145deg, #0d1724, #123047);
+  color: #f0f6fc;
+  font: inherit;
+  cursor: pointer;
+  padding: 1rem;
+}
+
+.watch-video button:hover {
+  background: #173b53;
+}
+
+.watch-video button:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+.watch-video .play-symbol {
+  display: block;
+  color: #55d9ed;
+  font-size: 2.5rem;
+}
+
+.watch-video .video-label {
+  display: block;
+  font-weight: 600;
+}
+
+.watch-video .video-duration {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.watch-video figcaption {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

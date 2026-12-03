@@ -13,26 +13,22 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
 
-// resolvConf is the path a node's resolver configuration is bound over. The
-// bind lives in the node's own mount namespace, since the host's file is not
-// writable from the director's user namespace, and would not be touched even
-// if it were.
-const resolvConf = "/etc/resolv.conf"
+// hostEtc is the host's configuration directory. Each node is given a private
+// tree of it, mounted over this path in that node's mount namespace only.
+const hostEtc = "/etc"
 
-// nsswitchConf is the name-service switch glibc reads for every lookup. The
-// host's copy can name a source that answers from a host daemon over a Unix
-// socket, such as systemd-resolved's resolve module. Network namespaces do not
-// scope path-based sockets, so the node would be answered by the host.
-const nsswitchConf = "/etc/nsswitch.conf"
-
-// hostsFile is the static name table the files source reads before DNS. The
-// host's copy can map a name to an address the node was never meant to reach,
-// so every node gets its own table instead.
-const hostsFile = "/etc/hosts"
+// nodeEtcFiles are the host entries the simulator writes itself instead of
+// binding through. They are the files glibc reads for name service: the switch
+// that orders the sources, the static table the files source reads, the
+// resolver configuration, and host.conf. The host's copies can name a source
+// that answers from a host daemon, such as systemd-resolved's resolve module,
+// or map a name to an address the node was never meant to reach.
+var nodeEtcFiles = []string{"nsswitch.conf", "hosts", "resolv.conf", "host.conf"}
 
 // nodeHosts is each node's static table: loopback only, so localhost still
 // resolves to the node's own loopback and no host entry does.
@@ -55,16 +51,8 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 	if err := json.Unmarshal(blob, &cfg); err != nil {
 		return fmt.Errorf("%s: %w", cfgPath, err)
 	}
-	if err := bindNSSwitch(filepath.Dir(cfgPath), cfg.Name); err != nil {
+	if err := buildNodeEtc(filepath.Dir(cfgPath), cfg.Name, cfg.Resolver); err != nil {
 		return err
-	}
-	if err := bindNodeFile(filepath.Dir(cfgPath), cfg.Name, "hosts", hostsFile, []byte(nodeHosts)); err != nil {
-		return err
-	}
-	if cfg.Resolver != "" {
-		if err := bindResolver(filepath.Dir(cfgPath), cfg.Name, cfg.Resolver); err != nil {
-			return err
-		}
 	}
 	if cfg.EnableIPv6 {
 		if err := enableIPv6(); err != nil {
@@ -175,59 +163,137 @@ func enableIPv6() error {
 	return nil
 }
 
-// bindResolver points this node at its own nameserver by bind-mounting a
-// generated resolv.conf over the system one. The mount is confined to this
-// process's mount namespace, which was created with clone(2) and made private,
-// so it is invisible to the host and to every other node, which is what lets
-// two simulated machines disagree about who their resolver is.
-func bindResolver(dir, node, resolver string) error {
-	src := filepath.Join(dir, node+"-resolv.conf")
-	// #nosec G306 -- resolv.conf is conventionally world-readable and contains no secret.
-	if err := os.WriteFile(src, []byte("nameserver "+resolver+"\n"), 0o644); err != nil {
+// buildNodeEtc gives the node a private /etc and mounts it over the host's in the
+// holder's mount namespace, which was made private when it was cloned. The tree
+// is a tmpfs the host never sees. It holds plain copies of the files the
+// simulator generates, bind mounts of the host's other entries, and the host's
+// symlinks. The host's /etc is not written.
+//
+// The generated files are plain files, not bind mounts of host files. A bind
+// mount stays attached to the file it was made over, so when the host replaces
+// its own file by rename, as editors and resolvers do, the node would keep
+// reading the host's new copy. A file in the node's own tmpfs has no host
+// counterpart that a rename could replace.
+func buildNodeEtc(dir, node, resolver string) error {
+	files, err := nodeEtcContents(resolver)
+	if err != nil {
+		return fmt.Errorf("node %s: %w", node, err)
+	}
+	root := filepath.Join(dir, node+"-etc")
+	if err := os.Mkdir(root, 0o755); err != nil {
 		return err
 	}
-	if err := syscall.Mount(src, resolvConf, "", syscall.MS_BIND, ""); err != nil {
-		return fmt.Errorf("bind %s over %s: %w", src, resolvConf, err)
+	if err := syscall.Mount("tmpfs", root, "tmpfs", 0, "mode=0755"); err != nil {
+		return fmt.Errorf("node %s: mount private %s: %w", node, hostEtc, err)
+	}
+	entries, err := os.ReadDir(hostEtc)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if slices.Contains(nodeEtcFiles, entry.Name()) {
+			continue
+		}
+		if err := passThroughEtcEntry(root, entry.Name()); err != nil {
+			return fmt.Errorf("node %s: host %s/%s: %w", node, hostEtc, entry.Name(), err)
+		}
+	}
+	for name, content := range files {
+		// #nosec G306 -- generated name-service files are world-readable and contain no secret.
+		if err := os.WriteFile(filepath.Join(root, name), content, 0o644); err != nil {
+			return err
+		}
+	}
+	// Recursive, so the bind mounts made under root come along with it.
+	if err := syscall.Mount(root, hostEtc, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
+		return fmt.Errorf("node %s: mount private %s over %s: %w", node, hostEtc, hostEtc, err)
 	}
 	return nil
 }
 
-// bindNSSwitch gives this node nodeNSSwitch's version of the host's switch. A
-// host without the file has no switch to inherit, so nothing is replaced.
-func bindNSSwitch(dir, node string) error {
-	host, err := os.ReadFile(nsswitchConf)
+// passThroughEtcEntry gives the node the host's /etc entry name. A symlink is
+// recreated as a symlink with the same target, and a file or directory is bind
+// mounted. Other file types are left out: no name service reads them.
+func passThroughEtcEntry(root, name string) error {
+	src := filepath.Join(hostEtc, name)
+	dst := filepath.Join(root, name)
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	switch mode := info.Mode(); {
+	case mode&fs.ModeSymlink != 0:
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(target, dst)
+	case mode.IsDir():
+		if err := os.Mkdir(dst, 0o755); err != nil {
+			return err
+		}
+		return syscall.Mount(src, dst, "", syscall.MS_BIND|syscall.MS_REC, "")
+	case mode.IsRegular():
+		f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		return syscall.Mount(src, dst, "", syscall.MS_BIND, "")
+	}
+	return nil
+}
+
+// nodeEtcContents returns the files the simulator writes into the node's /etc.
+// The name-service switch is the host's with its hosts database replaced. The
+// resolver file names the node's own resolver, or none, so the host's
+// nameservers never reach a node.
+func nodeEtcContents(resolver string) (map[string][]byte, error) {
+	host, _, err := readOptionalFile(filepath.Join(hostEtc, "nsswitch.conf"))
+	if err != nil {
+		return nil, err
+	}
+	nss, err := nodeNSSwitch(host)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{
+		"nsswitch.conf": nss,
+		"hosts":         []byte(nodeHosts),
+		"resolv.conf":   resolvConfContents(resolver),
+	}
+	hostConf, present, err := readOptionalFile(filepath.Join(hostEtc, "host.conf"))
+	if err != nil {
+		return nil, err
+	}
+	if present {
+		files["host.conf"] = hostConf
+	}
+	return files, nil
+}
+
+// resolvConfContents names the node's resolver. A node without one gets no
+// nameserver line, so glibc and musl query the node's own loopback instead of
+// any host resolver. The file still exists, so the host's is never inherited.
+func resolvConfContents(resolver string) []byte {
+	if resolver == "" {
+		return []byte("# This simulated node has no resolver configured.\n")
+	}
+	return []byte("nameserver " + resolver + "\n")
+}
+
+// readOptionalFile returns a file's contents and whether the file exists.
+func readOptionalFile(path string) ([]byte, bool, error) {
+	blob, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	content, err := nodeNSSwitch(host)
-	if err != nil {
-		return err
-	}
-	return bindNodeFile(dir, node, "nsswitch.conf", nsswitchConf, content)
-}
-
-// bindNodeFile writes content into the holder's workspace and bind-mounts it
-// over target in this process's private mount namespace, so the host's file is
-// untouched and every other node keeps its own. A target the host does not have
-// is skipped: there is nothing for the node to inherit.
-func bindNodeFile(dir, node, kind, target string, content []byte) error {
-	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	src := filepath.Join(dir, node+"-"+kind)
-	// #nosec G306 -- generated name-service files are world-readable and contain no secret.
-	if err := os.WriteFile(src, content, 0o644); err != nil {
-		return err
-	}
-	if err := syscall.Mount(src, target, "", syscall.MS_BIND, ""); err != nil {
-		return fmt.Errorf("bind %s over %s: %w", src, target, err)
-	}
-	return nil
+	return blob, true, nil
 }
 
 // nodeNSSwitch returns the host's name-service switch with every hosts database

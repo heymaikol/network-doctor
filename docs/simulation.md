@@ -525,9 +525,11 @@ integration tests unless it exposes a reason to verify namespace behavior.
   links to `/run` is covered by the `/run` mask. A `/var/run` that is a regular
   file stops the node at start, since nothing can be mounted over it.
 - The workspace check follows every symlink on the path, including directories
-  that do not exist yet under a link, and resolves a relative `TMPDIR` against
-  the working directory. A workspace under `/run` or `/var/run` by any of those
-  routes is refused before anything is created, and so is a path through a
-  dangling link or a regular file. Fedora's glibc has no nscd
-  client, so the nscd bypass cannot happen there, and the nscd tests skip with
-  that reason.
+  that do not exist yet under a link. A relative `TMPDIR` resolves against the
+  process's physical working directory, not a symlinked `$PWD`, which is how the
+  kernel resolves it when the workspace is created. A workspace under `/run` or
+  `/var/run` by any of those routes is refused before anything is created, and so
+  is a path through a dangling link, a regular file, or a missing working
+  directory.
+- Fedora's glibc has no nscd client, so the nscd bypass cannot happen there, and
+  the nscd tests skip with that reason.

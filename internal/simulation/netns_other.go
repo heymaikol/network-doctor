@@ -38,3 +38,7 @@ func LaunchDirector(context.Context, string, []string, io.Reader, io.Writer, io.
 func RunNode(context.Context, string, io.Reader, io.Writer, io.Writer) error {
 	return ErrUnsupported
 }
+
+func RunForward([]string) error {
+	return ErrUnsupported
+}

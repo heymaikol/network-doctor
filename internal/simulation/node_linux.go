@@ -66,8 +66,14 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 			return err
 		}
 	}
+	// A read-only /proc/sys (rootless Podman) refuses the global IPv4 switch. The
+	// director then enables forwarding on each router interface, which exists
+	// only once the director has wired it, so the status file says so.
+	perInterfaceIPv4 := false
 	if cfg.ForwardIPv4 {
-		if err := enableForwarding(ipv4ForwardPath, "IPv4"); err != nil {
+		if err := enableForwarding(ipv4ForwardPath, "IPv4"); errors.Is(err, syscall.EROFS) {
+			perInterfaceIPv4 = true
+		} else if err != nil {
 			return err
 		}
 	}
@@ -77,7 +83,7 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 		}
 	}
 	if cfg.ForwardingStatus != "" && (cfg.ForwardIPv4 || cfg.ForwardIPv6) {
-		status, err := json.Marshal(forwardingStatus{IPv4: cfg.ForwardIPv4, IPv6: cfg.ForwardIPv6})
+		status, err := json.Marshal(forwardingStatus{IPv4: cfg.ForwardIPv4, IPv6: cfg.ForwardIPv6, IPv4PerInterface: perInterfaceIPv4})
 		if err != nil {
 			return err
 		}
@@ -132,6 +138,9 @@ var ipv6DisablePaths = []string{
 type forwardingStatus struct {
 	IPv4 bool `json:"ipv4"`
 	IPv6 bool `json:"ipv6"`
+	// IPv4PerInterface means the global IPv4 switch was refused and the director
+	// must enable forwarding on this router's interfaces with ForwardCommand.
+	IPv4PerInterface bool `json:"ipv4_per_interface,omitempty"`
 }
 
 // enableIPv4Forwarding runs in the router holder's network namespace. Linux

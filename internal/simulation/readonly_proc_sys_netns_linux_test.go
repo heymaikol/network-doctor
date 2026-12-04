@@ -77,8 +77,9 @@ func enterReadOnlyProcSys(t *testing.T) {
 
 // readOnlyIPv6Scenario is a client and its target on one segment, with no
 // router. The namespaces it creates start with IPv6 enabled, so the disable_ipv6
-// values are already right, and rootless Podman refuses a write of the value a
-// file already holds. The client must still come up.
+// values are already right and need no write. A read-only /proc/sys refuses every
+// write, even one that repeats the current value, so the client must still come
+// up without one.
 const readOnlyIPv6Scenario = `name: read-only-ipv6-direct
 description: An IPv6 client and target on one segment, with no router. Their namespaces start with IPv6 enabled, so the run needs no write that a read-only /proc/sys would refuse.
 topology:
@@ -128,5 +129,33 @@ func TestReadOnlyProcSysStartsIPv6NodeWithoutRewritingIt(t *testing.T) {
 	rep := runScenario(t, path)
 	if rep.Error != "" || !rep.Cleanup.Done {
 		t.Fatalf("run failed: error=%q cleanup=%+v", rep.Error, rep.Cleanup)
+	}
+}
+
+// TestReadOnlyProcSysRoutesIPv4ThroughRouter is the routed case from the field.
+// The router's namespace refuses the global ip_forward write. This test shows
+// the setup no longer fails on that refusal. It does not show the per-interface
+// step is needed: on a host whose init namespace forwards, a new namespace
+// already starts with ip_forward=1. TestPerInterfaceForwardingRoutesWithTheGlobalSwitchOff
+// covers the case where the switch starts at 0.
+func TestReadOnlyProcSysRoutesIPv4ThroughRouter(t *testing.T) {
+	requireBackend(t)
+	const name = "TestReadOnlyProcSysRoutesIPv4ThroughRouter"
+	if os.Getenv(readOnlyProcSysChild) == "" {
+		runUnderReadOnlyProcSys(t, name)
+		return
+	}
+	enterReadOnlyProcSys(t)
+	rep := runScenario(t, "healthy-routed-network")
+	if rep.Error != "" || !rep.Cleanup.Done {
+		t.Fatalf("run failed: error=%q cleanup=%+v", rep.Error, rep.Cleanup)
+	}
+	if rep.Result != "PASS" {
+		t.Fatalf("result = %s, want PASS", rep.Result)
+	}
+	// The router's evidence reports IPv4 forwarding, which is only true because the
+	// per-interface flags were set. The evidence has to keep saying so.
+	if len(rep.Evidence.Routers) != 1 || !rep.Evidence.Routers[0].IPv4Forwarding {
+		t.Fatalf("router evidence = %+v, want one router forwarding IPv4", rep.Evidence.Routers)
 	}
 }

@@ -367,6 +367,9 @@ func (e *netnsEnv) build(ctx context.Context) error {
 		if err := e.wireNode(ctx, np); err != nil {
 			return fmt.Errorf("node %s: %w", n.Name, err)
 		}
+		if err := e.enableInterfaceForwarding(ctx, np); err != nil {
+			return fmt.Errorf("node %s: %w", n.Name, err)
+		}
 	}
 	if err := e.installRoutes(ctx); err != nil {
 		return err
@@ -485,6 +488,38 @@ func (e *netnsEnv) wireNode(ctx context.Context, np *nodeProc) error {
 		}
 	}
 	return nil
+}
+
+// enableInterfaceForwarding finishes a router whose namespace refused the global
+// ip_forward write. The holder recorded that in the status file it wrote before
+// it reported ready. The router's interfaces exist only now, so the helper runs
+// inside the router's namespaces and names them.
+func (e *netnsEnv) enableInterfaceForwarding(ctx context.Context, np *nodeProc) error {
+	if e.backend.dry || np.node.Role != "router" || !np.node.forwardsFamily("ipv4") {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(e.work, np.node.Name+"-forwarding"))
+	if err != nil {
+		return fmt.Errorf("read router %s forwarding status: %w", np.node.Name, err)
+	}
+	var status forwardingStatus
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return fmt.Errorf("parse router %s forwarding status: %w", np.node.Name, err)
+	}
+	if !status.IPv4PerInterface {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	argv := []string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--", self, ForwardCommand}
+	for _, iface := range np.ifaces {
+		if _, ok := iface.logical.addressForFamily("ipv4"); ok {
+			argv = append(argv, iface.iface)
+		}
+	}
+	return e.run(ctx, argv...)
 }
 
 func (e *netnsEnv) installRoutes(ctx context.Context) error {

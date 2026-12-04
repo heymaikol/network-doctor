@@ -67,8 +67,15 @@ type HuntSuggestion struct {
 	Reproduce       HuntReproduction `json:"reproduce"`
 }
 
+// huntTimingUnit is the unit every timing value in a hunt result is written in.
+// A result without timing_unit predates whole-millisecond timing, so its
+// durations are nanoseconds, and it is refused before canonicalization or a
+// merge uses any of them.
+const huntTimingUnit = "ms"
+
 type HuntResult struct {
 	GeneratorVersion    string           `json:"generator_version"`
+	TimingUnit          string           `json:"timing_unit"`
 	Lane                HuntLane         `json:"lane,omitempty"`
 	BaseScenario        string           `json:"base_scenario"`
 	HuntSeed            int64            `json:"hunt_seed"`
@@ -242,7 +249,7 @@ func huntCaseResultFrom(manifest GeneratedCaseManifest, report *Report) HuntCase
 // is campaign mode's question, where `--iteration N --runs K` repeats one
 // schedule through a whole fresh topology each time.
 func RunHunt(ctx context.Context, baseID string, base *Scenario, backend func() Backend, opts HuntOptions) *HuntResult {
-	result := &HuntResult{BaseScenario: baseID, HuntSeed: opts.Seed}
+	result := &HuntResult{BaseScenario: baseID, HuntSeed: opts.Seed, TimingUnit: huntTimingUnit}
 	err := opts.withDefaults()
 	result.GeneratorVersion, result.Lane = opts.GeneratorVersion, opts.Lane
 	if err != nil {

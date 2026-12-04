@@ -17,6 +17,8 @@ case is worth.
 Timing in these files is whole milliseconds, the unit every `_ms` field names.
 They were recorded with nanoseconds in those fields and converted, rounding
 toward zero, to match the simulator's JSON. Nothing else in them was changed.
+These are case files rather than hunt results, so they carry no `timing_unit`.
+`hunt merge` and triage read only hunt results, and refuse one that lacks it.
 
 ## Cases
 

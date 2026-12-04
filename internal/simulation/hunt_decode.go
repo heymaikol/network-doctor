@@ -119,6 +119,11 @@ func DecodeHuntResult(r io.Reader) (*HuntResult, error) {
 	if err != nil {
 		return nil, huntInputError(bounded, err)
 	}
+	// Before the budget: a pre-fix document near a ceiling should be told to
+	// regenerate, not refused for a size its own nanoseconds made it.
+	if err := validateHuntTimingUnit(result); err != nil {
+		return nil, err
+	}
 	// Trailing input, scanned rather than parsed. Whitespace after a JSON
 	// document is legal and may run to the document's whole remaining
 	// allowance, so the trailing check cannot be given a small ceiling; and a
@@ -206,8 +211,9 @@ func huntWalkResult(dec *json.Decoder, bounded *huntBoundedReader) (*HuntResult,
 		return nil, err
 	}
 	if token == nil {
-		// A null document decodes to the zero result, the way a stock decode of
-		// it always has.
+		// A null document decodes to the zero result, which a stock decode accepts.
+		// The zero result has no timing unit, so DecodeHuntResult refuses it after
+		// the walk.
 		return &HuntResult{}, nil
 	}
 	if delim, ok := token.(json.Delim); !ok || delim != '{' {

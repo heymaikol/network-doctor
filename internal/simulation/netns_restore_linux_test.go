@@ -38,11 +38,11 @@ func restoreFixture(t *testing.T) ifaceState {
 	return live
 }
 
-func TestParseIfaceStateKeepsGlobalAddressesAndTheirNoDAD(t *testing.T) {
+func TestParseIfaceStateKeepsGlobalAddressesAndTheirSettledState(t *testing.T) {
 	got := restoreFixture(t)
 	wantAddrs := []ifaceAddress{
 		{Prefix: netip.MustParsePrefix("10.55.1.1/24")},
-		{Prefix: netip.MustParsePrefix("2001:db8:1::1/64"), NoDAD: true},
+		{Prefix: netip.MustParsePrefix("2001:db8:1::1/64")},
 	}
 	if !slices.Equal(got.addresses, wantAddrs) {
 		t.Fatalf("addresses = %+v, want %+v (link-local must be excluded)", got.addresses, wantAddrs)
@@ -60,6 +60,25 @@ func TestParseIfaceStateKeepsGlobalAddressesAndTheirNoDAD(t *testing.T) {
 		return r.Destination == "10.66.0.0/24" && r.Via == "10.55.1.2" && r.Metric == 5 && !r.Kernel
 	}) {
 		t.Errorf("static IPv4 route missing or mis-parsed: %+v", got.routes)
+	}
+}
+
+func TestParseIfaceStateMarksUnsettledAddresses(t *testing.T) {
+	addrs := `[{"ifname":"p0","addr_info":[
+		{"family":"inet6","local":"2001:db8:1::1","prefixlen":64,"scope":"global","tentative":true},
+		{"family":"inet6","local":"2001:db8:2::1","prefixlen":64,"scope":"global","dadfailed":true},
+		{"family":"inet6","local":"2001:db8:3::1","prefixlen":64,"scope":"global","nodad":true}]}]`
+	got, err := parseIfaceState([]byte(addrs), []byte("[]"), []byte("[]"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	want := []ifaceAddress{
+		{Prefix: netip.MustParsePrefix("2001:db8:1::1/64"), Unsettled: true},
+		{Prefix: netip.MustParsePrefix("2001:db8:2::1/64"), Unsettled: true},
+		{Prefix: netip.MustParsePrefix("2001:db8:3::1/64")},
+	}
+	if !slices.Equal(got.addresses, want) {
+		t.Fatalf("addresses = %+v, want %+v: tentative and dadfailed must be unsettled, nodad settled", got.addresses, want)
 	}
 }
 
@@ -92,8 +111,8 @@ func TestPlanRestoreRestoresOnlyWhatTheDownRemoved(t *testing.T) {
 		},
 	}
 	plan := planRestore(captured, afterUp)
-	if len(plan.addresses) != 1 || plan.addresses[0].Prefix != netip.MustParsePrefix("2001:db8:1::1/64") || !plan.addresses[0].NoDAD {
-		t.Errorf("planned addresses = %+v, want only the nodad IPv6 address", plan.addresses)
+	if len(plan.addresses) != 1 || plan.addresses[0].Prefix != netip.MustParsePrefix("2001:db8:1::1/64") {
+		t.Errorf("planned addresses = %+v, want only the IPv6 address", plan.addresses)
 	}
 	if len(plan.routes) != 2 || len(plan.blocked) != 0 {
 		t.Errorf("planned routes = %+v blocked %+v, want both static routes and nothing blocked", plan.routes, plan.blocked)
@@ -131,10 +150,10 @@ func TestPlanRestoreNeverOverwritesAConflictingRoute(t *testing.T) {
 	}
 }
 
-func TestRestoreCommandsAddAddressesBeforeRoutesAndKeepNoDAD(t *testing.T) {
+func TestRestoreCommandsAddAddressesBeforeRoutesAndIPv6WithNoDAD(t *testing.T) {
 	plan := restorePlan{
 		addresses: []ifaceAddress{
-			{Prefix: netip.MustParsePrefix("2001:db8:1::1/64"), NoDAD: true},
+			{Prefix: netip.MustParsePrefix("2001:db8:1::1/64")},
 			{Prefix: netip.MustParsePrefix("10.55.1.1/24")},
 		},
 		routes: []ifaceRoute{
@@ -178,25 +197,27 @@ func TestApplyRestoreStopsAtTheFirstFailure(t *testing.T) {
 }
 
 func TestVerifyRestoreRejectsStateTheKernelDoesNotHold(t *testing.T) {
-	plan := restorePlan{
-		addresses: []ifaceAddress{{Prefix: netip.MustParsePrefix("2001:db8:1::1/64"), NoDAD: true}},
-		routes:    []ifaceRoute{{Family: "ipv4", Destination: "10.66.0.0/24", Via: "10.55.1.2", Dev: "p0", Metric: 5}},
-	}
+	addr := ifaceAddress{Prefix: netip.MustParsePrefix("2001:db8:1::1/64")}
 	route := ifaceRoute{Family: "ipv4", Destination: "10.66.0.0/24", Via: "10.55.1.2", Dev: "p0", Metric: 5}
-	addr := ifaceAddress{Prefix: netip.MustParsePrefix("2001:db8:1::1/64"), NoDAD: true}
+	captured := ifaceState{addresses: []ifaceAddress{addr}, routes: []ifaceRoute{route}}
 
-	if err := verifyRestore(plan, ifaceState{addresses: []ifaceAddress{addr}, routes: []ifaceRoute{route}}); err != nil {
+	if err := verifyRestore(captured, nil, ifaceState{addresses: []ifaceAddress{addr}, routes: []ifaceRoute{route}}); err != nil {
 		t.Errorf("complete restore rejected: %v", err)
 	}
-	if err := verifyRestore(plan, ifaceState{addresses: []ifaceAddress{addr}}); err == nil {
+	if err := verifyRestore(captured, nil, ifaceState{addresses: []ifaceAddress{addr}}); err == nil {
 		t.Error("a route the kernel does not hold was reported as restored")
 	}
-	withDAD := ifaceAddress{Prefix: addr.Prefix}
-	if err := verifyRestore(plan, ifaceState{addresses: []ifaceAddress{withDAD}, routes: []ifaceRoute{route}}); err == nil {
-		t.Error("an address that lost nodad was reported as restored")
+	tentative := ifaceAddress{Prefix: addr.Prefix, Unsettled: true}
+	if err := verifyRestore(captured, nil, ifaceState{addresses: []ifaceAddress{tentative}, routes: []ifaceRoute{route}}); err == nil {
+		t.Error("a tentative address was reported as restored")
 	}
-	if err := verifyRestore(plan, ifaceState{routes: []ifaceRoute{route}}); err == nil {
+	if err := verifyRestore(captured, nil, ifaceState{routes: []ifaceRoute{route}}); err == nil {
 		t.Error("a missing address was reported as restored")
+	}
+	// A route a live route blocks was reported by the plan, not restored, so its
+	// absence is not a verification failure.
+	if err := verifyRestore(captured, []ifaceRoute{route}, ifaceState{addresses: []ifaceAddress{addr}}); err != nil {
+		t.Errorf("a blocked route was verified as restored: %v", err)
 	}
 }
 
@@ -218,7 +239,7 @@ func TestRestoreCyclesLeaveNoStaleStateOrDuplicates(t *testing.T) {
 		if len(plan.blocked) != 0 {
 			t.Fatalf("cycle %d blocked %+v", cycle, plan.blocked)
 		}
-		if err := verifyRestore(plan, kernel); err != nil {
+		if err := verifyRestore(captured, plan.blocked, kernel); err != nil {
 			t.Fatalf("cycle %d: %v", cycle, err)
 		}
 		if got := capturedState(kernel, "p0"); !slices.Equal(got.routes, configured.routes) || !slices.Equal(got.addresses, configured.addresses) {

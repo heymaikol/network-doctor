@@ -39,6 +39,9 @@ type fakeNode struct {
 	silent func(cmd []string) bool
 	// log records every command the node was asked to run, in order.
 	log []string
+	// dadAlways makes the kernel ignore nodad: every IPv6 address added while the
+	// link is up is tentative, as a kernel without the flag would leave it.
+	dadAlways bool
 }
 
 type fakeLink struct {
@@ -302,7 +305,7 @@ func (n *fakeNode) addAddr(dev string, prefix netip.Prefix, nodad bool) ([]byte,
 		a.nodad = nodad
 		// Duplicate address detection runs unless the address is added nodad, and the
 		// address is tentative until it finishes.
-		a.tentative = l.up && !nodad
+		a.tentative = l.up && (!nodad || n.dadAlways)
 	}
 	l.addrs = append(l.addrs, a)
 	if l.up {

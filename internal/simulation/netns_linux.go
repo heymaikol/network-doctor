@@ -771,11 +771,14 @@ const linkEventTimeout = 10 * time.Second
 // maxIfaceStateOutput bounds one `ip -j` listing read back for link state.
 const maxIfaceStateOutput = 64 << 10
 
-// ifaceAddress is one global address on an interface. NoDAD is the kernel's own
-// flag: the simulator adds IPv6 addresses with nodad, and a restore must too.
+// ifaceAddress is one global address on an interface. Unsettled is set while the
+// kernel reports the address tentative, or after its duplicate detection failed.
+// wireNode adds every IPv6 address nodad, so a restore adds them the same way and
+// never waits on duplicate detection; an address still unsettled after a restore
+// means the kernel did not honour the flag, and verification reports it.
 type ifaceAddress struct {
-	Prefix netip.Prefix
-	NoDAD  bool
+	Prefix    netip.Prefix
+	Unsettled bool
 }
 
 // ifaceRoute is one main-table route. Kernel marks the routes the kernel generates
@@ -894,16 +897,16 @@ func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) 
 	if err != nil {
 		return "", fmt.Errorf("restore on %s: %w", np.node.Name, err)
 	}
-	restored := len(plan.addresses) + len(plan.routes)
-	if restored > 0 {
-		after, err := e.readIfaceState(ctx, np, iface)
-		if err != nil {
-			return "", err
-		}
-		if err := verifyRestore(plan, after); err != nil {
-			return "", fmt.Errorf("restore on %s not verified: %w", np.node.Name, err)
-		}
+	// Every captured item is verified, not only the ones this up added: an address
+	// that was already present and is still tentative has not been restored.
+	after, err := e.readIfaceState(ctx, np, iface)
+	if err != nil {
+		return "", err
 	}
+	if err := verifyRestore(captured, plan.blocked, after); err != nil {
+		return "", fmt.Errorf("restore on %s not verified: %w", np.node.Name, err)
+	}
+	restored := len(plan.addresses) + len(plan.routes)
 	if len(plan.blocked) == 0 {
 		delete(e.pending, key)
 	}
@@ -945,7 +948,8 @@ func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
 			Local     string `json:"local"`
 			PrefixLen int    `json:"prefixlen"`
 			Scope     string `json:"scope"`
-			NoDAD     bool   `json:"nodad"`
+			Tentative bool   `json:"tentative"`
+			DADFailed bool   `json:"dadfailed"`
 		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal(addrs, &links); err != nil {
@@ -964,7 +968,7 @@ func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
 			if !prefix.IsValid() {
 				return ifaceState{}, fmt.Errorf("address %s/%d is out of range", info.Local, info.PrefixLen)
 			}
-			out.addresses = append(out.addresses, ifaceAddress{Prefix: prefix, NoDAD: info.NoDAD})
+			out.addresses = append(out.addresses, ifaceAddress{Prefix: prefix, Unsettled: info.Tentative || info.DADFailed})
 		}
 	}
 	for _, listing := range []struct {
@@ -1054,10 +1058,9 @@ func restoreCommands(iface string, plan restorePlan) [][]string {
 	for _, a := range plan.addresses {
 		argv := []string{"ip", "-4", "addr", "add", a.Prefix.String(), "dev", iface}
 		if a.Prefix.Addr().Is6() {
+			// Added nodad, as wireNode adds every IPv6 address: nothing waits on duplicate detection.
 			argv[1] = "-6"
-			if a.NoDAD {
-				argv = append(argv, "nodad")
-			}
+			argv = append(argv, "nodad")
 		}
 		out = append(out, argv)
 	}
@@ -1094,19 +1097,25 @@ func applyRestore(ctx context.Context, commands [][]string, run func(argv []stri
 	return nil
 }
 
-// verifyRestore checks the kernel's own reading after the restore against the
-// plan. A command that exited zero is not evidence; the state it left is.
-func verifyRestore(plan restorePlan, after ifaceState) error {
-	for _, want := range plan.addresses {
+// verifyRestore checks the kernel's own reading after a restore. Every captured
+// address must be present and settled. Every captured route must be present,
+// except one a live route blocks: that one was reported, not restored, so it is
+// not verified as restored. A command that exited zero is not evidence; the state
+// it left is.
+func verifyRestore(captured ifaceState, blocked []ifaceRoute, after ifaceState) error {
+	for _, want := range captured.addresses {
 		idx := slices.IndexFunc(after.addresses, func(a ifaceAddress) bool { return a.Prefix == want.Prefix })
 		if idx < 0 {
 			return fmt.Errorf("address %s is missing", want.Prefix)
 		}
-		if after.addresses[idx].NoDAD != want.NoDAD {
-			return fmt.Errorf("address %s has the wrong nodad state", want.Prefix)
+		if after.addresses[idx].Unsettled {
+			return fmt.Errorf("address %s is not settled: the kernel reports it tentative or failed duplicate detection", want.Prefix)
 		}
 	}
-	for _, want := range plan.routes {
+	for _, want := range captured.routes {
+		if slices.Contains(blocked, want) {
+			continue
+		}
 		if !slices.ContainsFunc(after.routes, func(have ifaceRoute) bool { return have == want }) {
 			return fmt.Errorf("route %s via %q metric %d is missing", want.Destination, want.Via, want.Metric)
 		}

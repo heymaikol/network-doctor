@@ -280,3 +280,35 @@ func TestScriptedDownThatFailedAfterTakingEffectKeepsItsCapture(t *testing.T) {
 		t.Errorf("state after the up differs from the state before the down:\n got:\n%s\nwant:\n%s", after, before)
 	}
 }
+
+// A restored IPv6 address the kernel leaves tentative has not been restored. The
+// up fails verification, keeps its capture, and an up that finds the address
+// already present still fails until it settles, rather than dropping the capture.
+func TestScriptedTentativeRestoredAddressIsNotReportedRestored(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+	gw.dadAlways = true
+
+	mustEvent(t, e, LinkStateDown)
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "not settled") {
+		t.Fatalf("up with a tentative restored address: err %v, want a settle failure", err)
+	}
+	if _, kept := e.pending["gateway\x00gwup"]; !kept {
+		t.Error("an unsettled restore dropped its capture")
+	}
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "not settled") {
+		t.Fatalf("second up with the address still tentative: err %v, want the same settle failure", err)
+	}
+
+	gw.dadAlways = false
+	mustEvent(t, e, LinkStateDown)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+		t.Errorf("up once the kernel honours nodad, note %q, want the address and both routes restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the settled restore differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}

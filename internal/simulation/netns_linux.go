@@ -666,15 +666,16 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 			return out, err
 		}
 		if f.Type == FaultLinkDown {
-			// A permanent down is an administrative down like any other: the state
-			// it removes is captured, so a later scheduled up can restore it.
-			if err := e.captureLink(ctx, np, np.interfaceForSegment(f.Segment).iface); err != nil {
+			// A permanent down is an administrative down like any other: lowerLink
+			// keeps the state it removes, so a later scheduled up can restore it.
+			if err := e.lowerLink(ctx, np, np.interfaceForSegment(f.Segment).iface, steps[0]); err != nil {
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
-		}
-		for _, argv := range steps {
-			if err := e.run(ctx, argv...); err != nil {
-				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+		} else {
+			for _, argv := range steps {
+				if err := e.run(ctx, argv...); err != nil {
+					return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+				}
 			}
 		}
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
@@ -737,13 +738,10 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 		lctx, cancel := context.WithTimeout(ctx, linkEventTimeout)
 		defer cancel()
 		if event.State == LinkStateDown {
-			// Capture before the kernel drops the device's routes and IPv6 addresses:
-			// after the down, that state is gone.
-			if err := e.captureLink(lctx, np, iface.iface); err != nil {
-				return "", fmt.Errorf("capture %s/%s before going down: %w", event.Node, event.Segment, err)
+			if err := e.lowerLink(lctx, np, iface.iface, in("ip", "link", "set", iface.iface, event.State)); err != nil {
+				return "", fmt.Errorf("%s/%s going down: %w", event.Node, event.Segment, err)
 			}
-		}
-		if err := e.run(lctx, in("ip", "link", "set", iface.iface, event.State)...); err != nil {
+		} else if err := e.run(lctx, in("ip", "link", "set", iface.iface, event.State)...); err != nil {
 			return "", err
 		}
 		res := e.Exec(lctx, event.Node, []string{"ip", "-o", "link", "show", "dev", iface.iface}, nil)
@@ -804,26 +802,60 @@ func inNode(np *nodeProc, argv ...string) []string {
 	return append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--"}, argv...)
 }
 
-// captureLink records the state an administrative down is about to remove. An
-// interface the simulator has already lowered keeps its first capture: reading
-// again then would record what the earlier down left behind.
-func (e *netnsEnv) captureLink(ctx context.Context, np *nodeProc, iface string) error {
+// lowerLink takes an interface administratively down with the command argv, and
+// keeps what that down removes for the next scheduled up. The state is read before
+// the command runs, because the kernel drops it with the link. What is kept depends
+// on what the down did:
+//
+//   - A down that succeeds keeps its capture.
+//   - A down that fails with the link still up removed nothing, so it keeps no
+//     capture: the next up would otherwise report a restore of state never removed.
+//   - A down that fails after the link went down removed state, so its capture is
+//     kept and the failure says so.
+//   - A down whose outcome cannot be read back keeps its capture. A restore that
+//     finds nothing missing does nothing, so the capture is safe to keep, while
+//     dropping it could lose state that was removed.
+//
+// A capture still owed to an earlier down is left as it is: its restore has not
+// happened yet, and this down reads state the earlier one already changed.
+func (e *netnsEnv) lowerLink(ctx context.Context, np *nodeProc, iface string, argv []string) error {
 	if e.backend.dry {
-		return nil
+		return e.run(ctx, argv...)
 	}
 	key := np.node.Name + "\x00" + iface
-	if _, lowered := e.pending[key]; lowered {
+	_, owed := e.pending[key]
+	var captured ifaceState
+	if !owed {
+		live, err := e.readIfaceState(ctx, np, iface)
+		if err != nil {
+			return fmt.Errorf("capture before going down: %w", err)
+		}
+		captured = capturedState(live, iface)
+	}
+	keep := func() {
+		if owed {
+			return
+		}
+		if e.pending == nil {
+			e.pending = map[string]ifaceState{}
+		}
+		e.pending[key] = captured
+	}
+	err := e.run(ctx, argv...)
+	if err == nil {
+		keep()
 		return nil
 	}
-	live, err := e.readIfaceState(ctx, np, iface)
-	if err != nil {
-		return err
+	res := e.Exec(ctx, np.node.Name, []string{"ip", "-o", "link", "show", "dev", iface}, nil)
+	if res.Err != nil || res.ExitCode != 0 {
+		keep()
+		return fmt.Errorf("%w; the link state after the failure is unknown, so the captured state is kept for the next up", err)
 	}
-	if e.pending == nil {
-		e.pending = map[string]ifaceState{}
+	if parseLinkUp(string(res.Stdout)) {
+		return fmt.Errorf("%w; the link is still up, nothing was removed", err)
 	}
-	e.pending[key] = capturedState(live, iface)
-	return nil
+	keep()
+	return fmt.Errorf("%w; the link is down, and its state is kept for the next up", err)
 }
 
 // capturedState keeps what a down removes that the kernel will not regenerate:

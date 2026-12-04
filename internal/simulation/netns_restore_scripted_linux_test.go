@@ -221,3 +221,62 @@ func TestScriptedCompletedRestoreLeavesNothingToRestoreAgain(t *testing.T) {
 		t.Errorf("second up note %q, want no captured state", note)
 	}
 }
+
+// A down the kernel refuses while the link stays up changed nothing, so it must
+// leave no capture: the next up would otherwise report a restore of state that was
+// never removed.
+func TestScriptedRefusedDownLeavesNoCaptureBehind(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+	gw.fail = func(cmd []string) (string, int) {
+		if slices.Contains(cmd, "down") && slices.Contains(cmd, "gwup") {
+			return "RTNETLINK answers: Device or resource busy", 2
+		}
+		return "", 0
+	}
+	_, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateDown))
+	if err == nil || !strings.Contains(err.Error(), "still up") {
+		t.Fatalf("refused down: err %v, want the failure to say the link is still up", err)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("a refused down changed the device:\n got:\n%s\nwant:\n%s", after, before)
+	}
+	if _, kept := e.pending["gateway\x00gwup"]; kept {
+		t.Error("a refused down left a capture for an outage that never began")
+	}
+	gw.fail = nil
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; no captured state to restore") {
+		t.Errorf("up after a refused down, note %q, want nothing to restore", note)
+	}
+}
+
+// A down that reports failure after the link went down changed state, so its
+// capture is kept and the next up restores it.
+func TestScriptedDownThatFailedAfterTakingEffectKeepsItsCapture(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+	gw.fail = func(cmd []string) (string, int) {
+		if slices.Contains(cmd, "down") && slices.Contains(cmd, "gwup") {
+			gw.setLink("gwup", gw.links["gwup"], false)
+			return "RTNETLINK answers: Interrupted system call", 4
+		}
+		return "", 0
+	}
+	_, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateDown))
+	if err == nil || !strings.Contains(err.Error(), "kept for the next up") {
+		t.Fatalf("down that took effect: err %v, want the failure to say its state is kept", err)
+	}
+	gw.fail = nil
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+		t.Errorf("up after a partial down, note %q, want the removed state restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the up differs from the state before the down:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}

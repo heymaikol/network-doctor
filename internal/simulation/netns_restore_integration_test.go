@@ -138,9 +138,16 @@ func TestGatewayDownWithoutAnUpLeavesTheReferencesAbsentFromTheKernel(t *testing
 	requireBackend(t)
 	netdoc, sim := buildBinaries(t)
 	scenario := flapped(t, "healthy-routed-network",
-		linkFlap("gateway", "upstream", ScheduledEvent{At: "0ms", State: LinkStateDown}))
+		linkFlap("gateway", "upstream", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "30000ms", State: LinkStateUp}))
 	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
-	appliedEvent(t, rep, FaultScheduledLink, LinkStateDown)
+	// The up is far past the run, so the run ends with it skipped. The link it
+	// lowered is read back down, which is the state that really holds at the end.
+	if down := appliedEvent(t, rep, FaultScheduledLink, LinkStateDown); down.Observed != "kernel link up=false" {
+		t.Errorf("the down's kernel reading = %q, want the link read back down", down.Observed)
+	}
+	if !skippedEvent(rep, FaultScheduledLink, LinkStateUp) {
+		t.Errorf("the unreached up was not recorded as skipped: %+v", rep.Timeline)
+	}
 	if slices.ContainsFunc(kernelTable(rep, "gateway", "ipv4"), func(r KernelRoute) bool { return r.Destination == "1.1.1.1/32" }) {
 		t.Errorf("gateway IPv4 kernel table holds the 1.1.1.1 reference with its link down: %+v", kernelTable(rep, "gateway", "ipv4"))
 	}
@@ -223,20 +230,39 @@ func TestGatewayFlapLeavesAMissingClientDefaultRouteMissing(t *testing.T) {
 	netdoc, sim := buildBinaries(t)
 	scenario := flapped(t, "healthy-routed-network",
 		Fault{Type: FaultNoDefaultRoute, Node: "client", Family: "ipv4"},
-		linkFlap("gateway", "upstream", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
+		linkFlap("client", "client-lan", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
 	holdRun(scenario)
 	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
-	up := appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
-	if !strings.Contains(up.Observed, "restored 0 address(es) and 2 route(s)") {
-		t.Errorf("up observed %q: the gateway's references should still be restored", up.Observed)
-	}
-	// The removed default is a setup-time fault. The flap never captured it, so
-	// the restore must not bring it back; the client's kernel table is the witness.
+	appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
+	// The removed default is a setup-time fault. The flap is on the client's own
+	// interface, where that default lived, so a restore that brought it back would
+	// show on the node it belongs to. The flap never captured it, so the restore
+	// must not bring it back; the client's kernel table is the witness.
 	if defaults := defaultRoutesIn(kernelTable(rep, "client", "ipv4")); len(defaults) != 0 {
 		t.Errorf("client IPv4 table has a default route after the flap: %+v", defaults)
 	}
 	if row := declaredRow(rep, "client", "default"); row != nil && row.Installed != nil && *row.Installed {
 		t.Errorf("declared client default reported installed although the fault removed it: %+v", row)
+	}
+	assertCleanedUp(t, rep)
+}
+
+// A default the scenario replaced before the flap is what the flap captures, so
+// the up restores the replacement and nothing else: the client holds one default,
+// the replacement, at its metric.
+func TestReplacedClientDefaultIsWhatTheFlapRestores(t *testing.T) {
+	t.Parallel()
+	requireBackend(t)
+	netdoc, sim := buildBinaries(t)
+	scenario := flapped(t, "healthy-routed-network",
+		Fault{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4", Via: "10.77.1.1", Metric: 7},
+		linkFlap("client", "client-lan", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
+	holdRun(scenario)
+	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
+	appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
+	defaults := defaultRoutesIn(kernelTable(rep, "client", "ipv4"))
+	if len(defaults) != 1 || defaults[0].Via != "10.77.1.1" || defaults[0].Metric != 7 {
+		t.Errorf("client IPv4 defaults after the flap = %+v, want the one replacement via 10.77.1.1 at metric 7", defaults)
 	}
 	assertCleanedUp(t, rep)
 }
@@ -281,4 +307,12 @@ func TestPermanentLinkDownThenScheduledUpRestoresWhatTheDownRemoved(t *testing.T
 		t.Errorf("client IPv4 internet family after the up = %q, want reachable", got)
 	}
 	assertCleanedUp(t, rep)
+}
+
+// skippedEvent reports whether the run ended before reaching a scheduled event of
+// this kind and state, so the event was recorded as skipped rather than applied.
+func skippedEvent(rep Report, kind, state string) bool {
+	return slices.ContainsFunc(rep.Timeline, func(item FaultEventEvidence) bool {
+		return item.Result == EventSkipped && item.Event.Type == kind && item.Event.State == state
+	})
 }

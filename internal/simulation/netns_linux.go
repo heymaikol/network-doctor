@@ -253,6 +253,9 @@ type netnsEnv struct {
 	// tables records the nodes that already have the simulator's nftables table,
 	// so repeated faults on one node do not re-add it.
 	tables map[string]bool
+	// command, when set, answers every command in place of starting a process.
+	// Tests drive a scripted kernel through it; production leaves it nil.
+	command commandFunc
 	// pending holds the interface state each simulator-issued administrative down
 	// removed, keyed by node and kernel interface. The matching up restores it
 	// and clears the entry, so no capture outlives the outage it describes.
@@ -269,6 +272,10 @@ type netnsEnv struct {
 	// same thing rather than inventing errors about resources already gone.
 	cleaned *CleanupInfo
 }
+
+// commandFunc runs one argv, which already names its namespace, and reports its
+// output, exit status and any error that stopped it from starting.
+type commandFunc func(ctx context.Context, argv []string) (stdout, stderr []byte, code int, err error)
 
 // nodeProc is a holder process: it exists to own a network namespace and to run
 // that node's test services inside it.
@@ -1354,6 +1361,10 @@ func (e *netnsEnv) Exec(ctx context.Context, node string, argv, env []string) Ex
 	// /etc/resolv.conf lives, and a resolver test that read the host's would be
 	// measuring the wrong machine.
 	full := append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "-m", "--"}, argv...)
+	if e.command != nil {
+		stdout, stderr, code, err := e.command(ctx, full)
+		return ExecResult{Stdout: stdout, Stderr: stderr, ExitCode: code, Err: err}
+	}
 	start := time.Now()
 	// #nosec G204 -- full[0] is fixed nsenter; argv stays an argument vector after --.
 	cmd := exec.CommandContext(ctx, full[0], full[1:]...)
@@ -1576,6 +1587,20 @@ func parseNetemSeedSupport(out string) (bool, string) {
 func (e *netnsEnv) run(ctx context.Context, argv ...string) error {
 	e.record("%s", strings.Join(argv, " "))
 	if e.backend.dry {
+		return nil
+	}
+	if e.command != nil {
+		_, stderr, code, err := e.command(ctx, argv)
+		if err != nil || code != 0 {
+			msg := strings.TrimSpace(string(stderr))
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			if msg == "" {
+				msg = fmt.Sprintf("exit status %d", code)
+			}
+			return fmt.Errorf("%s: %s", strings.Join(argv, " "), msg)
+		}
 		return nil
 	}
 	// #nosec G204 -- validated simulator operations build argv; no shell interprets it.

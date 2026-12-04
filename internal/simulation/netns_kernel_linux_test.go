@@ -412,13 +412,20 @@ func newScriptedEnv(t *testing.T) (*netnsEnv, *scriptedKernel) {
 	t.Helper()
 	k := &scriptedKernel{}
 	k.add(4001, "gwup", "gwlan")
-	k.add(4002, "clan")
+	k.add(4002, "clan", "calt")
 	gateway := &nodeProc{node: &Node{Name: "gateway"}, pid: 4001, ifaces: []*interfaceProc{
 		{logical: &Interface{Segment: "upstream"}, iface: "gwup"},
 		{logical: &Interface{Segment: "lan"}, iface: "gwlan"},
 	}}
-	client := &nodeProc{node: &Node{Name: "client"}, pid: 4002, ifaces: []*interfaceProc{
+	// The client has a second network, alt, so a route fault can point its default
+	// route somewhere other than the link a capture came from. Route faults find
+	// their interface through the node's declared addresses, so those are declared.
+	client := &nodeProc{node: &Node{Name: "client", Interfaces: []Interface{
+		{Segment: "lan", IPv4: "10.20.0.2/24"},
+		{Segment: "alt", IPv4: "10.30.0.2/24"},
+	}}, pid: 4002, ifaces: []*interfaceProc{
 		{logical: &Interface{Segment: "lan"}, iface: "clan"},
+		{logical: &Interface{Segment: "alt"}, iface: "calt"},
 	}}
 	e := &netnsEnv{
 		backend: &netnsBackend{},

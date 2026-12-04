@@ -312,3 +312,69 @@ func TestScriptedTentativeRestoredAddressIsNotReportedRestored(t *testing.T) {
 		t.Errorf("state after the settled restore differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
 	}
 }
+
+// seedClient gives the client its addresses and the default route it starts with:
+// via the lan gateway, at metric 5.
+func seedClient(t *testing.T, e *netnsEnv) {
+	t.Helper()
+	for _, argv := range [][]string{
+		{"ip", "-4", "addr", "add", "10.20.0.2/24", "dev", "clan"},
+		{"ip", "-4", "addr", "add", "10.30.0.2/24", "dev", "calt"},
+		{"ip", "-4", "route", "add", "default", "via", "10.20.0.1", "dev", "clan", "metric", "5"},
+	} {
+		if err := e.run(context.Background(), inNode(e.byName["client"], argv...)...); err != nil {
+			t.Fatalf("seed %v: %v", argv, err)
+		}
+	}
+}
+
+// defaultsOf lists a node's IPv4 default routes as device and gateway.
+func defaultsOf(n *fakeNode) []string {
+	var out []string
+	for _, r := range n.routes {
+		if r.family == "ipv4" && r.dst == "default" {
+			out = append(out, r.dev+" via "+r.via)
+		}
+	}
+	return out
+}
+
+// A route fault that replaces the default route, in either order against a link
+// down, must leave the replacement alone when the link comes back. The capture of
+// the lan link holds the old default; restoring it would put that default back
+// beside the replacement, undoing the fault.
+func TestReplacedDefaultIsNotUndoneByAScheduledUpOfAnEarlierCapture(t *testing.T) {
+	want := []string{"calt via 10.30.0.1"}
+	replace := Fault{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4", Via: "10.30.0.1"}
+	down := Fault{Type: FaultLinkDown, Node: "client", Segment: "lan"}
+	orders := []struct {
+		name   string
+		faults []Fault
+	}{
+		{"link down, then replace", []Fault{down, replace}},
+		{"replace, then link down", []Fault{replace, down}},
+	}
+	for _, order := range orders {
+		t.Run(order.name, func(t *testing.T) {
+			e, k := newScriptedEnv(t)
+			seedClient(t, e)
+			if _, err := e.ApplyFaults(context.Background(), order.faults); err != nil {
+				t.Fatalf("setup: %v", err)
+			}
+			mustLinkEvent(t, e, "client", "lan", LinkStateUp)
+			if got := defaultsOf(k.nodes[4002]); !slices.Equal(got, want) {
+				t.Errorf("default routes after the scheduled up = %v, want %v: the up undid the replacement", got, want)
+			}
+		})
+	}
+}
+
+// mustLinkEvent applies one scheduled link transition on a node's segment.
+func mustLinkEvent(t *testing.T, e *netnsEnv, node, segment, state string) string {
+	t.Helper()
+	note, err := e.ApplyTimedEvent(context.Background(), TimedEvent{Type: FaultScheduledLink, Node: node, Segment: segment, State: state})
+	if err != nil {
+		t.Fatalf("%s %s/%s: %v", state, node, segment, err)
+	}
+	return note
+}

@@ -678,6 +678,9 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 				}
 			}
 		}
+		if f.Type == FaultNoDefaultRoute || f.Type == FaultReplaceDefaultRoute {
+			e.supersedeDefaults(f.Node, f.Family)
+		}
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
 			Direction: f.Direction, Summary: summary, Command: steps[len(steps)-1], Seed: f.Seed}
 		if f.Type == FaultNetem {
@@ -803,6 +806,27 @@ type ifaceState struct {
 // inNode wraps argv so it runs inside the node's network namespace.
 func inNode(np *nodeProc, argv ...string) []string {
 	return append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--"}, argv...)
+}
+
+// supersedeDefaults drops, from every capture held for node, the default routes of
+// one family. Setup faults run in order, and a route fault that replaces or removes
+// a default route runs after any capture taken before it. Without this, the next up
+// of that capture restores the default the fault replaced, beside the new one.
+// Captures taken after the fault read the live state and need no change.
+func (e *netnsEnv) supersedeDefaults(node, family string) {
+	want := "ipv4"
+	if family == "ipv6" {
+		want = "ipv6"
+	}
+	for key, captured := range e.pending {
+		if !strings.HasPrefix(key, node+"\x00") {
+			continue
+		}
+		captured.routes = slices.DeleteFunc(captured.routes, func(r ifaceRoute) bool {
+			return r.Family == want && r.Destination == "default"
+		})
+		e.pending[key] = captured
+	}
 }
 
 // lowerLink takes an interface administratively down with the command argv, and

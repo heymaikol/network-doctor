@@ -98,3 +98,34 @@ func TestMarkInstalledRoutesTreatsAnUnsetMetricAsTheKernelDefault(t *testing.T) 
 }
 
 func ptrBool(v bool) *bool { return &v }
+
+// The installed check reads the table the kernel prints, so this composes that
+// text as `ip -4 route show` writes it, parses it with the production parser, and
+// matches declared routes against the result. A route with the right destination
+// through another gateway, and a route the table does not hold, are both not
+// installed. The kernel's own connected row is parsed but matches nothing declared.
+func TestInstalledMatchesTheRawRouteTableText(t *testing.T) {
+	raw := []byte("default via 10.77.1.1 dev cl0 metric 5\n" +
+		"10.77.1.0/24 dev cl0 proto kernel scope link src 10.77.1.2\n" +
+		"10.66.0.0/24 via 10.77.1.9 dev cl0 metric 5\n")
+	np := &nodeProc{node: &Node{Name: "client"}, ifaces: []*interfaceProc{
+		{logical: &Interface{Segment: "client-lan"}, iface: "cl0"},
+	}}
+	routes, err := parseRouteTable(raw, np)
+	if err != nil {
+		t.Fatalf("parse raw table: %v", err)
+	}
+	tables := []RouteTableEvidence{{Node: "client", Family: "ipv4", Routes: routes}}
+	declared := []RouteEvidence{
+		{Node: "client", Destination: "default", Via: "10.77.1.1", Segment: "client-lan", Family: "ipv4", Metric: 5},
+		{Node: "client", Destination: "10.66.0.0/24", Via: "10.77.1.8", Segment: "client-lan", Family: "ipv4", Metric: 5},
+		{Node: "client", Destination: "10.88.0.0/24", Via: "10.77.1.1", Segment: "client-lan", Family: "ipv4", Metric: 5},
+	}
+	markInstalledRoutes(declared, tables)
+	want := []*bool{ptrBool(true), ptrBool(false), ptrBool(false)}
+	for i, route := range declared {
+		if route.Installed == nil || *route.Installed != *want[i] {
+			t.Errorf("declared %s via %s: installed = %v, want %v", route.Destination, route.Via, route.Installed, *want[i])
+		}
+	}
+}

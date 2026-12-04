@@ -153,8 +153,9 @@ func TestReadOnlyProcSysRoutesIPv4ThroughRouter(t *testing.T) {
 	if rep.Result != "PASS" {
 		t.Fatalf("result = %s, want PASS", rep.Result)
 	}
-	// The router's evidence reports IPv4 forwarding, which is only true because the
-	// per-interface flags were set. The evidence has to keep saying so.
+	// The evidence's IPv4Forwarding is the router's configured setting from its
+	// status file, not a reading of the kernel, so this checks the configuration
+	// only. Nothing here shows the per-interface flags took effect.
 	if len(rep.Evidence.Routers) != 1 || !rep.Evidence.Routers[0].IPv4Forwarding {
 		t.Fatalf("router evidence = %+v, want one router forwarding IPv4", rep.Evidence.Routers)
 	}

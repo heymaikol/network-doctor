@@ -94,6 +94,11 @@ type RouteEvidence struct {
 	Selected         bool   `json:"selected"`
 	Source           string `json:"source,omitempty"`
 	GatewayReachable *bool  `json:"gateway_reachable,omitempty"`
+	// Installed is set only on a declared route, and says whether the kernel's own
+	// table for that node and family held the same route when the run ended. It is
+	// nil when that table was not read. False is the gap the topology hides: the
+	// scenario declares a route the kernel does not hold.
+	Installed *bool `json:"installed,omitempty"`
 }
 
 // RouteTableEvidence is the routing table one node's kernel actually held when

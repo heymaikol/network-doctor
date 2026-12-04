@@ -206,17 +206,17 @@ func TestFlappingTimelineIsDeterministicOrderedAndBounded(t *testing.T) {
 		}
 		perFault := map[string]time.Duration{}
 		for _, event := range timeline {
-			if event.Offset < 0 || event.Offset > maxScheduledOffset {
+			if time.Duration(event.Offset) < 0 || time.Duration(event.Offset) > maxScheduledOffset {
 				t.Errorf("iteration %d offset out of range: %+v", iteration, event)
 			}
 			if event.LossPercent < 0 || event.LossPercent > 100 {
 				t.Errorf("iteration %d loss out of range: %+v", iteration, event)
 			}
 			key := event.Type + event.Service
-			if previous, seen := perFault[key]; seen && event.Offset <= previous {
+			if previous, seen := perFault[key]; seen && time.Duration(event.Offset) <= previous {
 				t.Errorf("iteration %d offsets not increasing for %s: %+v", iteration, key, timeline)
 			}
-			perFault[key] = event.Offset
+			perFault[key] = time.Duration(event.Offset)
 		}
 	}
 }
@@ -263,13 +263,13 @@ func TestBoundarySweepVariesOnlyTheDelay(t *testing.T) {
 		if len(timeline) != 1 || timeline[0].Outcome != DNSOutcomeDelay || timeline[0].Offset != 0 {
 			t.Fatalf("iteration %d timeline = %+v", iteration, timeline)
 		}
-		if timeline[0].Delay < 800*time.Millisecond || timeline[0].Delay > 1300*time.Millisecond {
+		if time.Duration(timeline[0].Delay) < 800*time.Millisecond || time.Duration(timeline[0].Delay) > 1300*time.Millisecond {
 			t.Errorf("iteration %d delay %s is outside the declared range", iteration, timeline[0].Delay)
 		}
 		if len(schedule) != 1 || schedule[0].Delay != timeline[0].Delay {
 			t.Errorf("iteration %d schedule does not carry the delay: %+v", iteration, schedule)
 		}
-		delays[timeline[0].Delay] = true
+		delays[time.Duration(timeline[0].Delay)] = true
 	}
 	if len(delays) < 4 {
 		t.Errorf("the sweep only reached %d distinct delays", len(delays))
@@ -310,9 +310,9 @@ func TestDiagnosisFingerprintIgnoresRuntimeOnlyValues(t *testing.T) {
 		{ID: "internet_tcp", Name: "Internet", Status: "WARN", Cause: "ipv6_unreachable",
 			Families: &DiagnosisFamilies{IPv4: "reachable", IPv6: "unreachable"}},
 	}
-	steady := &Report{ID: "run-a", StartedAt: time.Unix(1, 0), Duration: time.Second,
-		Tests: []TestOutcome{{Name: "one", Duration: 300 * time.Millisecond, ExitCode: 1,
-			StartOffset: 10 * time.Millisecond, EndOffset: 900 * time.Millisecond,
+	steady := &Report{ID: "run-a", StartedAt: time.Unix(1, 0), Duration: Millis(time.Second),
+		Tests: []TestOutcome{{Name: "one", Duration: Millis(300 * time.Millisecond), ExitCode: 1,
+			StartOffset: Millis(10 * time.Millisecond), EndOffset: Millis(900 * time.Millisecond),
 			Diagnosis: &Diagnosis{Verdict: "degraded", Summary: "example.test is slow", Checks: classified}}}}
 
 	noisy := []DiagnosisCheck{
@@ -323,9 +323,9 @@ func TestDiagnosisFingerprintIgnoresRuntimeOnlyValues(t *testing.T) {
 			Families: &DiagnosisFamilies{IPv4: "reachable", IPv6: "unreachable"},
 			Attempts: []DiagnosisAttempt{{IP: "2001:db8::20", Ms: 3000, Error: "network is unreachable"}}},
 	}
-	rerun := &Report{ID: "run-b", StartedAt: time.Unix(999999, 0), Duration: 7 * time.Second,
-		Tests: []TestOutcome{{Name: "one", Duration: 4 * time.Second, ExitCode: 3,
-			StartOffset: 77 * time.Millisecond, EndOffset: 6 * time.Second,
+	rerun := &Report{ID: "run-b", StartedAt: time.Unix(999999, 0), Duration: Millis(7 * time.Second),
+		Tests: []TestOutcome{{Name: "one", Duration: Millis(4 * time.Second), ExitCode: 3,
+			StartOffset: Millis(77 * time.Millisecond), EndOffset: Millis(6 * time.Second),
 			Diagnosis: &Diagnosis{Verdict: "degraded", Summary: "example.test is very slow", Checks: noisy}}}}
 
 	if a, b := diagnosisFingerprint(steady), diagnosisFingerprint(rerun); a.ID != b.ID {
@@ -382,5 +382,23 @@ func TestTimelineLatencyRangeMatchesScheduledNetem(t *testing.T) {
 		if _, _, err := compileCampaignIteration(s, DeriveIterationSeed(1, s.Name, 0)); err != nil {
 			t.Errorf("latency %s compiled: %v", tc.latency, err)
 		}
+	}
+}
+
+// A schedule's ID is computed from its timing in nanoseconds, as every ID before
+// the change was. The two pinned IDs keep it stable across the change, and a
+// schedule that differs only below a millisecond must keep a different ID.
+func TestScheduleIDStaysNanosecondExact(t *testing.T) {
+	schedule := []FaultEvent{
+		{Offset: Millis(1500 * time.Microsecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan",
+			Latency: Millis(500 * time.Microsecond), Jitter: Millis(3 * time.Second), LossPercent: 2, NetemSeed: 7},
+		{Offset: Millis(2 * time.Second), Type: FaultScheduledDNS, Node: "target", Service: "resolver", Delay: Millis(200 * time.Millisecond)},
+	}
+	if got := scheduleFingerprint(schedule); got != "7e05b386662c2968" {
+		t.Fatalf("schedule ID = %s, want the pinned 7e05b386662c2968", got)
+	}
+	schedule[0].Offset = Millis(1700 * time.Microsecond)
+	if got := scheduleFingerprint(schedule); got != "8db14a618c0de8d3" {
+		t.Fatalf("sub-millisecond variant ID = %s, want the pinned 8db14a618c0de8d3", got)
 	}
 }

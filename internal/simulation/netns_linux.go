@@ -703,8 +703,10 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
 			Direction: f.Direction, Summary: summary, Command: steps[len(steps)-1], Seed: f.Seed}
 		if f.Type == FaultNetem {
-			info.Latency, _ = time.ParseDuration(f.Delay)
-			info.Jitter, _ = time.ParseDuration(f.Jitter)
+			latency, _ := time.ParseDuration(f.Delay)
+			info.Latency = Millis(latency)
+			jitter, _ := time.ParseDuration(f.Jitter)
+			info.Jitter = Millis(jitter)
 			if raw, ok := strings.CutSuffix(f.Loss, "%"); ok {
 				info.LossPercent, _ = strconv.ParseFloat(raw, 64)
 			}
@@ -725,7 +727,7 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 	if event.Type == FaultScheduledDNS {
 		// Nothing was observed unless the holder confirmed it: a failed event
 		// must not carry an observation that says the opposite of its result.
-		if err := np.setDNSOutcome(ctx, event.Service, event.Outcome, event.Delay); err != nil {
+		if err := np.setDNSOutcome(ctx, event.Service, event.Outcome, time.Duration(event.Delay)); err != nil {
 			return "", err
 		}
 		return holderDNSApplied, nil
@@ -743,9 +745,9 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 		// interface that may already carry a netem qdisc from an earlier event.
 		argv := in("tc", "qdisc", "replace", "dev", iface.iface, "root", "netem")
 		if event.Latency > 0 {
-			argv = append(argv, "delay", tcDuration(event.Latency))
+			argv = append(argv, "delay", tcDuration(time.Duration(event.Latency)))
 			if event.Jitter > 0 {
-				argv = append(argv, tcDuration(event.Jitter))
+				argv = append(argv, tcDuration(time.Duration(event.Jitter)))
 			}
 		}
 		if event.LossPercent > 0 {

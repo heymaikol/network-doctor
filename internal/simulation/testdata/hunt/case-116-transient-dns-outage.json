@@ -247,7 +247,7 @@
     "id": "b7b4a35bf3f5cb1931c1be50",
     "backend": "linux-netns",
     "started_at": "2026-09-18T03:20:31.56580666-05:00",
-    "duration_ms": 1747544127,
+    "duration_ms": 1747,
     "result": "PARTIAL",
     "topology": [
       {
@@ -353,38 +353,38 @@
           "node": "target",
           "service": "routed-resolver",
           "outcome": "delay",
-          "delay_ms": 200000000
+          "delay_ms": 200
         },
         "scheduled_offset_ms": 0,
-        "applied_offset_ms": 41239,
+        "applied_offset_ms": 0,
         "state": "routed-resolver answers after 200ms",
         "observed": "dns-applied",
         "result": "applied"
       },
       {
         "event": {
-          "offset_ms": 150000000,
+          "offset_ms": 150,
           "type": "scheduled_dns",
           "node": "target",
           "service": "routed-resolver",
           "outcome": "drop"
         },
-        "scheduled_offset_ms": 150000000,
-        "applied_offset_ms": 150967769,
+        "scheduled_offset_ms": 150,
+        "applied_offset_ms": 150,
         "state": "routed-resolver responses dropped",
         "observed": "dns-applied",
         "result": "applied"
       },
       {
         "event": {
-          "offset_ms": 804000000,
+          "offset_ms": 804,
           "type": "scheduled_dns",
           "node": "target",
           "service": "routed-resolver",
           "outcome": "answer"
         },
-        "scheduled_offset_ms": 804000000,
-        "applied_offset_ms": 805324679,
+        "scheduled_offset_ms": 804,
+        "applied_offset_ms": 805,
         "state": "routed-resolver answers normally",
         "observed": "dns-applied",
         "result": "applied"
@@ -403,9 +403,9 @@
           "1s",
           "routed-target.test:80"
         ],
-        "duration_ms": 217643502,
-        "start_offset_ms": 51589,
-        "end_offset_ms": 218831752,
+        "duration_ms": 217,
+        "start_offset_ms": 0,
+        "end_offset_ms": 218,
         "exit_code": 0,
         "process_outcome": "exited",
         "stderr": "2026/09/18 03:20:32 connection doesn't allow setting of receive buffer size. Not a *net.UDPConn?. See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.",
@@ -684,9 +684,9 @@
           "1s",
           "routed-target.test:80"
         ],
-        "duration_ms": 1020101157,
-        "start_offset_ms": 218834068,
-        "end_offset_ms": 1240013337,
+        "duration_ms": 1020,
+        "start_offset_ms": 218,
+        "end_offset_ms": 1240,
         "exit_code": 1,
         "process_outcome": "exited",
         "diagnosis": {
@@ -975,9 +975,9 @@
           "1s",
           "routed-target.test:80"
         ],
-        "duration_ms": 33548019,
-        "start_offset_ms": 1240021877,
-        "end_offset_ms": 1276404096,
+        "duration_ms": 33,
+        "start_offset_ms": 1240,
+        "end_offset_ms": 1276,
         "exit_code": 0,
         "process_outcome": "exited",
         "stderr": "2026/09/18 03:20:33 connection doesn't allow setting of receive buffer size. Not a *net.UDPConn?. See https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes for details.",
@@ -1389,7 +1389,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "ANSWER",
-          "offset_ms": 3500827,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1402,7 +1402,7 @@
           "sequence": 2,
           "scheduled_outcome": "delay",
           "actual_outcome": "ANSWER",
-          "offset_ms": 3859907,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1415,7 +1415,7 @@
           "sequence": 3,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 233153845,
+          "offset_ms": 233,
           "offset_known": true
         },
         {
@@ -1427,7 +1427,7 @@
           "sequence": 4,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 233314144,
+          "offset_ms": 233,
           "offset_known": true
         },
         {
@@ -1439,7 +1439,7 @@
           "sequence": 5,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 732729700,
+          "offset_ms": 732,
           "offset_known": true
         },
         {
@@ -1451,7 +1451,7 @@
           "sequence": 6,
           "scheduled_outcome": "answer",
           "actual_outcome": "ANSWER",
-          "offset_ms": 1252839935,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1463,7 +1463,7 @@
           "sequence": 7,
           "scheduled_outcome": "answer",
           "actual_outcome": "ANSWER",
-          "offset_ms": 1253032662,
+          "offset_ms": 1253,
           "offset_known": true
         },
         {
@@ -1475,7 +1475,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "NODATA",
-          "offset_ms": 3474905,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1488,7 +1488,7 @@
           "sequence": 2,
           "scheduled_outcome": "delay",
           "actual_outcome": "NODATA",
-          "offset_ms": 3733183,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1501,7 +1501,7 @@
           "sequence": 3,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 232309911,
+          "offset_ms": 232,
           "offset_known": true
         },
         {
@@ -1513,7 +1513,7 @@
           "sequence": 4,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 233234054,
+          "offset_ms": 233,
           "offset_known": true
         },
         {
@@ -1525,7 +1525,7 @@
           "sequence": 5,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 732699182,
+          "offset_ms": 732,
           "offset_known": true
         },
         {
@@ -1537,7 +1537,7 @@
           "sequence": 6,
           "scheduled_outcome": "answer",
           "actual_outcome": "NODATA",
-          "offset_ms": 1252773979,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1549,7 +1549,7 @@
           "sequence": 7,
           "scheduled_outcome": "answer",
           "actual_outcome": "NODATA",
-          "offset_ms": 1252900736,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1561,7 +1561,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "ANSWER",
-          "offset_ms": 3600402,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1574,7 +1574,7 @@
           "sequence": 2,
           "scheduled_outcome": "delay",
           "actual_outcome": "ANSWER",
-          "offset_ms": 3709691,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1587,7 +1587,7 @@
           "sequence": 3,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 231846503,
+          "offset_ms": 231,
           "offset_known": true
         },
         {
@@ -1599,7 +1599,7 @@
           "sequence": 4,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 232125588,
+          "offset_ms": 232,
           "offset_known": true
         },
         {
@@ -1611,7 +1611,7 @@
           "sequence": 5,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 732715230,
+          "offset_ms": 732,
           "offset_known": true
         },
         {
@@ -1623,7 +1623,7 @@
           "sequence": 6,
           "scheduled_outcome": "answer",
           "actual_outcome": "ANSWER",
-          "offset_ms": 1252615893,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1635,7 +1635,7 @@
           "sequence": 7,
           "scheduled_outcome": "answer",
           "actual_outcome": "ANSWER",
-          "offset_ms": 1253173082,
+          "offset_ms": 1253,
           "offset_known": true
         },
         {
@@ -1647,7 +1647,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "NODATA",
-          "offset_ms": 3514585,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1660,7 +1660,7 @@
           "sequence": 2,
           "scheduled_outcome": "delay",
           "actual_outcome": "NODATA",
-          "offset_ms": 3518304,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1673,7 +1673,7 @@
           "sequence": 3,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 231625122,
+          "offset_ms": 231,
           "offset_known": true
         },
         {
@@ -1685,7 +1685,7 @@
           "sequence": 4,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 231752705,
+          "offset_ms": 231,
           "offset_known": true
         },
         {
@@ -1697,7 +1697,7 @@
           "sequence": 5,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 732631910,
+          "offset_ms": 732,
           "offset_known": true
         },
         {
@@ -1709,7 +1709,7 @@
           "sequence": 6,
           "scheduled_outcome": "answer",
           "actual_outcome": "NODATA",
-          "offset_ms": 1252450999,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1721,7 +1721,7 @@
           "sequence": 7,
           "scheduled_outcome": "answer",
           "actual_outcome": "NODATA",
-          "offset_ms": 1252958488,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1733,7 +1733,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "NXDOMAIN",
-          "offset_ms": 3603661,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1746,7 +1746,7 @@
           "sequence": 2,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 233294217,
+          "offset_ms": 233,
           "offset_known": true
         },
         {
@@ -1758,7 +1758,7 @@
           "sequence": 3,
           "scheduled_outcome": "answer",
           "actual_outcome": "NXDOMAIN",
-          "offset_ms": 1252872706,
+          "offset_ms": 1252,
           "offset_known": true
         },
         {
@@ -1770,7 +1770,7 @@
           "sequence": 1,
           "scheduled_outcome": "delay",
           "actual_outcome": "NXDOMAIN",
-          "offset_ms": 3381834,
+          "offset_ms": 3,
           "offset_known": true,
           "delay_ms": 200
         },
@@ -1783,7 +1783,7 @@
           "sequence": 2,
           "scheduled_outcome": "drop",
           "actual_outcome": "DROPPED",
-          "offset_ms": 231723845,
+          "offset_ms": 231,
           "offset_known": true
         },
         {
@@ -1795,7 +1795,7 @@
           "sequence": 3,
           "scheduled_outcome": "answer",
           "actual_outcome": "NXDOMAIN",
-          "offset_ms": 1252809366,
+          "offset_ms": 1252,
           "offset_known": true
         }
       ],

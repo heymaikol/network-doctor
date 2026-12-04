@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
@@ -112,17 +113,17 @@ func TestCanonicalStorageKeepsEverySemanticEvidenceCategory(t *testing.T) {
 func TestCanonicalStorageKeepsTheTimelineRecoveryReading(t *testing.T) {
 	query := func(service, outcome string, offset time.Duration) DNSQueryEvidence {
 		return DNSQueryEvidence{Node: "resolver", Service: service, Name: "example.com.", QueryType: "A",
-			ActualOutcome: outcome, Offset: offset, OffsetKnown: true}
+			ActualOutcome: outcome, Offset: Millis(offset), OffsetKnown: true}
 	}
 	build := func(queries ...DNSQueryEvidence) *Report {
 		report := oracleReport(oracleDiagnosis(DiagnosisCheck{ID: string(diagnostic.ProbeDNS), Status: "FAIL",
 			Cause: "dns_failed", Detail: "no answer from the resolver"}), Evidence{DNSQueries: queries})
-		report.Tests[0].StartOffset, report.Tests[0].EndOffset = 0, 10*time.Second
+		report.Tests[0].StartOffset, report.Tests[0].EndOffset = 0, Millis(10*time.Second)
 		report.Timeline = appliedDNSFault("resolver", "DROP", 1*time.Second)
 		report.Timeline = append(report.Timeline, FaultEventEvidence{
-			Event:  TimedEvent{Type: FaultScheduledDNS, Service: "resolver", Outcome: "SERVE", Offset: 5 * time.Second},
-			Result: EventApplied, AppliedOffset: 5 * time.Second, State: "resolver serving"})
-		report.Timeline[0].AppliedOffset, report.Timeline[0].State = 1*time.Second, "resolver dropping"
+			Event:  TimedEvent{Type: FaultScheduledDNS, Service: "resolver", Outcome: "SERVE", Offset: Millis(5 * time.Second)},
+			Result: EventApplied, AppliedOffset: Millis(5 * time.Second), State: "resolver serving"})
+		report.Timeline[0].AppliedOffset, report.Timeline[0].State = Millis(1*time.Second), "resolver dropping"
 		report.Suggestions = append(report.Suggestions, report.timelineSuggestions()...)
 		return report
 	}
@@ -303,31 +304,70 @@ func TestCanonicalTimingIsWholeMilliseconds(t *testing.T) {
 	r := &Report{
 		Duration: 4671164344,
 		Timeline: []FaultEventEvidence{{
-			Event:           TimedEvent{Offset: 2*ms + 900*time.Microsecond, Latency: 1500 * time.Microsecond, Delay: 200 * ms},
-			ScheduledOffset: 2 * ms, AppliedOffset: 2*ms + 999*time.Microsecond, Result: EventApplied,
+			Event:           TimedEvent{Offset: Millis(2*ms + 900*time.Microsecond), Latency: Millis(1500 * time.Microsecond), Delay: Millis(200 * ms)},
+			ScheduledOffset: Millis(2 * ms), AppliedOffset: Millis(2*ms + 999*time.Microsecond), Result: EventApplied,
 		}},
-		Tests: []TestOutcome{{Name: "t", Node: "client", StartOffset: 58694, EndOffset: 1500*ms + 900*time.Microsecond}},
+		Tests: []TestOutcome{{Name: "t", Node: "client", StartOffset: 58694, EndOffset: Millis(1500*ms + 900*time.Microsecond)}},
 		Evidence: Evidence{DNSQueries: []DNSQueryEvidence{
 			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
-				Offset: 1100 * time.Microsecond, OffsetKnown: true},
+				Offset: Millis(1100 * time.Microsecond), OffsetKnown: true},
 			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
-				Offset: 1900 * time.Microsecond, OffsetKnown: true},
+				Offset: Millis(1900 * time.Microsecond), OffsetKnown: true},
 		}},
 	}
 	got := canonicalHuntReport(r)
-	if got.Duration != 4671*ms || got.Timeline[0].AppliedOffset != 2*ms || got.Timeline[0].ScheduledOffset != 2*ms {
+	if time.Duration(got.Duration) != 4671*ms || time.Duration(got.Timeline[0].AppliedOffset) != 2*ms || time.Duration(got.Timeline[0].ScheduledOffset) != 2*ms {
 		t.Fatalf("report or timeline offsets not whole milliseconds: duration %v, timeline %+v", got.Duration, got.Timeline[0])
 	}
-	if e := got.Timeline[0].Event; e.Offset != 2*ms || e.Latency != ms || e.Delay != 200*ms {
+	if e := got.Timeline[0].Event; time.Duration(e.Offset) != 2*ms || time.Duration(e.Latency) != ms || time.Duration(e.Delay) != 200*ms {
 		t.Fatalf("timeline event not whole milliseconds: %+v", e)
 	}
-	if got.Tests[0].StartOffset != 0 || got.Tests[0].EndOffset != 1500*ms {
+	if got.Tests[0].StartOffset != 0 || time.Duration(got.Tests[0].EndOffset) != 1500*ms {
 		t.Fatalf("test window not whole milliseconds: %v..%v", got.Tests[0].StartOffset, got.Tests[0].EndOffset)
 	}
-	if q := got.Evidence.DNSQueries; len(q) != 1 || q[0].Offset != ms {
+	if q := got.Evidence.DNSQueries; len(q) != 1 || time.Duration(q[0].Offset) != ms {
 		t.Fatalf("same-millisecond answers should tie to the first one, got %+v", q)
 	}
 	if again := canonicalHuntReport(got); !reflect.DeepEqual(again, got) {
 		t.Fatalf("canonical projection is not a fixed point:\nfirst  %+v\nsecond %+v", got, again)
+	}
+}
+
+// The merge recomputes a case from the report the artifact stores, after a JSON
+// round trip. The canonical report has to come back unchanged, with two answers
+// that share a millisecond still tied, or the merge would disagree with the run.
+func TestCanonicalReportSurvivesTheArtifactEncoding(t *testing.T) {
+	ms := time.Millisecond
+	r := &Report{
+		Duration: 4671164344,
+		Timeline: []FaultEventEvidence{{
+			Event:           TimedEvent{Offset: Millis(2*ms + 900*time.Microsecond), Latency: Millis(1500 * time.Microsecond), Delay: Millis(200 * ms)},
+			ScheduledOffset: Millis(2 * ms), AppliedOffset: Millis(2*ms + 999*time.Microsecond), Result: EventApplied,
+		}},
+		Tests: []TestOutcome{{Name: "t", Node: "client", StartOffset: 58694, EndOffset: Millis(1500*ms + 900*time.Microsecond)}},
+		Evidence: Evidence{DNSQueries: []DNSQueryEvidence{
+			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
+				Offset: Millis(1100 * time.Microsecond), OffsetKnown: true},
+			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
+				Offset: Millis(1900 * time.Microsecond), OffsetKnown: true},
+		}},
+	}
+	manifest := GeneratedCaseManifest{GeneratorVersion: HuntGeneratorVersion, Lane: HuntLaneBugOracle,
+		BaseScenario: "two-path-healthy", Case: 1}
+	want := canonicalHuntReport(r)
+	blob, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored Report
+	if err := json.Unmarshal(blob, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if got := canonicalHuntReport(&stored); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the stored report does not recompute to itself:\nwant %+v\ngot  %+v", want, got)
+	}
+	run, merged := canonicalHuntCaseResult(manifest, r), canonicalHuntCaseResult(manifest, &stored)
+	if !reflect.DeepEqual(run, merged) {
+		t.Fatalf("merge derives a different case from the stored report:\nrun    %+v\nmerged %+v", run, merged)
 	}
 }

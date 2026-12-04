@@ -103,7 +103,7 @@ func canonicalHuntReport(r *Report) *Report {
 // values too: a run and the merge of its artifact then agree on which events
 // share a millisecond, and both treat them as ties.
 func wholeMilliseconds(r *Report) *Report {
-	ms := func(d time.Duration) time.Duration { return d.Truncate(time.Millisecond) }
+	ms := func(d Millis) Millis { return Millis(time.Duration(d).Truncate(time.Millisecond)) }
 	out := *r
 	out.Duration = ms(r.Duration)
 	out.Timeline = slices.Clone(r.Timeline)
@@ -492,7 +492,7 @@ func canonicalHuntDNSQueries(queries []DNSQueryEvidence, tests []TestOutcome) []
 	for _, test := range tests {
 		last := map[string]int{}
 		for i, query := range queries {
-			if !query.placedWithin(test.StartOffset, test.EndOffset) {
+			if !query.placedWithin(time.Duration(test.StartOffset), time.Duration(test.EndOffset)) {
 				continue
 			}
 			if previous, ok := last[query.Service]; !ok || query.Offset > queries[previous].Offset {

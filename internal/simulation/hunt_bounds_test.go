@@ -103,7 +103,7 @@ func huntDistinctHostFill(i int) string {
 // its declared maximum, so no legal case can hold more rows of anything.
 // saturatedDuration is the longest timing the canonical projection can hold: the
 // largest whole number of milliseconds that fits a time.Duration.
-const saturatedDuration = time.Duration(math.MaxInt64 / int64(time.Millisecond) * int64(time.Millisecond))
+const saturatedDuration = Millis(math.MaxInt64 / int64(time.Millisecond) * int64(time.Millisecond))
 
 func saturatedCanonicalHuntCase(t *testing.T) HuntCaseResult {
 	t.Helper()

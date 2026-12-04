@@ -42,11 +42,8 @@ const (
 )
 
 // challengeID is the current-generation challenge used by the container guide.
-// Its base routes IPv4 through a router. A standard container keeps /proc/sys
-// read-only, so the router's global forwarding switch cannot be written there,
-// and the simulator sets forwarding per interface instead. A base whose router
-// forwards IPv6 still fails in that mount (docs/simulation.md, "Read-only
-// /proc/sys under rootless Podman").
+// Its base is the flat healthy scenario, with no router, so it needs no
+// forwarding sysctl at all.
 const challengeID = simulation.ChallengeIDVersion + "-005CCD"
 const challengeCorrectAnswer = "tcp_port_blocked"
 
@@ -324,8 +321,9 @@ func TestImageExitStatusPropagates(t *testing.T) {
 // The privilege floor, measured rather than asserted in prose. A simulation
 // creates a user namespace and becomes root inside it; on the host side of that
 // namespace it needs no capability at all, so dropping every one of them must
-// change nothing. This is the test that fails if someone later "fixes" a
-// problem by adding a capability to the documented run command.
+// change nothing. It also sets seccomp=unconfined, so it does not exercise the
+// default seccomp profile. This is the test that fails if someone later "fixes"
+// a problem by adding a capability to the documented run command.
 func TestImageNeedsNoCapabilities(t *testing.T) {
 	res := runImageWith(t, []string{"--cap-drop", "ALL", "--security-opt", "seccomp=unconfined"},
 		[]string{"run", "broken-dns"})

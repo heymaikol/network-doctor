@@ -293,10 +293,11 @@ A run whose setup fails is reported as `unscoreable`, with the setup error in
 its result. It is not scored as a wrong answer. For challenges and hunts this
 means:
 
-- Two of the six bases that generated challenges use, `dual-stack-healthy` and
-  `two-path-ipv6-healthy`, have an IPv6 router. A generated challenge on either
-  base fails setup under rootless Podman, and a given run may or may not draw
-  one of them.
+- Two bases that generated challenges use, `dual-stack-healthy` and
+  `two-path-ipv6-healthy`, have an IPv6 router. They are two of the six bases V1
+  and V2 use, and two of the seven that V3 and V4 use. A generated challenge on
+  either base fails setup under rootless Podman, and a given run may or may not
+  draw one of them.
 - The same two bases are among the eight deterministic hunt bases, so hunt cases
   on them fail setup there too. Run those hunts natively.
 - The authored challenges, the `A1-` IDs, run under rootless Podman. None of their
@@ -316,8 +317,9 @@ What was tested, and how it differs from the documented commands:
   passed and `challenge -id A1-F78DCB` scored. Without the flag the container
   refuses to start, as described under the Docker commands above.
 - The container test suite adds `--cap-add SYS_ADMIN` to its runs. The one test
-  without it drops every capability. The suite therefore does not cover the
-  no-capability Podman form above.
+  without it, `TestImageNeedsNoCapabilities`, drops every capability and also sets
+  `--security-opt seccomp=unconfined`, so it does not run the default seccomp
+  profile. The suite therefore does not cover the no-capability Podman form above.
 
 ### What is in the image
 

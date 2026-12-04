@@ -3,6 +3,7 @@
 package simulation
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"slices"
@@ -161,7 +162,7 @@ func TestRestoreCommandsAddAddressesBeforeRoutesAndKeepNoDAD(t *testing.T) {
 func TestApplyRestoreStopsAtTheFirstFailure(t *testing.T) {
 	commands := [][]string{{"a"}, {"b"}, {"c"}}
 	var ran []string
-	err := applyRestore(commands, func(argv []string) error {
+	err := applyRestore(context.Background(), commands, func(argv []string) error {
 		ran = append(ran, argv[0])
 		if argv[0] == "b" {
 			return errors.New("RTNETLINK answers: No route to host")

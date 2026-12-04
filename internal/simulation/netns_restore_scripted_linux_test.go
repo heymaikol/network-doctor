@@ -4,6 +4,7 @@ package simulation
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,23 +18,47 @@ func gatewayUplinkEvent(state string) TimedEvent {
 	return TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: state}
 }
 
+// mustEvent applies one gateway uplink transition and returns its note.
+func mustEvent(t *testing.T, e *netnsEnv, state string) string {
+	t.Helper()
+	note, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(state))
+	if err != nil {
+		t.Fatalf("%s: %v", state, err)
+	}
+	return note
+}
+
+// refuseRouteAdd makes the kernel refuse the route add for one destination.
+func refuseRouteAdd(gw *fakeNode, dst string) {
+	gw.fail = func(cmd []string) (string, int) {
+		if isRouteAddFor(cmd, dst) {
+			return "RTNETLINK answers: No route to host", 2
+		}
+		return "", 0
+	}
+}
+
+// silentlyDropRouteAdd makes the kernel report success for one route add and keep
+// nothing, the failure the read-back verification must catch.
+func silentlyDropRouteAdd(gw *fakeNode, dst string) {
+	gw.silent = func(cmd []string) bool { return isRouteAddFor(cmd, dst) }
+}
+
+func isRouteAddFor(cmd []string, dst string) bool {
+	return slices.Contains(cmd, "route") && slices.Contains(cmd, "add") && slices.Contains(cmd, dst)
+}
+
 func TestScriptedFlapRestoresWhatTheDownRemoved(t *testing.T) {
 	e, k := newScriptedEnv(t)
 	seedGateway(t, e)
 	gw := k.nodes[4001]
 	before := gw.state("gwup")
-	ctx := context.Background()
 
-	if _, err := e.ApplyTimedEvent(ctx, gatewayUplinkEvent(LinkStateDown)); err != nil {
-		t.Fatalf("down: %v", err)
-	}
+	mustEvent(t, e, LinkStateDown)
 	if gw.state("gwup") == before {
 		t.Fatal("the scripted down removed nothing, so the flap exercises no restore")
 	}
-	note, err := e.ApplyTimedEvent(ctx, gatewayUplinkEvent(LinkStateUp))
-	if err != nil {
-		t.Fatalf("up: %v", err)
-	}
+	note := mustEvent(t, e, LinkStateUp)
 	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
 		t.Errorf("up note %q, want the IPv6 address and both static routes restored", note)
 	}
@@ -47,22 +72,152 @@ func TestScriptedPermanentLinkDownIsRestoredByItsScheduledUp(t *testing.T) {
 	seedGateway(t, e)
 	gw := k.nodes[4001]
 	before := gw.state("gwup")
-	ctx := context.Background()
 
-	if _, err := e.ApplyFaults(ctx, []Fault{{Type: FaultLinkDown, Node: "gateway", Segment: "upstream"}}); err != nil {
+	if _, err := e.ApplyFaults(context.Background(), []Fault{{Type: FaultLinkDown, Node: "gateway", Segment: "upstream"}}); err != nil {
 		t.Fatalf("permanent link_down: %v", err)
 	}
 	if gw.links["gwup"].up {
 		t.Fatal("permanent link_down left the link up")
 	}
-	note, err := e.ApplyTimedEvent(ctx, gatewayUplinkEvent(LinkStateUp))
-	if err != nil {
-		t.Fatalf("up: %v", err)
-	}
+	note := mustEvent(t, e, LinkStateUp)
 	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
 		t.Errorf("up note %q, want what the permanent down removed restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
 		t.Errorf("state after the up differs from the state before the permanent down:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A route the kernel refuses on one up must be restored by the next up. The first
+// up restores the IPv6 address and the IPv4 route, then fails on the IPv6 route.
+func TestScriptedRefusedRouteRestoreIsFinishedByTheNextUp(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+
+	mustEvent(t, e, LinkStateDown)
+	refuseRouteAdd(gw, "2001:db8:9::/48")
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "No route to host") {
+		t.Fatalf("up with a refused route: err %v, want the refused command", err)
+	}
+	gw.fail = nil
+
+	mustEvent(t, e, LinkStateDown)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+		t.Errorf("retrying up note %q, want the address and both routes restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the retry differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A restore the kernel reports as done but did not do must fail verification,
+// and the next up must still restore what is missing.
+func TestScriptedUnverifiedRestoreKeepsItsCaptureForTheNextUp(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+
+	mustEvent(t, e, LinkStateDown)
+	silentlyDropRouteAdd(gw, "2001:db8:9::/48")
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "not verified") {
+		t.Fatalf("up with an unverified route: err %v, want a verification failure", err)
+	}
+	gw.silent = nil
+
+	mustEvent(t, e, LinkStateDown)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+		t.Errorf("retrying up note %q, want the address and both routes restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the retry differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A cancelled restore issues no command after the cancellation, and leaves its
+// capture in place. Nothing retries it inside the cancelled run.
+func TestScriptedCancelledRestoreIssuesNoFurtherCommands(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+	mustEvent(t, e, LinkStateDown)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gw.silent = func(cmd []string) bool {
+		if isRouteAddFor(cmd, "10.66.0.0/24") {
+			// The cancellation arrives while the first route is being restored.
+			cancel()
+		}
+		return false
+	}
+	gw.log = nil
+	if _, err := e.ApplyTimedEvent(ctx, gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("cancelled up: err %v, want a cancellation", err)
+	}
+	for _, line := range gw.log {
+		if strings.Contains(line, "2001:db8:9::/48") {
+			t.Errorf("a restore command ran after the cancellation: %q", line)
+		}
+	}
+	if _, kept := e.pending["gateway\x00gwup"]; !kept {
+		t.Error("cancelled restore dropped its capture; a later up could not finish it")
+	}
+	gw.silent = nil
+
+	mustEvent(t, e, LinkStateDown)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+		t.Errorf("up after the cancelled one, note %q, want the rest restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the later up differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A live route that blocks a captured one is preserved, never replaced, and the
+// capture waits for the conflict to clear before it is dropped.
+func TestScriptedBlockedRouteIsPreservedAndRestoredWhenFree(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+
+	mustEvent(t, e, LinkStateDown)
+	conflict := fakeRoute{family: "ipv4", dst: "10.66.0.0/24", via: "10.55.1.3", dev: "gwlan", metric: 5}
+	gw.routes = append(gw.routes, conflict)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.Contains(note, "left 1 conflicting route(s) in place") {
+		t.Errorf("up note %q, want the conflict reported", note)
+	}
+	if !slices.Contains(gw.routes, conflict) {
+		t.Error("the live conflicting route was overwritten or removed")
+	}
+
+	gw.routes = slices.DeleteFunc(gw.routes, func(r fakeRoute) bool { return r == conflict })
+	mustEvent(t, e, LinkStateDown)
+	note = mustEvent(t, e, LinkStateUp)
+	if strings.Contains(note, "conflicting") {
+		t.Errorf("up note %q after the conflict cleared still reports a conflict", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the conflict cleared differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}
+
+// A restore that completed leaves no capture, so an up that follows it restores
+// nothing and says so.
+func TestScriptedCompletedRestoreLeavesNothingToRestoreAgain(t *testing.T) {
+	e, _ := newScriptedEnv(t)
+	seedGateway(t, e)
+	mustEvent(t, e, LinkStateDown)
+	mustEvent(t, e, LinkStateUp)
+	if note := mustEvent(t, e, LinkStateUp); !strings.HasSuffix(note, "; no captured state to restore") {
+		t.Errorf("second up note %q, want no captured state", note)
 	}
 }

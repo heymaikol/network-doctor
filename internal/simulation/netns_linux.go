@@ -841,11 +841,13 @@ func capturedState(live ifaceState, iface string) ifaceState {
 }
 
 // restoreLink puts back what the matching capture recorded and reports what it
-// did. An up with no capture restores nothing, and says so.
+// did. The capture is dropped only once nothing in it is missing: a restore that
+// fails part way, or fails verification, keeps its capture, so the next up plans
+// from the live state and finishes it. A blocked route also keeps the capture,
+// until the conflict clears. An up with no capture restores nothing, and says so.
 func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) (string, error) {
 	key := np.node.Name + "\x00" + iface
 	captured, pending := e.pending[key]
-	delete(e.pending, key)
 	if !pending {
 		return "; no captured state to restore", nil
 	}
@@ -854,7 +856,7 @@ func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) 
 		return "", err
 	}
 	plan := planRestore(captured, live)
-	err = applyRestore(restoreCommands(iface, plan), func(argv []string) error {
+	err = applyRestore(ctx, restoreCommands(iface, plan), func(argv []string) error {
 		return e.run(ctx, inNode(np, argv...)...)
 	})
 	if err != nil {
@@ -869,6 +871,9 @@ func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) 
 		if err := verifyRestore(plan, after); err != nil {
 			return "", fmt.Errorf("restore on %s not verified: %w", np.node.Name, err)
 		}
+	}
+	if len(plan.blocked) == 0 {
+		delete(e.pending, key)
 	}
 	note := ""
 	if restored > 0 {
@@ -1042,10 +1047,14 @@ func restoreCommands(iface string, plan restorePlan) [][]string {
 	return out
 }
 
-// applyRestore runs the commands in order and stops at the first failure. A
-// command that was never run restored nothing, so the caller must not say it did.
-func applyRestore(commands [][]string, run func(argv []string) error) error {
+// applyRestore runs the commands in order and stops at the first failure or
+// cancellation. A command that was never run restored nothing, so the caller must
+// not say it did, and no command starts once the context is done.
+func applyRestore(ctx context.Context, commands [][]string, run func(argv []string) error) error {
 	for _, argv := range commands {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("restore cancelled before %s: %w", strings.Join(argv, " "), err)
+		}
 		if err := run(argv); err != nil {
 			return err
 		}

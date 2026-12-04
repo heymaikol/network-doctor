@@ -34,6 +34,11 @@ type fakeNode struct {
 	// fail, when set, may refuse a command before it runs. It returns the stderr
 	// text and a non-zero status, or an empty stderr to let the command run.
 	fail func(cmd []string) (stderr string, code int)
+	// silent, when set, may make a command report success without doing anything,
+	// which is the failure a read-back verification exists to catch.
+	silent func(cmd []string) bool
+	// log records every command the node was asked to run, in order.
+	log []string
 }
 
 type fakeLink struct {
@@ -112,6 +117,10 @@ func (k *scriptedKernel) command(_ context.Context, argv []string) ([]byte, []by
 		return nil, []byte("scripted kernel: no command"), 1, nil
 	}
 	cmd := argv[sep+1:]
+	node.log = append(node.log, strings.Join(cmd, " "))
+	if node.silent != nil && node.silent(cmd) {
+		return nil, nil, 0, nil
+	}
 	if node.fail != nil {
 		if stderr, code := node.fail(cmd); code != 0 {
 			return nil, []byte(stderr), code, nil

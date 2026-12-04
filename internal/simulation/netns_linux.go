@@ -934,14 +934,30 @@ func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) 
 	if len(plan.blocked) == 0 {
 		delete(e.pending, key)
 	}
+	// An empty note means nothing needed restoring and the captured state was already
+	// present. A blocked route is named, and its capture stays for the next up.
 	note := ""
 	if restored > 0 {
-		note += fmt.Sprintf("; restored %d address(es) and %d route(s)", len(plan.addresses), len(plan.routes))
+		note += fmt.Sprintf("; restored %d address(es) and %d route(s), verified", len(plan.addresses), len(plan.routes))
 	}
 	if len(plan.blocked) > 0 {
-		note += fmt.Sprintf("; left %d conflicting route(s) in place", len(plan.blocked))
+		note += fmt.Sprintf("; restore incomplete: %d route(s) blocked by live routes, kept for the next up: %s", len(plan.blocked), describeRoutes(plan.blocked))
 	}
 	return note, nil
+}
+
+// describeRoutes names routes by destination, gateway, device and metric, for a
+// note that says which captured routes a live route blocked.
+func describeRoutes(routes []ifaceRoute) string {
+	out := make([]string, 0, len(routes))
+	for _, r := range routes {
+		s := r.Destination
+		if r.Via != "" {
+			s += " via " + r.Via
+		}
+		out = append(out, fmt.Sprintf("%s dev %s metric %d", s, r.Dev, r.Metric))
+	}
+	return strings.Join(out, "; ")
 }
 
 // readIfaceState reads one interface's kernel state from inside its node.

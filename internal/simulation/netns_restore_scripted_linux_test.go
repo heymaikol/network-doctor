@@ -59,7 +59,7 @@ func TestScriptedFlapRestoresWhatTheDownRemoved(t *testing.T) {
 		t.Fatal("the scripted down removed nothing, so the flap exercises no restore")
 	}
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("up note %q, want the IPv6 address and both static routes restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -80,7 +80,7 @@ func TestScriptedPermanentLinkDownIsRestoredByItsScheduledUp(t *testing.T) {
 		t.Fatal("permanent link_down left the link up")
 	}
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("up note %q, want what the permanent down removed restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -105,7 +105,7 @@ func TestScriptedRefusedRouteRestoreIsFinishedByTheNextUp(t *testing.T) {
 
 	mustEvent(t, e, LinkStateDown)
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("retrying up note %q, want the address and both routes restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -130,7 +130,7 @@ func TestScriptedUnverifiedRestoreKeepsItsCaptureForTheNextUp(t *testing.T) {
 
 	mustEvent(t, e, LinkStateDown)
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("retrying up note %q, want the address and both routes restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -172,7 +172,7 @@ func TestScriptedCancelledRestoreIssuesNoFurtherCommands(t *testing.T) {
 
 	mustEvent(t, e, LinkStateDown)
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("up after the cancelled one, note %q, want the rest restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -192,8 +192,8 @@ func TestScriptedBlockedRouteIsPreservedAndRestoredWhenFree(t *testing.T) {
 	conflict := fakeRoute{family: "ipv4", dst: "10.66.0.0/24", via: "10.55.1.3", dev: "gwlan", metric: 5}
 	gw.routes = append(gw.routes, conflict)
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.Contains(note, "left 1 conflicting route(s) in place") {
-		t.Errorf("up note %q, want the conflict reported", note)
+	if !strings.Contains(note, "restore incomplete: 1 route(s) blocked by live routes, kept for the next up: 10.66.0.0/24 via 10.55.1.2 dev gwup metric 5") {
+		t.Errorf("up note %q, want the blocked route named and the restore called incomplete", note)
 	}
 	if !slices.Contains(gw.routes, conflict) {
 		t.Error("the live conflicting route was overwritten or removed")
@@ -202,8 +202,8 @@ func TestScriptedBlockedRouteIsPreservedAndRestoredWhenFree(t *testing.T) {
 	gw.routes = slices.DeleteFunc(gw.routes, func(r fakeRoute) bool { return r == conflict })
 	mustEvent(t, e, LinkStateDown)
 	note = mustEvent(t, e, LinkStateUp)
-	if strings.Contains(note, "conflicting") {
-		t.Errorf("up note %q after the conflict cleared still reports a conflict", note)
+	if strings.Contains(note, "restore incomplete") {
+		t.Errorf("up note %q after the conflict cleared still calls the restore incomplete", note)
 	}
 	if after := gw.state("gwup"); after != before {
 		t.Errorf("state after the conflict cleared differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
@@ -273,7 +273,7 @@ func TestScriptedDownThatFailedAfterTakingEffectKeepsItsCapture(t *testing.T) {
 	}
 	gw.fail = nil
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("up after a partial down, note %q, want the removed state restored", note)
 	}
 	if after := gw.state("gwup"); after != before {
@@ -305,7 +305,7 @@ func TestScriptedTentativeRestoredAddressIsNotReportedRestored(t *testing.T) {
 	gw.dadAlways = false
 	mustEvent(t, e, LinkStateDown)
 	note := mustEvent(t, e, LinkStateUp)
-	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s)") {
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
 		t.Errorf("up once the kernel honours nodad, note %q, want the address and both routes restored", note)
 	}
 	if after := gw.state("gwup"); after != before {

@@ -155,6 +155,13 @@ func enableForwarding(path, family string) error {
 
 func enableIPv6() error {
 	for _, path := range ipv6DisablePaths {
+		// A namespace that already has IPv6 enabled needs no write. Rootless
+		// Podman mounts /proc/sys read-only, and the kernel refuses even a write
+		// of the value already held, so this is what lets an IPv6 node start
+		// there. A value that has to change is still written and verified below.
+		if raw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(raw)) == "0" {
+			continue
+		}
 		if err := os.WriteFile(path, []byte("0\n"), 0o600); err != nil {
 			return fmt.Errorf("enable IPv6 in simulator namespace through %s: %w", path, err)
 		}

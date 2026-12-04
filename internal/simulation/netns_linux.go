@@ -1026,6 +1026,10 @@ func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
 			return ifaceState{}, fmt.Errorf("parse %s routes: %w", listing.family, err)
 		}
 		for _, entry := range entries {
+			// The same bound parseRouteTable applies: a metric the kernel cannot hold is not state to restore.
+			if entry.Metric < 0 || entry.Metric > maxRouteMetric {
+				return ifaceState{}, fmt.Errorf("route %s metric %d is out of range", entry.Dst, entry.Metric)
+			}
 			route := ifaceRoute{Family: listing.family, Destination: entry.Dst, Dev: entry.Dev,
 				Metric: entry.Metric, Kernel: entry.Protocol == "kernel"}
 			if entry.Dst != "default" {

@@ -168,6 +168,7 @@ func enableIPv6() error {
 		// Podman mounts /proc/sys read-only, and the kernel refuses even a write
 		// of the value already held, so this is what lets an IPv6 node start
 		// there. A value that has to change is still written and verified below.
+		// #nosec G304 -- ipv6DisablePaths is the fixed sysctl list above.
 		if raw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(raw)) == "0" {
 			continue
 		}

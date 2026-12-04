@@ -51,8 +51,8 @@ func TestNetlinkAckReportsTheKernelsErrno(t *testing.T) {
 	reply := func(errno int32) []byte {
 		msg := make([]byte, 20)
 		native.PutUint32(msg[0:], 20)
-		native.PutUint16(msg[4:], 2) // NLMSG_ERROR
-		native.PutUint32(msg[16:], uint32(errno))
+		native.PutUint16(msg[4:], 2)              // NLMSG_ERROR
+		native.PutUint32(msg[16:], uint32(errno)) //nolint:gosec // G115: a test errno is a small negative value
 		return msg
 	}
 	if err := netlinkAck(reply(0)); err != nil {

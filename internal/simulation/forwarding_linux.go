@@ -72,7 +72,7 @@ func setIPv4Forwarding(index int) error {
 	if err != nil {
 		return err
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }() // the reply is already read; a close error cannot change it
 	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 		return err
 	}
@@ -95,10 +95,10 @@ func setIPv4Forwarding(index int) error {
 func forwardingRequest(index int, seq uint32) []byte {
 	flag := netlinkAttr(ipv4DevconfForward, native.AppendUint32(nil, 1))
 	spec := netlinkAttr(uint16(unix.IFLA_AF_SPEC), netlinkAttr(afInet, netlinkAttr(ifLinkInetConf, flag)))
-	body := make([]byte, 16) // struct ifinfomsg: family, pad, type, index, flags, change
-	native.PutUint32(body[4:], uint32(index))
-	msg := make([]byte, 16) // struct nlmsghdr: length, type, flags, sequence, pid
-	native.PutUint32(msg[0:], uint32(len(msg)+len(body)+len(spec)))
+	body := make([]byte, 16)                                        // struct ifinfomsg: family, pad, type, index, flags, change
+	native.PutUint32(body[4:], uint32(index))                       //nolint:gosec // G115: a kernel interface index is a small positive int
+	msg := make([]byte, 16)                                         // struct nlmsghdr: length, type, flags, sequence, pid
+	native.PutUint32(msg[0:], uint32(len(msg)+len(body)+len(spec))) //nolint:gosec // G115: the request is a few dozen bytes
 	native.PutUint16(msg[4:], unix.RTM_SETLINK)
 	native.PutUint16(msg[6:], unix.NLM_F_REQUEST|unix.NLM_F_ACK)
 	native.PutUint32(msg[8:], seq)
@@ -109,7 +109,7 @@ func forwardingRequest(index int, seq uint32) []byte {
 // Every payload used here is a multiple of four bytes, so no padding is needed.
 func netlinkAttr(typ uint16, payload []byte) []byte {
 	attr := make([]byte, 4, 4+len(payload))
-	native.PutUint16(attr[0:], uint16(4+len(payload)))
+	native.PutUint16(attr[0:], uint16(4+len(payload))) //nolint:gosec // G115: every payload here is a few bytes
 	native.PutUint16(attr[2:], typ)
 	return append(attr, payload...)
 }
@@ -124,8 +124,8 @@ func netlinkAck(msg []byte) error {
 	if typ := native.Uint16(msg[4:]); typ != unix.NLMSG_ERROR {
 		return fmt.Errorf("netlink reply type %d, want an acknowledgement", typ)
 	}
-	if code := int32(native.Uint32(msg[header:])); code != 0 {
-		return syscall.Errno(-code)
+	if code := int32(native.Uint32(msg[header:])); code != 0 { //nolint:gosec // G115: the kernel sends a negative errno as its 32-bit pattern
+		return syscall.Errno(-code) //nolint:gosec // G115: -code is a positive errno
 	}
 	return nil
 }

@@ -514,10 +514,10 @@ func (e *netnsEnv) enableInterfaceForwarding(ctx context.Context, np *nodeProc) 
 		return err
 	}
 	argv := []string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--", self, ForwardCommand}
+	// The global switch applies to every device in the namespace, so the fallback
+	// covers every wired interface, addressed or not.
 	for _, iface := range np.ifaces {
-		if _, ok := iface.logical.addressForFamily("ipv4"); ok {
-			argv = append(argv, iface.iface)
-		}
+		argv = append(argv, iface.iface)
 	}
 	return e.run(ctx, argv...)
 }

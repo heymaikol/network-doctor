@@ -3,6 +3,8 @@ package simulation
 import (
 	"encoding/json"
 	"net/netip"
+	"slices"
+	"time"
 )
 
 // The canonical hunt report.
@@ -43,14 +45,16 @@ import (
 //
 // The whole projection is idempotent. Clipping bounded text and selecting an
 // already selected subset are both fixed points, and every projection drops
-// fields rather than rewriting them, so canonical(canonical(r)) is
-// canonical(r). Merge validation depends on that: it recomputes from a report
-// that is already canonical and compares against fields derived from the same
-// projection.
+// fields rather than rewriting them, except timing, which wholeMilliseconds
+// rounds down before anything reads it; rounding down is a fixed point too, so
+// canonical(canonical(r)) is canonical(r). Merge validation depends on that: it
+// recomputes from a report that is already canonical and compares against
+// fields derived from the same projection.
 func canonicalHuntReport(r *Report) *Report {
 	if r == nil {
 		return nil
 	}
+	r = wholeMilliseconds(r)
 	tests := canonicalTests(r.Tests)
 	return &Report{
 		// Identity. None of it is read by the derive path; it is what lets a
@@ -91,6 +95,40 @@ func canonicalHuntReport(r *Report) *Report {
 		// so this list is never deduplicated.
 		Suggestions: canonicalSuggestions(r.Suggestions),
 	}
+}
+
+// wholeMilliseconds returns a copy of r with the timing the canonical projection
+// keeps rounded down to whole milliseconds, the precision the hunt artifact
+// records. The DNS selection compares offsets, so it has to read the rounded
+// values too: a run and the merge of its artifact then agree on which events
+// share a millisecond, and both treat them as ties.
+func wholeMilliseconds(r *Report) *Report {
+	ms := func(d time.Duration) time.Duration { return d.Truncate(time.Millisecond) }
+	out := *r
+	out.Duration = ms(r.Duration)
+	out.Timeline = slices.Clone(r.Timeline)
+	for i := range out.Timeline {
+		e := &out.Timeline[i]
+		e.ScheduledOffset, e.AppliedOffset = ms(e.ScheduledOffset), ms(e.AppliedOffset)
+		e.Event.Offset, e.Event.Latency = ms(e.Event.Offset), ms(e.Event.Latency)
+		e.Event.Jitter, e.Event.Delay = ms(e.Event.Jitter), ms(e.Event.Delay)
+	}
+	out.Tests = slices.Clone(r.Tests)
+	for i := range out.Tests {
+		t := &out.Tests[i]
+		t.StartOffset, t.EndOffset = ms(t.StartOffset), ms(t.EndOffset)
+	}
+	out.Evidence.PacketConditions = slices.Clone(r.Evidence.PacketConditions)
+	for i := range out.Evidence.PacketConditions {
+		c := &out.Evidence.PacketConditions[i]
+		c.Latency, c.Jitter = ms(c.Latency), ms(c.Jitter)
+	}
+	out.Evidence.DNSQueries = slices.Clone(r.Evidence.DNSQueries)
+	for i := range out.Evidence.DNSQueries {
+		q := &out.Evidence.DNSQueries[i]
+		q.Offset = ms(q.Offset)
+	}
+	return &out
 }
 
 func canonicalTexts(items []string) []string {

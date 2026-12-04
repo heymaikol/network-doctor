@@ -293,3 +293,41 @@ func TestCanonicalAddressIsTheDialedAddressAsText(t *testing.T) {
 		}
 	}
 }
+
+// The canonical projection records timing at the precision the artifact keeps,
+// whole milliseconds, and rounding is a fixed point. Two identical DNS answers
+// inside one millisecond are ties, so the window keeps one of them, the one
+// first in order, on a run and on the merge of its artifact alike.
+func TestCanonicalTimingIsWholeMilliseconds(t *testing.T) {
+	ms := time.Millisecond
+	r := &Report{
+		Duration: 4671164344,
+		Timeline: []FaultEventEvidence{{
+			Event:           TimedEvent{Offset: 2*ms + 900*time.Microsecond, Latency: 1500 * time.Microsecond, Delay: 200 * ms},
+			ScheduledOffset: 2 * ms, AppliedOffset: 2*ms + 999*time.Microsecond, Result: EventApplied,
+		}},
+		Tests: []TestOutcome{{Name: "t", Node: "client", StartOffset: 58694, EndOffset: 1500*ms + 900*time.Microsecond}},
+		Evidence: Evidence{DNSQueries: []DNSQueryEvidence{
+			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
+				Offset: 1100 * time.Microsecond, OffsetKnown: true},
+			{Node: "target", Service: "resolver", Name: "a.test", QueryType: "A", ActualOutcome: "ANSWER",
+				Offset: 1900 * time.Microsecond, OffsetKnown: true},
+		}},
+	}
+	got := canonicalHuntReport(r)
+	if got.Duration != 4671*ms || got.Timeline[0].AppliedOffset != 2*ms || got.Timeline[0].ScheduledOffset != 2*ms {
+		t.Fatalf("report or timeline offsets not whole milliseconds: duration %v, timeline %+v", got.Duration, got.Timeline[0])
+	}
+	if e := got.Timeline[0].Event; e.Offset != 2*ms || e.Latency != ms || e.Delay != 200*ms {
+		t.Fatalf("timeline event not whole milliseconds: %+v", e)
+	}
+	if got.Tests[0].StartOffset != 0 || got.Tests[0].EndOffset != 1500*ms {
+		t.Fatalf("test window not whole milliseconds: %v..%v", got.Tests[0].StartOffset, got.Tests[0].EndOffset)
+	}
+	if q := got.Evidence.DNSQueries; len(q) != 1 || q[0].Offset != ms {
+		t.Fatalf("same-millisecond answers should tie to the first one, got %+v", q)
+	}
+	if again := canonicalHuntReport(got); !reflect.DeepEqual(again, got) {
+		t.Fatalf("canonical projection is not a fixed point:\nfirst  %+v\nsecond %+v", got, again)
+	}
+}

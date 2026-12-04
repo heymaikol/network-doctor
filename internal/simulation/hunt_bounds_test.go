@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -100,6 +101,10 @@ func huntDistinctHostFill(i int) string {
 // returns it unchanged, so it is a case the projection could have produced;
 // and checkHuntCaseCardinality accepts it while every list in it is exactly at
 // its declared maximum, so no legal case can hold more rows of anything.
+// saturatedDuration is the longest timing the canonical projection can hold: the
+// largest whole number of milliseconds that fits a time.Duration.
+const saturatedDuration = time.Duration(math.MaxInt64 / int64(time.Millisecond) * int64(time.Millisecond))
+
 func saturatedCanonicalHuntCase(t *testing.T) HuntCaseResult {
 	t.Helper()
 	text, name, host := huntCanonicalFill(), huntCanonicalNameFill(), huntCanonicalHostFill()
@@ -137,15 +142,15 @@ func saturatedCanonicalHuntCase(t *testing.T) HuntCaseResult {
 	}
 	for i := 0; i < huntMaxTimelineEvents; i++ {
 		report.Timeline = append(report.Timeline, FaultEventEvidence{
-			Event: TimedEvent{Offset: math.MaxInt64, Type: name, Node: name, Segment: name, Service: name,
-				Latency: math.MaxInt64, Jitter: math.MaxInt64, LossPercent: 99.999, NetemSeed: math.MaxUint32,
-				Outcome: name, Delay: math.MaxInt64, State: name},
-			ScheduledOffset: math.MaxInt64, AppliedOffset: math.MaxInt64,
+			Event: TimedEvent{Offset: saturatedDuration, Type: name, Node: name, Segment: name, Service: name,
+				Latency: saturatedDuration, Jitter: saturatedDuration, LossPercent: 99.999, NetemSeed: math.MaxUint32,
+				Outcome: name, Delay: saturatedDuration, State: name},
+			ScheduledOffset: saturatedDuration, AppliedOffset: saturatedDuration,
 			Result: name, State: text, Error: text})
 	}
 	for i := 0; i < huntMaxCanonicalTests; i++ {
 		report.Tests = append(report.Tests, TestOutcome{Name: text, Node: name, Target: host, SourceSegment: name,
-			StartOffset: math.MaxInt64, EndOffset: math.MaxInt64, ProcessOutcome: name, Signal: name, Error: text,
+			StartOffset: saturatedDuration, EndOffset: saturatedDuration, ProcessOutcome: name, Signal: name, Error: text,
 			Diagnosis: &Diagnosis{Verdict: name, Checks: checks, Findings: diagnosisFindings}})
 	}
 	for i := 0; i < huntMaxReportSuggestions; i++ {
@@ -225,7 +230,7 @@ func saturatedCanonicalHuntEvidence(text, name, host string) Evidence {
 	}
 	for i := 0; i < huntMaxCanonicalDNSQueries; i++ {
 		e.DNSQueries = append(e.DNSQueries, DNSQueryEvidence{Node: name, Service: name, Name: huntDistinctHostFill(i),
-			QueryType: name, ActualOutcome: name, Offset: math.MaxInt64, OffsetKnown: true})
+			QueryType: name, ActualOutcome: name, Offset: saturatedDuration, OffsetKnown: true})
 	}
 	for i := 0; i < huntMaxSOCKSRequests; i++ {
 		e.SOCKSRequests = append(e.SOCKSRequests, SOCKSEvidence{Node: name, Service: name, Event: name,
@@ -246,7 +251,7 @@ func saturatedCanonicalHuntEvidence(text, name, host string) Evidence {
 	}
 	for i := 0; i < huntMaxPacketConditions; i++ {
 		e.PacketConditions = append(e.PacketConditions, PacketConditionEvidence{Node: name, Segment: name,
-			Latency: math.MaxInt64, Jitter: math.MaxInt64, LossPercent: 99.999, Seed: math.MaxUint32,
+			Latency: saturatedDuration, Jitter: saturatedDuration, LossPercent: 99.999, Seed: math.MaxUint32,
 			Active: true, DroppedPackets: math.MaxUint32})
 	}
 	for i := 0; i < huntMaxPacketDrops; i++ {

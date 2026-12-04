@@ -94,6 +94,12 @@ func RunNode(ctx context.Context, cfgPath string, stdin io.Reader, stdout, stder
 	fmt.Fprintln(stdout, holderNSReady)
 
 	line, err := bufio.NewReader(stdin).ReadString('\n')
+	// Nothing at all before EOF is the director closing its end on purpose: an
+	// aborted setup tearing down a holder that was never started. That is a
+	// clean stop, not a failure for the director to report as teardown.
+	if errors.Is(err, io.EOF) && line == "" {
+		return nil
+	}
 	if err != nil || strings.TrimSpace(line) != holderStart {
 		return errNoStart
 	}

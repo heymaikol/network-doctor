@@ -27,7 +27,11 @@ import (
 // the director's single epoch and confirmed before it is recorded as applied.
 const (
 	// NodeCommand is the hidden argv[1] that makes the binary a node holder.
-	NodeCommand         = "__node"
+	NodeCommand = "__node"
+	// ForwardCommand is the hidden argv[1] that turns on IPv4 forwarding for the
+	// named interfaces of a router. The director runs it inside that router's
+	// namespaces, and only when the namespace refuses its global ip_forward write.
+	ForwardCommand      = "__forward"
 	holderNSReady       = "ns-ready"
 	holderStart         = "start"
 	holderServicesReady = "services-ready"

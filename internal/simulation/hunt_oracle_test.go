@@ -102,7 +102,7 @@ func servedDNSEvidence(service, outcome string) Evidence {
 
 func appliedDNSFault(service, outcome string, offset time.Duration) []FaultEventEvidence {
 	return []FaultEventEvidence{{Event: TimedEvent{Type: FaultScheduledDNS, Service: service,
-		Outcome: outcome, Offset: offset}, Result: EventApplied}}
+		Outcome: outcome, Offset: Millis(offset)}, Result: EventApplied}}
 }
 
 func unrecognizedConditions(findings []HuntCaseFinding) []string {

@@ -76,18 +76,18 @@ type ScheduledEvent struct {
 // the scenario loader both produce these before T0; nothing about them is
 // decided while the simulation runs.
 type TimedEvent struct {
-	Offset      time.Duration `json:"offset_ms"`
-	Type        string        `json:"type"`
-	Node        string        `json:"node,omitempty"`
-	Segment     string        `json:"segment,omitempty"`
-	Service     string        `json:"service,omitempty"`
-	Latency     time.Duration `json:"latency_ms,omitempty"`
-	Jitter      time.Duration `json:"jitter_ms,omitempty"`
-	LossPercent float64       `json:"loss_percent,omitempty"`
-	NetemSeed   uint32        `json:"netem_seed,omitempty"`
-	Outcome     string        `json:"outcome,omitempty"`
-	Delay       time.Duration `json:"delay_ms,omitempty"`
-	State       string        `json:"state,omitempty"`
+	Offset      Millis  `json:"offset_ms"`
+	Type        string  `json:"type"`
+	Node        string  `json:"node,omitempty"`
+	Segment     string  `json:"segment,omitempty"`
+	Service     string  `json:"service,omitempty"`
+	Latency     Millis  `json:"latency_ms,omitempty"`
+	Jitter      Millis  `json:"jitter_ms,omitempty"`
+	LossPercent float64 `json:"loss_percent,omitempty"`
+	NetemSeed   uint32  `json:"netem_seed,omitempty"`
+	Outcome     string  `json:"outcome,omitempty"`
+	Delay       Millis  `json:"delay_ms,omitempty"`
+	State       string  `json:"state,omitempty"`
 }
 
 // Results of trying to apply one scheduled event.
@@ -102,10 +102,10 @@ const (
 // FaultEventEvidence is what actually happened to one scheduled event. The
 // scheduled offset is the contract; the applied offset is the OS's answer to it.
 type FaultEventEvidence struct {
-	Event           TimedEvent    `json:"event"`
-	ScheduledOffset time.Duration `json:"scheduled_offset_ms"`
-	AppliedOffset   time.Duration `json:"applied_offset_ms"`
-	State           string        `json:"state"`
+	Event           TimedEvent `json:"event"`
+	ScheduledOffset Millis     `json:"scheduled_offset_ms"`
+	AppliedOffset   Millis     `json:"applied_offset_ms"`
+	State           string     `json:"state"`
 	// Observed is what the environment read back after applying the event:
 	// the kernel's own rendering of the new qdisc or link state, with the
 	// generated device name and qdisc handle left out.
@@ -226,15 +226,18 @@ func (f *Fault) resolve() []TimedEvent {
 	out := make([]TimedEvent, 0, len(f.Events))
 	for _, e := range f.Events {
 		at, _ := time.ParseDuration(e.At)
-		event := TimedEvent{Offset: at, Type: f.Type, Node: f.Node, Segment: f.Segment, Service: f.Service}
+		event := TimedEvent{Offset: Millis(at), Type: f.Type, Node: f.Node, Segment: f.Segment, Service: f.Service}
 		switch f.Type {
 		case FaultScheduledNetem:
-			event.Latency, _ = time.ParseDuration(e.Latency)
-			event.Jitter, _ = time.ParseDuration(e.Jitter)
+			latency, _ := time.ParseDuration(e.Latency)
+			event.Latency = Millis(latency)
+			jitter, _ := time.ParseDuration(e.Jitter)
+			event.Jitter = Millis(jitter)
 			event.LossPercent, event.NetemSeed = e.LossPercent, f.Seed
 		case FaultScheduledDNS:
 			event.Outcome = e.Outcome
-			event.Delay, _ = time.ParseDuration(e.Delay)
+			delay, _ := time.ParseDuration(e.Delay)
+			event.Delay = Millis(delay)
 		case FaultScheduledLink:
 			event.State = e.State
 		}
@@ -370,7 +373,7 @@ func (s *scheduler) run(ctx context.Context, env Env, events []TimedEvent, t0 ti
 		if event.Offset > 0 {
 			markReady()
 		}
-		if wait := event.Offset - time.Since(t0); wait > 0 {
+		if wait := time.Duration(event.Offset) - time.Since(t0); wait > 0 {
 			timer.Reset(wait)
 			select {
 			case <-ctx.Done():
@@ -389,7 +392,7 @@ func (s *scheduler) run(ctx context.Context, env Env, events []TimedEvent, t0 ti
 		item := FaultEventEvidence{Event: event, ScheduledOffset: event.Offset,
 			State: event.summary(), Result: EventApplied}
 		observed, err := env.ApplyTimedEvent(ctx, event)
-		item.AppliedOffset, item.Observed = time.Since(t0), observed
+		item.AppliedOffset, item.Observed = Millis(time.Since(t0)), observed
 		if err != nil {
 			item.Result, item.Error = EventFailed, err.Error()
 		}
@@ -417,7 +420,7 @@ func (s *scheduler) wait() []FaultEventEvidence {
 func transitionsDuring(timeline []FaultEventEvidence, from, to time.Duration) []FaultEventEvidence {
 	var out []FaultEventEvidence
 	for _, item := range timeline {
-		if item.Result == EventApplied && item.AppliedOffset >= from && item.AppliedOffset < to {
+		if item.Result == EventApplied && time.Duration(item.AppliedOffset) >= from && time.Duration(item.AppliedOffset) < to {
 			out = append(out, item)
 		}
 	}

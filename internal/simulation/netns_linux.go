@@ -72,7 +72,7 @@ func (b *netnsBackend) Capabilities(ctx context.Context) Capabilities {
 			"create a user namespace mapping your uid to root inside it (no host privileges are gained)",
 			"create network and mount namespaces, a bridge, and veth pairs inside them",
 			"set addresses, routes, nftables rules and tc qdiscs inside those namespaces only",
-			"bind-mount a generated resolv.conf over /etc/resolv.conf inside a simulated node's private mount namespace",
+			"give each simulated node a private /etc, and mask /run and /var/run, inside its mount namespace",
 			"run the netdoc binary inside a simulated node",
 		},
 	}
@@ -203,7 +203,7 @@ const directorTeardownGrace = 10 * time.Second
 func LaunchDirector(ctx context.Context, self string, argv []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	// #nosec G204 -- self comes from os.Executable and argv is built as discrete arguments.
 	cmd := exec.CommandContext(ctx, self, argv...)
-	cmd.Env = ChildEnv()
+	cmd.Env = resolverlessEnv()
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
@@ -311,6 +311,10 @@ func (b *netnsBackend) Prepare(ctx context.Context, s *Scenario, id string) (Env
 	// gone, rather than trusting the one written into its record. Exclusive, and
 	// done before there is an Env to hand back, so e.work only ever names a
 	// directory this call created, and Cleanup can only ever remove that one.
+	// Checked first, so a refused path leaves nothing behind.
+	if err := rejectWorkspaceUnderRuntimeDir(workspaceFor(id)); err != nil {
+		return nil, err
+	}
 	work, err := createWorkspace(id)
 	if err != nil {
 		return nil, err
@@ -363,6 +367,9 @@ func (e *netnsEnv) build(ctx context.Context) error {
 		if err := e.wireNode(ctx, np); err != nil {
 			return fmt.Errorf("node %s: %w", n.Name, err)
 		}
+		if err := e.enableInterfaceForwarding(ctx, np); err != nil {
+			return fmt.Errorf("node %s: %w", n.Name, err)
+		}
 	}
 	if err := e.installRoutes(ctx); err != nil {
 		return err
@@ -409,7 +416,9 @@ func (e *netnsEnv) startHolder(ctx context.Context, np *nodeProc) error {
 	}
 	// #nosec G204 -- self comes from os.Executable and path is this run's private config.
 	cmd := exec.CommandContext(e.holderCtx, self, NodeCommand, path)
-	cmd.Env = ChildEnv()
+	// A holder serves the node's DNS and proxy services, so it carries the same
+	// filtered environment as the commands run inside the node.
+	cmd.Env = simEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:   syscall.CLONE_NEWNET | syscall.CLONE_NEWNS,
 		Unshareflags: syscall.CLONE_NEWNS,
@@ -479,6 +488,38 @@ func (e *netnsEnv) wireNode(ctx context.Context, np *nodeProc) error {
 		}
 	}
 	return nil
+}
+
+// enableInterfaceForwarding finishes a router whose namespace refused the global
+// ip_forward write. The holder recorded that in the status file it wrote before
+// it reported ready. The router's interfaces exist only now, so the helper runs
+// inside the router's namespaces and names them.
+func (e *netnsEnv) enableInterfaceForwarding(ctx context.Context, np *nodeProc) error {
+	if e.backend.dry || np.node.Role != "router" || !np.node.forwardsFamily("ipv4") {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(e.work, np.node.Name+"-forwarding"))
+	if err != nil {
+		return fmt.Errorf("read router %s forwarding status: %w", np.node.Name, err)
+	}
+	var status forwardingStatus
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return fmt.Errorf("parse router %s forwarding status: %w", np.node.Name, err)
+	}
+	if !status.IPv4PerInterface {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	argv := []string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--", self, ForwardCommand}
+	// The global switch applies to every device in the namespace, so the fallback
+	// covers every wired interface, addressed or not.
+	for _, iface := range np.ifaces {
+		argv = append(argv, iface.iface)
+	}
+	return e.run(ctx, argv...)
 }
 
 func (e *netnsEnv) installRoutes(ctx context.Context) error {
@@ -662,8 +703,10 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
 			Direction: f.Direction, Summary: summary, Command: steps[len(steps)-1], Seed: f.Seed}
 		if f.Type == FaultNetem {
-			info.Latency, _ = time.ParseDuration(f.Delay)
-			info.Jitter, _ = time.ParseDuration(f.Jitter)
+			latency, _ := time.ParseDuration(f.Delay)
+			info.Latency = Millis(latency)
+			jitter, _ := time.ParseDuration(f.Jitter)
+			info.Jitter = Millis(jitter)
 			if raw, ok := strings.CutSuffix(f.Loss, "%"); ok {
 				info.LossPercent, _ = strconv.ParseFloat(raw, 64)
 			}
@@ -684,7 +727,7 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 	if event.Type == FaultScheduledDNS {
 		// Nothing was observed unless the holder confirmed it: a failed event
 		// must not carry an observation that says the opposite of its result.
-		if err := np.setDNSOutcome(ctx, event.Service, event.Outcome, event.Delay); err != nil {
+		if err := np.setDNSOutcome(ctx, event.Service, event.Outcome, time.Duration(event.Delay)); err != nil {
 			return "", err
 		}
 		return holderDNSApplied, nil
@@ -702,9 +745,9 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 		// interface that may already carry a netem qdisc from an earlier event.
 		argv := in("tc", "qdisc", "replace", "dev", iface.iface, "root", "netem")
 		if event.Latency > 0 {
-			argv = append(argv, "delay", tcDuration(event.Latency))
+			argv = append(argv, "delay", tcDuration(time.Duration(event.Latency)))
 			if event.Jitter > 0 {
-				argv = append(argv, tcDuration(event.Jitter))
+				argv = append(argv, tcDuration(time.Duration(event.Jitter)))
 			}
 		}
 		if event.LossPercent > 0 {
@@ -1095,14 +1138,34 @@ func (e *netnsEnv) TrustAnchor(service string) (string, error) {
 	return "", fmt.Errorf("unknown tls service %q", service)
 }
 
-// simEnv is the environment commands run with inside a node. It starts from
-// ChildEnv, so no GitHub credential reaches a node even if the director was
-// started some other way. The host's proxy variables are stripped too: a
-// simulation must not inherit the operator's proxy configuration, or a
-// scenario's result would depend on whose laptop ran it. A scenario that wants
-// a proxy sets one on its own node.
-func simEnv() []string {
+// resolverlessEnv is ChildEnv without the variables glibc reads as resolver
+// settings. The launcher's values would replace the resolv.conf and nsswitch.conf
+// the director and its setup commands rely on: LOCALDOMAIN adds a search suffix,
+// RES_OPTIONS tunes the resolver, HOSTALIASES names a host file of rewrites, and
+// the RESOLV_ family overrides host.conf and trim-domain behaviour.
+func resolverlessEnv() []string {
 	return slices.DeleteFunc(ChildEnv(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "RESOLV_") {
+			return true
+		}
+		switch upper {
+		case "LOCALDOMAIN", "RES_OPTIONS", "HOSTALIASES":
+			return true
+		}
+		return false
+	})
+}
+
+// simEnv is the environment commands run with inside a node. It starts from
+// resolverlessEnv, so no GitHub credential reaches a node even if the director was
+// started some other way. The host's proxy and CA variables are stripped too: a
+// simulation must not inherit the operator's proxy configuration, or a scenario's
+// result would depend on whose laptop ran it. A scenario that wants a proxy sets
+// one on its own node.
+func simEnv() []string {
+	return slices.DeleteFunc(resolverlessEnv(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		switch strings.ToUpper(name) {
 		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR":
@@ -1248,7 +1311,7 @@ func (e *netnsEnv) run(ctx context.Context, argv ...string) error {
 	}
 	// #nosec G204 -- validated simulator operations build argv; no shell interprets it.
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = ChildEnv()
+	cmd.Env = resolverlessEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

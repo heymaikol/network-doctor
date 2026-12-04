@@ -31,6 +31,30 @@ type CampaignOptions struct {
 // FaultEvent is one fully resolved impairment. No random choice remains when
 // execution starts; scheduled DNS events use Sequence rather than wall time.
 type FaultEvent struct {
+	Offset          Millis  `json:"offset_ms"`
+	Type            string  `json:"type"`
+	Node            string  `json:"node,omitempty"`
+	Segment         string  `json:"segment,omitempty"`
+	Family          string  `json:"family,omitempty"`
+	Latency         Millis  `json:"latency_ms,omitempty"`
+	Jitter          Millis  `json:"jitter_ms,omitempty"`
+	LossPercent     float64 `json:"loss_percent,omitempty"`
+	NetemSeed       uint32  `json:"netem_seed,omitempty"`
+	Service         string  `json:"service,omitempty"`
+	QueryType       string  `json:"query_type,omitempty"`
+	Sequence        int     `json:"sequence,omitempty"`
+	ScheduledResult string  `json:"scheduled_result,omitempty"`
+	// Delay and State carry the scheduled DNS and link states. Both are
+	// omitempty, so a campaign that generates neither keeps the schedule
+	// fingerprint it had before timed faults existed.
+	Delay Millis `json:"delay_ms,omitempty"`
+	State string `json:"state,omitempty"`
+}
+
+// faultEventNanos is FaultEvent with its timing still in nanoseconds. Its fields,
+// tags and order match FaultEvent's, so it marshals to the bytes the schedule ID
+// has always hashed. The `_ms` names are part of those bytes and stay.
+type faultEventNanos struct {
 	Offset          time.Duration `json:"offset_ms"`
 	Type            string        `json:"type"`
 	Node            string        `json:"node,omitempty"`
@@ -44,11 +68,8 @@ type FaultEvent struct {
 	QueryType       string        `json:"query_type,omitempty"`
 	Sequence        int           `json:"sequence,omitempty"`
 	ScheduledResult string        `json:"scheduled_result,omitempty"`
-	// Delay and State carry the scheduled DNS and link states. Both are
-	// omitempty, so a campaign that generates neither keeps the schedule
-	// fingerprint it had before timed faults existed.
-	Delay time.Duration `json:"delay_ms,omitempty"`
-	State string        `json:"state,omitempty"`
+	Delay           time.Duration `json:"delay_ms,omitempty"`
+	State           string        `json:"state,omitempty"`
 }
 
 type ProbeFingerprint struct {
@@ -100,9 +121,9 @@ type CampaignResult struct {
 	StableRuns     int                `json:"stable_runs"`
 	DivergentRuns  int                `json:"divergent_runs"`
 	FailurePercent float64            `json:"failure_percent"`
-	MinDuration    time.Duration      `json:"min_duration_ms"`
-	MaxDuration    time.Duration      `json:"max_duration_ms"`
-	MedianDuration time.Duration      `json:"median_duration_ms"`
+	MinDuration    Millis             `json:"min_duration_ms"`
+	MaxDuration    Millis             `json:"max_duration_ms"`
+	MedianDuration Millis             `json:"median_duration_ms"`
 	FirstFailure   *Reproduction      `json:"first_failure,omitempty"`
 	Fingerprints   []FingerprintCount `json:"fingerprints"`
 	Outcomes       []IterationResult  `json:"outcomes"`
@@ -260,7 +281,7 @@ func compileCampaignIteration(base *Scenario, seed int64) (*Scenario, []FaultEve
 			scenario.Faults = append(scenario.Faults, fault)
 		}
 		schedule = append(schedule, FaultEvent{Type: FaultNetem, Node: c.Node, Segment: c.Segment,
-			Latency: latency, Jitter: jitter, LossPercent: loss, NetemSeed: tcSeed})
+			Latency: Millis(latency), Jitter: Millis(jitter), LossPercent: loss, NetemSeed: tcSeed})
 	}
 	if c := base.Campaign.DNS; c != nil {
 		failure := sampleNumber(rng, c.FailurePercent)
@@ -299,7 +320,7 @@ func compileCampaignIteration(base *Scenario, seed int64) (*Scenario, []FaultEve
 		scenario.Faults = append(scenario.Faults, Fault{Type: FaultScheduledDNS, Service: c.Service,
 			Events: []ScheduledEvent{{At: "0s", Outcome: DNSOutcomeDelay, Delay: delay.String()}}})
 		schedule = append(schedule, FaultEvent{Type: FaultScheduledDNS, Service: c.Service,
-			ScheduledResult: DNSOutcomeDelay, Delay: delay})
+			ScheduledResult: DNSOutcomeDelay, Delay: Millis(delay)})
 	}
 	nodes := make(map[string]bool, len(scenario.Topology.Nodes))
 	for i := range scenario.Topology.Nodes {
@@ -347,8 +368,8 @@ func compileFlappingTimeline(rng *mathrand.Rand, c *CampaignTimeline, schedule *
 		{outageAt + outageFor, 0},
 	} {
 		netem.Events = append(netem.Events, ScheduledEvent{At: phase.at.String(), Latency: c.Latency, LossPercent: phase.loss})
-		*schedule = append(*schedule, FaultEvent{Offset: phase.at, Type: FaultScheduledNetem, Node: c.Node,
-			Segment: c.Segment, Latency: latency, LossPercent: phase.loss, NetemSeed: tcSeed})
+		*schedule = append(*schedule, FaultEvent{Offset: Millis(phase.at), Type: FaultScheduledNetem, Node: c.Node,
+			Segment: c.Segment, Latency: Millis(latency), LossPercent: phase.loss, NetemSeed: tcSeed})
 	}
 	faults := []Fault{netem}
 	if c.Service == "" {
@@ -370,8 +391,8 @@ func compileFlappingTimeline(rng *mathrand.Rand, c *CampaignTimeline, schedule *
 			event.Delay = phase.delay.String()
 		}
 		dns.Events = append(dns.Events, event)
-		*schedule = append(*schedule, FaultEvent{Offset: phase.at, Type: FaultScheduledDNS,
-			Service: c.Service, ScheduledResult: phase.outcome, Delay: phase.delay})
+		*schedule = append(*schedule, FaultEvent{Offset: Millis(phase.at), Type: FaultScheduledDNS,
+			Service: c.Service, ScheduledResult: phase.outcome, Delay: Millis(phase.delay)})
 	}
 	return append(faults, dns)
 }
@@ -463,8 +484,18 @@ func formatPercent(v float64) string {
 	return strconv.FormatFloat(v, 'f', 2, 64) + "%"
 }
 
+// scheduleFingerprint hashes the schedule with its timing in nanoseconds, the
+// encoding every schedule ID was computed from. Whole milliseconds would give
+// the same ID to schedules that differ below a millisecond.
 func scheduleFingerprint(schedule []FaultEvent) string {
-	blob, _ := json.Marshal(schedule)
+	hashed := make([]faultEventNanos, len(schedule))
+	for i, e := range schedule {
+		hashed[i] = faultEventNanos{Offset: time.Duration(e.Offset), Type: e.Type, Node: e.Node,
+			Segment: e.Segment, Family: e.Family, Latency: time.Duration(e.Latency), Jitter: time.Duration(e.Jitter),
+			LossPercent: e.LossPercent, NetemSeed: e.NetemSeed, Service: e.Service, QueryType: e.QueryType,
+			Sequence: e.Sequence, ScheduledResult: e.ScheduledResult, Delay: time.Duration(e.Delay), State: e.State}
+	}
+	blob, _ := json.Marshal(hashed)
 	sum := sha256.Sum256(blob)
 	return hex.EncodeToString(sum[:8])
 }
@@ -520,7 +551,7 @@ func (r *CampaignResult) finish() {
 		}
 		schedules[outcome.ScheduleID][outcome.Fingerprint.ID]++
 		if outcome.Report != nil {
-			durations = append(durations, outcome.Report.Duration)
+			durations = append(durations, time.Duration(outcome.Report.Duration))
 		}
 	}
 	for _, item := range counts {
@@ -536,8 +567,8 @@ func (r *CampaignResult) finish() {
 	}
 	if len(durations) > 0 {
 		slices.Sort(durations)
-		r.MinDuration, r.MaxDuration = durations[0], durations[len(durations)-1]
-		r.MedianDuration = durations[len(durations)/2]
+		r.MinDuration, r.MaxDuration = Millis(durations[0]), Millis(durations[len(durations)-1])
+		r.MedianDuration = Millis(durations[len(durations)/2])
 	}
 	if r.Runs > 0 {
 		r.FailurePercent = 100 * float64(r.Failed) / float64(r.Runs)
@@ -570,7 +601,7 @@ func (r *CampaignResult) WriteText(w io.Writer) {
 	fmt.Fprintf(w, "Findings: false positives %d  false negatives %d  timeouts %d\n", r.FalsePositives, r.FalseNegatives, r.Timeouts)
 	fmt.Fprintf(w, "Stability: stable runs %d  divergent runs %d  fingerprints %d\n", r.StableRuns, r.DivergentRuns, len(r.Fingerprints))
 	if r.Runs > 0 {
-		fmt.Fprintf(w, "Duration: min %s  median %s  max %s\n", r.MinDuration.Round(time.Millisecond), r.MedianDuration.Round(time.Millisecond), r.MaxDuration.Round(time.Millisecond))
+		fmt.Fprintf(w, "Duration: min %s  median %s  max %s\n", time.Duration(r.MinDuration).Round(time.Millisecond), time.Duration(r.MedianDuration).Round(time.Millisecond), time.Duration(r.MaxDuration).Round(time.Millisecond))
 	}
 	for _, outcome := range r.Outcomes {
 		status := ResultError

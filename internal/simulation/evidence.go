@@ -38,17 +38,17 @@ type Evidence struct {
 }
 
 type PacketConditionEvidence struct {
-	Node           string        `json:"node"`
-	Segment        string        `json:"segment"`
-	Latency        time.Duration `json:"latency_ms,omitempty"`
-	Jitter         time.Duration `json:"jitter_ms,omitempty"`
-	LossPercent    float64       `json:"loss_percent,omitempty"`
-	Seed           uint32        `json:"seed,omitempty"`
-	Active         bool          `json:"active"`
-	DroppedPackets uint64        `json:"dropped_packets"`
-	ObservedMinRTT time.Duration `json:"observed_min_rtt_ms,omitempty"`
-	ObservedMaxRTT time.Duration `json:"observed_max_rtt_ms,omitempty"`
-	RTTSamples     int           `json:"rtt_samples"`
+	Node           string  `json:"node"`
+	Segment        string  `json:"segment"`
+	Latency        Millis  `json:"latency_ms,omitempty"`
+	Jitter         Millis  `json:"jitter_ms,omitempty"`
+	LossPercent    float64 `json:"loss_percent,omitempty"`
+	Seed           uint32  `json:"seed,omitempty"`
+	Active         bool    `json:"active"`
+	DroppedPackets uint64  `json:"dropped_packets"`
+	ObservedMinRTT Millis  `json:"observed_min_rtt_ms,omitempty"`
+	ObservedMaxRTT Millis  `json:"observed_max_rtt_ms,omitempty"`
+	RTTSamples     int     `json:"rtt_samples"`
 }
 
 // PacketDropEvidence is the kernel's own count of the packets one drop fault's
@@ -209,7 +209,7 @@ type DNSQueryEvidence struct {
 	// Offset places the query on the fault timeline, relative to T0. It is
 	// filled in by the director once the run's epoch is known, and only means
 	// anything when OffsetKnown is set.
-	Offset time.Duration `json:"offset_ms"`
+	Offset Millis `json:"offset_ms"`
 	// OffsetKnown reports whether the holder's observation carried a wall clock
 	// the director could place on the timeline. Without it Offset is zero
 	// because there is nothing to put there, which is a different claim from a
@@ -224,7 +224,7 @@ type DNSQueryEvidence struct {
 // read as T0: unknown timing must never be enough to satisfy an interval a
 // caller asked about.
 func (q DNSQueryEvidence) placedWithin(start, end time.Duration) bool {
-	return q.OffsetKnown && q.Offset >= start && q.Offset < end
+	return q.OffsetKnown && time.Duration(q.Offset) >= start && time.Duration(q.Offset) < end
 }
 
 type TCPResetEvidence struct {

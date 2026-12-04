@@ -61,7 +61,7 @@ func MergeHuntResults(inputs ...*HuntResult) (*HuntResult, error) {
 	}
 
 	lane, _ := resolveRecordedHuntLane(first.GeneratorVersion, first.Lane)
-	merged := &HuntResult{GeneratorVersion: first.GeneratorVersion, Lane: lane, BaseScenario: first.BaseScenario,
+	merged := &HuntResult{GeneratorVersion: first.GeneratorVersion, TimingUnit: huntTimingUnit, Lane: lane, BaseScenario: first.BaseScenario,
 		HuntSeed: first.HuntSeed, RequestedCases: first.RequestedCases, MaxFaults: first.MaxFaults,
 		FailFast: first.FailFast, DryRun: first.DryRun, Cases: []HuntCaseResult{}}
 	complete := true
@@ -122,7 +122,26 @@ func ValidateMergedHuntResult(result *HuntResult) error {
 	return validateHuntCases(result, expected, duplicates)
 }
 
+// validateHuntTimingUnit refuses a result written before timing was whole
+// milliseconds. Its durations would read as milliseconds a million times too
+// large, and nothing in the document reveals that, so the only test is the
+// marker: absent or different means regenerate, and the unit is never inferred
+// from magnitude.
+func validateHuntTimingUnit(result *HuntResult) error {
+	switch result.TimingUnit {
+	case huntTimingUnit:
+		return nil
+	case "":
+		return fmt.Errorf("hunt result has no timing_unit: it predates whole-millisecond timing, so its durations are nanoseconds; regenerate it with this netdoc-sim")
+	default:
+		return fmt.Errorf("hunt result timing_unit %q is not supported by this netdoc-sim; regenerate it with this netdoc-sim", result.TimingUnit)
+	}
+}
+
 func validateHuntMetadata(result *HuntResult) error {
+	if err := validateHuntTimingUnit(result); err != nil {
+		return err
+	}
 	if err := validateHuntGeneratorVersion(result.GeneratorVersion); err != nil {
 		return err
 	}

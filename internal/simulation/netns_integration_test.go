@@ -840,12 +840,12 @@ func TestLatencySpikeScenario(t *testing.T) {
 	// egress attempt that completed before the spike is the baseline sample; the
 	// target handshake happened after it and cost two orders of magnitude more.
 	if len(rep.Evidence.PacketConditions) != 1 || !rep.Evidence.PacketConditions[0].Active ||
-		rep.Evidence.PacketConditions[0].Latency != 10*time.Millisecond {
+		time.Duration(rep.Evidence.PacketConditions[0].Latency) != 10*time.Millisecond {
 		t.Fatalf("the qdisc did not return to baseline: %+v", rep.Evidence.PacketConditions)
 	}
 	baseline := rep.Evidence.PacketConditions[0].ObservedMinRTT
 	spiked := time.Duration(diagnosisCheck(run, string(diagnostic.ProbeTargetTCP)).Ms) * time.Millisecond
-	if baseline <= 0 || baseline > 200*time.Millisecond || spiked < 500*time.Millisecond {
+	if baseline <= 0 || time.Duration(baseline) > 200*time.Millisecond || spiked < 500*time.Millisecond {
 		t.Errorf("observed RTTs did not reflect the spike: baseline %s, during the spike %s", baseline, spiked)
 	}
 	assertCleanedUp(t, rep)
@@ -920,8 +920,8 @@ func TestFaultDuringProbeScenario(t *testing.T) {
 		if q.Service != "inflight-resolver" || q.ScheduledOutcome != DNSOutcomeDelay {
 			continue
 		}
-		due := q.Offset + time.Duration(q.DelayMs)*time.Millisecond
-		if q.Offset < drop.AppliedOffset && drop.AppliedOffset < due && q.ActualOutcome != "DROPPED" {
+		due := time.Duration(q.Offset) + time.Duration(q.DelayMs)*time.Millisecond
+		if q.Offset < drop.AppliedOffset && time.Duration(drop.AppliedOffset) < due && q.ActualOutcome != "DROPPED" {
 			held++
 		}
 	}
@@ -1087,7 +1087,7 @@ func TestDNSTimeoutBoundaryCampaignCrossesTheDeadline(t *testing.T) {
 		outcome := result.Outcomes[0]
 		if len(outcome.Schedule) != 1 || outcome.Schedule[0].Type != FaultScheduledDNS ||
 			outcome.Schedule[0].ScheduledResult != DNSOutcomeDelay ||
-			outcome.Schedule[0].Delay < 800*time.Millisecond || outcome.Schedule[0].Delay > 1300*time.Millisecond {
+			time.Duration(outcome.Schedule[0].Delay) < 800*time.Millisecond || time.Duration(outcome.Schedule[0].Delay) > 1300*time.Millisecond {
 			t.Fatalf("schedule is not a single swept delay: %+v", outcome.Schedule)
 		}
 		return outcome
@@ -1109,7 +1109,7 @@ func TestDNSTimeoutBoundaryCampaignCrossesTheDeadline(t *testing.T) {
 	// an intent nothing acted on.
 	held := false
 	for _, query := range slack.Report.Evidence.DNSQueries {
-		held = held || query.Service == "boundary-dns" && query.DelayMs == delay.Milliseconds()
+		held = held || query.Service == "boundary-dns" && query.DelayMs == time.Duration(delay).Milliseconds()
 	}
 	if !held {
 		t.Errorf("no query held for %s: %+v", delay, slack.Report.Evidence.DNSQueries)

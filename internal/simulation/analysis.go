@@ -57,7 +57,7 @@ func (e TimedEvent) healthy(baseline time.Duration) bool {
 	case FaultScheduledDNS:
 		return e.Outcome == DNSOutcomeAnswer
 	case FaultScheduledNetem:
-		return e.LossPercent == 0 && e.Latency <= baseline
+		return e.LossPercent == 0 && time.Duration(e.Latency) <= baseline
 	case FaultScheduledLink:
 		return e.State == LinkStateUp
 	}
@@ -85,8 +85,8 @@ func netemBaselines(timeline []FaultEventEvidence) map[string]time.Duration {
 			continue
 		}
 		key := item.Event.Node + "\x00" + item.Event.Segment
-		if current, seen := out[key]; !seen || item.Event.Latency < current {
-			out[key] = item.Event.Latency
+		if current, seen := out[key]; !seen || time.Duration(item.Event.Latency) < current {
+			out[key] = time.Duration(item.Event.Latency)
 		}
 	}
 	return out
@@ -175,11 +175,11 @@ func (r *Report) resamplingGap(test *TestOutcome, recovery FaultEventEvidence) (
 	if dns == nil || dns.Status != "FAIL" {
 		return Suggestion{}, false
 	}
-	if !r.carriedQueries(recovery.Event.Service, test.StartOffset, recovery.AppliedOffset) {
+	if !r.carriedQueries(recovery.Event.Service, time.Duration(test.StartOffset), time.Duration(recovery.AppliedOffset)) {
 		return Suggestion{}, false
 	}
 	for _, q := range r.Evidence.DNSQueries {
-		if q.Service == recovery.Event.Service && q.placedWithin(recovery.AppliedOffset, test.EndOffset) &&
+		if q.Service == recovery.Event.Service && q.placedWithin(time.Duration(recovery.AppliedOffset), time.Duration(test.EndOffset)) &&
 			q.ActualOutcome != "DROPPED" {
 			return Suggestion{}, false
 		}
@@ -189,8 +189,8 @@ func (r *Report) resamplingGap(test *TestOutcome, recovery FaultEventEvidence) (
 		Message: "DNS failed during the run and recovered before it ended, but netdoc did not resample the resolver. " +
 			"Consider a bounded retry before concluding that DNS is persistently unavailable.",
 		Evidence: fmt.Sprintf("%s ran +%s..+%s; %s recovered at +%s; no further query reached it",
-			test.Name, offsetLabel(test.StartOffset)[1:], offsetLabel(test.EndOffset)[1:],
-			recovery.Event.Service, offsetLabel(recovery.AppliedOffset)[1:])}, true
+			test.Name, offsetLabel(time.Duration(test.StartOffset))[1:], offsetLabel(time.Duration(test.EndOffset))[1:],
+			recovery.Event.Service, offsetLabel(time.Duration(recovery.AppliedOffset))[1:])}, true
 }
 
 // permanentWording fires when a failure had already healed before the run
@@ -211,7 +211,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		// netdoc experienced this resolver at all, and the run that resampled
 		// after the recovery is exactly the one whose wording is at issue.
 		if recovery.Event.Type == FaultScheduledDNS &&
-			!r.carriedQueries(recovery.Event.Service, test.StartOffset, test.EndOffset) {
+			!r.carriedQueries(recovery.Event.Service, time.Duration(test.StartOffset), time.Duration(test.EndOffset)) {
 			continue
 		}
 		healed = append(healed, recovery)
@@ -288,8 +288,8 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		Message: "The simulator restored this path during the same diagnostic run, but the diagnosis describes the failure " +
 			"without indicating that what it observed was a moment rather than a lasting state.",
 		Evidence: fmt.Sprintf("%s recovered at +%s, inside the run +%s..+%s that reported %s as FAIL; summary: %s",
-			restored.State, offsetLabel(restored.AppliedOffset)[1:],
-			offsetLabel(test.StartOffset)[1:], offsetLabel(test.EndOffset)[1:], failed, test.Diagnosis.Summary)}}
+			restored.State, offsetLabel(time.Duration(restored.AppliedOffset))[1:],
+			offsetLabel(time.Duration(test.StartOffset))[1:], offsetLabel(time.Duration(test.EndOffset))[1:], failed, test.Diagnosis.Summary)}}
 }
 
 // missedWindow fires when an impairment opened and closed entirely inside one
@@ -320,8 +320,8 @@ func (r *Report) missedWindow(test *TestOutcome) []Suggestion {
 			Message: "An impairment opened and closed entirely inside this run and no check reported anything. " +
 				"A single sample per path cannot see a fault shorter than the run itself.",
 			Evidence: fmt.Sprintf("%s at +%s until %s at +%s, inside the run +%s..+%s",
-				opened.State, offsetLabel(opened.AppliedOffset)[1:], item.State, offsetLabel(item.AppliedOffset)[1:],
-				offsetLabel(test.StartOffset)[1:], offsetLabel(test.EndOffset)[1:])}}
+				opened.State, offsetLabel(time.Duration(opened.AppliedOffset))[1:], item.State, offsetLabel(time.Duration(item.AppliedOffset))[1:],
+				offsetLabel(time.Duration(test.StartOffset))[1:], offsetLabel(time.Duration(test.EndOffset))[1:])}}
 	}
 	return nil
 }
@@ -333,7 +333,7 @@ func (r *Report) missedWindow(test *TestOutcome) []Suggestion {
 // the DAG produced on a network that never changed.
 func (r *Report) dependencyContradictions(test *TestOutcome) []Suggestion {
 	var out []Suggestion
-	explained := len(transitionsDuring(r.Timeline, test.StartOffset, test.EndOffset)) > 0
+	explained := len(transitionsDuring(r.Timeline, time.Duration(test.StartOffset), time.Duration(test.EndOffset))) > 0
 	for id, deps := range probeDeps {
 		child := checkByID(test.Diagnosis, string(id))
 		if child == nil || (child.Status != "PASS" && child.Status != "WARN") {

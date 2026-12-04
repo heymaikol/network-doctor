@@ -81,7 +81,7 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 		if r := recover(); r != nil {
 			rep.Error = fmt.Sprintf("simulator panic: %v", r)
 		}
-		rep.Duration = time.Since(start)
+		rep.Duration = Millis(time.Since(start))
 		rep.finish()
 	}()
 
@@ -190,7 +190,7 @@ func (r *Report) placeEvidenceOnTimeline(t0 time.Time) {
 		// unplaced. Marking it is what keeps it out of the interval readers
 		// instead of letting the zero offset speak for it.
 		if at := r.Evidence.DNSQueries[i].at; !at.IsZero() {
-			r.Evidence.DNSQueries[i].Offset = at.Sub(t0)
+			r.Evidence.DNSQueries[i].Offset = Millis(at.Sub(t0))
 			r.Evidence.DNSQueries[i].OffsetKnown = true
 		}
 	}
@@ -221,8 +221,8 @@ func (r *Report) addPacketObservations() {
 	}
 	sort.Slice(samples, func(i, j int) bool { return samples[i] < samples[j] })
 	for i := range r.Evidence.PacketConditions {
-		r.Evidence.PacketConditions[i].ObservedMinRTT = samples[0]
-		r.Evidence.PacketConditions[i].ObservedMaxRTT = samples[len(samples)-1]
+		r.Evidence.PacketConditions[i].ObservedMinRTT = Millis(samples[0])
+		r.Evidence.PacketConditions[i].ObservedMaxRTT = Millis(samples[len(samples)-1])
 		r.Evidence.PacketConditions[i].RTTSamples = len(samples)
 	}
 }
@@ -313,10 +313,10 @@ func runTest(ctx context.Context, env Env, t Test, expect Expect, opts Options, 
 		expect = *t.Expect
 	}
 	out = TestOutcome{Name: t.Name, Node: t.Node, Target: t.Target, SourceSegment: t.SourceSegment,
-		StartOffset: time.Since(t0)}
+		StartOffset: Millis(time.Since(t0))}
 	// The window this netdoc process occupied on the fault timeline is what
 	// makes "the network changed while this probe ran" answerable at all.
-	defer func() { out.EndOffset = time.Since(t0) }()
+	defer func() { out.EndOffset = Millis(time.Since(t0)) }()
 	argv := []string{opts.Netdoc, "-json", "-timeout", opts.ProbeTimeout.String()}
 	if t.SourceSegment != "" {
 		// Use the validated canonical address rather than exposing or accepting a
@@ -359,7 +359,7 @@ func runTest(ctx context.Context, env Env, t Test, expect Expect, opts Options, 
 		cancel()
 		diag, err := decodeDiagnosis(res)
 		if i == 0 {
-			out.Duration, out.ExitCode = res.Duration, res.ExitCode
+			out.Duration, out.ExitCode = Millis(res.Duration), res.ExitCode
 			out.Signal = res.Signal
 			switch {
 			case res.TimedOut:

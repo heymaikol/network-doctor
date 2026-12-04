@@ -42,8 +42,11 @@ const (
 )
 
 // challengeID is the current-generation challenge used by the container guide.
-// Its base needs no forwarding sysctl, which a standard container keeps
-// read-only even though the simulator's nested namespaces are otherwise usable.
+// Its base routes IPv4 through a router. A standard container keeps /proc/sys
+// read-only, so the router's global forwarding switch cannot be written there,
+// and the simulator sets forwarding per interface instead. A base whose router
+// forwards IPv6 still fails in that mount (docs/simulation.md, "Read-only
+// /proc/sys under rootless Podman").
 const challengeID = simulation.ChallengeIDVersion + "-005CCD"
 const challengeCorrectAnswer = "tcp_port_blocked"
 

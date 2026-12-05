@@ -13,6 +13,9 @@ concurrency:
 
 jobs:
   ci:
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/ci.yml
 
   verify-tag:

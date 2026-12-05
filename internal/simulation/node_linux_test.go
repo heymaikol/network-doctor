@@ -381,7 +381,7 @@ func TestHolderWorkspaceSurvivesMaskedAlias(t *testing.T) {
 	env, err := DefaultBackend(true, nil).Prepare(t.Context(), s, id)
 	must(t, err)
 	work := workspaceFor(id)
-	raw, err := os.ReadFile(filepath.Join(work, "target.json"))
+	raw, err := fs.ReadFile(os.DirFS(work), "target.json")
 	must(t, err)
 	var cfg nodeConfig
 	must(t, json.Unmarshal(raw, &cfg))

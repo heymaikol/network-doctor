@@ -4,6 +4,7 @@ package simulation
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -191,9 +192,17 @@ func TestScriptedBlockedRouteIsPreservedAndRestoredWhenFree(t *testing.T) {
 	mustEvent(t, e, LinkStateDown)
 	conflict := fakeRoute{family: "ipv4", dst: "10.66.0.0/24", via: "10.55.1.3", dev: "gwlan", metric: 5}
 	gw.routes = append(gw.routes, conflict)
-	note := mustEvent(t, e, LinkStateUp)
-	if !strings.Contains(note, "restore incomplete: 1 route(s) blocked by live routes, kept for the next up: 10.66.0.0/24 via 10.55.1.2 dev gwup metric 5") {
-		t.Errorf("up note %q, want the blocked route named and the restore called incomplete", note)
+	// The link comes up, so the observation says so. The restore is not complete, so the
+	// event is a failure that names the blocked route, and it is not a verified recovery.
+	note, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp))
+	if !errors.Is(err, errRestoreIncomplete) || !strings.Contains(err.Error(), "10.66.0.0/24 via 10.55.1.2 dev gwup metric 5") {
+		t.Fatalf("up with a blocked route: err = %v, want errRestoreIncomplete naming the blocked route", err)
+	}
+	if !strings.HasPrefix(note, "kernel link up=true") {
+		t.Errorf("observed %q for a blocked up, want the link state the kernel confirmed first", note)
+	}
+	if !gw.links["gwup"].up {
+		t.Error("the link is down after an up that the kernel accepted")
 	}
 	if !slices.Contains(gw.routes, conflict) {
 		t.Error("the live conflicting route was overwritten or removed")

@@ -813,10 +813,11 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 			return "kernel link up=false", nil
 		}
 		note, err := e.restoreLink(lctx, np, iface.iface)
-		if err != nil {
+		if err != nil && !errors.Is(err, errRestoreIncomplete) {
 			return "", err
 		}
-		return "kernel link up=true" + note, nil
+		// The link is up whether or not its restore finished, so the observation keeps it.
+		return "kernel link up=true" + note, err
 	}
 	return "", fmt.Errorf("unknown scheduled event type %q", event.Type)
 }
@@ -961,11 +962,18 @@ func capturedState(live ifaceState, iface string) ifaceState {
 	return out
 }
 
+// errRestoreIncomplete is returned by an up whose link came up but whose restore
+// left captured routes in place, because live routes conflict with them. Its event
+// is a failure, not a verified recovery, and the captured routes stay pending for a
+// later explicit up, which retries them once the conflict clears.
+var errRestoreIncomplete = errors.New("link is up, but the restore is incomplete")
+
 // restoreLink puts back what the matching capture recorded and reports what it
 // did. The capture is dropped only once nothing in it is missing: a restore that
 // fails part way, or fails verification, keeps its capture, so the next up plans
 // from the live state and finishes it. A blocked route also keeps the capture,
-// until the conflict clears. An up with no capture restores nothing, and says so.
+// until the conflict clears, and is reported as errRestoreIncomplete. An up with
+// no capture restores nothing, and says so.
 func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) (string, error) {
 	key := np.node.Name + "\x00" + iface
 	captured, pending := e.pending[key]
@@ -997,13 +1005,15 @@ func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) 
 		delete(e.pending, key)
 	}
 	// An empty note means nothing needed restoring and the captured state was already
-	// present. A blocked route is named, and its capture stays for the next up.
+	// present. A blocked route is not a restore that completed: its capture stays for
+	// the next up, and the up reports errRestoreIncomplete.
 	note := ""
 	if restored > 0 {
 		note += fmt.Sprintf("; restored %d address(es) and %d route(s), verified", len(plan.addresses), len(plan.routes))
 	}
 	if len(plan.blocked) > 0 {
-		note += fmt.Sprintf("; restore incomplete: %d route(s) blocked by live routes, kept for the next up: %s", len(plan.blocked), describeRoutes(plan.blocked))
+		return note, fmt.Errorf("%w: %d route(s) blocked by live routes, kept for the next up: %s",
+			errRestoreIncomplete, len(plan.blocked), describeRoutes(plan.blocked))
 	}
 	return note, nil
 }

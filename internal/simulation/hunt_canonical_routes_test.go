@@ -112,11 +112,12 @@ func TestRouteTableCapCountsTheCanonicalTestNodeTablesOnly(t *testing.T) {
 	}
 }
 
-// The route observers name one node and read that node's table, and the canonical
-// form drops scheduled-link tables. No route verdict may change between the raw
-// report and its canonical projection, or the merge check would disagree with the
-// shard that analysed the raw report. The client default is varied so the
-// no-default observer both fires and stays quiet on the same input shape.
+// Challenge scoring reads a run's raw report, while Hunt shards and the merge check
+// work on its canonical projection, and the canonical form drops scheduled-link route
+// tables. A route observer must give the same verdict on a run's raw report as on
+// that run's canonical report, or the same run would score differently in challenge
+// and in hunt. The client default is varied so the no-default observer fires in one
+// case and not the other.
 func TestRouteObserversReachTheSameVerdictRawAndCanonical(t *testing.T) {
 	for _, withDefault := range []bool{false, true} {
 		raw := routeObserverReport(withDefault)

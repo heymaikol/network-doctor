@@ -136,13 +136,13 @@ func TestParseNetemConditionReadsKernelParameters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := PacketConditionEvidence{Active: true, DroppedPackets: 3, Latency: 250 * time.Millisecond,
-		Jitter: 40 * time.Millisecond, LossPercent: 17, Seed: 123}
+	want := PacketConditionEvidence{Active: true, DroppedPackets: 3, Latency: Millis(250 * time.Millisecond),
+		Jitter: Millis(40 * time.Millisecond), LossPercent: 17, Seed: 123}
 	if got != want {
 		t.Fatalf("condition = %+v, want %+v", got, want)
 	}
 	auto := []byte("qdisc netem 8001: root limit 1000 delay 250ms seed 638910992574949572\n")
-	if got, err := parseNetemCondition(auto); err != nil || got.Latency != 250*time.Millisecond || got.Seed != 0 {
+	if got, err := parseNetemCondition(auto); err != nil || time.Duration(got.Latency) != 250*time.Millisecond || got.Seed != 0 {
 		t.Fatalf("automatic tc seed condition = %+v, err=%v", got, err)
 	}
 	for _, bad := range []string{

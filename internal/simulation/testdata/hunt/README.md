@@ -14,6 +14,12 @@ that, so a ceiling measured against one is not a ceiling a real case fits under,
 and a projection checked against one is not a projection that keeps what a real
 case is worth.
 
+Timing in these files is whole milliseconds, the unit every `_ms` field names.
+They were recorded with nanoseconds in those fields and converted, rounding
+toward zero, to match the simulator's JSON. Nothing else in them was changed.
+These are case files rather than hunt results, so they carry no `timing_unit`.
+`hunt merge` and triage read only hunt results, and refuse one that lacks it.
+
 ## Cases
 
 * `case-116-transient-dns-outage.json` is generated case 116 of the
@@ -30,10 +36,14 @@ case is worth.
   issue #436 names. Unlike the case above, it is the stored result, not the
   run's raw input: it is case 1 of `bug-oracle/two-path-healthy.json` in the
   `hunt-results` artifact of the scheduled Hunt run 40673426296, re-encoded with
-  the same JSON value. Its report is already canonical, so the target's
-  declared aliases are missing and no row carries `selected_ip`. It injects a
-  TCP reset on target port 80 that no test targets, and carries the
-  `tcp_reset_not_distinguished` finding (`eeb7cee872293e78`) main raised.
+  its timing converted as described above. Its report is already canonical, so
+  the target's declared aliases are missing and no row carries `selected_ip`.
+  It injects a TCP reset on target port 80 that no test targets, and carries
+  the `tcp_reset_not_distinguished` finding (`eeb7cee872293e78`) main raised.
+  Recomputing its findings from its report gives `clean` rather than the stored
+  `findings` status. That was already true before the timing change, so the
+  file is analysis input for `TestRecordedUnprobedResetIsAKnownSilence`, not a
+  result a merge accepts.
   `TestRecordedUnprobedResetIsAKnownSilence` fails on main and passes here.
 
 ## Adding one

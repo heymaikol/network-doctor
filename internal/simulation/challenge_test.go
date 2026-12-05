@@ -387,7 +387,7 @@ func resetChallengeReport(t *testing.T, challenge *Challenge, cause string) *Rep
 	return &Report{
 		Cleanup:  CleanupInfo{Done: true},
 		Topology: []NodeInfo{{Name: challenge.Node, Role: "client"}},
-		Tests: []TestOutcome{{Node: challenge.Node, Duration: 3 * time.Second, Diagnosis: &Diagnosis{
+		Tests: []TestOutcome{{Node: challenge.Node, Duration: Millis(3 * time.Second), Diagnosis: &Diagnosis{
 			Checks: []DiagnosisCheck{check}, Summary: "the target did not answer", Verdict: "service"}}},
 		Evidence: Evidence{
 			TCPResets: []TCPResetEvidence{{Node: mutation.Node, Event: "reset", Result: "connection_reset", Count: 1}},
@@ -795,12 +795,12 @@ func lossChallengeReport(t *testing.T, challenge *Challenge) *Report {
 	return &Report{
 		Cleanup:  CleanupInfo{Done: true},
 		Topology: []NodeInfo{{Name: challenge.Node, Role: "client"}},
-		Tests: []TestOutcome{{Node: challenge.Node, Duration: 3 * time.Second, Diagnosis: &Diagnosis{
+		Tests: []TestOutcome{{Node: challenge.Node, Duration: Millis(3 * time.Second), Diagnosis: &Diagnosis{
 			Checks:  []DiagnosisCheck{{ID: "internet_tcp", Status: "PASS"}, {ID: "dns", Status: "PASS"}},
 			Summary: "every check passed", Verdict: diagnostic.VerdictOK, OK: true}}},
 		Evidence: Evidence{
 			PacketConditions: []PacketConditionEvidence{{Node: m.Node, Segment: m.Segment,
-				Latency: msDuration(m.LatencyMS), Jitter: msDuration(m.JitterMS),
+				Latency: Millis(msDuration(m.LatencyMS)), Jitter: Millis(msDuration(m.JitterMS)),
 				LossPercent: m.LossPercent, Seed: m.NetemSeed, Active: true, DroppedPackets: 9}},
 			FamilyReachability: []FamilyReachabilityEvidence{
 				{Node: challenge.Node, Family: "ipv4", State: FamilyStateReachable},
@@ -1097,7 +1097,7 @@ func TestChallengeJSONIsDeterministicExceptTiming(t *testing.T) {
 	challenge := challengeWithMutation(t, "service.tcp_reset")
 	render := func(elapsed, netdocRun time.Duration) string {
 		report := resetChallengeReport(t, challenge, "connection_reset")
-		report.Tests[0].Duration = netdocRun
+		report.Tests[0].Duration = Millis(netdocRun)
 		result := ScoreChallenge(challenge, report, ChallengeSubmission{Answer: AnswerReset, Elapsed: elapsed})
 		result.Timing = ChallengeTiming{}
 		var out bytes.Buffer

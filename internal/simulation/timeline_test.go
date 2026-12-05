@@ -95,15 +95,15 @@ func TestScenarioRejectsAnOversizedTimeline(t *testing.T) {
 
 func TestTimelineFingerprintIgnoresApplicationTiming(t *testing.T) {
 	a := []TimedEvent{
-		{Offset: 700 * time.Millisecond, Type: FaultScheduledDNS, Service: "r", Outcome: DNSOutcomeDrop},
-		{Offset: 0, Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: 20 * time.Millisecond},
+		{Offset: Millis(700 * time.Millisecond), Type: FaultScheduledDNS, Service: "r", Outcome: DNSOutcomeDrop},
+		{Offset: 0, Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: Millis(20 * time.Millisecond)},
 	}
 	b := []TimedEvent{a[1], a[0]}
 	if timelineFingerprint(sorted(a)) != timelineFingerprint(sorted(b)) {
 		t.Error("equivalent timelines hash differently")
 	}
 	c := sorted(a)
-	c[0].Latency = 21 * time.Millisecond
+	c[0].Latency = Millis(21 * time.Millisecond)
 	if timelineFingerprint(sorted(a)) == timelineFingerprint(c) {
 		t.Error("a parameter change did not change the fingerprint")
 	}
@@ -124,8 +124,8 @@ func TestSchedulerAppliesEveryEventInOrder(t *testing.T) {
 	env := &fakeEnv{}
 	events := []TimedEvent{
 		{Offset: 0, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
-		{Offset: 60 * time.Millisecond, Type: FaultScheduledNetem, Node: "client", Segment: "lan", LossPercent: 100},
-		{Offset: 120 * time.Millisecond, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
+		{Offset: Millis(60 * time.Millisecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan", LossPercent: 100},
+		{Offset: Millis(120 * time.Millisecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
 	}
 	s := startScheduler(context.Background(), env, events, time.Now())
 	evidence := s.wait()
@@ -137,13 +137,13 @@ func TestSchedulerAppliesEveryEventInOrder(t *testing.T) {
 		if item.Result != EventApplied {
 			t.Fatalf("event %d = %+v", i, item)
 		}
-		if item.AppliedOffset < item.ScheduledOffset || item.AppliedOffset > item.ScheduledOffset+tolerance {
+		if time.Duration(item.AppliedOffset) < time.Duration(item.ScheduledOffset) || time.Duration(item.AppliedOffset) > time.Duration(item.ScheduledOffset)+tolerance {
 			t.Errorf("event %d applied at %s, scheduled %s", i, item.AppliedOffset, item.ScheduledOffset)
 		}
-		if item.AppliedOffset < previous {
+		if time.Duration(item.AppliedOffset) < previous {
 			t.Errorf("applied offsets are not monotonic: %+v", evidence)
 		}
-		previous = item.AppliedOffset
+		previous = time.Duration(item.AppliedOffset)
 	}
 	if len(env.appliedEvents()) != 3 {
 		t.Errorf("environment saw %d events", len(env.appliedEvents()))
@@ -171,8 +171,8 @@ func TestSchedulerSkipsEverythingAfterCancellation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := &fakeEnv{}
 			events := []TimedEvent{
-				{Offset: 50 * time.Millisecond, Type: FaultScheduledLink, Node: "client", Segment: "lan", State: LinkStateDown},
-				{Offset: 5 * time.Second, Type: FaultScheduledLink, Node: "client", Segment: "lan", State: LinkStateUp},
+				{Offset: Millis(50 * time.Millisecond), Type: FaultScheduledLink, Node: "client", Segment: "lan", State: LinkStateDown},
+				{Offset: Millis(5 * time.Second), Type: FaultScheduledLink, Node: "client", Segment: "lan", State: LinkStateUp},
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			s := startScheduler(ctx, env, events, time.Now())
@@ -204,7 +204,7 @@ func TestSchedulerRecordsAFailedApplication(t *testing.T) {
 	env := &fakeEnv{applyErr: errors.New("tc exploded")}
 	events := []TimedEvent{
 		{Offset: 0, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
-		{Offset: 20 * time.Millisecond, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
+		{Offset: Millis(20 * time.Millisecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
 	}
 	evidence := startScheduler(context.Background(), env, events, time.Now()).wait()
 	if len(evidence) != 2 {
@@ -223,8 +223,8 @@ func TestSchedulerCancelledDuringApplyStillJoins(t *testing.T) {
 	hold := make(chan struct{})
 	env := &fakeEnv{applyHold: hold}
 	events := []TimedEvent{
-		{Offset: 10 * time.Millisecond, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
-		{Offset: 20 * time.Millisecond, Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
+		{Offset: Millis(10 * time.Millisecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
+		{Offset: Millis(20 * time.Millisecond), Type: FaultScheduledNetem, Node: "client", Segment: "lan"},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := startScheduler(ctx, env, events, time.Now())
@@ -339,9 +339,9 @@ func TestSchedulerGoroutinesDoNotAccumulate(t *testing.T) {
 func TestTransitionsDuringAWindow(t *testing.T) {
 	timeline := []FaultEventEvidence{
 		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeAnswer}, AppliedOffset: 0, Result: EventApplied},
-		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeDrop}, AppliedOffset: 500 * time.Millisecond, Result: EventApplied},
-		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeAnswer}, AppliedOffset: 1500 * time.Millisecond, Result: EventApplied},
-		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeDrop}, ScheduledOffset: 9 * time.Second, Result: EventSkipped},
+		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeDrop}, AppliedOffset: Millis(500 * time.Millisecond), Result: EventApplied},
+		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeAnswer}, AppliedOffset: Millis(1500 * time.Millisecond), Result: EventApplied},
+		{Event: TimedEvent{Type: FaultScheduledDNS, Outcome: DNSOutcomeDrop}, ScheduledOffset: Millis(9 * time.Second), Result: EventSkipped},
 	}
 	if got := transitionsDuring(timeline, 400*time.Millisecond, 1600*time.Millisecond); len(got) != 2 {
 		t.Errorf("transitions = %+v", got)

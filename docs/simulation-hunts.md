@@ -92,11 +92,22 @@ lane, case-count, fault-ceiling, shard-count, dry-run, or fail-fast settings. It
 regenerates the expected manifests, so file names are never treated as
 metadata. An empty shard is valid when no accepted global case belongs to it.
 
-Shard reports record top-level `generator_version`, `lane`, `max_faults`,
-optional `fail_fast` and `dry_run`, and `shard` with `index` and `count`.
-`requested_cases` remains the logical global case total while generated and
-executed counters describe that shard. A merged report omits `shard` because it
-represents the logical hunt, not one execution partition.
+Shard reports record top-level `generator_version`, `timing_unit`, `lane`,
+`max_faults`, optional `fail_fast` and `dry_run`, and `shard` with `index` and
+`count`. `requested_cases` remains the logical global case total while generated
+and executed counters describe that shard. A merged report omits `shard` because
+it represents the logical hunt, not one execution partition.
+
+`timing_unit` is `ms`: every timing value in a hunt result is whole
+milliseconds. A result without it was written before that change. Its durations
+are nanoseconds, and reading them as milliseconds would be a million times too
+large, so `hunt merge` and triage refuse it before canonicalization or a merge
+uses its timing, and name the file. Nothing infers the unit from the numbers.
+Regenerate the shard with the same `hunt` command line that produced the set,
+including `--generator-version`, so the base scenario, seed, case count, lane,
+fault ceiling, `-fail-fast`, `-dry-run` and shard selector all match the other
+shards. Then merge the regenerated set. A merge never mixes results of different
+timing units.
 
 `--max-faults` belongs in a reproduction command rather than being left to the
 flag default. It is one of the inputs the case is drawn from: the first number

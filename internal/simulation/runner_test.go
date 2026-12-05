@@ -622,7 +622,7 @@ func TestPlaceEvidenceOnTimelineMarksOnlyPlacedQueries(t *testing.T) {
 		known  bool
 	}{{0, false}, {0, true}, {250 * time.Millisecond, true}} {
 		got := rep.Evidence.DNSQueries[i]
-		if got.Offset != want.offset || got.OffsetKnown != want.known {
+		if time.Duration(got.Offset) != want.offset || got.OffsetKnown != want.known {
 			t.Errorf("%s: offset = %v known = %v, want %v/%v", got.Service, got.Offset, got.OffsetKnown, want.offset, want.known)
 		}
 	}

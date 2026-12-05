@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The canonical report keeps the route tables of the test nodes only. The raw
@@ -116,44 +117,113 @@ func TestRouteTableCapCountsTheCanonicalTestNodeTablesOnly(t *testing.T) {
 // work on its canonical projection, and the canonical form drops scheduled-link route
 // tables. A route observer must give the same verdict on a run's raw report as on
 // that run's canonical report, or the same run would score differently in challenge
-// and in hunt. The client default is varied so the no-default observer fires in one
-// case and not the other.
+// and in hunt. Each case is a fixture built to fire one observer. Its raw verdict is
+// checked against the value the fixture was built for, so a case that cannot fire is
+// a failure, not an agreement. The equivalence claim covers these inputs only.
 func TestRouteObserversReachTheSameVerdictRawAndCanonical(t *testing.T) {
-	for _, withDefault := range []bool{false, true} {
-		raw := routeObserverReport(withDefault)
-		canonical := canonicalHuntReport(raw)
-		if len(canonical.Evidence.RouteTables) != 1 {
-			t.Fatalf("canonical kept %d tables, want the client's alone", len(canonical.Evidence.RouteTables))
+	yes, no := true, false
+	clientTable := func(r *Report) *RouteTableEvidence { return &r.Evidence.RouteTables[0] }
+	base := func() *Report {
+		return &Report{Tests: testOutcomesFor("client"), Evidence: Evidence{RouteTables: []RouteTableEvidence{
+			{Node: "client", Family: "ipv4", Routes: []KernelRoute{{Destination: "10.20.0.0/24", Segment: "lan"}}},
+			{Node: "gateway", Family: "ipv4", Routes: []KernelRoute{{Destination: "default", Via: "10.77.2.20", Segment: "upstream"}}},
+		}}}
+	}
+	withDefault := func(r *Report) {
+		clientTable(r).Routes = append(clientTable(r).Routes, KernelRoute{Destination: "default", Via: "10.20.0.1", Segment: "lan", Metric: 5})
+	}
+	familyState := func(r *Report, state string) {
+		r.Evidence.FamilyReachability = []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: state}}
+	}
+	noDefault := GeneratedMutation{ID: "routing.no_default_route", Node: "client", Family: "ipv4"}
+	wrongDefault := GeneratedMutation{ID: "routing.wrong_default_route", Node: "client", Family: "ipv4",
+		RouteVia: "10.20.0.1", PreferredVia: "10.30.0.1", PreferredSegment: "lan", ControlTarget: "10.77.2.20:80"}
+	missingSubnet := GeneratedMutation{ID: "routing.missing_subnet_route", Node: "client", Family: "ipv4",
+		RouteDestination: "10.77.1.0/24", TargetEndpoint: "10.77.1.10:80", ControlTarget: "10.77.2.20:80"}
+	transient := GeneratedMutation{ID: "link.transient_down", Node: "gateway", Segment: "upstream"}
+	downEvent := func(offset time.Duration) TimedEvent {
+		return TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown, Offset: offset}
+	}
+	wrongFixture := func(gatewayReachable bool) *Report {
+		r := base()
+		withDefault(r)
+		familyState(r, FamilyStateUnreachable)
+		r.Evidence.Routes = []RouteEvidence{{Node: "client", Destination: "default", Family: "ipv4", Via: "10.20.0.1",
+			Selected: true, GatewayReachable: &gatewayReachable}}
+		r.Evidence.ControlledTargets = []ControlledTargetEvidence{{From: "client", To: "10.77.2.20:80",
+			Outcome: FamilyStateReachable, Via: []string{"10.30.0.1"}}}
+		return r
+	}
+	missingFixture := func(target, control string, specificRoute bool) *Report {
+		r := base()
+		withDefault(r)
+		if specificRoute {
+			clientTable(r).Routes = append(clientTable(r).Routes, KernelRoute{Destination: "10.77.1.0/24", Via: "10.20.0.1", Segment: "lan"})
 		}
-		mutations := []GeneratedMutation{
-			{ID: "routing.no_default_route", Node: "client", Family: "ipv4"},
-			{ID: "routing.wrong_default_route", Node: "client", Family: "ipv4"},
-			{ID: "routing.missing_subnet_route", Node: "client", Family: "ipv4", RouteDestination: "10.77.1.0/24",
-				TargetEndpoint: "10.77.1.10:80", ControlTarget: "10.77.2.20:80"},
-			{ID: "link.transient_down", Node: "gateway", Segment: "upstream"},
+		familyState(r, FamilyStateReachable)
+		r.Evidence.ControlledTargets = []ControlledTargetEvidence{
+			{From: "client", To: "10.77.1.10:80", Outcome: target},
+			{From: "client", To: "10.77.2.20:80", Outcome: control},
 		}
-		for _, m := range mutations {
-			want := mutationObserved(m, raw, ObservedTruth{})
-			if got := mutationObserved(m, canonical, ObservedTruth{}); got != want {
-				t.Errorf("client default present=%v: %s raw verdict %v, canonical %v", withDefault, m.ID, want, got)
+		return r
+	}
+	cases := []struct {
+		name  string
+		m     GeneratedMutation
+		build func() *Report
+		want  bool
+	}{
+		{"no default, family unreachable", noDefault, func() *Report {
+			r := base()
+			familyState(r, FamilyStateUnreachable)
+			return r
+		}, true},
+		{"no default, a default is present", noDefault, func() *Report {
+			r := base()
+			withDefault(r)
+			familyState(r, FamilyStateUnreachable)
+			return r
+		}, false},
+		{"wrong default, control reached via the preferred gateway", wrongDefault,
+			func() *Report { return wrongFixture(yes) }, true},
+		{"wrong default, the gateway it names is unreachable", wrongDefault,
+			func() *Report { return wrongFixture(no) }, false},
+		{"missing subnet route, target refused, control reachable", missingSubnet,
+			func() *Report { return missingFixture("refused", FamilyStateReachable, false) }, true},
+		{"missing subnet route, a specific route covers the target", missingSubnet,
+			func() *Report { return missingFixture("refused", FamilyStateReachable, true) }, false},
+		{"missing subnet route, control also unreachable", missingSubnet,
+			func() *Report { return missingFixture("refused", "refused", false) }, false},
+		{"transient down, applied at offset zero", transient, func() *Report {
+			r := base()
+			r.Timeline = []FaultEventEvidence{{Event: downEvent(0), Result: EventApplied}}
+			return r
+		}, true},
+		{"transient down, skipped", transient, func() *Report {
+			r := base()
+			r.Timeline = []FaultEventEvidence{{Event: downEvent(0), Result: EventSkipped}}
+			return r
+		}, false},
+		{"transient down, applied at a later offset", transient, func() *Report {
+			r := base()
+			r.Timeline = []FaultEventEvidence{{Event: downEvent(time.Second), Result: EventApplied}}
+			return r
+		}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			raw := c.build()
+			canonical := canonicalHuntReport(raw)
+			if len(canonical.Evidence.RouteTables) != 1 {
+				t.Fatalf("canonical kept %d route tables, want the client's alone", len(canonical.Evidence.RouteTables))
 			}
-		}
-		if !withDefault && !mutationObserved(mutations[0], raw, ObservedTruth{}) {
-			t.Error("the no-default observer did not fire on the raw report, so the comparison proves nothing")
-		}
+			got := mutationObserved(c.m, raw, ObservedTruth{})
+			if got != c.want {
+				t.Fatalf("raw verdict %v, want %v: the fixture does not exercise the observer as claimed", got, c.want)
+			}
+			if canon := mutationObserved(c.m, canonical, ObservedTruth{}); canon != got {
+				t.Errorf("canonical verdict %v, raw verdict %v", canon, got)
+			}
+		})
 	}
-}
-
-// routeObserverReport is a raw report with the client's table and a scheduled-link
-// gateway's table, the shape a run with a gateway flap produces.
-func routeObserverReport(withDefault bool) *Report {
-	client := RouteTableEvidence{Node: "client", Family: "ipv4", Routes: []KernelRoute{{Destination: "10.20.0.0/24", Segment: "lan"}}}
-	if withDefault {
-		client.Routes = append(client.Routes, KernelRoute{Destination: "default", Via: "10.20.0.1", Segment: "lan", Metric: 5})
-	}
-	gateway := RouteTableEvidence{Node: "gateway", Family: "ipv4", Routes: []KernelRoute{{Destination: "default", Via: "10.77.2.20", Segment: "upstream"}}}
-	return &Report{Tests: testOutcomesFor("client"), Evidence: Evidence{
-		RouteTables:        []RouteTableEvidence{client, gateway},
-		FamilyReachability: []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateUnreachable}},
-	}}
 }

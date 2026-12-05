@@ -587,8 +587,24 @@ func runGuardChild(t *testing.T, root, cwd, pwd, tmpdir string, deleteCwd bool) 
 	if deleteCwd {
 		env = append(env, "GUARD_DELETE_CWD=1")
 	}
+	args := []string{"-test.run=^TestWorkspaceGuardHelperProcess$", "-test.count=1"}
+	if testing.CoverMode() != "" {
+		// An instrumented child with no coverage directory makes one under TMPDIR
+		// when it exits, and these cases make TMPDIR unusable on purpose. Name the
+		// directory go test named for this binary, as the go command does for the
+		// test binary itself, so the child's counters still reach the profile.
+		// Without one, a directory of the test's own will do.
+		dir := t.TempDir()
+		if parent := os.Getenv("GOCOVERDIR"); parent != "" {
+			abs, err := filepath.Abs(parent)
+			must(t, err)
+			dir = abs
+		}
+		args = append(args, "-test.gocoverdir="+dir)
+		env = append(env, "GOCOVERDIR="+dir)
+	}
 	// #nosec G204 G702 -- exe is this test binary, re-run to act as the guard's child.
-	cmd := exec.Command(exe, "-test.run=^TestWorkspaceGuardHelperProcess$", "-test.count=1")
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Join(root, cwd)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()

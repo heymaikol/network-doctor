@@ -230,39 +230,23 @@ func TestGatewayFlapLeavesAMissingClientDefaultRouteMissing(t *testing.T) {
 	netdoc, sim := buildBinaries(t)
 	scenario := flapped(t, "healthy-routed-network",
 		Fault{Type: FaultNoDefaultRoute, Node: "client", Family: "ipv4"},
-		linkFlap("client", "client-lan", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
+		linkFlap("gateway", "upstream", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
 	holdRun(scenario)
 	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
-	appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
-	// The removed default is a setup-time fault. The flap is on the client's own
-	// interface, where that default lived, so a restore that brought it back would
-	// show on the node it belongs to. The flap never captured it, so the restore
-	// must not bring it back; the client's kernel table is the witness.
+	up := appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
+	if !strings.Contains(up.Observed, "restored 0 address(es) and 2 route(s)") {
+		t.Errorf("up observed %q: the gateway's references should still be restored", up.Observed)
+	}
+	// The removed default is a setup-time fault. The flap never captured it, so the
+	// restore must not bring it back; the client's kernel table is the witness. The
+	// flap is on the gateway's upstream link, not the client's own: holdRun keeps the
+	// run open over client-lan, and flapping client-lan would take that holder down
+	// before the up. The same-link case runs in the scripted kernel harness.
 	if defaults := defaultRoutesIn(kernelTable(rep, "client", "ipv4")); len(defaults) != 0 {
 		t.Errorf("client IPv4 table has a default route after the flap: %+v", defaults)
 	}
 	if row := declaredRow(rep, "client", "default"); row != nil && row.Installed != nil && *row.Installed {
 		t.Errorf("declared client default reported installed although the fault removed it: %+v", row)
-	}
-	assertCleanedUp(t, rep)
-}
-
-// A default the scenario replaced before the flap is what the flap captures, so
-// the up restores the replacement and nothing else: the client holds one default,
-// the replacement, at its metric.
-func TestReplacedClientDefaultIsWhatTheFlapRestores(t *testing.T) {
-	t.Parallel()
-	requireBackend(t)
-	netdoc, sim := buildBinaries(t)
-	scenario := flapped(t, "healthy-routed-network",
-		Fault{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4", Via: "10.77.1.1", Metric: 7},
-		linkFlap("client", "client-lan", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
-	holdRun(scenario)
-	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
-	appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
-	defaults := defaultRoutesIn(kernelTable(rep, "client", "ipv4"))
-	if len(defaults) != 1 || defaults[0].Via != "10.77.1.1" || defaults[0].Metric != 7 {
-		t.Errorf("client IPv4 defaults after the flap = %+v, want the one replacement via 10.77.1.1 at metric 7", defaults)
 	}
 	assertCleanedUp(t, rep)
 }

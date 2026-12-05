@@ -292,7 +292,9 @@ the simulator records what it removes first. The matching up restores that
 state. The report names the link as up before it says what was restored, and
 it says so only after the kernel's own reading confirms the restore. A route
 that a live route of the same destination and metric blocks is left in place
-and named, and its record is kept until a later up can restore it. A
+and named. The link is up, but the restore is incomplete, so the up is reported
+as a failed event whose error names the blocked route. Its record is kept until
+a later up can restore it, and a failed up does not count as a recovery. A
 `link_down` in the setup faults is recorded the same way, so a later scheduled
 up restores what it removed. A `link_down` the kernel refuses while the link
 stays up removes nothing, and records nothing. A setup route fault that

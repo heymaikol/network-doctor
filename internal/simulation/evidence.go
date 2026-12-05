@@ -94,10 +94,13 @@ type RouteEvidence struct {
 	Selected         bool   `json:"selected"`
 	Source           string `json:"source,omitempty"`
 	GatewayReachable *bool  `json:"gateway_reachable,omitempty"`
-	// Installed is set only on a declared route, and says whether the kernel's own
-	// table for that node and family held the same route when the run ended. It is
-	// nil when that table was not read. False is the gap the topology hides: the
-	// scenario declares a route the kernel does not hold.
+	// Installed is set only on a declared route. It is the kernel's own table for
+	// that node and family, read once after the run ended: a point-in-time
+	// observation, not a record of every event. False means the table did not hold
+	// the route at that instant. It does not mean the route was never installed,
+	// and it does not mean every scheduled event completed. Nil means that table
+	// was not read, so absence is unknown rather than established. False is the gap
+	// the topology hides: the scenario declares a route the kernel does not hold.
 	Installed *bool `json:"installed,omitempty"`
 }
 
@@ -113,6 +116,10 @@ type RouteEvidence struct {
 // A record exists for every family the node has an address in, so an empty
 // Routes list is the positive statement "this table was read and held nothing",
 // not "nobody looked". Families the node has no address in get no record.
+//
+// The run reads the tables of its test nodes, and of each node a scheduled link
+// event changes, the second group for the restore check. The canonical hunt report
+// keeps the test nodes' tables only, so a hunt's inputs do not depend on the links.
 type RouteTableEvidence struct {
 	Node   string        `json:"node"`
 	Family string        `json:"family"`

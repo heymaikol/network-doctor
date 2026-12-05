@@ -439,7 +439,7 @@ func (r *Report) WriteText(w io.Writer) {
 			p("  ROUTE %-10s %-15s via %-15s %-16s metric=%d %s %s gateway=%s", e.Node, e.Destination,
 				e.Via, e.Segment, e.Metric, e.Family, selected, gateway)
 			if e.Installed != nil {
-				p("  ROUTE %-10s %-15s installed in the kernel table: %t", e.Node, e.Destination, *e.Installed)
+				p("  ROUTE %-10s %-15s installed in the kernel table at run end: %t", e.Node, e.Destination, *e.Installed)
 			}
 		}
 		for _, e := range r.Evidence.RouteTables {

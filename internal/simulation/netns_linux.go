@@ -257,8 +257,10 @@ type netnsEnv struct {
 	// Tests drive a scripted kernel through it; production leaves it nil.
 	command commandFunc
 	// pending holds the interface state each simulator-issued administrative down
-	// removed, keyed by node and kernel interface. The matching up restores it
-	// and clears the entry, so no capture outlives the outage it describes.
+	// removed, keyed by node and kernel interface. The matching up restores it, and
+	// clears the entry only once the restore is verified and nothing is blocked. Only
+	// the scheduler and the setup faults write it. Hold never calls them, and nothing
+	// enforces that, so a change to Hold must keep it so.
 	pending map[string]ifaceState
 	// holderCtx bounds the holder processes. It is deliberately detached from
 	// the context Prepare was called with: that one is cancelled the moment
@@ -667,7 +669,9 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		}
 		if f.Type == FaultLinkDown {
 			// A permanent down is an administrative down like any other: lowerLink
-			// keeps the state it removes, so a later scheduled up can restore it.
+			// keeps the state it removes, so a later scheduled up can restore it. The read is
+			// part of the fault: if it fails, the fault and so the run fails, because the
+			// restore cannot be planned without it.
 			if err := e.lowerLink(ctx, np, np.interfaceForSegment(f.Segment).iface, steps[0]); err != nil {
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
@@ -767,8 +771,10 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 	return "", fmt.Errorf("unknown scheduled event type %q", event.Type)
 }
 
-// linkEventTimeout bounds one scheduled link transition, capture and restore
-// included, so a stuck command cannot hold the scheduler past its offsets.
+// linkEventTimeout bounds one scheduled link transition, its capture and its
+// restore. The scheduler runs its events one at a time, so a stall here delays every
+// later event on every node, not only this one. The bound keeps such a stall
+// finite; it does not keep the scheduler on its offsets.
 const linkEventTimeout = 10 * time.Second
 
 // maxIfaceStateOutput bounds one `ip -j` listing read back for link state.
@@ -787,6 +793,12 @@ type ifaceAddress struct {
 // ifaceRoute is one main-table route. Kernel marks the routes the kernel generates
 // for itself, connected and link-local prefixes, which a link up regenerates on
 // its own; restoring one would add it a second time.
+//
+// Not captured, restored or compared: routes with nexthops (multipath has no
+// top-level dev), a src, a table other than main, and the other attributes this
+// struct does not name. The simulator creates none of them: installRoutes and the
+// default-route faults use one via and no src or table. A scenario that adds one
+// must extend this struct first, or a restore drops it without a sign.
 type ifaceRoute struct {
 	Family      string
 	Destination string

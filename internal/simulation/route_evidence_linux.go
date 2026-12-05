@@ -268,8 +268,8 @@ func (e *netnsEnv) observeControlledTargetReachability(ctx context.Context, out 
 	return nil
 }
 
-// observeRouteTables reads back the routing table each routeTableNodes kernel
-// actually holds, for every family that node has an address in. It is the one
+// observeRouteTables reads back the kernel routing table of each node that
+// routeTableNodes names, for every family that node has an address in. It is the one
 // observation that can establish an absence, whether no default route at all or a
 // specific route that is no longer installed, which a per-destination lookup
 // cannot: a lookup that fails says the kernel found nothing, not what the table
@@ -681,6 +681,11 @@ func parseRouteGet(raw []byte, np *nodeProc, family string) (RouteEvidence, erro
 	return out, nil
 }
 
+// gatewayReachability reads the neighbour cache for a gateway, not a probe, so it
+// is a hint about the last resolution the kernel made, not proof that traffic flows.
+// A cache entry in any state but FAILED or INCOMPLETE is reachable, and a
+// FAILED or INCOMPLETE entry is not. No entry, or one the command cannot read,
+// gives nil: unknown, which the report does not present as either answer.
 func (e *netnsEnv) gatewayReachability(ctx context.Context, np *nodeProc, segment, via, family string) *bool {
 	iface := np.interfaceForSegment(segment)
 	if iface == nil {

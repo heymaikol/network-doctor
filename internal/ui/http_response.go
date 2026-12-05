@@ -6,13 +6,15 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
-// freshHTTPServerError qualifies an otherwise-green connection answer without
-// changing the verdict. When HTTPS is selected, its companion HTTP probe is
+// httpAnswer qualifies an otherwise-green connection answer without changing
+// the verdict. Watch labels each answer by freshness, not as an application
+// health transition. A one-shot run only calls out fresh server errors.
+// When HTTPS is selected, its companion HTTP probe is
 // not evidence of an error at the HTTPS endpoint. If only that companion is
 // selected, name the port it actually measures.
-func (m model) freshHTTPServerError(verdict string) (label string, code int) {
+func (m model) httpAnswer(verdict string) (label string, code int, reused bool) {
 	if verdict != diagnostic.VerdictOK || m.target == nil {
-		return "", 0
+		return "", 0, false
 	}
 	order := m.currentAnalysis().order
 	id, label := diagnostic.ProbeHTTP, "HTTP"
@@ -25,13 +27,18 @@ func (m model) freshHTTPServerError(verdict string) (label string, code int) {
 		}
 	case diagnostic.ProtoHTTP:
 	default:
-		return "", 0
+		return "", 0, false
 	}
 	if !slices.Contains(order, id) {
-		return "", 0
+		return "", 0, false
 	}
-	if code, fresh := m.results[id].FreshHTTPResponseCode(); fresh && code >= 500 {
-		return label, code
+	r := m.results[id]
+	if code, fresh := r.FreshHTTPResponseCode(); fresh && (m.watch || code >= 500) {
+		return label, code, false
 	}
-	return "", 0
+	if _, reused := r.ReusedFrom(); m.watch && reused && r.Dur == 0 && r.Status == diagnostic.StatusPass &&
+		r.HTTPStatusCode >= 100 && r.HTTPStatusCode <= 599 {
+		return label, r.HTTPStatusCode, true
+	}
+	return "", 0, false
 }

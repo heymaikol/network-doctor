@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,7 +103,7 @@ func TestHTTPResponseScopeControlsAndSelectedChecks(t *testing.T) {
 	m.results[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond}
 	// A stale result edge case: an unselected row must never qualify a banner.
 	m.refreshAnalysis()
-	if label, code := m.freshHTTPServerError(diagnostic.VerdictOK); label != "" || code != 0 {
+	if label, code, _ := m.httpAnswer(diagnostic.VerdictOK); label != "" || code != 0 {
 		t.Fatalf("unselected result leaked: %s:%d", label, code)
 	}
 }
@@ -113,7 +115,7 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 	m := answerScenario{target: "https://scope.example:8443", over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
 		diagnostic.ProbeHTTPS: pass(200), diagnostic.ProbeHTTP: pass(503),
 	}}.build(t)
-	if label, _ := m.freshHTTPServerError(diagnostic.VerdictOK); label != "" {
+	if label, _, _ := m.httpAnswer(diagnostic.VerdictOK); label != "" {
 		t.Fatalf("HTTP port 80 contaminated the HTTPS result: %q", label)
 	}
 
@@ -122,13 +124,13 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 	selected.probes = []diagnostic.Probe{{ID: diagnostic.ProbeHTTP, Name: "HTTP"}}
 	selected.results = map[diagnostic.ProbeID]diagnostic.ProbeResult{diagnostic.ProbeHTTP: pass(503)}
 	selected.refreshAnalysis()
-	if label, code := selected.freshHTTPServerError(diagnostic.VerdictOK); label != "HTTP on port 80" || code != 503 {
+	if label, code, _ := selected.httpAnswer(diagnostic.VerdictOK); label != "HTTP on port 80" || code != 503 {
 		t.Fatalf("HTTP-only result = %q %d", label, code)
 	}
 
 	m.results[diagnostic.ProbeHTTPS] = pass(504)
 	m.refreshAnalysis()
-	if label, code := m.freshHTTPServerError(diagnostic.VerdictOK); label != "HTTPS" || code != 504 {
+	if label, code, _ := m.httpAnswer(diagnostic.VerdictOK); label != "HTTPS" || code != 504 {
 		t.Fatalf("with two web responses got %q %d", label, code)
 	}
 	m.watch, m.paused = true, true
@@ -154,4 +156,81 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 		strings.Contains(ansi.Strip(m.bannerFor(true)), "answered with status") {
 		t.Fatal("the actual no-response failure was not preserved")
 	}
+}
+
+// Drive the real TUI Watch scheduler and cache, with no network traffic. A
+// change in the responder while HTTPS is reused must not read as recovery.
+func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
+	clock := newFakeWatchClock()
+	target := mustTarget(t, "https://scope.example")
+	m := NewWithSelection(target, nil, false, true, "", "test",
+		diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{},
+		func(m *model) { m.now = clock.Now }).(model)
+	prevEvery := WatchEvery
+	WatchEvery = time.Millisecond
+	t.Cleanup(func() { WatchEvery = prevEvery })
+	var code, requests atomic.Int32
+	code.Store(503)
+	m.graph = func(*diagnostic.Target) []diagnostic.Probe {
+		probes := tuiFakeProbes(target, &tuiLink{})
+		for i := range probes {
+			if probes[i].ID == diagnostic.ProbeHTTPS {
+				probes[i].Run = func(context.Context, map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
+					requests.Add(1)
+					return diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, HTTPStatusCode: int(code.Load())}
+				}
+			}
+		}
+		return probes
+	}
+	check := func(pass model, headline, technical string, wantRequests int32, wantReuse bool) {
+		t.Helper()
+		row := pass.results[diagnostic.ProbeHTTPS]
+		if _, reused := row.ReusedFrom(); reused != wantReuse || requests.Load() != wantRequests {
+			t.Fatalf("cache or request count: reused=%v, requests=%d, want %v/%d", reused, requests.Load(), wantReuse, wantRequests)
+		}
+		_, view := renderAt(t, pass)
+		if collapsedRow(view) == "" {
+			t.Fatalf("fixture lacks collapsed checks:\n%s", ansi.Strip(view))
+		}
+		for _, answer := range []string{ansi.Strip(view), ansi.Strip(pass.bannerFor(false))} {
+			if !strings.Contains(answer, headline) || !strings.Contains(answer, technical) {
+				t.Errorf("missing observation in:\n%s", answer)
+			}
+			lower := strings.ToLower(answer)
+			for _, forbidden := range []string{"recover", "restored", "looks healthy", "no obvious problem found"} {
+				if strings.Contains(lower, forbidden) {
+					t.Errorf("unsubstantiated %q in:\n%s", forbidden, answer)
+				}
+			}
+		}
+		if _, verdict := pass.diagnose(); verdict != diagnostic.VerdictOK || ExitCode(pass) != 0 ||
+			len(pass.incidents.Incidents()) != 0 {
+			t.Fatal("a response change affected the reachability verdict, exit code, or incident history")
+		}
+	}
+
+	m.buildPass()
+	m = settleWatch(t, m, m.Init())
+	check(m, "HTTPS answered with status 503", "application health was not tested", 1, false)
+	code.Store(200)
+	clock.advance(5 * time.Second)
+	m = startWatchPass(t, m)
+	check(m, "Earlier HTTPS answer: status 503", "No new HTTPS response was measured", 1, true)
+	paused := m
+	paused.paused, paused.pausedAt = true, clock.Now()
+	for _, elaborate := range []bool{false, true} {
+		answer := ansi.Strip(paused.bannerFor(elaborate))
+		for _, want := range []string{"Earlier HTTPS answer: status 503", "No new HTTPS response", "nothing is observed now"} {
+			if !strings.Contains(answer, want) {
+				t.Errorf("paused reuse lacks %q:\n%s", want, answer)
+			}
+		}
+	}
+	clock.advance(time.Minute)
+	m = startWatchPass(t, m)
+	check(m, "HTTPS answered with status 200", "application health was not tested", 2, false)
+	clock.advance(5 * time.Second)
+	m = startWatchPass(t, m)
+	check(m, "Earlier HTTPS answer: status 200", "No new HTTPS response was measured", 2, true)
 }

@@ -230,7 +230,7 @@ func (n *fakeNode) route(args []string, asJSON bool, family string) ([]byte, []b
 		if !asJSON {
 			return nil, []byte("scripted kernel: text route output is not modelled"), 1
 		}
-		var out []fakeRouteJSON
+		out := []fakeRouteJSON{}
 		for _, r := range n.routes {
 			if family != "" && r.family != family {
 				continue
@@ -251,6 +251,10 @@ func (n *fakeNode) route(args []string, asJSON bool, family string) ([]byte, []b
 		n.routes = slices.Delete(n.routes, idx, idx+1)
 		return nil, nil, 0
 	case "flush":
+		if !slices.Equal(args, []string{"flush", "default"}) &&
+			!slices.Equal(args, []string{"flush", "table", "main", "exact", "default"}) {
+			return nil, []byte("scripted kernel: unsupported route flush selector"), 1
+		}
 		n.routes = slices.DeleteFunc(n.routes, func(r fakeRoute) bool { return r.family == family && r.dst == "default" })
 		return nil, nil, 0
 	case "add":

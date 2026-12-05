@@ -301,8 +301,10 @@ stays up removes nothing, and records nothing. A setup route fault that
 replaces or removes a default route drops the default routes of that family
 from every record the node holds, from any earlier link down, so a later up
 restores none of them and does not put a replaced route back. A
-`no_default_route` on a kernel that already holds no default of that family
-succeeds without removing anything, and still drops those records.
+`no_default_route` removes every default of the requested family from the
+node's main routing table and verifies their absence before dropping those
+records. When the initial read shows no default, the fault still drops the
+records and reports an empty command array.
 
 ### Expectations and reports
 

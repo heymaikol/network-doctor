@@ -80,7 +80,9 @@ type RouteInfo struct {
 	Family      string `json:"family,omitempty"`
 }
 
-// FaultInfo is one injected impairment and the exact command that injected it.
+// FaultInfo records a setup fault and its final mutation command.
+// For no_default_route, Command is empty when the state was already satisfied
+// or the mutation was only planned.
 type FaultInfo struct {
 	Type        string        `json:"type"`
 	Node        string        `json:"node"`

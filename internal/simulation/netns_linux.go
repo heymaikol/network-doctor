@@ -667,7 +667,9 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		if err != nil {
 			return out, err
 		}
-		if f.Type == FaultLinkDown {
+		command := steps[len(steps)-1]
+		switch f.Type {
+		case FaultLinkDown:
 			// A permanent down is an administrative down like any other: lowerLink
 			// keeps the state it removes, so a later scheduled up can restore it. The read is
 			// part of the fault: if it fails, the fault and so the run fails, because the
@@ -675,24 +677,31 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 			if err := e.lowerLink(ctx, np, np.interfaceForSegment(f.Segment).iface, steps[0]); err != nil {
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
-		} else {
-			needed, err := e.faultNeeded(ctx, f, np)
+		case FaultNoDefaultRoute:
+			flushed, err := e.removeDefaults(ctx, f, command)
 			if err != nil {
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
-			if needed {
-				for _, argv := range steps {
-					if err := e.run(ctx, argv...); err != nil {
-						return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
-					}
+			if !flushed {
+				command = []string{}
+				if e.backend.dry {
+					summary = "would remove " + f.Node + "'s " + f.Family + " default routes"
+				} else {
+					summary += " (already absent)"
+				}
+			}
+		default:
+			for _, argv := range steps {
+				if err := e.run(ctx, argv...); err != nil {
+					return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 				}
 			}
 		}
-		if f.Type == FaultNoDefaultRoute || f.Type == FaultReplaceDefaultRoute {
+		if !e.backend.dry && (f.Type == FaultNoDefaultRoute || f.Type == FaultReplaceDefaultRoute) {
 			e.supersedeDefaults(f.Node, f.Family)
 		}
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
-			Direction: f.Direction, Summary: summary, Command: steps[len(steps)-1], Seed: f.Seed}
+			Direction: f.Direction, Summary: summary, Command: command, Seed: f.Seed}
 		if f.Type == FaultNetem {
 			info.Latency, _ = time.ParseDuration(f.Delay)
 			info.Jitter, _ = time.ParseDuration(f.Jitter)
@@ -705,35 +714,59 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 	return out, nil
 }
 
-// faultNeeded reports whether a fault's commands have anything to do. The one case
-// that can already be satisfied is a missing default route: a down link removes the
-// default that no_default_route would delete, and the kernel's own table is the only
-// evidence that it is gone. A failed read establishes nothing, so it is an error. Any
-// other command failure still surfaces, because the commands still run.
-func (e *netnsEnv) faultNeeded(ctx context.Context, f Fault, np *nodeProc) (bool, error) {
-	if f.Type != FaultNoDefaultRoute || e.backend.dry {
-		return true, nil
+// A successful flush still needs readback before it can supersede a captured default.
+func (e *netnsEnv) removeDefaults(ctx context.Context, f Fault, command []string) (bool, error) {
+	if e.backend.dry {
+		return false, e.run(ctx, command...)
 	}
+	present, err := e.hasMainDefault(ctx, f.Node, f.Family)
+	if err != nil || !present {
+		return false, err
+	}
+	if err := e.run(ctx, command...); err != nil {
+		return false, err
+	}
+	present, err = e.hasMainDefault(ctx, f.Node, f.Family)
+	if err != nil {
+		return false, err
+	}
+	if present {
+		return false, fmt.Errorf("%s default routes remain in the main routing table after flush", f.Family)
+	}
+	return true, nil
+}
+
+func (e *netnsEnv) hasMainDefault(ctx context.Context, node, family string) (bool, error) {
 	flag := "-4"
-	if f.Family == "ipv6" {
+	if family == "ipv6" {
 		flag = "-6"
 	}
-	res := e.Exec(ctx, np.node.Name, []string{"ip", "-j", flag, "route", "show"}, nil)
+	res := e.Exec(ctx, node, []string{"ip", "-j", flag, "route", "show", "table", "main"}, nil)
 	if res.Err != nil || res.ExitCode != 0 {
-		return false, fmt.Errorf("read the routing table on %s: %w", np.node.Name, execResultError(res))
+		return false, fmt.Errorf("read the routing table on %s: %w", node, execResultError(res))
 	}
 	var routes []struct {
 		Dst string `json:"dst"`
 	}
 	if err := json.Unmarshal(res.Stdout, &routes); err != nil {
-		return false, fmt.Errorf("read the routing table on %s: %w", np.node.Name, err)
+		return false, fmt.Errorf("read the routing table on %s: %w", node, err)
 	}
+	if routes == nil {
+		return false, fmt.Errorf("read the routing table on %s: expected a JSON array", node)
+	}
+	present := false
 	for _, r := range routes {
 		if r.Dst == "default" {
-			return true, nil
+			present = true
+			continue
 		}
+		prefix, err := parseRoutePrefix(r.Dst)
+		if err != nil || prefix.Addr().Is6() != (family == "ipv6") {
+			return false, fmt.Errorf("read the routing table on %s: invalid %s destination %q", node, family, r.Dst)
+		}
+		present = present || prefix.Bits() == 0
 	}
-	return false, nil
+	return present, nil
 }
 
 // ApplyTimedEvent moves the live topology into one scheduled state. The argv it
@@ -886,7 +919,7 @@ func (e *netnsEnv) supersedeDefaults(node, family string) {
 			continue
 		}
 		captured.routes = slices.DeleteFunc(captured.routes, func(r ifaceRoute) bool {
-			return r.Family == want && r.Destination == "default"
+			return r.Family == want && defaultDestination(r.Destination)
 		})
 		e.pending[key] = captured
 	}
@@ -1428,7 +1461,8 @@ func (e *netnsEnv) faultSteps(f Fault, np *nodeProc) ([][]string, string, error)
 		if f.Family == "ipv6" {
 			flag = "-6"
 		}
-		return [][]string{in("ip", flag, "route", "del", "default")}, np.node.Name + " has no " + f.Family + " default route", nil
+		return [][]string{in("ip", flag, "route", "flush", "table", "main", "exact", "default")},
+			np.node.Name + " has no " + f.Family + " default route", nil
 	case FaultReplaceDefaultRoute:
 		segment, _ := nodeSegmentForAddress(np.node, netip.MustParseAddr(f.Via))
 		iface := np.interfaceForSegment(segment)

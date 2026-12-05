@@ -436,11 +436,25 @@ func TestScriptedNoDefaultIsSatisfiedWhenALinkDownAlreadyRemovedIt(t *testing.T)
 		t.Run(order.name, func(t *testing.T) {
 			e, k := newScriptedEnv(t)
 			seedClient(t, e)
-			if _, err := e.ApplyFaults(context.Background(), order.faults); err != nil {
+			client := k.nodes[4002]
+			start := len(client.log)
+			info, err := e.ApplyFaults(context.Background(), order.faults)
+			if err != nil {
 				t.Fatalf("setup: %v", err)
 			}
+			if order.faults[0].Type == FaultLinkDown {
+				if len(info) != 2 || info[1].Command == nil || len(info[1].Command) != 0 ||
+					!strings.Contains(info[1].Summary, "already absent") {
+					t.Errorf("already-absent fault evidence = %+v, want an empty command and an absence summary", info)
+				}
+				for _, cmd := range client.log[start:] {
+					if strings.Contains(cmd, " route del ") || strings.Contains(cmd, " route flush ") {
+						t.Errorf("already-absent fault ran %q", cmd)
+					}
+				}
+			}
 			mustLinkEvent(t, e, "client", "lan", LinkStateUp)
-			if got := defaultsOf(k.nodes[4002]); len(got) != 0 {
+			if got := defaultsOf(client); len(got) != 0 {
 				t.Errorf("default routes after the scheduled up = %v, want none: the removed default came back", got)
 			}
 		})
@@ -472,7 +486,7 @@ func TestScriptedNoDefaultDoesNotSkipWhatItCannotVerify(t *testing.T) {
 		e, k := newScriptedEnv(t)
 		seedClient(t, e)
 		k.nodes[4002].fail = func(cmd []string) (string, int) {
-			if slices.Contains(cmd, "del") {
+			if slices.Contains(cmd, "flush") {
 				return "RTNETLINK answers: Operation not permitted", 2
 			}
 			return "", 0

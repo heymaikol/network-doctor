@@ -112,7 +112,7 @@ Investigate a simulated network, submit your diagnosis, and compare it with Netw
 
 [Watch the Challenge Mode demonstration](https://youtu.be/dD_5fma-eNI).
 
-<script src="{{ '/assets/challenge-video.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/watch-video.js' | relative_url }}" defer></script>
 
 Try it yourself in [Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }}).
 

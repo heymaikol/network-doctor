@@ -789,12 +789,25 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 			return "", err
 		}
 		res := e.Exec(lctx, event.Node, []string{"ip", "-o", "link", "show", "dev", iface.iface}, nil)
+		// The command was accepted above. What follows is the kernel's word on the state,
+		// which is separate: a down already kept its capture when it was accepted, and an
+		// up has not restored anything yet.
+		kept := "the captured state is kept for the next up"
+		if event.State == LinkStateUp {
+			kept = "the restore did not run, and the captured state is kept for the next up"
+		}
 		if res.Err != nil || res.ExitCode != 0 {
-			return "", execResultError(res)
+			return "", fmt.Errorf("link %s was accepted, but its state could not be read back, so it is unverified; %s: %w",
+				event.State, kept, execResultError(res))
 		}
 		up := parseLinkUp(string(res.Stdout))
 		if up != (event.State == LinkStateUp) {
-			return "", fmt.Errorf("kernel link state did not become %s", event.State)
+			reads := "down"
+			if up {
+				reads = "up"
+			}
+			return "", fmt.Errorf("link %s was accepted, but the link reads %s, so the state is unverified; %s",
+				event.State, reads, kept)
 		}
 		if !up {
 			return "kernel link up=false", nil

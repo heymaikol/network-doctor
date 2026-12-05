@@ -473,3 +473,70 @@ func TestScriptedNoDefaultDoesNotSkipWhatItCannotVerify(t *testing.T) {
 		}
 	})
 }
+
+// A scheduled link event reports what the kernel confirmed and nothing more. A command
+// the kernel accepted may still leave a state that cannot be read or does not match,
+// and the event must say that, with the capture where the event left it.
+func TestScriptedUnconfirmedLinkStateIsReportedAsUnverified(t *testing.T) {
+	const key = "client\x00clan"
+	lanEvent := func(e *netnsEnv, state string) error {
+		_, err := e.ApplyTimedEvent(context.Background(), TimedEvent{Type: FaultScheduledLink, Node: "client", Segment: "lan", State: state})
+		return err
+	}
+	t.Run("down accepted, state cannot be read", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		k.nodes[4002].fail = func(cmd []string) (string, int) {
+			if slices.Contains(cmd, "link") && slices.Contains(cmd, "show") {
+				return "RTNETLINK answers: Operation not permitted", 2
+			}
+			return "", 0
+		}
+		err := lanEvent(e, LinkStateDown)
+		for _, want := range []string{"was accepted", "could not be read back", "unverified", "kept for the next up"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("down with an unreadable state: err = %v, want it to contain %q", err, want)
+			}
+		}
+		if k.nodes[4002].links["clan"].up {
+			t.Error("the accepted down left the link up: the fake did not take it down")
+		}
+		if _, kept := e.pending[key]; !kept {
+			t.Error("the accepted down dropped its capture although its state is unverified")
+		}
+	})
+	t.Run("down accepted, link reads up", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		k.nodes[4002].silent = func(cmd []string) bool { return slices.Contains(cmd, "down") }
+		err := lanEvent(e, LinkStateDown)
+		for _, want := range []string{"was accepted", "reads up", "unverified", "kept for the next up"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("down that reads up: err = %v, want it to contain %q", err, want)
+			}
+		}
+		if _, kept := e.pending[key]; !kept {
+			t.Error("the accepted down dropped its capture although the link reads up")
+		}
+	})
+	t.Run("up accepted, state cannot be read", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		mustLinkEvent(t, e, "client", "lan", LinkStateDown)
+		k.nodes[4002].fail = func(cmd []string) (string, int) {
+			if slices.Contains(cmd, "link") && slices.Contains(cmd, "show") {
+				return "RTNETLINK answers: Operation not permitted", 2
+			}
+			return "", 0
+		}
+		err := lanEvent(e, LinkStateUp)
+		for _, want := range []string{"was accepted", "could not be read back", "restore did not run", "kept for the next up"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("up with an unreadable state: err = %v, want it to contain %q", err, want)
+			}
+		}
+		if _, kept := e.pending[key]; !kept {
+			t.Error("the up dropped the capture although the restore did not run")
+		}
+	})
+}

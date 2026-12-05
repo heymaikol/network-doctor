@@ -316,3 +316,44 @@ func skippedEvent(rep Report, kind, state string) bool {
 		return item.Result == EventSkipped && item.Event.Type == kind && item.Event.State == state
 	})
 }
+
+// Each reference the gateway declares on its upstream link is restored on its own,
+// and each declared row says so. The references come from the scenario, so one the
+// scenario adds is covered without a new test. Each one is checked in the family it
+// is declared in, IPv4 or IPv6.
+func TestScheduledGatewayFlapRestoresEachDeclaredReference(t *testing.T) {
+	t.Parallel()
+	requireBackend(t)
+	netdoc, sim := buildBinaries(t)
+	scenario := flapped(t, "healthy-routed-network",
+		linkFlap("gateway", "upstream", ScheduledEvent{At: "0ms", State: LinkStateDown}, ScheduledEvent{At: "900ms", State: LinkStateUp}))
+	var references []Route
+	for _, route := range scenario.Topology.Routes {
+		if route.Node == "gateway" && !route.Default {
+			references = append(references, route)
+		}
+	}
+	if len(references) == 0 {
+		t.Fatal("the scenario declares no gateway reference to check")
+	}
+	rep := runScenarioDefinition(t, sim, netdoc, scenario, "-timeout", timedTimeout)
+	appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
+	for _, ref := range references {
+		family := "ipv4"
+		if strings.Contains(ref.Destination, ":") {
+			family = "ipv6"
+		}
+		t.Run(ref.Destination+" "+family, func(t *testing.T) {
+			if !slices.ContainsFunc(kernelTable(rep, "gateway", family), func(r KernelRoute) bool {
+				return r.Destination == ref.Destination && r.Via == ref.Via && r.Segment == "upstream"
+			}) {
+				t.Errorf("gateway %s kernel table lacks %s via %s after the up: %+v",
+					family, ref.Destination, ref.Via, kernelTable(rep, "gateway", family))
+			}
+			if row := declaredFamilyRow(rep, "gateway", ref.Destination, family); row == nil || row.Installed == nil || !*row.Installed {
+				t.Errorf("declared gateway row for %s = %+v, want installed in the kernel", ref.Destination, row)
+			}
+		})
+	}
+	assertCleanedUp(t, rep)
+}

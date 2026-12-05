@@ -42,6 +42,9 @@ type fakeNode struct {
 	// dadAlways makes the kernel ignore nodad: every IPv6 address added while the
 	// link is up is tentative, as a kernel without the flag would leave it.
 	dadAlways bool
+	// dadFail makes duplicate address detection fail for every IPv6 address added while
+	// the link is up. The kernel reports such an address as dadfailed, not tentative.
+	dadFail bool
 }
 
 type fakeLink struct {
@@ -53,6 +56,7 @@ type fakeAddr struct {
 	prefix    netip.Prefix
 	nodad     bool
 	tentative bool
+	dadFailed bool
 }
 
 type fakeRoute struct {
@@ -71,6 +75,7 @@ type fakeAddrJSON struct {
 	Scope     string `json:"scope"`
 	NoDAD     bool   `json:"nodad,omitempty"`
 	Tentative bool   `json:"tentative,omitempty"`
+	DADFailed bool   `json:"dadfailed,omitempty"`
 }
 
 type fakeLinkJSON struct {
@@ -207,7 +212,7 @@ func (n *fakeNode) addr(args []string, asJSON bool) ([]byte, []byte, int) {
 		var info []fakeAddrJSON
 		for _, a := range l.addrs {
 			entry := fakeAddrJSON{Family: "inet", Local: a.prefix.Addr().String(), PrefixLen: a.prefix.Bits(),
-				Scope: "global", NoDAD: a.nodad, Tentative: a.tentative}
+				Scope: "global", NoDAD: a.nodad, Tentative: a.tentative, DADFailed: a.dadFailed}
 			if a.prefix.Addr().Is6() {
 				entry.Family = "inet6"
 			}
@@ -306,6 +311,7 @@ func (n *fakeNode) addAddr(dev string, prefix netip.Prefix, nodad bool) ([]byte,
 		// Duplicate address detection runs unless the address is added nodad, and the
 		// address is tentative until it finishes.
 		a.tentative = l.up && (!nodad || n.dadAlways)
+		a.dadFailed = l.up && n.dadFail
 	}
 	l.addrs = append(l.addrs, a)
 	if l.up {

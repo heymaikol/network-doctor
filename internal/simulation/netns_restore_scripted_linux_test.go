@@ -549,3 +549,33 @@ func TestScriptedUnconfirmedLinkStateIsReportedAsUnverified(t *testing.T) {
 		}
 	})
 }
+
+// An address whose duplicate detection failed is not settled either. The kernel
+// reports it dadfailed, not tentative, so the check must read that flag as well. The
+// restore must not report it restored, must keep its capture, and must finish once
+// the kernel stops failing detection.
+func TestScriptedDADFailedRestoredAddressIsNotReportedRestored(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+	gw.dadFail = true
+
+	mustEvent(t, e, LinkStateDown)
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "not settled") {
+		t.Fatalf("up with a dadfailed restored address: err %v, want a settle failure", err)
+	}
+	if _, kept := e.pending["gateway\x00gwup"]; !kept {
+		t.Error("an unsettled restore dropped its capture")
+	}
+
+	gw.dadFail = false
+	mustEvent(t, e, LinkStateDown)
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 1 address(es) and 2 route(s), verified") {
+		t.Errorf("up once detection succeeds, note %q, want the address and both routes restored", note)
+	}
+	if after := gw.state("gwup"); after != before {
+		t.Errorf("state after the settled restore differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
+	}
+}

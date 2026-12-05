@@ -212,6 +212,7 @@ func TestReadOnlyProcSysAbortedSetupReleasesEverything(t *testing.T) {
 		return
 	}
 	enterReadOnlyProcSys(t)
+	baseline := interfaceNames(t)
 	e, ctx := prepareAbortedSetup(t)
 
 	type held struct {
@@ -239,8 +240,8 @@ func TestReadOnlyProcSysAbortedSetupReleasesEverything(t *testing.T) {
 			t.Fatalf("holder %s is not visible through its network namespace, so the check below would prove nothing", h.np.node.Name)
 		}
 	}
-	if names := interfaceNames(t); len(names) < 2 {
-		t.Fatalf("links before teardown = %v, want the bridges and the holders' links", names)
+	if names := interfaceNames(t); len(names) <= len(baseline) {
+		t.Fatalf("links before teardown = %v, want the baseline %v plus the run's bridges and holder links", names, baseline)
 	}
 	if _, err := os.Stat(e.work); err != nil {
 		t.Fatalf("workspace before teardown: %v", err)
@@ -268,9 +269,7 @@ func TestReadOnlyProcSysAbortedSetupReleasesEverything(t *testing.T) {
 			t.Errorf("holder %s mount namespace %s is still held by pids %v", h.np.node.Name, h.mount, pids)
 		}
 	}
-	if names := interfaceNames(t); !slices.Equal(names, []string{"lo"}) {
-		t.Errorf("links left after teardown: %v, want only lo", names)
-	}
+	awaitLinks(t, baseline)
 	if _, err := os.Stat(e.work); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("workspace after teardown: %v, want it removed", err)
 	}
@@ -295,6 +294,7 @@ func TestReadOnlyProcSysTeardownFailureStaysVisible(t *testing.T) {
 		return
 	}
 	enterReadOnlyProcSys(t)
+	baseline := interfaceNames(t)
 	e, ctx := prepareAbortedSetup(t)
 
 	pinned := filepath.Join(e.work, "pinned")
@@ -319,9 +319,7 @@ func TestReadOnlyProcSysTeardownFailureStaysVisible(t *testing.T) {
 			t.Errorf("holder %s was not reaped after a teardown failure", np.node.Name)
 		}
 	}
-	if names := interfaceNames(t); !slices.Equal(names, []string{"lo"}) {
-		t.Errorf("links left after a teardown failure: %v, want only lo", names)
-	}
+	awaitLinks(t, baseline)
 }
 
 // prepareAbortedSetup builds abortedSetupScenario in-process, in the network
@@ -393,5 +391,36 @@ func interfaceNames(t *testing.T) []string {
 	for _, iface := range ifaces {
 		names = append(names, iface.Name)
 	}
+	slices.Sort(names)
 	return names
+}
+
+// linkReleaseWait bounds how long a finished teardown may take to show its links
+// gone. A holder's veth peer leaves this namespace only once the kernel releases
+// the holder's own namespace, which happens after the holder is reaped and on the
+// kernel's schedule. With eight simulations running at once on the development
+// host, the peer was still visible right after Cleanup in 1 to 3 of 25 runs, and
+// gone within about 100 ms in every run. Ten seconds is a wide margin, and a link
+// that outlives it is a leak.
+const linkReleaseWait = 10 * time.Second
+
+// awaitLinks waits until this namespace holds exactly the links it held before
+// the run. Nothing is filtered out. A kernel-created link such as the tunl0
+// fallback device, which the kernel gives every new namespace while the ipip
+// module is loaded, is in the baseline because it was there first. Every other
+// link has to be gone by the deadline.
+func awaitLinks(t *testing.T, baseline []string) {
+	t.Helper()
+	deadline := time.Now().Add(linkReleaseWait)
+	for {
+		got := interfaceNames(t)
+		if slices.Equal(got, baseline) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("links %v still present %s after teardown, want the baseline %v", got, linkReleaseWait, baseline)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

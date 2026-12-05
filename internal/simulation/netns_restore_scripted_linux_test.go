@@ -369,6 +369,36 @@ func TestReplacedDefaultIsNotUndoneByAScheduledUpOfAnEarlierCapture(t *testing.T
 	}
 }
 
+// A flap of the link a client default used must leave the client's defaults as
+// the setup fault left them. The removed default was gone before the flap, so the
+// flap never captured it and the restore must not bring it back. The replaced
+// case is the control: the flap restores nothing that would sit beside the
+// replacement.
+func TestScriptedSameLinkFlapRestoresNoDefaultTheFaultRemoved(t *testing.T) {
+	cases := []struct {
+		name   string
+		faults []Fault
+		want   []string
+	}{
+		{"missing default", []Fault{{Type: FaultNoDefaultRoute, Node: "client", Family: "ipv4"}}, nil},
+		{"replaced default control", []Fault{{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4", Via: "10.30.0.1"}}, []string{"calt via 10.30.0.1"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, k := newScriptedEnv(t)
+			seedClient(t, e)
+			if _, err := e.ApplyFaults(context.Background(), tc.faults); err != nil {
+				t.Fatalf("setup: %v", err)
+			}
+			mustLinkEvent(t, e, "client", "lan", LinkStateDown)
+			mustLinkEvent(t, e, "client", "lan", LinkStateUp)
+			if got := defaultsOf(k.nodes[4002]); !slices.Equal(got, tc.want) {
+				t.Errorf("client default routes after the flap = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // mustLinkEvent applies one scheduled link transition on a node's segment.
 func mustLinkEvent(t *testing.T, e *netnsEnv, node, segment, state string) string {
 	t.Helper()

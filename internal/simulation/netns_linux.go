@@ -246,6 +246,7 @@ type netnsEnv struct {
 	id        string
 	scenario  *Scenario
 	work      string
+	nodeWork  string // physical workspace path visible after a holder masks runtime directories
 	bridges   []*segmentProc
 	bySegment map[string]*segmentProc
 	nodes     []*nodeProc
@@ -328,6 +329,10 @@ func (b *netnsBackend) Prepare(ctx context.Context, s *Scenario, id string) (Env
 	e.holderCtx, e.endHolders = context.WithCancel(context.WithoutCancel(ctx))
 	// Every failure past this point still returns e: partially built namespaces
 	// and half-started holders are exactly what has to be cleaned up.
+	e.nodeWork, err = resolveWorkspacePath(work)
+	if err != nil {
+		return e, err
+	}
 	if err := e.build(ctx); err != nil {
 		return e, err
 	}
@@ -391,14 +396,14 @@ func (e *netnsEnv) startHolder(ctx context.Context, np *nodeProc) error {
 	cfg := nodeConfig{
 		Name: np.node.Name, Resolver: np.node.Resolver, Services: np.node.Services,
 		Addresses:        np.node.addresses(),
-		Evidence:         filepath.Join(e.work, np.node.Name+"-evidence.jsonl"),
-		TrustDir:         e.work,
+		Evidence:         filepath.Join(e.nodeWork, np.node.Name+"-evidence.jsonl"),
+		TrustDir:         e.nodeWork,
 		ForwardIPv4:      np.node.Role == "router" && np.node.forwardsFamily("ipv4"),
 		ForwardIPv6:      np.node.Role == "router" && np.node.forwardsFamily("ipv6"),
 		EnableIPv6:       np.node.hasFamily("ipv6"),
-		ForwardingStatus: filepath.Join(e.work, np.node.Name+"-forwarding"),
+		ForwardingStatus: filepath.Join(e.nodeWork, np.node.Name+"-forwarding"),
 	}
-	path := filepath.Join(e.work, np.node.Name+".json")
+	path := filepath.Join(e.nodeWork, np.node.Name+".json")
 	blob, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -1128,10 +1133,10 @@ func (e *netnsEnv) TrustAnchor(service string) (string, error) {
 				continue
 			}
 			if svc.Type == ServiceTLS {
-				return filepath.Join(e.work, service+"-ca.pem"), nil
+				return filepath.Join(e.nodeWork, service+"-ca.pem"), nil
 			}
 			if svc.Type == ServiceQUIC || svc.Type == ServiceEncryptedDNS {
-				return probeTrustAnchorPath(e.work, service), nil
+				return probeTrustAnchorPath(e.nodeWork, service), nil
 			}
 		}
 	}

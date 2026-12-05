@@ -4,6 +4,7 @@ package simulation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -367,6 +368,44 @@ func TestWorkspaceGuardWithDanglingRuntimeLink(t *testing.T) {
 		t.Fatal("accepted a workspace that would create the runtime link target")
 	}
 	must(t, rejectWorkspaceUnderRuntimeDir(filepath.Join(root, "plain", "work")))
+}
+
+func TestHolderWorkspaceSurvivesMaskedAlias(t *testing.T) {
+	root := guardLayout(t)
+	withRuntimeDirs(t, filepath.Join(root, "run"))
+	alias := filepath.Join(root, "run", "alias")
+	t.Setenv("TMPDIR", alias)
+	s, err := LibraryScenario("tls-valid")
+	must(t, err)
+	id := NewID()
+	env, err := DefaultBackend(true, nil).Prepare(t.Context(), s, id)
+	must(t, err)
+	work := workspaceFor(id)
+	raw, err := os.ReadFile(filepath.Join(work, "target.json"))
+	must(t, err)
+	var cfg nodeConfig
+	must(t, json.Unmarshal(raw, &cfg))
+	anchor, err := env.TrustAnchor("tls-target")
+	must(t, err)
+
+	// The holder has read its config. Masking run now hides the alias.
+	must(t, os.Remove(alias))
+	for _, path := range []string{cfg.Evidence, cfg.ForwardingStatus, filepath.Join(cfg.TrustDir, "tls-target-ca.pem")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Errorf("holder write after masking: %v", err)
+		}
+	}
+	mustExist(t, anchor)
+
+	// The director still sees the original alias when it keeps or cleans the run.
+	must(t, os.Symlink("../work", alias))
+	if kept := env.Cleanup(t.Context(), true); kept.Workspace != work {
+		t.Errorf("kept workspace = %q, want %q", kept.Workspace, work)
+	}
+	if info := env.Cleanup(t.Context(), false); !info.Done {
+		t.Fatalf("cleanup: %+v", info)
+	}
+	mustBeGone(t, work)
 }
 
 // The workspace guard compares where the workspace will be created, with every

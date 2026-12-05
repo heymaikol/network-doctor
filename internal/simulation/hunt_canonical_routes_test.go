@@ -11,8 +11,8 @@ import (
 
 // The canonical report keeps the route tables of the test nodes only. The raw
 // evidence also reads a scheduled link's node for the restore check, and those
-// tables must stay out of the canonical form so that its inputs, and the cap on
-// them, are the ones the hunt readers have always had.
+// tables must stay out of the canonical form so that its inputs are the ones the
+// hunt readers have always had.
 
 func routeTableFor(node, family string) RouteTableEvidence {
 	return RouteTableEvidence{Node: node, Family: family, Routes: []KernelRoute{
@@ -83,9 +83,11 @@ func TestMainShapedRouteTableEvidenceDecodesAndProjects(t *testing.T) {
 }
 
 // A canonical case holds at most huntMaxCanonicalTests test nodes, two families
-// each, so its route tables stay under huntMaxRouteTables without any help. The
-// scheduled-link tables the raw evidence also carries would push it over the cap if
-// the canonical form kept them, which is why it does not.
+// each, so its route tables are at most 2*huntMaxCanonicalTests, under
+// huntMaxRouteTables. The cap is not the reason the filter exists: scheduled-link
+// tables would fit under it for any topology the cap admits. The filter keeps the
+// canonical inputs the hunt readers had before scheduled-link nodes were read, and
+// this test pins the count of that scope.
 func TestRouteTableCapCountsTheCanonicalTestNodeTablesOnly(t *testing.T) {
 	var testNodes []string
 	var raw []RouteTableEvidence
@@ -107,6 +109,8 @@ func TestRouteTableCapCountsTheCanonicalTestNodeTablesOnly(t *testing.T) {
 	if err := checkHuntCaseCardinality(&HuntCaseResult{Report: canonical}); err != nil {
 		t.Errorf("the canonical case is over the route-table cap: %v", err)
 	}
+	// Raw evidence over the cap is not an input any admitted topology produces. This
+	// checks the cap's arithmetic only, so that a raw count past it is refused.
 	if err := checkHuntCaseCardinality(&HuntCaseResult{Report: &Report{Evidence: Evidence{RouteTables: raw}}}); err == nil ||
 		!strings.Contains(err.Error(), "route tables") {
 		t.Errorf("raw evidence with %d tables was accepted; the cap is not what it was", len(raw))

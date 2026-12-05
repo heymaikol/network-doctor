@@ -296,8 +296,11 @@ and named, and its record is kept until a later up can restore it. A
 `link_down` in the setup faults is recorded the same way, so a later scheduled
 up restores what it removed. A `link_down` the kernel refuses while the link
 stays up removes nothing, and records nothing. A setup route fault that
-replaces or removes a default route also drops any earlier record of that
-default, so the next up does not put the replaced route back.
+replaces or removes a default route drops the default routes of that family
+from every record the node holds, from any earlier link down, so a later up
+restores none of them and does not put a replaced route back. A
+`no_default_route` on a kernel that already holds no default of that family
+succeeds without removing anything, and still drops those records.
 
 ### Expectations and reports
 

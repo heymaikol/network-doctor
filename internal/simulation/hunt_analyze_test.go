@@ -350,7 +350,7 @@ func TestMutationObservedMatchesExactNetemDNSTimelineAndLinkEvidence(t *testing.
 	}
 	servfailScheduled := event(TimedEvent{Type: FaultScheduledDNS, Service: "resolver", Outcome: DNSOutcomeSERVFAIL})
 	dropScheduled := event(TimedEvent{Type: FaultScheduledDNS, Service: "resolver", Outcome: DNSOutcomeDrop})
-	outageScheduled := event(TimedEvent{Offset: 150 * time.Millisecond, Type: FaultScheduledDNS,
+	outageScheduled := event(TimedEvent{Offset: Millis(150 * time.Millisecond), Type: FaultScheduledDNS,
 		Service: "resolver", Outcome: DNSOutcomeDrop})
 	tests := []struct {
 		name       string
@@ -370,19 +370,19 @@ func TestMutationObservedMatchesExactNetemDNSTimelineAndLinkEvidence(t *testing.
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "other", Active: true, LossPercent: 17, Seed: 11}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, LossPercent: 18, Seed: 11}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, LossPercent: 17, Seed: 12}),
-				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, Latency: 17 * time.Millisecond}),
+				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, Latency: Millis(17 * time.Millisecond)}),
 			},
 		},
 		{
 			name:     "persistent latency",
 			mutation: GeneratedMutation{ID: "netem.latency", Node: "gateway", Segment: "upstream", LatencyMS: 250},
 			positive: packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true,
-				Latency: 250 * time.Millisecond}),
+				Latency: Millis(250 * time.Millisecond)}),
 			nearMisses: []Report{
-				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Latency: 250 * time.Millisecond}),
-				packet(PacketConditionEvidence{Node: "other", Segment: "upstream", Active: true, Latency: 250 * time.Millisecond}),
-				packet(PacketConditionEvidence{Node: "gateway", Segment: "other", Active: true, Latency: 250 * time.Millisecond}),
-				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, Latency: 300 * time.Millisecond}),
+				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Latency: Millis(250 * time.Millisecond)}),
+				packet(PacketConditionEvidence{Node: "other", Segment: "upstream", Active: true, Latency: Millis(250 * time.Millisecond)}),
+				packet(PacketConditionEvidence{Node: "gateway", Segment: "other", Active: true, Latency: Millis(250 * time.Millisecond)}),
+				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, Latency: Millis(300 * time.Millisecond)}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true, LossPercent: 25}),
 			},
 		},
@@ -391,37 +391,37 @@ func TestMutationObservedMatchesExactNetemDNSTimelineAndLinkEvidence(t *testing.
 			mutation: GeneratedMutation{ID: "netem.jitter", Node: "gateway", Segment: "upstream",
 				LatencyMS: 250, JitterMS: 40, NetemSeed: 12},
 			positive: packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true,
-				Latency: 250 * time.Millisecond, Jitter: 40 * time.Millisecond, Seed: 12}),
+				Latency: Millis(250 * time.Millisecond), Jitter: Millis(40 * time.Millisecond), Seed: 12}),
 			nearMisses: []Report{
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream",
-					Latency: 250 * time.Millisecond, Jitter: 40 * time.Millisecond, Seed: 12}),
+					Latency: Millis(250 * time.Millisecond), Jitter: Millis(40 * time.Millisecond), Seed: 12}),
 				packet(PacketConditionEvidence{Node: "other", Segment: "upstream", Active: true,
-					Latency: 250 * time.Millisecond, Jitter: 40 * time.Millisecond, Seed: 12}),
+					Latency: Millis(250 * time.Millisecond), Jitter: Millis(40 * time.Millisecond), Seed: 12}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "other", Active: true,
-					Latency: 250 * time.Millisecond, Jitter: 40 * time.Millisecond, Seed: 12}),
+					Latency: Millis(250 * time.Millisecond), Jitter: Millis(40 * time.Millisecond), Seed: 12}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true,
-					Latency: 250 * time.Millisecond, Jitter: 60 * time.Millisecond, Seed: 12}),
+					Latency: Millis(250 * time.Millisecond), Jitter: Millis(60 * time.Millisecond), Seed: 12}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true,
-					Latency: 250 * time.Millisecond, Jitter: 40 * time.Millisecond, Seed: 13}),
+					Latency: Millis(250 * time.Millisecond), Jitter: Millis(40 * time.Millisecond), Seed: 13}),
 				packet(PacketConditionEvidence{Node: "gateway", Segment: "upstream", Active: true,
-					Latency: 250 * time.Millisecond}),
+					Latency: Millis(250 * time.Millisecond)}),
 			},
 		},
 		{
 			name: "timeline netem impairment",
 			mutation: GeneratedMutation{ID: "timeline.netem_spike", Node: "gateway", Segment: "upstream",
 				StartMS: 200, DurationMS: 800, LatencyMS: 400, LossPercent: 17, NetemSeed: 13},
-			positive: event(TimedEvent{Offset: 200 * time.Millisecond, Type: FaultScheduledNetem,
-				Node: "gateway", Segment: "upstream", Latency: 400 * time.Millisecond, LossPercent: 17, NetemSeed: 13}),
+			positive: event(TimedEvent{Offset: Millis(200 * time.Millisecond), Type: FaultScheduledNetem,
+				Node: "gateway", Segment: "upstream", Latency: Millis(400 * time.Millisecond), LossPercent: 17, NetemSeed: 13}),
 			nearMisses: []Report{
 				event(TimedEvent{Type: FaultScheduledNetem, Node: "gateway", Segment: "upstream", NetemSeed: 13}),
-				event(TimedEvent{Offset: time.Second, Type: FaultScheduledNetem, Node: "gateway", Segment: "upstream", NetemSeed: 13}),
-				event(TimedEvent{Offset: 200 * time.Millisecond, Type: FaultScheduledNetem,
-					Node: "gateway", Segment: "upstream", Latency: 450 * time.Millisecond, LossPercent: 17, NetemSeed: 13}),
-				event(TimedEvent{Offset: 200 * time.Millisecond, Type: FaultScheduledNetem,
-					Node: "gateway", Segment: "upstream", Latency: 400 * time.Millisecond, LossPercent: 17, NetemSeed: 14}),
-				event(TimedEvent{Offset: 200 * time.Millisecond, Type: FaultScheduledNetem,
-					Node: "gateway", Segment: "other", Latency: 400 * time.Millisecond, LossPercent: 17, NetemSeed: 13}),
+				event(TimedEvent{Offset: Millis(time.Second), Type: FaultScheduledNetem, Node: "gateway", Segment: "upstream", NetemSeed: 13}),
+				event(TimedEvent{Offset: Millis(200 * time.Millisecond), Type: FaultScheduledNetem,
+					Node: "gateway", Segment: "upstream", Latency: Millis(450 * time.Millisecond), LossPercent: 17, NetemSeed: 13}),
+				event(TimedEvent{Offset: Millis(200 * time.Millisecond), Type: FaultScheduledNetem,
+					Node: "gateway", Segment: "upstream", Latency: Millis(400 * time.Millisecond), LossPercent: 17, NetemSeed: 14}),
+				event(TimedEvent{Offset: Millis(200 * time.Millisecond), Type: FaultScheduledNetem,
+					Node: "gateway", Segment: "other", Latency: Millis(400 * time.Millisecond), LossPercent: 17, NetemSeed: 13}),
 			},
 		},
 		{
@@ -461,12 +461,12 @@ func TestMutationObservedMatchesExactNetemDNSTimelineAndLinkEvidence(t *testing.
 			positive: served(outageScheduled, "resolver", dnsServedDropped),
 			nearMisses: []Report{
 				served(event(TimedEvent{Type: FaultScheduledDNS, Service: "resolver", Outcome: DNSOutcomeDelay,
-					Delay: 200 * time.Millisecond}), "resolver", dnsServedDropped),
-				served(event(TimedEvent{Offset: 850 * time.Millisecond, Type: FaultScheduledDNS, Service: "resolver",
+					Delay: Millis(200 * time.Millisecond)}), "resolver", dnsServedDropped),
+				served(event(TimedEvent{Offset: Millis(850 * time.Millisecond), Type: FaultScheduledDNS, Service: "resolver",
 					Outcome: DNSOutcomeAnswer}), "resolver", dnsServedDropped),
-				served(event(TimedEvent{Offset: 150 * time.Millisecond, Type: FaultScheduledDNS, Service: "other",
+				served(event(TimedEvent{Offset: Millis(150 * time.Millisecond), Type: FaultScheduledDNS, Service: "other",
 					Outcome: DNSOutcomeDrop}), "resolver", dnsServedDropped),
-				served(event(TimedEvent{Offset: 150 * time.Millisecond, Type: FaultScheduledDNS, Service: "resolver",
+				served(event(TimedEvent{Offset: Millis(150 * time.Millisecond), Type: FaultScheduledDNS, Service: "resolver",
 					Outcome: DNSOutcomeSERVFAIL}), "resolver", dnsServedDropped),
 				// The outage window opened and closed with no query inside it.
 				outageScheduled,
@@ -478,7 +478,7 @@ func TestMutationObservedMatchesExactNetemDNSTimelineAndLinkEvidence(t *testing.
 			mutation: GeneratedMutation{ID: "link.transient_down", Node: "gateway", Segment: "upstream", DurationMS: 700},
 			positive: event(TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown}),
 			nearMisses: []Report{
-				event(TimedEvent{Offset: 700 * time.Millisecond, Type: FaultScheduledLink,
+				event(TimedEvent{Offset: Millis(700 * time.Millisecond), Type: FaultScheduledLink,
 					Node: "gateway", Segment: "upstream", State: LinkStateUp}),
 				event(TimedEvent{Type: FaultScheduledLink, Node: "other", Segment: "upstream", State: LinkStateDown}),
 				event(TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "other", State: LinkStateDown}),
@@ -1061,9 +1061,9 @@ func TestHuntAnalysisFindsObservedDNSFalseNegative(t *testing.T) {
 	manifest := huntManifest(GeneratedMutation{ID: "dns.drop", Service: "r"})
 	report := &Report{Cleanup: CleanupInfo{Done: true},
 		Timeline: []FaultEventEvidence{{Event: TimedEvent{Type: FaultScheduledDNS, Service: "r", Outcome: DNSOutcomeDrop}, Result: EventApplied}},
-		Tests: []TestOutcome{{Name: "t", StartOffset: 0, EndOffset: time.Second, ProcessOutcome: ProcessExited,
+		Tests: []TestOutcome{{Name: "t", StartOffset: 0, EndOffset: Millis(time.Second), ProcessOutcome: ProcessExited,
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "dns", Status: "PASS", Detail: "resolved"}}}}},
-		Evidence:    Evidence{DNSQueries: []DNSQueryEvidence{{Service: "r", ActualOutcome: "DROPPED", Offset: 100 * time.Millisecond, OffsetKnown: true}}},
+		Evidence:    Evidence{DNSQueries: []DNSQueryEvidence{{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(100 * time.Millisecond), OffsetKnown: true}}},
 		Suggestions: []Suggestion{}}
 	truth := collectObservedTruth(manifest, report)
 	findings := analyzeHuntCase(manifest, report, truth)
@@ -1433,9 +1433,9 @@ func TestRunHuntFailFastStopsAfterFirstFinding(t *testing.T) {
 func TestHuntAnalysisStopsAfterRuntimeFailure(t *testing.T) {
 	manifest := huntManifest(GeneratedMutation{ID: "dns.drop", Service: "r"})
 	report := &Report{Cleanup: CleanupInfo{Errors: []string{"evidence recorder failed"}},
-		Tests: []TestOutcome{{StartOffset: 0, EndOffset: time.Second,
+		Tests: []TestOutcome{{StartOffset: 0, EndOffset: Millis(time.Second),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "dns", Status: "PASS"}}}}},
-		Evidence: Evidence{DNSQueries: []DNSQueryEvidence{{Service: "r", ActualOutcome: "DROPPED", Offset: time.Millisecond, OffsetKnown: true}}}}
+		Evidence: Evidence{DNSQueries: []DNSQueryEvidence{{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(time.Millisecond), OffsetKnown: true}}}}
 	findings := analyzeHuntCase(manifest, report, collectObservedTruth(manifest, report))
 	if len(findings) != 1 || findings[0].Code != "simulation_cleanup_failed" {
 		t.Fatalf("findings from incomplete evidence = %+v", findings)

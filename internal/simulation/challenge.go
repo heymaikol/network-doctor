@@ -1329,7 +1329,7 @@ func primaryClientDiagnosis(c *Challenge, report *Report) *Diagnosis {
 func netdocDuration(c *Challenge, report *Report) time.Duration {
 	for i := range report.Tests {
 		if report.Tests[i].Node == c.Node {
-			return report.Tests[i].Duration
+			return time.Duration(report.Tests[i].Duration)
 		}
 	}
 	return 0

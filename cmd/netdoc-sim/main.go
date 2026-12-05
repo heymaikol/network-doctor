@@ -93,6 +93,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitError
 		}
 		return exitOK
+	case simulation.ForwardCommand:
+		// A router's forwarding helper. Never invoked by hand; the director runs it
+		// inside the router's namespaces.
+		if err := simulation.RunForward(args[1:]); err != nil {
+			fmt.Fprintln(stderr, "netdoc-sim: forward:", err)
+			return exitError
+		}
+		return exitOK
 	case "run":
 		return launch(ctx, args, stdout, stderr)
 	case "lab":

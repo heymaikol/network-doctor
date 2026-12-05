@@ -146,7 +146,7 @@ func TestRouteObserversReachTheSameVerdictRawAndCanonical(t *testing.T) {
 		RouteDestination: "10.77.1.0/24", TargetEndpoint: "10.77.1.10:80", ControlTarget: "10.77.2.20:80"}
 	transient := GeneratedMutation{ID: "link.transient_down", Node: "gateway", Segment: "upstream"}
 	downEvent := func(offset time.Duration) TimedEvent {
-		return TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown, Offset: offset}
+		return TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown, Offset: Millis(offset)}
 	}
 	wrongFixture := func(gatewayReachable bool) *Report {
 		r := base()

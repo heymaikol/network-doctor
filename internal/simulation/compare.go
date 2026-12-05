@@ -147,19 +147,19 @@ type CheckComparison struct {
 
 // TestOutcome is one netdoc run and how its diagnosis lined up.
 type TestOutcome struct {
-	Name          string        `json:"name"`
-	Node          string        `json:"node"`
-	Target        string        `json:"target,omitempty"`
-	Proxy         string        `json:"proxy,omitempty"`
-	Trust         string        `json:"trust,omitempty"`
-	SourceSegment string        `json:"source_segment,omitempty"`
-	Command       []string      `json:"command"`
-	Duration      time.Duration `json:"duration_ms"`
+	Name          string   `json:"name"`
+	Node          string   `json:"node"`
+	Target        string   `json:"target,omitempty"`
+	Proxy         string   `json:"proxy,omitempty"`
+	Trust         string   `json:"trust,omitempty"`
+	SourceSegment string   `json:"source_segment,omitempty"`
+	Command       []string `json:"command"`
+	Duration      Millis   `json:"duration_ms"`
 	// StartOffset and EndOffset place this netdoc process on the fault
 	// timeline, relative to T0.
-	StartOffset time.Duration `json:"start_offset_ms"`
-	EndOffset   time.Duration `json:"end_offset_ms"`
-	ExitCode    int           `json:"exit_code"`
+	StartOffset Millis `json:"start_offset_ms"`
+	EndOffset   Millis `json:"end_offset_ms"`
+	ExitCode    int    `json:"exit_code"`
 	// ProcessOutcome distinguishes a whole-netdoc deadline or signal from a
 	// probe row that used its own timeout budget.
 	ProcessOutcome string `json:"process_outcome"`

@@ -518,13 +518,15 @@ func parseNetemCondition(raw []byte) (PacketConditionEvidence, error) {
 			if i+1 >= len(fields) {
 				return PacketConditionEvidence{}, errors.New("tc netem delay is missing a value")
 			}
-			condition.Latency, err = time.ParseDuration(fields[i+1])
+			var latency time.Duration
+			latency, err = time.ParseDuration(fields[i+1])
+			condition.Latency = Millis(latency)
 			if err != nil {
 				return PacketConditionEvidence{}, fmt.Errorf("tc netem delay: %w", err)
 			}
 			if i+2 < len(fields) {
 				if jitter, parseErr := time.ParseDuration(fields[i+2]); parseErr == nil {
-					condition.Jitter = jitter
+					condition.Jitter = Millis(jitter)
 				}
 			}
 		case "loss":

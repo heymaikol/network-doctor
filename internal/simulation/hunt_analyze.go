@@ -309,7 +309,7 @@ func mutationObserved(mutation GeneratedMutation, report *Report, truth Observed
 			}
 			latency := time.Duration(mutation.LatencyMS) * time.Millisecond
 			jitter := time.Duration(mutation.JitterMS) * time.Millisecond
-			if condition.Latency == latency && condition.Jitter == jitter &&
+			if time.Duration(condition.Latency) == latency && time.Duration(condition.Jitter) == jitter &&
 				condition.LossPercent == mutation.LossPercent && condition.Seed == mutation.NetemSeed {
 				return true
 			}
@@ -317,9 +317,9 @@ func mutationObserved(mutation GeneratedMutation, report *Report, truth Observed
 	case "timeline.netem_spike":
 		return timelineApplied(report, func(event TimedEvent) bool {
 			return event.Type == FaultScheduledNetem && sameName(mutation.Node, event.Node) && sameName(mutation.Segment, event.Segment) &&
-				event.Offset == time.Duration(mutation.StartMS)*time.Millisecond &&
-				event.Latency == time.Duration(mutation.LatencyMS)*time.Millisecond &&
-				event.Jitter == time.Duration(mutation.JitterMS)*time.Millisecond &&
+				time.Duration(event.Offset) == time.Duration(mutation.StartMS)*time.Millisecond &&
+				time.Duration(event.Latency) == time.Duration(mutation.LatencyMS)*time.Millisecond &&
+				time.Duration(event.Jitter) == time.Duration(mutation.JitterMS)*time.Millisecond &&
 				event.LossPercent == mutation.LossPercent && event.NetemSeed == mutation.NetemSeed
 		})
 	// The DNS families want both halves. The timeline says this exact scheduled
@@ -338,7 +338,7 @@ func mutationObserved(mutation GeneratedMutation, report *Report, truth Observed
 	case "timeline.dns_outage":
 		return timelineApplied(report, func(event TimedEvent) bool {
 			return event.Type == FaultScheduledDNS && sameName(mutation.Service, event.Service) &&
-				event.Offset == time.Duration(mutation.StartMS)*time.Millisecond && event.Outcome == DNSOutcomeDrop
+				time.Duration(event.Offset) == time.Duration(mutation.StartMS)*time.Millisecond && event.Outcome == DNSOutcomeDrop
 		}) && dnsOutcomeServedAt(report.Evidence, mutation.Service, dnsServedDropped)
 	case "service.tcp_reset":
 		return connectionResetAt(report.Evidence, mutation.Node)
@@ -869,7 +869,7 @@ func finalStateComparable(report *Report) bool {
 func dnsFailureDuring(test TestOutcome, queries []DNSQueryEvidence) bool {
 	last := map[string]DNSQueryEvidence{}
 	for _, query := range queries {
-		if !query.placedWithin(test.StartOffset, test.EndOffset) {
+		if !query.placedWithin(time.Duration(test.StartOffset), time.Duration(test.EndOffset)) {
 			continue
 		}
 		if prev, seen := last[query.Service]; !seen || query.Offset > prev.Offset {

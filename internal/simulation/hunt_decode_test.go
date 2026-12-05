@@ -113,15 +113,15 @@ func TestHuntResultDecodeRefusesAmplifyingSections(t *testing.T) {
 		want     string
 		element  any
 	}{
-		{"case results", `{"case_results":` + repeatedElements(elements, "{}") + `}`,
+		{"case results", `{"timing_unit":"ms","case_results":` + repeatedElements(elements, "{}") + `}`,
 			fmt.Sprintf("hunt result has more than %d case results", HuntMaxCases), HuntCaseResult{}},
-		{"findings", `{"findings":` + repeatedElements(elements, "{}") + `}`,
+		{"findings", `{"timing_unit":"ms","findings":` + repeatedElements(elements, "{}") + `}`,
 			fmt.Sprintf("hunt findings exceed the supported encoded maximum of %d bytes",
 				huntMaxAggregateFindingsBytes), HuntFinding{}},
-		{"suggestions", `{"suggestions":` + repeatedElements(elements, "{}") + `}`,
+		{"suggestions", `{"timing_unit":"ms","suggestions":` + repeatedElements(elements, "{}") + `}`,
 			fmt.Sprintf("hunt suggestions exceed the supported encoded maximum of %d bytes",
 				huntMaxAggregateSuggestionsBytes), HuntSuggestion{}},
-		{"coverage operators", `{"coverage":{"operators":` + repeatedElements(elements, "{}") + `}}`,
+		{"coverage operators", `{"timing_unit":"ms","coverage":{"operators":` + repeatedElements(elements, "{}") + `}}`,
 			fmt.Sprintf("hunt coverage exceeds the supported encoded maximum of %d bytes",
 				huntMaxRunSummaryBytes), HuntOperatorCoverage{}},
 	} {
@@ -153,7 +153,7 @@ func TestHuntResultDecodeRefusesAmplifyingSections(t *testing.T) {
 // reads; one more is refused on the count, and refused by name, because there
 // is no size left for the refusal to be about.
 func TestHuntCaseCountIsRefusedAtItsExactBoundary(t *testing.T) {
-	at := `{"case_results":` + repeatedElements(HuntMaxCases, "{}") + `}`
+	at := `{"timing_unit":"ms","case_results":` + repeatedElements(HuntMaxCases, "{}") + `}`
 	result, err := DecodeHuntResult(strings.NewReader(at))
 	if err != nil {
 		t.Fatalf("a result holding exactly %d case results was refused: %v", HuntMaxCases, err)
@@ -162,7 +162,7 @@ func TestHuntCaseCountIsRefusedAtItsExactBoundary(t *testing.T) {
 		t.Fatalf("read %d case results, want %d", len(result.Cases), HuntMaxCases)
 	}
 
-	over := `{"case_results":` + repeatedElements(HuntMaxCases+1, "{}") + `}`
+	over := `{"timing_unit":"ms","case_results":` + repeatedElements(HuntMaxCases+1, "{}") + `}`
 	if _, err = DecodeHuntResult(strings.NewReader(over)); err == nil {
 		t.Fatalf("a result holding %d case results was accepted", HuntMaxCases+1)
 	}
@@ -182,7 +182,7 @@ func TestHuntCaseCountStopsAStreamedArrayAtTheCeiling(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	counted := &huntReadCounter{r: huntSizedInput(t, `{"case_results":[`, `{}]}`, "{},", HuntMaxResultBytes)}
+	counted := &huntReadCounter{r: huntSizedInput(t, `{"timing_unit":"ms","case_results":[`, `{}]}`, "{},", HuntMaxResultBytes)}
 	_, err := DecodeHuntResult(counted)
 	runtime.ReadMemStats(&after)
 	if err == nil {
@@ -229,7 +229,7 @@ func TestHuntCaseEncodedSizeIsCheckedBeforeTypedDecode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return `{"case_results":` + string(blob) + `}`
+		return `{"timing_unit":"ms","case_results":` + string(blob) + `}`
 	}
 
 	result, err := DecodeHuntResult(strings.NewReader(document(saturated)))
@@ -258,11 +258,11 @@ func TestHuntCaseEncodedSizeIsCheckedBeforeTypedDecode(t *testing.T) {
 
 	// A case whose encoded bytes are over the ceiling, spent on the cheapest
 	// elements that still cost a struct each.
-	// One element of this list is the three bytes of `{}` and a separator, so
+	// One element of this list is the three bytes of `{"timing_unit":"ms"}` and a separator, so
 	// asking for HuntMaxCaseResultBytes of them puts the element's own bytes
 	// comfortably over the ceiling however the ceiling moves.
 	const checks = HuntMaxCaseResultBytes
-	amplifying := `{"case_results":[{"report":{"tests":[{"checks":` +
+	amplifying := `{"timing_unit":"ms","case_results":[{"report":{"tests":[{"checks":` +
 		repeatedElements(checks, "{}") + `}]}}]}`
 	_, allocated, err := allocatedDecoding(t, amplifying)
 	if err == nil {
@@ -290,7 +290,7 @@ func TestHuntCaseEncodedSizeIsCheckedBeforeTypedDecode(t *testing.T) {
 // case, whatever it weighs.
 func TestHuntCaseMutationCountIsRefusedStructurally(t *testing.T) {
 	document := func(n int) string {
-		return `{"case_results":[{"manifest":{"mutations":` + repeatedElements(n, "{}") + `}}]}`
+		return `{"timing_unit":"ms","case_results":[{"manifest":{"mutations":` + repeatedElements(n, "{}") + `}}]}`
 	}
 	if _, err := DecodeHuntResult(strings.NewReader(document(HuntMaxFaults))); err != nil {
 		t.Fatalf("a case carrying %d mutations was refused: %v", HuntMaxFaults, err)
@@ -327,7 +327,7 @@ func TestHuntCaseMutationCountIsRefusedStructurally(t *testing.T) {
 // a malformed document is still a syntax error, and the last of two duplicate
 // keys still wins.
 func TestHuntResultDecodePreservesJSONBehaviour(t *testing.T) {
-	valid := `{"generator_version":"` + HuntGeneratorVersion + `","base_scenario":"healthy",` +
+	valid := `{"timing_unit":"ms","generator_version":"` + HuntGeneratorVersion + `","base_scenario":"healthy",` +
 		`"requested_cases":1,"max_faults":1,"result":"clean","case_results":[]}`
 	for _, shape := range []struct {
 		name     string
@@ -459,7 +459,7 @@ func TestHuntBoundedReaderIsExactAtItsLimit(t *testing.T) {
 // time.
 func TestHuntResultDecodeHoldsNoWholeDocumentCopy(t *testing.T) {
 	const elements = 1 << 21
-	document := `{"not_a_field":` + repeatedElements(elements, "0") +
+	document := `{"timing_unit":"ms","not_a_field":` + repeatedElements(elements, "0") +
 		`,"case_results":[{},{}],"base_scenario":"healthy"}`
 	if !json.Valid([]byte(document)) {
 		t.Fatal("the shape is not valid JSON, so it proves nothing about decoding one")
@@ -494,7 +494,7 @@ func TestHuntResultDecodeHoldsNoWholeDocumentCopy(t *testing.T) {
 // and every kind of member here has to keep doing that: a scalar, the streamed
 // case list, and a member of the run summary that is not a scalar at all.
 func TestHuntResultDecodeKeepsLastDuplicateMember(t *testing.T) {
-	document := `{"base_scenario":"first","base_scenario":"second",` +
+	document := `{"timing_unit":"ms","base_scenario":"first","base_scenario":"second",` +
 		`"case_results":[{},{},{}],"case_results":[{}],` +
 		`"coverage":{"mutation_sets":7},"coverage":{"mutation_sets":9},` +
 		`"findings":[{"code":"a"},{"code":"b"}],"findings":[{"code":"c"}]}`
@@ -540,7 +540,7 @@ func TestHuntResultDecodeReadsTheLargestLegalCaseList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts := []io.Reader{strings.NewReader(`{"case_results":[`)}
+	parts := []io.Reader{strings.NewReader(`{"timing_unit":"ms","case_results":[`)}
 	for i := range HuntMaxCases {
 		if i > 0 {
 			parts = append(parts, strings.NewReader(","))
@@ -593,16 +593,16 @@ func TestHuntResultDecodeReadsTheLargestLegalCaseList(t *testing.T) {
 // parsing it would mean buffering it.
 func TestHuntResultDecodeRefusesEnormousValuesCheaply(t *testing.T) {
 	const enormous = 1 << 22
-	valid := `{"base_scenario":"healthy","case_results":[{}]}`
+	valid := `{"timing_unit":"ms","base_scenario":"healthy","case_results":[{}]}`
 	for _, shape := range []struct {
 		name     string
 		document string
 		want     string
 	}{
-		{"unknown member", `{"not_a_field":"` + strings.Repeat("a", enormous) + `","case_results":[{}]}`,
+		{"unknown member", `{"timing_unit":"ms","not_a_field":"` + strings.Repeat("a", enormous) + `","case_results":[{}]}`,
 			fmt.Sprintf("hunt not_a_field exceeds the supported encoded maximum of %d bytes",
 				huntMaxRunSummaryBytes)},
-		{"second document", valid + " \n " + `{"base_scenario":"` + strings.Repeat("a", enormous) + `"}`,
+		{"second document", valid + " \n " + `{"timing_unit":"ms","base_scenario":"` + strings.Repeat("a", enormous) + `"}`,
 			"multiple JSON values"},
 	} {
 		t.Run(shape.name, func(t *testing.T) {
@@ -630,30 +630,29 @@ func TestHuntResultDecodeRefusesEnormousValuesCheaply(t *testing.T) {
 // Walking the top-level object member by member is the part of this boundary
 // most able to change an answer nobody meant to change, so the comparison is
 // against the stock decoder itself rather than against expectations written
-// down here: a null document, an absent section, a null section, a section of
-// the wrong type, a scalar of the wrong type, and the same member twice all
+// down here: an absent section, a null section, a section of the wrong type, a
+// scalar of the wrong type, and the same member twice all
 // have to come back the way they always have.
 func TestHuntResultDecodeAnswersLikeAStockDecode(t *testing.T) {
 	for _, document := range []string{
-		`null`,
-		`{}`,
+		`{"timing_unit":"ms"}`,
 		`[]`,
 		`5`,
 		`"healthy"`,
-		`{"base_scenario":"healthy"}`,
-		`{"coverage":null}`,
-		`{"case_results":null}`,
-		`{"case_results":[]}`,
-		`{"findings":null,"suggestions":null}`,
-		`{"findings":5}`,
-		`{"case_results":{}}`,
-		`{"generated_cases":"seven"}`,
-		`{"shard":{"index":1,"count":2}}`,
-		`{"shard":null}`,
-		`{"lane":"bug_oracle","lane":"stress"}`,
-		`{"case_results":[{}],"case_results":null}`,
-		`{"not_a_field":{"deep":[1,2,3]},"base_scenario":"healthy"}`,
-		`{"coverage":{"mutation_sets":3},"coverage":{"oracle_comparable_cases":4}}`,
+		`{"timing_unit":"ms","base_scenario":"healthy"}`,
+		`{"timing_unit":"ms","coverage":null}`,
+		`{"timing_unit":"ms","case_results":null}`,
+		`{"timing_unit":"ms","case_results":[]}`,
+		`{"timing_unit":"ms","findings":null,"suggestions":null}`,
+		`{"timing_unit":"ms","findings":5}`,
+		`{"timing_unit":"ms","case_results":{}}`,
+		`{"timing_unit":"ms","generated_cases":"seven"}`,
+		`{"timing_unit":"ms","shard":{"index":1,"count":2}}`,
+		`{"timing_unit":"ms","shard":null}`,
+		`{"timing_unit":"ms","lane":"bug_oracle","lane":"stress"}`,
+		`{"timing_unit":"ms","case_results":[{}],"case_results":null}`,
+		`{"timing_unit":"ms","not_a_field":{"deep":[1,2,3]},"base_scenario":"healthy"}`,
+		`{"timing_unit":"ms","coverage":{"mutation_sets":3},"coverage":{"oracle_comparable_cases":4}}`,
 	} {
 		t.Run(document, func(t *testing.T) {
 			var stock HuntResult
@@ -672,5 +671,15 @@ func TestHuntResultDecodeAnswersLikeAStockDecode(t *testing.T) {
 				t.Fatalf("read %+v, want the stock decoder's %+v", *result, stock)
 			}
 		})
+	}
+}
+
+// A null document is the zero result a stock decode returns. The zero result
+// has no timing unit, so the reader refuses it with the regeneration message
+// rather than hand back a result no merge would accept.
+func TestHuntResultNullIsRefusedAsAResultWithoutATimingUnit(t *testing.T) {
+	_, err := DecodeHuntResult(strings.NewReader(`null`))
+	if err == nil || !strings.Contains(err.Error(), "has no timing_unit") {
+		t.Fatalf("null decoded as %v, want the timing_unit refusal", err)
 	}
 }

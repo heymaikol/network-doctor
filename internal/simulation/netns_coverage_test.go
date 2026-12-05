@@ -115,6 +115,14 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	// The same binary is the forwarding helper the director runs in a router.
+	if len(os.Args) >= 3 && os.Args[1] == ForwardCommand {
+		if err := RunForward(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "forward:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	code := m.Run()
 	if code != 0 || testFlagSet("run") || testFlagSet("skip") ||
 		!DefaultBackend(false, nil).Capabilities(context.Background()).Supported {

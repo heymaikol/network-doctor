@@ -107,11 +107,13 @@ forwards the resolved absolute path into the namespaces. The order is:
    the right name this OS will not execute is skipped rather than preferred.
 3. A `netdoc` on `$PATH`.
 
-Two traps: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step
-2 finds nothing there, so build `netdoc-sim` or pass `-netdoc`. And build netdoc
-with `CGO_ENABLED=0`, or a cgo build may resolve through the host's system
-resolver rather than the node's private `/etc/resolv.conf`, testing the host
-instead of the simulation.
+One trap: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step 2
+finds nothing there, so build `netdoc-sim` or pass `-netdoc`. A cgo build's
+glibc lookups stay inside the node as well: each node has its own `/etc`, with
+its own name-service switch, hosts table and resolver file, and the host's
+runtime directories that exist when the node starts (`/run`, and `/var/run` when
+it is a directory of its own) are masked there, so glibc cannot reach the host's
+nscd or resolver sockets through them.
 
 A run needs no root, sudo, or setuid helper. The launcher re-executes a director
 inside a new user, network, and mount namespace, with the caller's uid mapped to
@@ -176,6 +178,9 @@ docker run --rm -it --cap-add SYS_ADMIN ghcr.io/heymaikol/netdoc-sim:latest chal
 ```sh
 podman run --rm -it ghcr.io/heymaikol/netdoc-sim:latest challenge
 ```
+
+Most scenarios run under rootless Podman with no capability. The IPv6 router
+ones do not; see [Read-only `/proc/sys` under rootless Podman](#read-only-procsys-under-rootless-podman).
 
 The entrypoint is `netdoc-sim`, so everything after the image name is an
 ordinary `netdoc-sim` command line and nothing re-parses it:
@@ -264,6 +269,58 @@ That message is the one to match against this section. Note that `netdoc-sim
 capabilities` cannot predict it: it reports the host knobs it can read cheaply,
 and a container's seccomp profile is not one of them.
 
+### Read-only `/proc/sys` under rootless Podman
+
+Rootless Podman mounts the container's `/proc/sys` read-only, and Docker's
+default profile does the same. Every namespace the simulator creates inherits
+that mount, so a sysctl write the simulator makes there fails with
+`read-only file system`. The simulator makes two kinds of write: `disable_ipv6`
+when a node starts, and the global `ip_forward` switch when a router starts.
+
+| Case | Under a read-only `/proc/sys` |
+| --- | --- |
+| IPv4 with no router, such as `healthy` | Works. |
+| IPv4 through a router, such as `healthy-routed-network` | Works. When the global switch is refused, the simulator sets forwarding on each router interface over netlink and reads each setting back. The global switch is left as the namespace started it. |
+| IPv6 when the namespace already has IPv6 enabled | Works, and nothing is written: the value is read first. Native reproduction only. |
+| IPv6 when the namespace starts with IPv6 disabled | Fails at setup, since the write is refused. Not tested. |
+| IPv6 forwarding through a router, such as `dual-stack-healthy` or `two-path-ipv6-healthy` | Fails at setup with `enable namespace IPv6 forwarding: ... read-only file system`. IPv6 forwarding has no per-interface setting to write over netlink, so there is no fallback. |
+
+Forwarding is set on every router interface, not only the one a packet leaves
+by. With the global switch at `0`, setting the egress interface alone does not
+forward.
+
+A run whose setup fails is reported as `unscoreable`, with the setup error in
+its result. It is not scored as a wrong answer. For challenges and hunts this
+means:
+
+- Two bases that generated challenges use, `dual-stack-healthy` and
+  `two-path-ipv6-healthy`, have an IPv6 router. They are two of the six bases V1
+  and V2 use, and two of the seven that V3 and V4 use. A generated challenge on
+  either base fails setup under rootless Podman, and a given run may or may not
+  draw one of them.
+- The same two bases are among the eight deterministic hunt bases, so hunt cases
+  on them fail setup there too. Run those hunts natively.
+- The authored challenges, the `A1-` IDs, run under rootless Podman. None of their
+  bases has an IPv6 router.
+
+Rootless Podman is not fully compatible with the simulator. The IPv6 router rows
+above fail, and nothing in this section changes that.
+
+What was tested, and how it differs from the documented commands:
+
+- Rootless Podman 6.2.0 ran the image with `podman run --rm IMAGE ...` and no
+  `--cap-add`, under the default seccomp profile: `run healthy`,
+  `run healthy-routed-network`, `challenge -id A1-F78DCB`, the documented
+  `challenge -id V4-005CCD` command, and `run dual-stack-healthy`, which fails as
+  described.
+- Docker 29.9.3 ran the `--cap-add SYS_ADMIN` form: `run healthy-routed-network`
+  passed and `challenge -id A1-F78DCB` scored. Without the flag the container
+  refuses to start, as described under the Docker commands above.
+- The container test suite adds `--cap-add SYS_ADMIN` to its runs. The one test
+  without it, `TestImageNeedsNoCapabilities`, drops every capability and also sets
+  `--security-opt seccomp=unconfined`, so it does not run the default seccomp
+  profile. The suite therefore does not cover the no-capability Podman form above.
+
 ### What is in the image
 
 Alpine, both release binaries at one version, and the tools two different
@@ -325,7 +382,27 @@ launcher                         host namespaces, no privileges
 
 Each logical segment is one bridge. A node interface is a veth peer attached to
 that bridge; a router is an ordinary node attached to multiple segments. Each
-node gets a private generated `/etc/resolv.conf`. `netdoc` runs unmodified in
+node gets its own `/etc`, a tmpfs in its mount namespace, so its names are
+answered by its own resolver and its own loopback table, never by the host's
+resolver, hosts file or name services. It holds the node's `nsswitch.conf`,
+`hosts` and `resolv.conf`, a `host.conf` when the host has one, and the host's
+other `/etc` entries carried through. The switch is the host's with every
+`hosts` line replaced by `hosts: files dns`. It is read from `/etc/nsswitch.conf`,
+or from the distribution's `/usr/etc/nsswitch.conf` when `/etc` has none. A
+dangling link or a non-file there stops the run, and so does a line that
+ends in a backslash. The tested glibc versions (2.36, 2.39, 2.41, 2.42, 2.43 and
+2.44) match the database name `hosts` exactly, and none joins such a line to the
+next one, so the refusal is conservative policy, not a disagreement between glibc
+versions. Earlier results that suggested a join came from a fixture that wrote a
+literal backslash and n rather than a newline. A node without a resolver gets no
+nameserver. Every node's `resolv.conf` carries
+`domain .`, which sets the search suffix to nothing: without a `search` or
+`domain` line glibc and Go take a suffix from the hostname, so a short name could
+resolve through the host's domain. Each node masks the host's runtime directories
+that exist when it starts, `/run` and a separate `/var/run`, with an empty tmpfs,
+which hides nscd's socket and systemd's sockets. A directory under another masked
+one is covered by that mask and is not mounted again. The host's
+files are not changed. `netdoc` runs unmodified in
 the selected client node, so the simulator does not reimplement probes or
 verdict logic.
 
@@ -477,3 +554,40 @@ integration tests unless it exposes a reason to verify namespace behavior.
   application.
 - Campaigns are sequential fault-injection runs, not network-performance or
   statistical-significance tooling.
+- Under a read-only `/proc/sys`, such as rootless Podman's or Docker's default,
+  a router that forwards IPv6 cannot be simulated. See
+  [Read-only `/proc/sys` under rootless Podman](#read-only-procsys-under-rootless-podman).
+- A node is a network and mount namespace, not a sandbox, and the simulator is
+  not a security boundary for the code it runs. The node's name service and
+  `/run` keep ordinary processes from reaching the host's resolver, nscd and
+  systemd sockets. A process that is root inside a node has the simulator's user
+  namespace, though, and can unmount what the simulator mounted: `umount /run`
+  succeeds inside a node, and the host's `/run` view comes back for that node.
+  The simulator does not lock those mounts. Unix sockets outside `/run` and
+  `/var/run`, such as a socket in `/tmp`, are still reachable from a node, since a
+  network namespace does not scope path-based sockets.
+- A node's `/etc` is a copy made when the node starts. The host's later new
+  files do not reach it. Entries the node carries through from the host's `/etc`
+  are the host's own files, so an in-place edit or a new file in a carried
+  directory is visible in the node, while a rename over a carried file is not.
+- The challenge shell is `$SHELL`, or `/bin/sh` when `$SHELL` is not absolute,
+  run with `-i`. It is an interactive shell, not a login shell, so it reads its
+  own startup file after the simulator has set its environment: `~/.bashrc` for
+  bash, or `$ENV` for `sh`. A startup file can export a variable the simulator
+  filtered, such as `LOCALDOMAIN` or `RESOLV_*`. `LD_PRELOAD` and
+  `LD_LIBRARY_PATH` are not filtered either.
+- The nscd and systemd masks are made when a node starts, from the runtime
+  directories that exist then. `/run` and a separate `/var/run` that are absent
+  at that moment are not masked, and a directory the host creates later is not
+  masked either, so a socket there stays visible to the node. A `/var/run` that
+  links to `/run` is covered by the `/run` mask. A `/var/run` that is a regular
+  file stops the node at start, since nothing can be mounted over it.
+- The workspace check follows every symlink on the path, including directories
+  that do not exist yet under a link. A relative `TMPDIR` resolves against the
+  process's physical working directory, not a symlinked `$PWD`, which is how the
+  kernel resolves it when the workspace is created. A workspace under `/run` or
+  `/var/run` by any of those routes is refused before anything is created, and so
+  is a path through a dangling link, a regular file, or a missing working
+  directory.
+- Fedora's glibc has no nscd client, so the nscd bypass cannot happen there, and
+  the nscd tests skip with that reason.

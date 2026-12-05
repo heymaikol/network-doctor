@@ -6,7 +6,7 @@ import (
 )
 
 func applied(offset time.Duration, e TimedEvent) FaultEventEvidence {
-	return FaultEventEvidence{Event: e, ScheduledOffset: offset, AppliedOffset: offset,
+	return FaultEventEvidence{Event: e, ScheduledOffset: Millis(offset), AppliedOffset: Millis(offset),
 		State: e.summary(), Result: EventApplied}
 }
 
@@ -30,7 +30,7 @@ func codes(in []Suggestion) map[string]bool {
 // the service chose not to answer. Its presence is what proves the client had a
 // path to the resolver at all.
 func dropped(offset time.Duration) DNSQueryEvidence {
-	return DNSQueryEvidence{Service: "r", Offset: offset, ActualOutcome: "DROPPED", OffsetKnown: true}
+	return DNSQueryEvidence{Service: "r", Offset: Millis(offset), ActualOutcome: "DROPPED", OffsetKnown: true}
 }
 
 func TestResamplingGapNeedsRecoveryInsideTheRunAndNoLaterQuery(t *testing.T) {
@@ -39,7 +39,7 @@ func TestResamplingGapNeedsRecoveryInsideTheRunAndNoLaterQuery(t *testing.T) {
 		applied(100*time.Millisecond, dnsEvent(DNSOutcomeDrop)),
 		applied(500*time.Millisecond, dnsEvent(DNSOutcomeAnswer)),
 	}
-	failing := TestOutcome{Name: "t", StartOffset: 50 * time.Millisecond, EndOffset: 2 * time.Second,
+	failing := TestOutcome{Name: "t", StartOffset: Millis(50 * time.Millisecond), EndOffset: Millis(2 * time.Second),
 		Diagnosis: diag("dns", DiagnosisCheck{ID: "dns", Status: "FAIL", Cause: "dns_timeout"})}
 
 	rep := timedReport(timeline, failing)
@@ -52,14 +52,14 @@ func TestResamplingGapNeedsRecoveryInsideTheRunAndNoLaterQuery(t *testing.T) {
 	// netdoc did resample; there is no gap to report.
 	rep = timedReport(timeline, failing)
 	rep.Evidence.DNSQueries = []DNSQueryEvidence{dropped(150 * time.Millisecond),
-		{Service: "r", Offset: 600 * time.Millisecond, ActualOutcome: "ANSWER", OffsetKnown: true}}
+		{Service: "r", Offset: Millis(600 * time.Millisecond), ActualOutcome: "ANSWER", OffsetKnown: true}}
 	if codes(rep.timelineSuggestions())[SuggestTransientNotResampled] {
 		t.Errorf("resampling gap reported although a later query was answered: %+v", rep.timelineSuggestions())
 	}
 
 	// Recovery after the run ended is not something netdoc could have seen.
 	late := failing
-	late.EndOffset = 200 * time.Millisecond
+	late.EndOffset = Millis(200 * time.Millisecond)
 	rep = timedReport(timeline, late)
 	rep.Evidence.DNSQueries = []DNSQueryEvidence{dropped(150 * time.Millisecond)}
 	if codes(rep.timelineSuggestions())[SuggestTransientNotResampled] {
@@ -80,7 +80,7 @@ func TestTimelineSuggestionsIgnoreAResolverNoQueryReached(t *testing.T) {
 		applied(150*time.Millisecond, dnsEvent(DNSOutcomeDrop)),
 		applied(770*time.Millisecond, dnsEvent(DNSOutcomeAnswer)),
 	}
-	blackholed := TestOutcome{Name: "t", EndOffset: 4 * time.Second,
+	blackholed := TestOutcome{Name: "t", EndOffset: Millis(4 * time.Second),
 		Diagnosis: diag("Offline: neither direct egress nor DNS is working.",
 			DiagnosisCheck{ID: "dns", Status: "FAIL", Cause: "dns_timeout"})}
 
@@ -110,7 +110,7 @@ func TestTimelineSuggestionsIgnoreAResolverNoQueryReached(t *testing.T) {
 	// The premise is checked before the later-query loop, so a scenario with a
 	// second resolver cannot borrow its way into either finding.
 	rep = timedReport(timeline, blackholed)
-	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "other", Offset: 200 * time.Millisecond,
+	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "other", Offset: Millis(200 * time.Millisecond),
 		ActualOutcome: "DROPPED", OffsetKnown: true}}
 	got = codes(rep.timelineSuggestions())
 	if got[SuggestTransientNotResampled] || got[SuggestTransientReportedPermanent] {
@@ -121,7 +121,7 @@ func TestTimelineSuggestionsIgnoreAResolverNoQueryReached(t *testing.T) {
 	// netdoc resampling, and it still says nothing about a path that was
 	// carrying nothing while the resolver was silent.
 	rep = timedReport(timeline, blackholed)
-	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "r", Offset: 900 * time.Millisecond,
+	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "r", Offset: Millis(900 * time.Millisecond),
 		ActualOutcome: "ANSWER", OffsetKnown: true}}
 	if codes(rep.timelineSuggestions())[SuggestTransientNotResampled] {
 		t.Errorf("resampling gap reported although the only query landed after recovery: %+v", rep.timelineSuggestions())
@@ -133,7 +133,7 @@ func TestPermanentWordingRespectsAPointInTimeClaim(t *testing.T) {
 		applied(0, TimedEvent{Type: FaultScheduledLink, Node: "target", Segment: "lan", State: LinkStateDown}),
 		applied(400*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "target", Segment: "lan", State: LinkStateUp}),
 	}
-	blunt := TestOutcome{Name: "t", EndOffset: time.Second,
+	blunt := TestOutcome{Name: "t", EndOffset: Millis(time.Second),
 		Diagnosis: &Diagnosis{Summary: "the target is unreachable: remote port closed or firewalled",
 			Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Detail: "port 80 unreachable"}}}}
 	if !codes(timedReport(timeline, blunt).timelineSuggestions())[SuggestTransientReportedPermanent] {
@@ -157,7 +157,7 @@ func TestPermanentWordingPairsTheRecoveryWithTheFailureItExplains(t *testing.T) 
 		applied(100*time.Millisecond, dnsEvent(DNSOutcomeDrop)),
 		applied(500*time.Millisecond, dnsEvent(DNSOutcomeAnswer)),
 	}
-	unrelated := TestOutcome{Name: "t", EndOffset: time.Second,
+	unrelated := TestOutcome{Name: "t", EndOffset: Millis(time.Second),
 		Diagnosis: diag("no HTTP response from the target: application-layer or proxy block",
 			DiagnosisCheck{ID: "dns", Status: "PASS"},
 			DiagnosisCheck{ID: "http", Status: "FAIL", Detail: "connection reset"})}
@@ -170,7 +170,7 @@ func TestPermanentWordingPairsTheRecoveryWithTheFailureItExplains(t *testing.T) 
 	dnsFailed.Diagnosis = diag("DNS is not resolving", DiagnosisCheck{ID: "dns", Status: "FAIL"})
 	// The resample happened, so only the wording is at issue here.
 	rep := timedReport(timeline, dnsFailed)
-	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "r", Offset: 600 * time.Millisecond, ActualOutcome: "ANSWER", OffsetKnown: true}}
+	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "r", Offset: Millis(600 * time.Millisecond), ActualOutcome: "ANSWER", OffsetKnown: true}}
 	if !codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent] {
 		t.Error("a healed DNS outage was not paired with the DNS failure it explains")
 	}
@@ -179,16 +179,16 @@ func TestPermanentWordingPairsTheRecoveryWithTheFailureItExplains(t *testing.T) 
 // A dropped query followed by an answered one is a resolver that recovered and
 // a netdoc that resampled it, so PASS is the truth, not a missed failure.
 func TestDNSFailureDuringJudgesTheLastQueryPerService(t *testing.T) {
-	test := TestOutcome{EndOffset: time.Second}
+	test := TestOutcome{EndOffset: Millis(time.Second)}
 	recovered := []DNSQueryEvidence{
-		{Service: "r", Offset: 200 * time.Millisecond, ActualOutcome: "DROPPED", OffsetKnown: true},
-		{Service: "r", Offset: 700 * time.Millisecond, ActualOutcome: "ANSWER", OffsetKnown: true},
+		{Service: "r", Offset: Millis(200 * time.Millisecond), ActualOutcome: "DROPPED", OffsetKnown: true},
+		{Service: "r", Offset: Millis(700 * time.Millisecond), ActualOutcome: "ANSWER", OffsetKnown: true},
 	}
 	if dnsFailureDuring(test, recovered) {
 		t.Error("a resolver that answered the resample was reported as still failing")
 	}
 	if !dnsFailureDuring(test, append(recovered,
-		DNSQueryEvidence{Service: "public", Offset: 800 * time.Millisecond, ActualOutcome: "SERVFAIL", OffsetKnown: true})) {
+		DNSQueryEvidence{Service: "public", Offset: Millis(800 * time.Millisecond), ActualOutcome: "SERVFAIL", OffsetKnown: true})) {
 		t.Error("a second resolver still failing at the end of the run was not reported")
 	}
 }
@@ -199,7 +199,7 @@ func TestDNSFailureDuringJudgesTheLastQueryPerService(t *testing.T) {
 func unrelatedSpike(node, segment string, at, cleared, latency time.Duration, loss float64) []FaultEventEvidence {
 	return []FaultEventEvidence{
 		applied(0, TimedEvent{Type: FaultScheduledNetem, Node: node, Segment: segment}),
-		applied(at, TimedEvent{Type: FaultScheduledNetem, Node: node, Segment: segment, Latency: latency, LossPercent: loss}),
+		applied(at, TimedEvent{Type: FaultScheduledNetem, Node: node, Segment: segment, Latency: Millis(latency), LossPercent: loss}),
 		applied(cleared, TimedEvent{Type: FaultScheduledNetem, Node: node, Segment: segment}),
 	}
 }
@@ -229,7 +229,7 @@ func TestPermanentWordingIgnoresAnUnrelatedRecoveryOfAPersistentTargetFault(t *t
 			name:     "dual-stack refusal, stress case 6",
 			timeline: unrelatedSpike("gateway", "upstream", 164*time.Millisecond, 1145*time.Millisecond, 401*time.Millisecond, 15.18),
 			test: TestOutcome{Name: "both address families cross the router", Node: "client", Target: "dual-target.test:80",
-				StartOffset: 4 * time.Millisecond, EndOffset: 2077 * time.Millisecond,
+				StartOffset: Millis(4 * time.Millisecond), EndOffset: Millis(2077 * time.Millisecond),
 				Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Cause: "connection_refused",
 					Attempts: []DiagnosisAttempt{{IP: "10.78.2.20", Cause: "refused"}, {IP: "2001:db8:77:2::20", Cause: "refused"}}, Detail: "connection to port 80 was refused on all 2 attempted address(es): 10.78.2.20, 2001:db8:77:2::20"}}}},
 			dials: []ControlledTargetEvidence{targetDial("10.78.2.20:80", refused), targetDial("[2001:db8:77:2::20]:80", refused)},
@@ -238,7 +238,7 @@ func TestPermanentWordingIgnoresAnUnrelatedRecoveryOfAPersistentTargetFault(t *t
 			name:     "dual-stack refusal, stress case 9",
 			timeline: unrelatedSpike("gateway", "upstream", 189*time.Millisecond, 1052*time.Millisecond, 485*time.Millisecond, 18.07),
 			test: TestOutcome{Name: "both address families cross the router", Node: "client", Target: "dual-target.test:80",
-				StartOffset: 6 * time.Millisecond, EndOffset: 2078 * time.Millisecond,
+				StartOffset: Millis(6 * time.Millisecond), EndOffset: Millis(2078 * time.Millisecond),
 				Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Cause: "connection_refused",
 					Attempts: []DiagnosisAttempt{{IP: "10.78.2.20", Cause: "refused"}, {IP: "2001:db8:77:2::20", Cause: "refused"}}, Detail: "connection to port 80 was refused on all 2 attempted address(es): 10.78.2.20, 2001:db8:77:2::20"}}}},
 			dials: []ControlledTargetEvidence{targetDial("10.78.2.20:80", refused), targetDial("[2001:db8:77:2::20]:80", refused)},
@@ -247,7 +247,7 @@ func TestPermanentWordingIgnoresAnUnrelatedRecoveryOfAPersistentTargetFault(t *t
 			name:     "single-family refusal, stress case 17",
 			timeline: unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67),
 			test: TestOutcome{Name: "healthy traffic crosses the router", Node: "client", Target: "routed-target.test:80",
-				StartOffset: 6 * time.Millisecond, EndOffset: 1405 * time.Millisecond,
+				StartOffset: Millis(6 * time.Millisecond), EndOffset: Millis(1405 * time.Millisecond),
 				Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Cause: "connection_refused",
 					Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "refused"}}, Detail: "connection to port 80 was refused on all 1 attempted address(es): 10.77.2.20"}}}},
 			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:80", refused)},
@@ -259,7 +259,7 @@ func TestPermanentWordingIgnoresAnUnrelatedRecoveryOfAPersistentTargetFault(t *t
 			name:     "silently blocked port, two-router case 0",
 			timeline: unrelatedSpike("client", "client-lan", 170*time.Millisecond, 961*time.Millisecond, 743*time.Millisecond, 29.89),
 			test: TestOutcome{Name: "the target subnet and the internet are both routed", Node: "client", Target: "subnet-target.test:80",
-				StartOffset: 4 * time.Millisecond, EndOffset: 4327 * time.Millisecond,
+				StartOffset: Millis(4 * time.Millisecond), EndOffset: Millis(4327 * time.Millisecond),
 				Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL",
 					Attempts: []DiagnosisAttempt{{IP: "10.80.3.20", Cause: "timeout"}}, Detail: "port 80 unreachable on all 1 address(es): 10.80.3.20"}}}},
 			dials: []ControlledTargetEvidence{targetDial("10.80.3.20:80", FamilyStateUnreachable), targetDial("10.80.2.20:80", FamilyStateReachable)},
@@ -281,7 +281,7 @@ func TestPermanentWordingKeepsARecoveryThatHealedTheEndpoint(t *testing.T) {
 	healedNetem := &Report{
 		Timeline: unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67),
 		Tests: []TestOutcome{{Name: "healthy traffic crosses the router", Node: "client", Target: "routed-target.test:80",
-			StartOffset: 6 * time.Millisecond, EndOffset: 1405 * time.Millisecond,
+			StartOffset: Millis(6 * time.Millisecond), EndOffset: Millis(1405 * time.Millisecond),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL",
 				Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}, Detail: "port 80 unreachable on all 1 address(es): 10.77.2.20"}}}}},
 		Evidence: Evidence{ControlledTargets: []ControlledTargetEvidence{targetDial("10.77.2.20:80", FamilyStateReachable)}},
@@ -297,7 +297,7 @@ func TestPermanentWordingKeepsARecoveryThatHealedTheEndpoint(t *testing.T) {
 			applied(100*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "client", Segment: "client-lan", State: LinkStateDown}),
 			applied(500*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "client", Segment: "client-lan", State: LinkStateUp}),
 		},
-		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "routed-target.test:80", EndOffset: time.Second,
+		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "routed-target.test:80", EndOffset: Millis(time.Second),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL",
 				Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}, Detail: "port 80 unreachable on all 1 address(es): 10.77.2.20"}}}}},
 		Evidence: Evidence{ControlledTargets: []ControlledTargetEvidence{targetDial("10.77.2.20:80", FamilyStateReachable)}},
@@ -314,7 +314,7 @@ func TestPermanentWordingKeepsARecoveryThatHealedTheEndpoint(t *testing.T) {
 			applied(4*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown}),
 			applied(629*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateUp}),
 		},
-		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "dual-target.test:80", StartOffset: 4 * time.Millisecond, EndOffset: 4024 * time.Millisecond,
+		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "dual-target.test:80", StartOffset: Millis(4 * time.Millisecond), EndOffset: Millis(4024 * time.Millisecond),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{
 				{ID: "internet_tcp", Status: "FAIL", Detail: "no direct TCP egress to 1.1.1.1"},
 				{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.78.2.20", Cause: "timeout"}, {IP: "2001:db8:77:2::20", Cause: "timeout"}}, Detail: "port 80 unreachable on all 2 address(es): 10.78.2.20, 2001:db8:77:2::20"},
@@ -330,7 +330,7 @@ func TestPermanentWordingKeepsARecoveryThatHealedTheEndpoint(t *testing.T) {
 	// while the target stays refused, so DNS keeps the pairing the endpoint loses.
 	dnsWhileRefused := &Report{
 		Timeline: unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67),
-		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "routed-target.test:80", EndOffset: 1405 * time.Millisecond,
+		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "routed-target.test:80", EndOffset: Millis(1405 * time.Millisecond),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{
 				{ID: "dns", Status: "FAIL", Detail: "resolver did not answer"},
 				{ID: "target_tcp", Status: "FAIL", Cause: "connection_refused", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "refused"}}, Detail: "connection to port 80 was refused on all 1 attempted address(es): 10.77.2.20"},
@@ -347,7 +347,7 @@ func TestPermanentWordingKeepsARecoveryThatHealedTheEndpoint(t *testing.T) {
 	// the simulator cannot call that failure lasting.
 	afterTarget := &Report{
 		Timeline: unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67),
-		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "https://routed-target.test", EndOffset: 1405 * time.Millisecond,
+		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "https://routed-target.test", EndOffset: Millis(1405 * time.Millisecond),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{
 				{ID: "target_tcp", Status: "FAIL", Cause: "connection_refused", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "refused"}}, Detail: "connection to port 443 was refused on all 1 attempted address(es): 10.77.2.20"},
 				{ID: "http", Status: "FAIL", Detail: "no http response from routed-target.test"},
@@ -374,7 +374,7 @@ func TestPermanentWordingKeepsARecoveryWhenAnotherEndpointStaysDown(t *testing.T
 			applied(100*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "client", Segment: "client-lan", State: LinkStateDown}),
 			applied(500*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "client", Segment: "client-lan", State: LinkStateUp}),
 		},
-		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "pair-target.test:80", EndOffset: time.Second,
+		Tests: []TestOutcome{{Name: "t", Node: "client", Target: "pair-target.test:80", EndOffset: Millis(time.Second),
 			Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL",
 				Attempts: []DiagnosisAttempt{{IP: "10.78.2.20", Cause: "timeout"}, {IP: "10.78.3.21", Cause: "timeout"}},
 				Detail:   "port 80 unreachable on all 2 address(es): 10.78.2.20, 10.78.3.21"}}}}},
@@ -480,7 +480,7 @@ func TestPermanentWordingReadsEveryAttemptedAddress(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rep := &Report{Timeline: timeline, Evidence: Evidence{ControlledTargets: tc.dials},
-				Tests: []TestOutcome{{Name: "t", Node: "client", Target: "pair-target.test:80", EndOffset: time.Second,
+				Tests: []TestOutcome{{Name: "t", Node: "client", Target: "pair-target.test:80", EndOffset: Millis(time.Second),
 					Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Attempts: tc.attempts}}}}}}
 			if got := codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent]; got != tc.kept {
 				t.Errorf("transient finding = %v, want %v: %+v", got, tc.kept, rep.timelineSuggestions())
@@ -491,11 +491,11 @@ func TestPermanentWordingReadsEveryAttemptedAddress(t *testing.T) {
 
 func TestMissedWindowFiresOnlyWhenNothingWasFlagged(t *testing.T) {
 	timeline := []FaultEventEvidence{
-		applied(0, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: 10 * time.Millisecond}),
-		applied(100*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", LossPercent: 100, Latency: 10 * time.Millisecond}),
-		applied(300*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: 10 * time.Millisecond}),
+		applied(0, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: Millis(10 * time.Millisecond)}),
+		applied(100*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", LossPercent: 100, Latency: Millis(10 * time.Millisecond)}),
+		applied(300*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "lan", Latency: Millis(10 * time.Millisecond)}),
 	}
-	quiet := TestOutcome{Name: "t", EndOffset: time.Second,
+	quiet := TestOutcome{Name: "t", EndOffset: Millis(time.Second),
 		Diagnosis: diag("ok", DiagnosisCheck{ID: "dns", Status: "PASS"})}
 	if !codes(timedReport(timeline, quiet).timelineSuggestions())[SuggestTransientMissed] {
 		t.Error("an outage that opened and closed inside the run was not reported as missed")
@@ -508,7 +508,7 @@ func TestMissedWindowFiresOnlyWhenNothingWasFlagged(t *testing.T) {
 }
 
 func TestDependencyContradictionIsSuppressedByATransition(t *testing.T) {
-	contradiction := TestOutcome{Name: "t", EndOffset: time.Second,
+	contradiction := TestOutcome{Name: "t", EndOffset: Millis(time.Second),
 		Diagnosis: diag("ok",
 			DiagnosisCheck{ID: "dns", Status: "FAIL", Detail: "cannot resolve"},
 			DiagnosisCheck{ID: "http", Status: "PASS", Detail: "HTTP 200"})}
@@ -535,7 +535,7 @@ func TestDependencyContradictionIsSuppressedByATransition(t *testing.T) {
 
 func TestTimelineSuggestionsAreStableAcrossRuns(t *testing.T) {
 	timeline := []FaultEventEvidence{applied(5*time.Second, dnsEvent(DNSOutcomeDrop))}
-	out := TestOutcome{Name: "t", EndOffset: time.Second,
+	out := TestOutcome{Name: "t", EndOffset: Millis(time.Second),
 		Diagnosis: diag("ok",
 			DiagnosisCheck{ID: "dns", Status: "FAIL"},
 			DiagnosisCheck{ID: "http", Status: "PASS"},
@@ -561,8 +561,8 @@ func TestTimelineSuggestionsAreStableAcrossRuns(t *testing.T) {
 // "not placed" from arguing that a resolver failed inside a window it was
 // never located in.
 func TestDNSFailureDuringSeparatesUnknownTimingFromOffsetZero(t *testing.T) {
-	window := TestOutcome{StartOffset: 100 * time.Millisecond, EndOffset: 500 * time.Millisecond}
-	fromZero := TestOutcome{StartOffset: 0, EndOffset: 500 * time.Millisecond}
+	window := TestOutcome{StartOffset: Millis(100 * time.Millisecond), EndOffset: Millis(500 * time.Millisecond)}
+	fromZero := TestOutcome{StartOffset: 0, EndOffset: Millis(500 * time.Millisecond)}
 
 	for _, tc := range []struct {
 		name  string
@@ -571,15 +571,15 @@ func TestDNSFailureDuringSeparatesUnknownTimingFromOffsetZero(t *testing.T) {
 		want  bool
 	}{
 		{"known failure inside the window", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: 300 * time.Millisecond, OffsetKnown: true}, true},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(300 * time.Millisecond), OffsetKnown: true}, true},
 		{"known failure before the window", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: 50 * time.Millisecond, OffsetKnown: true}, false},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(50 * time.Millisecond), OffsetKnown: true}, false},
 		{"known failure after the window", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: 900 * time.Millisecond, OffsetKnown: true}, false},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(900 * time.Millisecond), OffsetKnown: true}, false},
 		{"start offset is inclusive", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "SERVFAIL", Offset: 100 * time.Millisecond, OffsetKnown: true}, true},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "SERVFAIL", Offset: Millis(100 * time.Millisecond), OffsetKnown: true}, true},
 		{"end offset is exclusive", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "SERVFAIL", Offset: 500 * time.Millisecond, OffsetKnown: true}, false},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "SERVFAIL", Offset: Millis(500 * time.Millisecond), OffsetKnown: true}, false},
 		// The pair this whole distinction exists for: identical Offset, opposite
 		// answers, decided only by whether the observation was ever placed.
 		{"a failure known to be at T0 is inside a window starting at T0", fromZero,
@@ -589,7 +589,7 @@ func TestDNSFailureDuringSeparatesUnknownTimingFromOffsetZero(t *testing.T) {
 		{"an unplaced failure does not match a window starting later", window,
 			DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: 0}, false},
 		{"a served answer inside the window is not a failure", window,
-			DNSQueryEvidence{Service: "r", ActualOutcome: "ANSWER", Offset: 300 * time.Millisecond, OffsetKnown: true}, false},
+			DNSQueryEvidence{Service: "r", ActualOutcome: "ANSWER", Offset: Millis(300 * time.Millisecond), OffsetKnown: true}, false},
 	} {
 		if got := dnsFailureDuring(tc.test, []DNSQueryEvidence{tc.query}); got != tc.want {
 			t.Errorf("%s: dnsFailureDuring = %v, want %v", tc.name, got, tc.want)
@@ -601,13 +601,13 @@ func TestDNSFailureDuringSeparatesUnknownTimingFromOffsetZero(t *testing.T) {
 // rule needs to know which query was last, and an observation with no offset
 // never earns that position.
 func TestDNSFailureDuringIgnoresUnplacedQueriesForTheLastQueryRule(t *testing.T) {
-	test := TestOutcome{EndOffset: time.Second}
-	failing := DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: 200 * time.Millisecond, OffsetKnown: true}
+	test := TestOutcome{EndOffset: Millis(time.Second)}
+	failing := DNSQueryEvidence{Service: "r", ActualOutcome: "DROPPED", Offset: Millis(200 * time.Millisecond), OffsetKnown: true}
 
 	if !dnsFailureDuring(test, []DNSQueryEvidence{failing, {Service: "r", ActualOutcome: "ANSWER"}}) {
 		t.Error("an unplaced answer was allowed to exonerate a resolver that failed inside the run")
 	}
-	if !dnsFailureDuring(test, []DNSQueryEvidence{{Service: "r", ActualOutcome: "ANSWER", OffsetKnown: true, Offset: 100 * time.Millisecond}, failing}) {
+	if !dnsFailureDuring(test, []DNSQueryEvidence{{Service: "r", ActualOutcome: "ANSWER", OffsetKnown: true, Offset: Millis(100 * time.Millisecond)}, failing}) {
 		t.Error("a placed answer before the placed failure was read as a recovery")
 	}
 }

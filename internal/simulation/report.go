@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"slices"
 	"strconv"
@@ -22,16 +23,47 @@ const (
 	ResultError   = "ERROR"   // the simulation itself did not run
 )
 
+// Millis is a duration that JSON writes as whole milliseconds, the unit every
+// `_ms` field in a simulation document names. A bare time.Duration would marshal
+// as nanoseconds. It converts to and from time.Duration for all arithmetic.
+type Millis time.Duration
+
+// MarshalJSON writes whole milliseconds, rounded toward zero as
+// time.Duration.Milliseconds rounds.
+func (m Millis) MarshalJSON() ([]byte, error) {
+	return strconv.AppendInt(nil, time.Duration(m).Milliseconds(), 10), nil
+}
+
+// UnmarshalJSON reads the whole milliseconds MarshalJSON writes.
+func (m *Millis) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	ms, err := strconv.ParseInt(string(b), 10, 64)
+	if err != nil {
+		return err
+	}
+	if ms > math.MaxInt64/int64(time.Millisecond) || ms < math.MinInt64/int64(time.Millisecond) {
+		return fmt.Errorf("%d milliseconds is outside the range of a duration", ms)
+	}
+	*m = Millis(time.Duration(ms) * time.Millisecond)
+	return nil
+}
+
+// String prints the duration the way time.Duration does, so text output is the
+// same whichever unit the JSON uses.
+func (m Millis) String() string { return time.Duration(m).String() }
+
 // Report is one simulation, start to finish. It is the machine-readable
 // artifact: `netdoc-sim run --json` prints exactly this.
 type Report struct {
-	Scenario    string        `json:"scenario"`
-	Description string        `json:"description,omitempty"`
-	ID          string        `json:"id"`
-	Backend     string        `json:"backend"`
-	StartedAt   time.Time     `json:"started_at"`
-	Duration    time.Duration `json:"duration_ms"`
-	Result      string        `json:"result"`
+	Scenario    string    `json:"scenario"`
+	Description string    `json:"description,omitempty"`
+	ID          string    `json:"id"`
+	Backend     string    `json:"backend"`
+	StartedAt   time.Time `json:"started_at"`
+	Duration    Millis    `json:"duration_ms"`
+	Result      string    `json:"result"`
 	// Error is set when setup, not diagnosis, is what failed.
 	Error string `json:"error,omitempty"`
 
@@ -84,18 +116,18 @@ type RouteInfo struct {
 // For no_default_route, Command is empty when the state was already satisfied
 // or the mutation was only planned.
 type FaultInfo struct {
-	Type        string        `json:"type"`
-	Node        string        `json:"node"`
-	Family      string        `json:"family,omitempty"`
-	Protocol    string        `json:"protocol,omitempty"`
-	Port        int           `json:"port,omitempty"`
-	Direction   string        `json:"direction,omitempty"`
-	Summary     string        `json:"summary"`
-	Command     []string      `json:"command"`
-	Latency     time.Duration `json:"latency_ms,omitempty"`
-	Jitter      time.Duration `json:"jitter_ms,omitempty"`
-	LossPercent float64       `json:"loss_percent,omitempty"`
-	Seed        uint32        `json:"seed,omitempty"`
+	Type        string   `json:"type"`
+	Node        string   `json:"node"`
+	Family      string   `json:"family,omitempty"`
+	Protocol    string   `json:"protocol,omitempty"`
+	Port        int      `json:"port,omitempty"`
+	Direction   string   `json:"direction,omitempty"`
+	Summary     string   `json:"summary"`
+	Command     []string `json:"command"`
+	Latency     Millis   `json:"latency_ms,omitempty"`
+	Jitter      Millis   `json:"jitter_ms,omitempty"`
+	LossPercent float64  `json:"loss_percent,omitempty"`
+	Seed        uint32   `json:"seed,omitempty"`
 }
 
 // CleanupInfo records that the resources went away, and never hides a failure
@@ -346,7 +378,7 @@ func (r *Report) WriteText(w io.Writer) {
 	if r.Description != "" {
 		p("          %s", textsafe.Clean(r.Description))
 	}
-	p("Result:   %s   (%s backend, %s, id %s)", r.Result, r.Backend, r.Duration.Round(time.Millisecond), r.ID)
+	p("Result:   %s   (%s backend, %s, id %s)", r.Result, r.Backend, time.Duration(r.Duration).Round(time.Millisecond), r.ID)
 	if r.Error != "" {
 		p("Error:    %s", textsafe.Clean(r.Error))
 	}
@@ -395,17 +427,17 @@ func (r *Report) WriteText(w io.Writer) {
 		for _, e := range r.Timeline {
 			switch e.Result {
 			case EventApplied:
-				p("  %-9s %-52s applied at +%-8s %s", offsetLabel(e.ScheduledOffset), textsafe.Clean(e.State),
-					e.AppliedOffset.Round(time.Millisecond), textsafe.Clean(e.Observed))
+				p("  %-9s %-52s applied at +%-8s %s", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State),
+					time.Duration(e.AppliedOffset).Round(time.Millisecond), textsafe.Clean(e.Observed))
 			case EventSkipped:
-				p("  %-9s %-52s skipped, the run ended first", offsetLabel(e.ScheduledOffset), textsafe.Clean(e.State))
+				p("  %-9s %-52s skipped, the run ended first", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State))
 			default:
-				p("  %-9s %-52s FAILED: %s", offsetLabel(e.ScheduledOffset), textsafe.Clean(e.State), textsafe.Clean(e.Error))
+				p("  %-9s %-52s FAILED: %s", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State), textsafe.Clean(e.Error))
 			}
 		}
 		for _, t := range r.Tests {
 			p("  netdoc %q ran +%s..+%s", textsafe.Clean(t.Name),
-				t.StartOffset.Round(time.Millisecond), t.EndOffset.Round(time.Millisecond))
+				time.Duration(t.StartOffset).Round(time.Millisecond), time.Duration(t.EndOffset).Round(time.Millisecond))
 		}
 		p("")
 	}
@@ -532,7 +564,7 @@ func (o *TestOutcome) writeText(w io.Writer) {
 	if target == "" {
 		target = "(generic checks)"
 	}
-	p("Test: %s, netdoc %s in %s (%s)", textsafe.Clean(o.Name), textsafe.Clean(target), o.Node, o.Duration.Round(time.Millisecond))
+	p("Test: %s, netdoc %s in %s (%s)", textsafe.Clean(o.Name), textsafe.Clean(target), o.Node, time.Duration(o.Duration).Round(time.Millisecond))
 	if o.Error != "" {
 		p("  ERROR: %s", textsafe.Clean(o.Error))
 		if o.Stderr != "" {

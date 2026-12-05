@@ -231,3 +231,46 @@ func TestRouteObserversReachTheSameVerdictRawAndCanonical(t *testing.T) {
 		})
 	}
 }
+
+// The three routing observers that read a kernel table name a node by mutation.Node,
+// and the canonical projection keeps only test-node tables. An observer whose node
+// were not a test node would read a table the canonical form drops, so its raw and
+// canonical verdicts would part. This generates every mutation those operators make
+// on each hunt base where they apply, and checks that a table for its node survives
+// the projection. Failing to generate any of them would check nothing, so that fails
+// too.
+func TestGeneratedRouteTableReadersTargetTestNodes(t *testing.T) {
+	readers := map[string]bool{
+		"routing.no_default_route":     true,
+		"routing.wrong_default_route":  true,
+		"routing.missing_subnet_route": true,
+	}
+	generated := 0
+	for _, base := range HuntBaseNames() {
+		s := loadHuntBase(t, base)
+		var outcomes []TestOutcome
+		for _, test := range s.Tests {
+			outcomes = append(outcomes, TestOutcome{Name: test.Name, Node: test.Node})
+		}
+		for _, op := range huntMutationRegistry {
+			if !readers[op.id] || (op.applicable != nil && !op.applicable(s)) {
+				continue
+			}
+			m, err := op.generate(nil, s)
+			if err != nil {
+				t.Fatalf("%s on %s: applicable but not generated: %v", op.id, base, err)
+			}
+			generated++
+			report := &Report{Tests: outcomes, Evidence: Evidence{RouteTables: []RouteTableEvidence{
+				{Node: m.Node, Family: m.Family, Routes: []KernelRoute{{Destination: "default"}}},
+			}}}
+			if kept := canonicalHuntReport(report).Evidence.RouteTables; len(kept) != 1 {
+				t.Errorf("%s on %s names %s, whose route table the canonical projection drops", op.id, base, m.Node)
+			}
+		}
+	}
+	t.Logf("checked %d route-table reader mutations over %d hunt bases", generated, len(HuntBaseNames()))
+	if generated == 0 {
+		t.Fatal("no route-table reader was generated on any hunt base: the invariant checked nothing")
+	}
+}

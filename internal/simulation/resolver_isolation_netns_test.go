@@ -475,6 +475,7 @@ func readHostNSSwitch(t *testing.T) string {
 // environment, so a launcher's resolver setting does not reach the director or
 // the holders it starts. The probe is env, which prints its environment.
 func TestDirectorDropsLauncherResolverSettings(t *testing.T) {
+	requireBackend(t)
 	for _, name := range resolverEnvNames {
 		t.Setenv(name, "launcher-value")
 	}

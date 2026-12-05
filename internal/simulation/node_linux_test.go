@@ -345,6 +345,30 @@ func TestRuntimeDirsLeaveOutDirectoriesUnderAnotherMask(t *testing.T) {
 	}
 }
 
+func TestPrepareRefusesProspectiveRuntimeDir(t *testing.T) {
+	root := runtimeLayout(t)
+	// The runtime name and TMPDIR use different spellings of a missing directory.
+	withRuntimeDirs(t, filepath.Join(root, "otherlink", "run"))
+	run := filepath.Join(root, "plain", "run")
+	t.Setenv("TMPDIR", filepath.Join(run, "tmp"))
+	env, err := DefaultBackend(true, nil).Prepare(t.Context(), &Scenario{}, NewID())
+	if err == nil || env != nil {
+		t.Errorf("Prepare returned env %v, err %v for a workspace under %s", env, err, run)
+	}
+	if _, err := os.Stat(run); !os.IsNotExist(err) {
+		t.Errorf("runtime directory should still be absent, stat returned %v", err)
+	}
+}
+
+func TestWorkspaceGuardWithDanglingRuntimeLink(t *testing.T) {
+	root := runtimeLayout(t)
+	withRuntimeDirs(t, filepath.Join(root, "dangling"))
+	if err := rejectWorkspaceUnderRuntimeDir(filepath.Join(root, "nowhere", "work")); err == nil {
+		t.Fatal("accepted a workspace that would create the runtime link target")
+	}
+	must(t, rejectWorkspaceUnderRuntimeDir(filepath.Join(root, "plain", "work")))
+}
+
 // The workspace guard compares where the workspace will be created, with every
 // symlink followed, so no spelling of a path under a runtime directory gets past
 // it. Workspaces that do not reach one are accepted, and nothing is created while

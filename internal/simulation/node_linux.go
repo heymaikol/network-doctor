@@ -307,15 +307,22 @@ func maskRuntimeDirs() error {
 // directory is checked the same way, since it can be a link too. Nothing is
 // created while deciding.
 func rejectWorkspaceUnderRuntimeDir(work string) error {
-	dirs, err := runtimeDirs()
-	if err != nil {
-		return err
-	}
 	resolved, err := resolveWorkspacePath(work)
 	if err != nil {
 		return fmt.Errorf("workspace %s: %w", work, err)
 	}
-	for _, dir := range dirs {
+	for _, name := range runtimeDirNames {
+		// MkdirAll can create a missing runtime directory before the holder starts.
+		dir, err := resolveWorkspacePath(name)
+		if err != nil {
+			// A dangling runtime link stays absent unless workspace creation
+			// supplies the component missing from its resolved target.
+			var missing *fs.PathError
+			if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &missing) {
+				return err
+			}
+			dir = missing.Path
+		}
 		if pathWithin(resolved, dir) {
 			return fmt.Errorf("workspace %s is under %s, which the simulated nodes mask; set TMPDIR elsewhere", resolved, dir)
 		}

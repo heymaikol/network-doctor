@@ -676,9 +676,15 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
 		} else {
-			for _, argv := range steps {
-				if err := e.run(ctx, argv...); err != nil {
-					return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+			needed, err := e.faultNeeded(ctx, f, np)
+			if err != nil {
+				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+			}
+			if needed {
+				for _, argv := range steps {
+					if err := e.run(ctx, argv...); err != nil {
+						return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+					}
 				}
 			}
 		}
@@ -697,6 +703,37 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+// faultNeeded reports whether a fault's commands have anything to do. The one case
+// that can already be satisfied is a missing default route: a down link removes the
+// default that no_default_route would delete, and the kernel's own table is the only
+// evidence that it is gone. A failed read establishes nothing, so it is an error. Any
+// other command failure still surfaces, because the commands still run.
+func (e *netnsEnv) faultNeeded(ctx context.Context, f Fault, np *nodeProc) (bool, error) {
+	if f.Type != FaultNoDefaultRoute || e.backend.dry {
+		return true, nil
+	}
+	flag := "-4"
+	if f.Family == "ipv6" {
+		flag = "-6"
+	}
+	res := e.Exec(ctx, np.node.Name, []string{"ip", "-j", flag, "route", "show"}, nil)
+	if res.Err != nil || res.ExitCode != 0 {
+		return false, fmt.Errorf("read the routing table on %s: %w", np.node.Name, execResultError(res))
+	}
+	var routes []struct {
+		Dst string `json:"dst"`
+	}
+	if err := json.Unmarshal(res.Stdout, &routes); err != nil {
+		return false, fmt.Errorf("read the routing table on %s: %w", np.node.Name, err)
+	}
+	for _, r := range routes {
+		if r.Dst == "default" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // ApplyTimedEvent moves the live topology into one scheduled state. The argv it

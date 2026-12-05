@@ -408,3 +408,68 @@ func mustLinkEvent(t *testing.T, e *netnsEnv, node, segment, state string) strin
 	}
 	return note
 }
+
+// A no_default_route fault and a link down on the same segment can run in either
+// order. A down removes the default that the fault would delete, so the fault finds
+// the kernel already without it. The fault still succeeds, its capture is superseded,
+// and a scheduled up restores no default, whichever order the setup used.
+func TestScriptedNoDefaultIsSatisfiedWhenALinkDownAlreadyRemovedIt(t *testing.T) {
+	down := Fault{Type: FaultLinkDown, Node: "client", Segment: "lan"}
+	noDefault := Fault{Type: FaultNoDefaultRoute, Node: "client", Family: "ipv4"}
+	orders := []struct {
+		name   string
+		faults []Fault
+	}{
+		{"link down, then no default", []Fault{down, noDefault}},
+		{"no default, then link down", []Fault{noDefault, down}},
+	}
+	for _, order := range orders {
+		t.Run(order.name, func(t *testing.T) {
+			e, k := newScriptedEnv(t)
+			seedClient(t, e)
+			if _, err := e.ApplyFaults(context.Background(), order.faults); err != nil {
+				t.Fatalf("setup: %v", err)
+			}
+			mustLinkEvent(t, e, "client", "lan", LinkStateUp)
+			if got := defaultsOf(k.nodes[4002]); len(got) != 0 {
+				t.Errorf("default routes after the scheduled up = %v, want none: the removed default came back", got)
+			}
+		})
+	}
+}
+
+// The gate skips a removal only when a read of the kernel shows no default. A read
+// that fails establishes nothing and fails the fault. A refused removal of a default
+// that is present is a real failure and is not suppressed.
+func TestScriptedNoDefaultDoesNotSkipWhatItCannotVerify(t *testing.T) {
+	noDefault := []Fault{{Type: FaultNoDefaultRoute, Node: "client", Family: "ipv4"}}
+	t.Run("read refused", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		k.nodes[4002].fail = func(cmd []string) (string, int) {
+			if slices.Contains(cmd, "show") {
+				return "RTNETLINK answers: Operation not permitted", 2
+			}
+			return "", 0
+		}
+		if _, err := e.ApplyFaults(context.Background(), noDefault); err == nil {
+			t.Fatal("a refused read was taken as proof that the default is absent")
+		}
+		if got := defaultsOf(k.nodes[4002]); len(got) != 1 {
+			t.Errorf("default routes after the refused read = %v, want the default untouched", got)
+		}
+	})
+	t.Run("removal refused while the default is present", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		k.nodes[4002].fail = func(cmd []string) (string, int) {
+			if slices.Contains(cmd, "del") {
+				return "RTNETLINK answers: Operation not permitted", 2
+			}
+			return "", 0
+		}
+		if _, err := e.ApplyFaults(context.Background(), noDefault); err == nil {
+			t.Fatal("a refused removal of a present default did not fail the fault")
+		}
+	})
+}

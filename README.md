@@ -107,6 +107,8 @@ available option, see the [technical reference](docs/reference.md).
 
 ## Challenge Mode
 
+[Watch the Challenge Mode demonstration](https://youtu.be/dD_5fma-eNI).
+
 Want to practice troubleshooting? Challenge Mode gives you a deliberately
 broken network to diagnose, then compares your answer with what actually went
 wrong. Everyone gets the same daily challenge.

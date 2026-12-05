@@ -111,3 +111,48 @@ func TestRouteTableCapCountsTheCanonicalTestNodeTablesOnly(t *testing.T) {
 		t.Errorf("raw evidence with %d tables was accepted; the cap is not what it was", len(raw))
 	}
 }
+
+// The route observers name one node and read that node's table, and the canonical
+// form drops scheduled-link tables. No route verdict may change between the raw
+// report and its canonical projection, or the merge check would disagree with the
+// shard that analysed the raw report. The client default is varied so the
+// no-default observer both fires and stays quiet on the same input shape.
+func TestRouteObserversReachTheSameVerdictRawAndCanonical(t *testing.T) {
+	for _, withDefault := range []bool{false, true} {
+		raw := routeObserverReport(withDefault)
+		canonical := canonicalHuntReport(raw)
+		if len(canonical.Evidence.RouteTables) != 1 {
+			t.Fatalf("canonical kept %d tables, want the client's alone", len(canonical.Evidence.RouteTables))
+		}
+		mutations := []GeneratedMutation{
+			{ID: "routing.no_default_route", Node: "client", Family: "ipv4"},
+			{ID: "routing.wrong_default_route", Node: "client", Family: "ipv4"},
+			{ID: "routing.missing_subnet_route", Node: "client", Family: "ipv4", RouteDestination: "10.77.1.0/24",
+				TargetEndpoint: "10.77.1.10:80", ControlTarget: "10.77.2.20:80"},
+			{ID: "link.transient_down", Node: "gateway", Segment: "upstream"},
+		}
+		for _, m := range mutations {
+			want := mutationObserved(m, raw, ObservedTruth{})
+			if got := mutationObserved(m, canonical, ObservedTruth{}); got != want {
+				t.Errorf("client default present=%v: %s raw verdict %v, canonical %v", withDefault, m.ID, want, got)
+			}
+		}
+		if !withDefault && !mutationObserved(mutations[0], raw, ObservedTruth{}) {
+			t.Error("the no-default observer did not fire on the raw report, so the comparison proves nothing")
+		}
+	}
+}
+
+// routeObserverReport is a raw report with the client's table and a scheduled-link
+// gateway's table, the shape a run with a gateway flap produces.
+func routeObserverReport(withDefault bool) *Report {
+	client := RouteTableEvidence{Node: "client", Family: "ipv4", Routes: []KernelRoute{{Destination: "10.20.0.0/24", Segment: "lan"}}}
+	if withDefault {
+		client.Routes = append(client.Routes, KernelRoute{Destination: "default", Via: "10.20.0.1", Segment: "lan", Metric: 5})
+	}
+	gateway := RouteTableEvidence{Node: "gateway", Family: "ipv4", Routes: []KernelRoute{{Destination: "default", Via: "10.77.2.20", Segment: "upstream"}}}
+	return &Report{Tests: testOutcomesFor("client"), Evidence: Evidence{
+		RouteTables:        []RouteTableEvidence{client, gateway},
+		FamilyReachability: []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateUnreachable}},
+	}}
+}

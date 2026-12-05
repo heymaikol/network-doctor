@@ -199,11 +199,9 @@ func enableIPv6() error {
 // simulator generates, bind mounts of the host's other entries, and the host's
 // symlinks. The host's /etc is not written.
 //
-// The generated files are plain files, not bind mounts of host files. A bind
-// mount stays attached to the file it was made over, so when the host replaces
-// its own file by rename, as editors and resolvers do, the node would keep
-// reading the host's new copy. A file in the node's own tmpfs has no host
-// counterpart that a rename could replace.
+// A bind mount still exposes in-place edits to its source file. If the host
+// replaces the source pathname by rename, the mount keeps the original file.
+// The generated files live in the node's own tmpfs, isolated from both changes.
 func buildNodeEtc(dir, node, resolver string) error {
 	files, err := nodeEtcContents(resolver)
 	if err != nil {

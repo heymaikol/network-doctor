@@ -2536,6 +2536,17 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	summary, verdict := m.diagnose()
 	st := verdictStatus(verdict)
 	plain := m.currentAnalysis().explanation
+	if label, code := m.freshHTTPServerError(verdict); code != 0 {
+		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
+		plain.Meaning = "This HEAD request reached a responder. It did not test whether the app works."
+		plain.TryFirst = "Compare the app's error or an approved service log."
+		summary = fmt.Sprintf("HEAD / received %s %d; application health was not tested.", label, code)
+		if w.paused {
+			plain.Headline = "Last completed pass: " + plain.Headline
+			summary = "Last completed pass: " + summary
+			plain.TryFirst = ""
+		}
+	}
 	// Bold as well as coloured: the panel titles under this sentence are bold,
 	// and the answer must not be the lighter of the two. A terminal that
 	// renders no attributes at all drops both together, which is why the

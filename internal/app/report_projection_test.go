@@ -142,6 +142,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.DetailKey": {category: absent, why: "the HTTP status a responding row answered with, read " +
 		"only by the TUI retest diff. The report prints the same number inside Detail's sentence, and a report field " +
 		"would be a schema change this format does not make."},
+	"diagnostic.ProbeResult.HTTPStatusCode": {category: absent, why: "typed live TUI observation only; " +
+		"the JSON report retains its existing detail and does not add a field."},
 	"diagnostic.ProbeResult.Detail":           {category: published},
 	"diagnostic.ProbeResult.Fix":              {category: published},
 	"diagnostic.ProbeResult.ConnectCleartext": {category: published},
@@ -451,9 +453,10 @@ func TestEveryFieldIsClassifiedAtTheReportBoundary(t *testing.T) {
 // absent one.
 func maximalRow() diagnostic.ProbeResult {
 	return diagnostic.ProbeResult{
-		ID:     diagnostic.ProbeTargetTCP,
-		Status: diagnostic.StatusWarn,
-		Cause:  diagnostic.ConnectionCauseRefused,
+		ID:             diagnostic.ProbeTargetTCP,
+		HTTPStatusCode: 598,
+		Status:         diagnostic.StatusWarn,
+		Cause:          diagnostic.ConnectionCauseRefused,
 		Families: &diagnostic.FamilyConnectivity{
 			IPv4: diagnostic.FamilyReachable, IPv6: diagnostic.FamilyUnreachable,
 		},

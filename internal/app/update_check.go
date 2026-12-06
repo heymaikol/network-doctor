@@ -61,7 +61,7 @@ type updateReport struct {
 
 // runUpdateCheck answers an explicit request for the update status. The user
 // asked for it directly, so it overrides the automatic-check opt-out, but it
-// still obeys --no-reference-egress. It exits 0 for every answer, since no
+// still obeys --no-reference-egress. It exits 0 when the answer is written, since no
 // answer is a diagnosis. It asks again after an unsuccessful earlier attempt.
 func runUpdateCheck(setFlags map[string]bool, positional []string, jsonOut, noEgress bool, stdout, stderr io.Writer) int {
 	delete(setFlags, "update-check")
@@ -73,6 +73,7 @@ func runUpdateCheck(setFlags map[string]bool, positional []string, jsonOut, noEg
 		return 2
 	}
 	res := update.CheckNow(context.Background(), updateClient(), updateCachePath(), version, time.Now(), !noEgress)
+	var err error
 	if jsonOut {
 		out := updateReport{Schema: updateSchema, Status: res.Status, Installed: res.Installed, Latest: res.Latest, ReleaseURL: res.ReleaseURL, Cached: res.Cached}
 		if !res.CheckedAt.IsZero() {
@@ -80,10 +81,14 @@ func runUpdateCheck(setFlags map[string]bool, positional []string, jsonOut, noEg
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(out)
-		return 0
+		err = enc.Encode(out)
+	} else {
+		_, err = fmt.Fprintln(stdout, updateSentence(res))
 	}
-	fmt.Fprintln(stdout, updateSentence(res))
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc:", err)
+		return 1
+	}
 	return 0
 }
 

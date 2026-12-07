@@ -549,7 +549,7 @@ func proxyOps(proxy string, dial func(context.Context, string, string) (net.Conn
 
 func TestProxyProbeNoProxyIsNA(t *testing.T) {
 	r := proxyOps("", nil).proxyProbe(context.Background(), nil)
-	if r.Status != StatusNA || !strings.Contains(r.Detail, "no proxy") {
+	if r.Status != StatusNA || r.Detail != "no environment proxy applies to the HTTPS reference request" {
 		t.Errorf("no env proxy = %+v, want N/A", r)
 	}
 }
@@ -1800,12 +1800,24 @@ func TestProxyProbeNADoesNotDialPlainHTTPProxy(t *testing.T) {
 }
 
 // Under CGI with no HTTP_PROXY there is nothing for the plain-HTTP lookup to
-// refuse, so the detail keeps the genuine no-proxy wording.
+// refuse, so the detail describes only the HTTPS reference request.
 func TestProxyProbeCGINoHTTPProxyKeepsNoProxyDetail(t *testing.T) {
 	ops := &netops{proxyFromEnv: goProxyEnv(httpproxy.Config{CGI: true}), dialContext: noProxyDial(t)}
 	r := ops.proxyProbe(context.Background(), nil)
-	if r.Status != StatusNA || r.Detail != "no proxy in environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY unset)" {
-		t.Errorf("CGI with no proxy = %+v, want the genuine no-proxy N/A", r)
+	if r.Status != StatusNA || r.Detail != "no environment proxy applies to the HTTPS reference request" {
+		t.Errorf("CGI with no proxy = %+v, want scoped proxy N/A", r)
+	}
+}
+
+func TestProxyProbeNoProxyExemptionKeepsNoProxyDetailScoped(t *testing.T) {
+	env := goProxyEnv(httpproxy.Config{
+		HTTPSProxy: "http://proxy.corp:3128",
+		NoProxy:    ConnectivityProbeHost,
+	})
+	o := &netops{proxyFromEnv: env, dialContext: noProxyDial(t)}
+	r := o.proxyProbe(context.Background(), nil)
+	if r.Status != StatusNA || r.Cause != "" || r.Fix != "" || r.Detail != "no environment proxy applies to the HTTPS reference request" {
+		t.Errorf("NO_PROXY exemption = %+v, want scoped proxy N/A", r)
 	}
 }
 

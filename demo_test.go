@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,14 +16,9 @@ import (
 // The README's hero GIF is recorded by .github/workflows/demo.yml from
 // hero.tape. These tests hold the parts of that arrangement that break
 // silently: a recording is still produced when the tape has drifted off the
-// program, and only a manual run from main can publish the tracked media.
-
-// Release tags still record and upload; only successful manual main runs can
-// start the job with write access.
-const demoPublishCondition = "success() && needs.hero.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+// program, and recording must never publish tracked media.
 
 type demoWorkflowStep struct {
-	ID              string            `yaml:"id"`
 	Name            string            `yaml:"name"`
 	Uses            string            `yaml:"uses"`
 	If              string            `yaml:"if"`
@@ -38,7 +32,6 @@ type demoWorkflowJob struct {
 	If              string             `yaml:"if"`
 	Needs           []string           `yaml:"needs"`
 	Permissions     map[string]string  `yaml:"permissions"`
-	Outputs         map[string]string  `yaml:"outputs"`
 	Steps           []demoWorkflowStep `yaml:"steps"`
 	ContinueOnError bool               `yaml:"continue-on-error"`
 }
@@ -60,17 +53,6 @@ func parseDemoWorkflow(t *testing.T) demoWorkflowConfig {
 		t.Fatalf("demo.yml is not valid YAML: %v", err)
 	}
 	return workflow
-}
-
-func demoNamedStep(t *testing.T, job demoWorkflowJob, name string) demoWorkflowStep {
-	t.Helper()
-	for _, step := range job.Steps {
-		if step.Name == name {
-			return step
-		}
-	}
-	t.Fatalf("demo.yml lacks step %q", name)
-	return demoWorkflowStep{}
 }
 
 func demoWorkflow(t *testing.T) string {
@@ -110,16 +92,6 @@ func heroSteps(t *testing.T) string {
 		}
 	}
 	return strings.Join(steps, "\n")
-}
-
-func demoTempRoot(t *testing.T) *os.Root {
-	t.Helper()
-	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = root.Close() })
-	return root
 }
 
 // VHS, ttyd and ffmpeg are the action's job. Installing any of them here would
@@ -262,7 +234,7 @@ func TestDemoWorkflowPinsItsActionsAndItsVHS(t *testing.T) {
 	}
 }
 
-func TestDemoWorkflowPublishesOnlyFromManualMainRuns(t *testing.T) {
+func TestDemoWorkflowIsArtifactOnly(t *testing.T) {
 	workflow := parseDemoWorkflow(t)
 
 	if len(workflow.On) != 2 {
@@ -291,113 +263,45 @@ func TestDemoWorkflowPublishesOnlyFromManualMainRuns(t *testing.T) {
 		t.Errorf("demo.yml permissions = %v, want only contents: read", workflow.Permissions)
 	}
 	if !strings.Contains(workflow.Concurrency.Group, "${{ github.ref }}") || workflow.Concurrency.CancelInProgress == nil || !*workflow.Concurrency.CancelInProgress {
-		t.Errorf("demo.yml concurrency = group %q, cancel-in-progress %v; newer main runs must cancel obsolete ones", workflow.Concurrency.Group, workflow.Concurrency.CancelInProgress)
+		t.Errorf("demo.yml concurrency = group %q, cancel-in-progress %v; newer runs for the same ref must cancel obsolete ones", workflow.Concurrency.Group, workflow.Concurrency.CancelInProgress)
 	}
 
-	record, recordOK := workflow.Jobs["hero"]
-	publish, publishOK := workflow.Jobs["publish"]
-	if len(workflow.Jobs) != 2 || !recordOK || !publishOK {
-		t.Fatal("demo.yml must separate recording and publishing into exactly two jobs")
+	record, ok := workflow.Jobs["hero"]
+	if len(workflow.Jobs) != 1 || !ok {
+		t.Fatal("demo.yml must have only the read-only recording job")
 	}
-	if record.If != "" || len(record.Needs) != 0 {
-		t.Error("recording must run unconditionally on release tags and manual dispatches")
+	if record.If != "" || len(record.Needs) != 0 || record.ContinueOnError {
+		t.Error("recording must run unconditionally and fail on validation errors")
 	}
 	if len(record.Permissions) != 0 && !maps.Equal(record.Permissions, map[string]string{"contents": "read"}) {
 		t.Errorf("recording permissions = %v, want inherited or explicit contents: read", record.Permissions)
 	}
-	if !maps.Equal(publish.Permissions, map[string]string{"contents": "write"}) {
-		t.Errorf("publishing permissions = %v, want only contents: write", publish.Permissions)
+	checkouts := 0
+	for _, step := range record.Steps {
+		label := cmp.Or(step.Name, step.Uses)
+		if step.If != "" || step.ContinueOnError {
+			t.Errorf("recording step %q must require all previous steps to succeed", label)
+		}
+		if strings.Contains(step.Run, "git commit") || strings.Contains(step.Run, "git push") {
+			t.Errorf("recording step %q must not commit or push", label)
+		}
+		if !strings.HasPrefix(step.Uses, "actions/checkout@") {
+			continue
+		}
+		checkouts++
+		if step.With["token"] != "" || step.With["persist-credentials"] != "false" {
+			t.Error("recording must not use a custom token or persist credentials")
+		}
 	}
-	if !slices.Equal(publish.Needs, []string{"hero"}) || publish.If != demoPublishCondition {
-		t.Errorf("publishing needs = %v, if = %q; require successful recording and a manual main run", publish.Needs, publish.If)
-	}
-	for name, job := range workflow.Jobs {
-		if job.ContinueOnError {
-			t.Errorf("job %s must fail when recording or validation fails", name)
-		}
-		checkouts, commits := 0, 0
-		for _, s := range job.Steps {
-			label := cmp.Or(s.Name, s.Uses)
-			if s.If != "" || s.ContinueOnError {
-				t.Errorf("job %s step %q must require all previous steps to succeed", name, label)
-			}
-			if strings.Contains(s.Run, "git commit") || strings.Contains(s.Run, "git push") {
-				commits++
-				if name != "publish" || s.Name != "Commit the changed recording" {
-					t.Errorf("job %s step %q may not publish", name, label)
-				}
-			}
-			if !strings.HasPrefix(s.Uses, "actions/checkout@") {
-				continue
-			}
-			checkouts++
-			if token := s.With["token"]; token != "" && token != "${{ github.token }}" { //nolint:gosec // G101: workflow key name, not a credential
-				t.Errorf("job %s uses custom checkout token %q; require GITHUB_TOKEN recursion protection", name, token)
-			}
-			if name == "hero" && s.With["persist-credentials"] != "false" {
-				t.Error("recording must not persist credentials")
-			}
-			if name == "publish" && (s.With["persist-credentials"] != "true" || s.With["fetch-depth"] != "0" || s.With["ref"] != "${{ github.sha }}") {
-				t.Error("publishing needs the recorded revision, full ancestry and GITHUB_TOKEN credentials")
-			}
-		}
-		if checkouts != 1 || (name == "publish" && commits != 1) {
-			t.Errorf("job %s has %d checkouts and %d publishing steps", name, checkouts, commits)
-		}
+	if checkouts != 1 {
+		t.Errorf("recording uses %d checkouts, want one", checkouts)
 	}
 	if strings.Contains(demoSteps(t), "secrets.") {
-		t.Error("demo workflow must use its own GITHUB_TOKEN, without external publishing tokens")
+		t.Error("demo workflow must not use external secrets")
 	}
 }
 
-func TestDemoWorkflowRefusesUnsafePublishing(t *testing.T) {
-	commit := demoNamedStep(t, parseDemoWorkflow(t).Jobs["publish"], "Commit the changed recording")
-	if commit.Env["EXPECTED_HEAD"] != "${{ github.sha }}" {
-		t.Errorf("expected head = %q, want the revision that was recorded", commit.Env["EXPECTED_HEAD"])
-	}
-
-	media := "assets/hero.gif assets/hero.mp4 assets/hero-poster.png"
-	noChange := strings.Index(commit.Run, "git diff --quiet -- "+media)
-	remoteHead := strings.Index(commit.Run, "git fetch origin main")
-	compareHead := strings.Index(commit.Run, `if ! git merge-base --is-ancestor "$EXPECTED_HEAD" origin/main; then`)
-	rejectStale := strings.Index(commit.Run, "exit 1")
-	currentHead := strings.Index(commit.Run, `[ "$(git rev-parse HEAD)" != "$EXPECTED_HEAD" ]`)
-	currentMain := strings.Index(commit.Run, `[ "$(git rev-parse origin/main)" != "$EXPECTED_HEAD" ]`)
-	addGIF := strings.Index(commit.Run, "git add "+media)
-	commitGIF := strings.Index(commit.Run, `git commit -m "Refresh homepage demo media"`)
-	pushGIF := strings.Index(commit.Run, "git push origin HEAD:main")
-	if noChange < 0 || remoteHead < 0 || noChange > remoteHead || !strings.Contains(commit.Run[noChange:remoteHead], "exit 0") {
-		t.Error("demo.yml does not exit without a commit when all demo media are unchanged")
-	}
-	ordered := []int{noChange, remoteHead, compareHead, rejectStale, currentHead, currentMain, addGIF, commitGIF, pushGIF}
-	prev := -1
-	for _, position := range ordered {
-		if position < 0 || position <= prev {
-			t.Fatal("publishing must check for changes, reject unsafe or stale revisions, then add, commit and push the media")
-		}
-		prev = position
-	}
-	for _, want := range []string{
-		`git config user.name "github-actions[bot]"`,
-		`git config user.email "41898282+github-actions[bot]@users.noreply.github.com"`,
-		"git add " + media,
-		`git commit -m "Refresh homepage demo media" -- ` + media,
-	} {
-		if !strings.Contains(commit.Run, want) {
-			t.Errorf("demo.yml commit step lacks %q", want)
-		}
-	}
-	indiscriminateAdd := regexp.MustCompile(`(?m)^\s*git add\s+(?:-A|--all|\.(?:\s|$))`)
-	indiscriminateCommit := regexp.MustCompile(`(?m)^\s*git commit\s+(?:-a|--all)(?:\s|$)`)
-	if indiscriminateAdd.MatchString(commit.Run) || indiscriminateCommit.MatchString(commit.Run) {
-		t.Error("demo.yml indiscriminately stages files instead of adding only the three demo assets")
-	}
-	if strings.Contains(commit.Run, "--force") || strings.Contains(commit.Run, " -f") || strings.Contains(commit.Run, "|| true") || !strings.HasPrefix(commit.Run, "set -euo pipefail\n") {
-		t.Error("publishing must fail closed and must never force a push")
-	}
-}
-
-func TestDemoWorkflowValidatesDerivativesBeforePublishing(t *testing.T) {
+func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 	workflow := parseDemoWorkflow(t)
 	built, recorded, verified, converted, uploaded := -1, -1, -1, -1, -1
 	for i, step := range workflow.Jobs["hero"].Steps {
@@ -424,16 +328,13 @@ func TestDemoWorkflowValidatesDerivativesBeforePublishing(t *testing.T) {
 		if strings.Contains(step.Run, "python3 .github/scripts/demo_media.py") {
 			converted = i
 			if step.If != "" || step.ContinueOnError {
-				t.Fatal("media conversion must run before every publication")
+				t.Fatal("media conversion must run before every upload")
 			}
 		}
 		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 			uploaded = i
-			if !slices.Equal(strings.Fields(step.With["path"]), []string{"assets/hero.gif", "assets/hero.mp4", "assets/hero-poster.png"}) || step.With["if-no-files-found"] != "error" {
+			if step.With["name"] != "hero-media" || !slices.Equal(strings.Fields(step.With["path"]), []string{"assets/hero.gif", "assets/hero.mp4", "assets/hero-poster.png"}) || step.With["if-no-files-found"] != "error" {
 				t.Error("artifact must contain exactly all three media files and reject missing files")
-			}
-			if step.ID != "media" || workflow.Jobs["hero"].Outputs["media-artifact-id"] != "${{ steps.media.outputs.artifact-id }}" {
-				t.Error("recording must expose the exact uploaded artifact ID")
 			}
 		}
 	}
@@ -441,197 +342,6 @@ func TestDemoWorkflowValidatesDerivativesBeforePublishing(t *testing.T) {
 		t.Fatal("recording must build, record, verify the GIF, generate and validate derivatives, then upload")
 	}
 
-	downloaded, validated, committed := -1, -1, -1
-	for i, step := range workflow.Jobs["publish"].Steps {
-		if strings.HasPrefix(step.Uses, "actions/download-artifact@") {
-			downloaded = i
-			want := map[string]string{
-				"artifact-ids": "${{ needs.hero.outputs.media-artifact-id }}",
-				"path":         "${{ runner.temp }}/hero-media",
-			}
-			if !maps.Equal(step.With, want) {
-				t.Errorf("download inputs = %v, want only %v; no other run or repository may supply media", step.With, want)
-			}
-		}
-		if step.Name == "Verify downloaded media" {
-			validated = i
-			if step.Env["MEDIA_DIR"] != "${{ runner.temp }}/hero-media" {
-				t.Error("validation must read the downloaded artifact, not the checked-in media")
-			}
-			for _, check := range []string{
-				"set -euo pipefail\n", `sys.path.insert(0, ".github/scripts")`,
-				`media = Path(os.environ["MEDIA_DIR"])`, `gif = media / "hero.gif"`,
-				`recording = demo_media.probe(gif)`, `(stream["width"], stream["height"]) != (1100, 640)`,
-				`len(recording["frames"]) < 100`, `raise ValueError("incomplete hero recording")`,
-			} {
-				if !strings.Contains(step.Run, check) {
-					t.Errorf("download validation lacks %q", check)
-				}
-			}
-			verify := strings.Index(step.Run, `demo_media.verify(gif, media / "hero.mp4", media / "hero-poster.png")`)
-			copyMedia := strings.Index(step.Run, `cp "$MEDIA_DIR/hero.gif" "$MEDIA_DIR/hero.mp4" "$MEDIA_DIR/hero-poster.png" assets/`)
-			if verify < 0 || copyMedia < verify || strings.Contains(step.Run, "demo_media.refresh") {
-				t.Error("all downloaded media must pass verification before copying, without regenerating derivatives")
-			}
-		}
-		if strings.Contains(step.Run, "git commit") {
-			committed = i
-		}
-	}
-	if downloaded < 0 || downloaded >= validated || validated >= committed {
-		t.Fatal("publishing must download its recording, verify every media file, then commit")
-	}
-}
-
-func TestDemoDownloadedValidationFailsBeforeCopy(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("Bash is not installed; workflow structure is checked separately")
-	}
-	verify := demoNamedStep(t, parseDemoWorkflow(t).Jobs["publish"], "Verify downloaded media")
-	root := demoTempRoot(t)
-	dir := root.Name()
-	for _, subdir := range []string{"bin", "assets", "downloaded"} {
-		if err := os.Mkdir(filepath.Join(dir, subdir), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Simulate the validator rejecting an artifact; copying must never follow.
-	if err := root.WriteFile("bin/python3", []byte("#!/bin/sh\nexit 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := root.Chmod("bin/python3", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"hero.gif", "hero.mp4", "hero-poster.png"} {
-		for subdir, content := range map[string]string{"assets": "original", "downloaded": "invalid"} {
-			if err := os.WriteFile(filepath.Join(dir, subdir, name), []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	//nolint:gosec // G204: repository-owned validation script with Python stubbed to fail.
-	cmd := exec.Command("bash", "-c", verify.Run)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "MEDIA_DIR="+filepath.Join(dir, "downloaded"),
-		"PATH="+filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if out, err := cmd.CombinedOutput(); err == nil {
-		t.Fatalf("validation failure was ignored: %s", out)
-	}
-	for _, name := range []string{"hero.gif", "hero.mp4", "hero-poster.png"} {
-		data, err := root.ReadFile(filepath.Join("assets", name))
-		if err != nil || string(data) != "original" {
-			t.Errorf("%s changed after validation failed: %q, %v", name, data, err)
-		}
-	}
-}
-
-func TestDemoPublishingGate(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("Bash is not installed; workflow structure is checked separately")
-	}
-	condition := parseDemoWorkflow(t).Jobs["publish"].If
-	// These GitHub comparisons and conjunctions have the same meaning in [[ ]].
-	condition = strings.NewReplacer(
-		"success()", `"$RECORDING_RESULT" == 'success'`,
-		"needs.hero.result", `"$RECORDING_RESULT"`,
-		"github.event_name", `"$EVENT_NAME"`,
-		"github.ref", `"$EVENT_REF"`,
-	).Replace(condition)
-	for _, tc := range []struct {
-		name, event, ref, result string
-		want                     bool
-	}{
-		{"release tag", "push", "refs/tags/v2.0.0", "success", false},
-		{"manual tag", "workflow_dispatch", "refs/tags/v2.0.0", "success", false},
-		{"manual branch", "workflow_dispatch", "refs/heads/feature", "success", false},
-		{"main push", "push", "refs/heads/main", "success", false},
-		{"manual main", "workflow_dispatch", "refs/heads/main", "success", true},
-		{"failed recording", "workflow_dispatch", "refs/heads/main", "failure", false},
-		{"cancelled recording", "workflow_dispatch", "refs/heads/main", "cancelled", false},
-		{"skipped recording", "workflow_dispatch", "refs/heads/main", "skipped", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			//nolint:gosec // G204: repository-owned condition with fixed table inputs.
-			cmd := exec.Command("bash", "-c", "[[ "+condition+" ]]")
-			cmd.Env = append(os.Environ(), "RECORDING_RESULT="+tc.result, "EVENT_NAME="+tc.event, "EVENT_REF="+tc.ref)
-			out, err := cmd.CombinedOutput()
-			if (err == nil) != tc.want {
-				t.Fatalf("publish gate: %v\n%s; want allowed = %v", err, out, tc.want)
-			}
-		})
-	}
-}
-
-func TestDemoPublishingScriptFailsClosed(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("Bash is not installed; workflow structure is checked separately")
-	}
-	commit := demoNamedStep(t, parseDemoWorkflow(t).Jobs["publish"], "Commit the changed recording")
-	root := demoTempRoot(t)
-	dir := root.Name()
-	// A Bash function shadows git.exe on Windows too, so no real git command runs.
-	git := `git() {
-  printf '%s\n' "$*" >> "$GIT_LOG"
-  case "$*" in
-    diff\ --quiet*) return "$DIFF_STATUS" ;;
-    "fetch origin main") return "$FETCH_STATUS" ;;
-    merge-base\ --is-ancestor*) return "$ANCESTOR_STATUS" ;;
-    "rev-parse HEAD") printf '%s\n' "$CHECKOUT_HEAD" ;;
-    "rev-parse origin/main") printf '%s\n' "$MAIN_HEAD" ;;
-    push\ *) return "$PUSH_STATUS" ;;
-    config\ *|add\ *|commit\ *) ;;
-    *) return 99 ;;
-  esac
-}
-`
-	for _, tc := range []struct {
-		name, checkout, main              string
-		diff, fetch, ancestor, push       string
-		wantSuccess, wantPublishAttempted bool
-	}{
-		{"current main", "recorded", "recorded", "1", "0", "0", "0", true, true},
-		{"unchanged media", "recorded", "recorded", "0", "0", "0", "0", true, false},
-		{"not on main", "recorded", "unrelated", "1", "0", "1", "0", false, false},
-		{"main advanced", "recorded", "newer", "1", "0", "0", "0", false, false},
-		{"wrong checkout", "different", "recorded", "1", "0", "0", "0", false, false},
-		{"fetch failed", "recorded", "recorded", "1", "1", "0", "0", false, false},
-		{"push rejected", "recorded", "recorded", "1", "0", "0", "1", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			logRoot := demoTempRoot(t)
-			log := filepath.Join(logRoot.Name(), "git.log")
-			//nolint:gosec // G204: repository-owned script, with every git invocation stubbed.
-			cmd := exec.Command("bash", "-c", git+commit.Run)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "GIT_LOG="+log, "EXPECTED_HEAD=recorded", "CHECKOUT_HEAD="+tc.checkout, "MAIN_HEAD="+tc.main,
-				"DIFF_STATUS="+tc.diff, "FETCH_STATUS="+tc.fetch, "ANCESTOR_STATUS="+tc.ancestor, "PUSH_STATUS="+tc.push)
-			out, err := cmd.CombinedOutput()
-			if (err == nil) != tc.wantSuccess {
-				t.Fatalf("publishing: %v\n%s; want success = %v", err, out, tc.wantSuccess)
-			}
-			calls, err := logRoot.ReadFile("git.log")
-			if err != nil {
-				t.Fatal(err)
-			}
-			var writes []string
-			for _, call := range strings.Split(string(calls), "\n") {
-				if strings.HasPrefix(call, "add ") || strings.HasPrefix(call, "commit ") || strings.HasPrefix(call, "push ") {
-					writes = append(writes, call)
-				}
-			}
-			var want []string
-			if tc.wantPublishAttempted {
-				want = []string{
-					"add assets/hero.gif assets/hero.mp4 assets/hero-poster.png",
-					"commit -m Refresh homepage demo media -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png",
-					"push origin HEAD:main",
-				}
-			}
-			if !slices.Equal(writes, want) {
-				t.Fatalf("publishing commands = %q, want %q", writes, want)
-			}
-		})
-	}
 }
 
 func TestDemoMediaValidator(t *testing.T) {

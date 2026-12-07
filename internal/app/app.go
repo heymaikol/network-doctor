@@ -658,15 +658,17 @@ func rejectRunFlags(mode string, setFlags map[string]bool, stderr io.Writer) boo
 }
 
 func emitTwoSided(result compare.TwoSided, jsonOut bool, human string, stdout, stderr io.Writer) int {
+	var err error
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(result); err != nil {
-			fmt.Fprintln(stderr, "netdoc:", err)
-			return 1
-		}
+		err = enc.Encode(result)
 	} else {
-		fmt.Fprint(stdout, human)
+		_, err = fmt.Fprint(stdout, human)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc: -two-sided: cannot write result:", textsafe.Clean(err.Error()))
+		return 2
 	}
 	if result.Placed() {
 		return 1

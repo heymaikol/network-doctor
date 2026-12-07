@@ -33,12 +33,21 @@
   <div class="page">
     <nav class="sidebar" aria-label="Documentation">
       {%- for group in site.data.nav %}
+      {%- if page.url == '/' and group.collapse_on_home %}
+      <h2 class="sidebar-group-heading">{{ group.title }}</h2>
+      <details>
+        <summary>{{ group.title }}</summary>
+      {%- else %}
       <h2>{{ group.title }}</h2>
+      {%- endif %}
       <ul>
         {%- for item in group.items %}
         <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
         {%- endfor %}
       </ul>
+      {%- if page.url == '/' and group.collapse_on_home %}
+      </details>
+      {%- endif %}
       {%- endfor %}
     </nav>
 

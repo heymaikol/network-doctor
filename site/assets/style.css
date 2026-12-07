@@ -86,7 +86,8 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 }
 
 .sidebar { font-size: 0.92rem; }
-.sidebar h2 {
+.sidebar h2,
+.sidebar summary {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -94,6 +95,16 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
   margin: 1.5rem 0 0.4rem;
 }
 .sidebar h2:first-child { margin-top: 0; }
+.sidebar summary { cursor: pointer; font-weight: 700; }
+/* Keep collapsed group headings available to assistive technology. */
+.sidebar-group-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .sidebar ul { list-style: none; margin: 0; padding: 0; }
 .sidebar li { margin: 0.28rem 0; }
 

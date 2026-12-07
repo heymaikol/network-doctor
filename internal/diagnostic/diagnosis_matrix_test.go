@@ -445,7 +445,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusNA),
 				ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseRefused},
 			},
-			summary: "Every TCP connection attempt to 192.168.1.10:9100 was explicitly refused: the device is on the network, but nothing is listening on that port.",
+			summary: "Every TCP connection attempt to 192.168.1.10:9100 was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.",
 			verdict: VerdictService, focus: ProbeTargetTCP,
 			id: "tcp_connection_refused", evidence: []ProbeID{ProbeTargetTCP},
 		},
@@ -493,9 +493,9 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target refuses the connection", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseRefused}}),
-			summary: "Every TCP connection attempt to example.com:443 was explicitly refused: the service may not be listening, or a firewall may be actively rejecting it.",
+			summary: "Every TCP connection attempt to example.com:443 was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.",
 			verdict: VerdictService, focus: ProbeTargetTCP,
-			id: "tcp_connection_refused", evidence: []ProbeID{ProbeTargetTCP, ProbeInternet},
+			id: "tcp_connection_refused", evidence: []ProbeID{ProbeTargetTCP},
 		},
 		{
 			name: "target unreachable while the internet works", target: tls, order: webOrder,

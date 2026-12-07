@@ -147,9 +147,9 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 
 	DiagnosisTCPConnectionRefused: {
-		"{host} is turning connections away",
-		"Network Doctor reached {host}, but it refused the connection. The service may not be running there, or it may use a different port (the number after the colon).",
-		"If you run this service, check that it is started. Otherwise the problem is on its side, not with your connection.",
+		"A connection to {host} was refused",
+		"The service may not be listening on that port, or a firewall or another device may be rejecting the connection. This check cannot tell which sent the refusal.",
+		"Check the port and, if you manage the service, check its listener and any firewalls that may be rejecting connections.",
 	},
 	DiagnosisTargetUnreachable: {
 		"{host} did not answer",

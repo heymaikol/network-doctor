@@ -539,13 +539,13 @@ var remedies = map[remedyKey]remedy{
 	// Reaching the endpoint under test.
 	{id: DiagnosisTCPConnectionRefused}: {
 		id:     RemedyStartTheService,
-		action: "Start the service, or check the port",
-		why:    "Every attempt was refused rather than ignored, so something answered for that address. The path works and nothing is listening on that port.",
+		action: "Check the listener and any active rejection rules",
+		why:    "The client observed an explicit refusal rather than silence. A service that is not listening and a firewall actively rejecting the connection can produce the same result.",
 		steps: []string{
 			"Check that the service is running, and bound to an address reachable from here rather than only to localhost.",
 			"Confirm the port number, and whether a firewall is rejecting rather than dropping.",
 		},
-		expect: "The port accepting a connection once the service listens on it.",
+		expect: "Evidence of a listener on the tested address and port, or a rule that rejects connections to it.",
 	},
 	{id: DiagnosisUncorroboratedEndpointFailure}: {
 		id:     RemedyTestUntriedAddress,

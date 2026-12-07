@@ -743,9 +743,9 @@ This supports the following combined diagnosis IDs:
 | `peer_security_failure` | TCP connected but the endpoint did not authenticate as the paired TLS peer |
 | `peer_incomplete_evidence` | too little independent evidence exists to distinguish a directional or endpoint failure |
 
-`connection_refused` proves that the tested address actively refused the TCP
-connection. It does not distinguish no listener from an active rejecting
-filter. A timeout or unreachable result does not distinguish endpoint
+`connection_refused` records an explicit refusal received by the client for the
+tested address and port. It does not identify who sent it: there may be no
+listener, or the endpoint or an intermediary may be actively rejecting it. A timeout or unreachable result does not distinguish endpoint
 filtering, routing, address translation, a stale address, or another
 reachability failure. Directional and address-family diagnoses therefore set
 `ambiguous: true` and list the remaining explanations. They never claim a
@@ -932,7 +932,7 @@ The panel says `Live scan` while a sweep runs. `Cached snapshot` shows the captu
 
 `enter` on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes `192.168.1.23:631` instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (`http`, `https`, `ssh`); the rest stop at the TCP rung, which is all a connect can honestly report. `esc` returns to the device list, and `r` still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot's source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run's configured sources. DNS and Internet checks keep their existing source settings.
 
-When nothing answers, the panel says which of the two things happened: refused connections show the device is on the network with nothing listening on those ports, while silence leaves powered off, gone, and dropping traffic all open. A target on this machine's own network is also diagnosed as one: a failed connect to it is never explained by the state of internet egress, which it does not use.
+When no connection completes, the panel distinguishes an explicit refusal from silence. A refusal does not establish that the device is reachable or that a listener is absent: the device or something in between may have rejected the connection. Silence leaves an unavailable device, lost replies, and dropped traffic open. A target on this machine's own network is also diagnosed as one: a failed connect to it is never explained by the state of internet egress, which it does not use.
 
 #### Optional infrastructure discovery proposal
 
@@ -1120,8 +1120,9 @@ Each entry carries `destination`, `family`, and whatever the platform supplied: 
 
 Resolver failures can add `dns_timeout` or `dns_temporary_failure`; a target TCP
 check whose every attempted address explicitly refuses the connection adds
-`connection_refused`; a peer that accepted TCP before resetting adds
-`connection_reset`. Each target attempt can add the same stable connection
+`connection_refused`. This records a refusal seen by the client, not who rejected
+the connection or whether a listener exists. A peer that accepted TCP before
+resetting adds `connection_reset`. Each target attempt can add the same stable connection
 `cause`. `aborted: true` means cancellation or the enclosing probe deadline
 ended that attempt, so it is not evidence that the individual address failed.
 These are optional additions to the existing check objects.
@@ -1146,10 +1147,10 @@ Those lines add a `ts` field (RFC 3339, UTC) saying when the pass ran; nothing e
 | `degraded` | Everything asked for works, but some rung is impaired: high latency, a proxy-only network, direct egress failed during this run while the target is fine |
 | `dns` | The name did not resolve |
 | `network` | **The path is unavailable**: the link is down, there's no egress, or the target is unreachable with nothing else proving the network usable |
-| `service` | **The path works, the far end does not**: TCP refused while the general internet is reachable, or TLS/HTTP/banner failing on top of a good connection |
+| `service` | The checks narrowed the failure to a specific connection or protocol step. A refusal alone does not identify the rejecting device or establish listener state. |
 | `incomplete` | A check has no result (the chain did not finish) |
 
-The `network`/`service` split is decided by evidence, not guesswork: an unreachable target is only blamed on the service when direct egress independently succeeded. With no working egress to compare against, netdoc says `network` rather than accusing a host it never reached. The comparison is made per address family: egress that works only over IPv6 is no reference for a target tried only over IPv4, and the reverse.
+The `network` and `service` verdicts classify the failed step, not who caused it. For a public target, the independent egress check can help interpret target silence. Without that observation, a local path problem may be indistinguishable from a remote problem. Reference egress is evaluated per address family: IPv6 egress does not establish IPv4 reachability, or the reverse. An explicit refusal is not silence, but it does not identify which device sent the refusal.
 
 ### Diagnosis findings
 

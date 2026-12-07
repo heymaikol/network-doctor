@@ -1625,7 +1625,8 @@ mode. It prints one confirmation on standard error after the sanitized file is
 written. The policy applies to the file rather than to the stream: a combined
 `--json` run still prints the ordinary full-fidelity report on standard output,
 because that stream is live output for scripts rather than something prepared
-for sharing. Share the `.ndoc`, not a captured report.
+for sharing. If you choose to share diagnostic evidence, review the sanitized
+`.ndoc` first. Do not share the captured full-fidelity report by mistake.
 
 The policy sanitizes the target spelling and hostname, Wi-Fi SSIDs, interface
 and custom route-table names, local names and search domains found in text,
@@ -1732,8 +1733,10 @@ Support snapshots intentionally retain exact capture times, Network Doctor
 version, operating system and architecture, selected probe IDs, ports,
 durations, statuses, causes, findings, and the broad network relationships
 above. They remain loadable and comparable like normal `.ndoc` files. The file
-is readable JSON, so inspect it with `less`, an editor, or `jq` before sharing
-when working in a particularly sensitive environment. Free-form probe errors
+is readable JSON. Inspect it with `less`, an editor, or `jq` before sharing.
+Redaction is not anonymization: retained details such as capture times and
+network relationships can still be sensitive or linkable with other evidence.
+Free-form probe errors
 can originate in operating-system and network libraries; `support-v1` covers
 known identifiers plus credential, URL, path, address, hostname, and
 certificate patterns, but cannot assign meaning to an arbitrary opaque string
@@ -1864,7 +1867,7 @@ A side carries `"sanitized": true` when that artifact was written by `--support`
 
 ### Pseudonyms are per artifact
 
-`--support` builds a fresh pseudonym mapping for each artifact it writes, which is the property that makes a support snapshot safe to hand over: nothing in the file is a stable identifier, and two files cannot be joined on one. The cost is that an alias is a name inside its own artifact and nowhere else. Two files sanitized separately can give one endpoint two aliases, and can give two unrelated endpoints the same alias, because the counters restart per file.
+`--support` builds a fresh pseudonym mapping for each artifact it writes. An alias is a name inside its own artifact and does not establish identity across files. Two files sanitized separately can give one endpoint two aliases, and can give two unrelated endpoints the same alias, because the counters restart per file. This rule applies only to replaced values; it does not prevent someone from correlating details the sanitizer retains.
 
 So across two separately sanitized artifacts, for every value redaction replaces (target host and IP literal, resolved and selected addresses, resolvers and resolver targets, connection-attempt addresses, route destinations, gateways, sources, prefixes and table names, interface names, SSIDs, portal URLs, and the derived paths read off those routes), **a match establishes nothing and a mismatch establishes nothing.** netdoc will not claim otherwise, and there is deliberately no way to make it: a stable hash or a shared secret-free identifier would be the joinable identity `--support` exists not to write.
 

@@ -275,12 +275,12 @@ var (
 	}
 	selectionTooNarrow = remedy{
 		id:     RemedyRerunFullChain,
-		action: "Rerun without the check selection",
-		why:    "A check failed in a run whose other rungs were selected out, so the checks that would explain the failure were never made. What is left is the failed row itself.",
+		action: "Rerun with relevant, allowed checks",
+		why:    "A selected check failed, but the checks that ran were not enough to identify why.",
 		steps: []string{
-			"Rerun without --check or --skip, or add back the rungs underneath the failing one.",
+			"Keep your existing DNS and network limits. Add only checks relevant to the failure that are allowed on this network.",
 		},
-		expect: "A run that can name the cause instead of only the failed row.",
+		expect: "More evidence about which part of the connection failed, if the allowed checks can provide it.",
 	}
 )
 

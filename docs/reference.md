@@ -1472,7 +1472,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `check_application_layer` | Check the service on top of a working connection |
 | `check_banner_service` | Check the service behind the open port |
 | `identify_listener` | Confirm which service is on that port |
-| `rerun_full_chain` | Rerun without the check selection |
+| `rerun_full_chain` | Rerun with relevant, allowed checks |
 
 `remediation` is additive: it appears alongside the fields findings have always carried, and `fix` on each check is unchanged. A row's `fix` is still the one-line hint that row wrote about itself, with the certificate dates and measurements only that probe held; the remediation is the finished diagnosis's answer for the run. New `id` values are added over time, so treat an unrecognized one as "some specific advice" and show `action` and `steps` rather than branching on it.
 

@@ -1,6 +1,6 @@
 # Network Doctor
 
-**Find out where a connection is failing and what to try next.**
+<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out where a connection is failing and what to try next.**
 
 Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows. It checks
 your network or a specific site or server, explains what it found, and says when

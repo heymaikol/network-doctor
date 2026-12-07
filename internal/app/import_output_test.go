@@ -42,6 +42,7 @@ func TestOfflineImportReportWriteFailure(t *testing.T) {
 				}
 				t.Run(tc.flag+"/"+name, func(t *testing.T) {
 					dir := t.TempDir()
+					root := openRoot(t, dir)
 					withTopology := func(path string) []string {
 						return append(append([]string(nil), args...), "--write-topology", path)
 					}
@@ -50,19 +51,19 @@ func TestOfflineImportReportWriteFailure(t *testing.T) {
 					if got := run(withTopology(goodPath), &report, &stderr); got != want || report.Len() < 16 || stderr.Len() != 0 {
 						t.Fatalf("writable report: exit %d, expected %d; stderr %q", got, want, stderr.String())
 					}
-					checkTopology := func(path string) {
+					checkTopology := func(name string) {
 						t.Helper()
 						if !complete {
-							if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+							if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 								t.Fatalf("unexpected artifact after incomplete import: %v", err)
 							}
 							return
 						}
-						good, err := os.ReadFile(goodPath)
+						good, err := root.ReadFile("good.json")
 						if err != nil {
 							t.Fatal(err)
 						}
-						written, err := os.ReadFile(path)
+						written, err := root.ReadFile(name)
 						if err != nil || !bytes.Equal(good, written) {
 							t.Fatalf("published topology missing or different: %v", err)
 						}
@@ -70,15 +71,16 @@ func TestOfflineImportReportWriteFailure(t *testing.T) {
 					var partial partialWriter
 					for i, sink := range []io.Writer{failWriter{}, &partial} {
 						stderr.Reset()
-						path := filepath.Join(dir, []string{"refused.json", "partial.json"}[i])
+						name := []string{"refused.json", "partial.json"}[i]
+						path := filepath.Join(dir, name)
 						checkedSink := importReportSink(func(data []byte) (int, error) {
-							checkTopology(path)
+							checkTopology(name)
 							return sink.Write(data)
 						})
 						if got := run(withTopology(path), checkedSink, &stderr); got != 2 || !strings.Contains(stderr.String(), "cannot write report: disk full") {
 							t.Fatalf("unwritable report: exit %d, expected 2; stderr %q", got, stderr.String())
 						}
-						checkTopology(path)
+						checkTopology(name)
 					}
 					if !bytes.Equal(partial.buf.Bytes(), report.Bytes()[:16]) {
 						t.Fatalf("partial sink did not retain the first 16 report bytes")

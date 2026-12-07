@@ -19,8 +19,10 @@ Network Doctor runs checks in your terminal and explains what they found,
 including when it cannot pin down the cause.
 
 **[Install Network Doctor](#install-and-try), then run `netdoc`.**
-[See a diagnosis](#see-a-diagnosis) ·
 [Follow the first-run guide]({{ '/wiki/Getting-Started/' | relative_url }})
+
+**Example: A printer name did not resolve.** Check that the name is right and
+that DNS can resolve it. [See the diagnosis](#see-a-diagnosis).
 
 </div>
 

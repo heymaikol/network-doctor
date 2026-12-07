@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +167,7 @@ func (e *netnsEnv) Evidence(ctx context.Context) (Evidence, error) {
 	if err := e.observeRouteTables(ctx, &out); err != nil {
 		return Evidence{}, err
 	}
+	markInstalledRoutes(out.Routes, out.RouteTables)
 	if err := e.observeResolvers(ctx, &out); err != nil {
 		return Evidence{}, err
 	}
@@ -266,20 +268,18 @@ func (e *netnsEnv) observeControlledTargetReachability(ctx context.Context, out 
 	return nil
 }
 
-// observeRouteTables reads back the routing table each test node's kernel
-// actually holds, for every family that node has an address in. It is the one
+// observeRouteTables reads back the kernel routing table of each node that
+// routeTableNodes names, for every family that node has an address in. It is the one
 // observation that can establish an absence, whether no default route at all or a
 // specific route that is no longer installed, which a per-destination lookup
 // cannot: a lookup that fails says the kernel found nothing, not what the table
 // contained.
 func (e *netnsEnv) observeRouteTables(ctx context.Context, out *Evidence) error {
-	seen := map[string]bool{}
-	for _, test := range e.scenario.Tests {
-		np := e.byName[test.Node]
-		if np == nil || seen[test.Node] {
+	for _, name := range e.routeTableNodes() {
+		np := e.byName[name]
+		if np == nil {
 			continue
 		}
-		seen[test.Node] = true
 		for _, probe := range internetFamilyProbes(np.node) {
 			if !probe.available {
 				continue
@@ -288,18 +288,75 @@ func (e *netnsEnv) observeRouteTables(ctx context.Context, out *Evidence) error 
 			if probe.family == string(familyIPv4) {
 				flag = "-4"
 			}
-			res := e.Exec(ctx, test.Node, []string{"ip", flag, "route", "show"}, nil)
+			res := e.Exec(ctx, name, []string{"ip", flag, "route", "show"}, nil)
 			if res.Err != nil || res.ExitCode != 0 {
-				return fmt.Errorf("read %s route table for %s: %w", probe.family, test.Node, execResultError(res))
+				return fmt.Errorf("read %s route table for %s: %w", probe.family, name, execResultError(res))
 			}
 			routes, parseErr := parseRouteTable(res.Stdout, np)
 			if parseErr != nil {
-				return fmt.Errorf("parse %s route table for %s: %w", probe.family, test.Node, parseErr)
+				return fmt.Errorf("parse %s route table for %s: %w", probe.family, name, parseErr)
 			}
-			out.RouteTables = append(out.RouteTables, RouteTableEvidence{Node: test.Node, Family: probe.family, Routes: routes})
+			out.RouteTables = append(out.RouteTables, RouteTableEvidence{Node: name, Family: probe.family, Routes: routes})
 		}
 	}
 	return nil
+}
+
+// routeTableNodes names the nodes whose kernel tables a run reads: every test
+// node, then every node a scheduled link event changes. The second group is what
+// lets a restore be judged from the kernel of the node that was flapped, on the
+// gateway side and the target side alike. Other nodes are not read, so the
+// evidence of runs without a scheduled link stays as it was.
+func (e *netnsEnv) routeTableNodes() []string {
+	var names []string
+	for _, test := range e.scenario.Tests {
+		if !slices.Contains(names, test.Node) {
+			names = append(names, test.Node)
+		}
+	}
+	var linked []string
+	for _, fault := range e.scenario.Faults {
+		if fault.Type == FaultScheduledLink && !slices.Contains(names, fault.Node) && !slices.Contains(linked, fault.Node) {
+			linked = append(linked, fault.Node)
+		}
+	}
+	slices.Sort(linked)
+	return append(names, linked...)
+}
+
+// kernelForm is a declared route as the kernel prints it in its table. The kernel
+// names every default route "default" whatever the scenario wrote, so "::/0" and
+// "0.0.0.0/0" print as "default". A route added without a metric is stored at the
+// kernel's default, which is 1024 for IPv6 and zero for IPv4.
+func kernelForm(route RouteEvidence) KernelRoute {
+	want := KernelRoute{Destination: route.Destination, Via: route.Via, Segment: route.Segment, Metric: route.Metric}
+	if want.Destination == "::/0" || want.Destination == "0.0.0.0/0" {
+		want.Destination = "default"
+	}
+	if want.Metric == 0 && route.Family == "ipv6" {
+		want.Metric = 1024
+	}
+	return want
+}
+
+// markInstalledRoutes sets Installed on each declared route from the kernel table
+// of its node and family, when that table was read. A selected row is the
+// kernel's own decision and keeps Installed nil.
+func markInstalledRoutes(routes []RouteEvidence, tables []RouteTableEvidence) {
+	for i := range routes {
+		route := &routes[i]
+		if route.Selected {
+			continue
+		}
+		for _, table := range tables {
+			if table.Node != route.Node || table.Family != route.Family {
+				continue
+			}
+			installed := slices.Contains(table.Routes, kernelForm(*route))
+			route.Installed = &installed
+			break
+		}
+	}
 }
 
 func selectedDestinationPath(routes []RouteEvidence, node, destination string) []string {
@@ -626,6 +683,11 @@ func parseRouteGet(raw []byte, np *nodeProc, family string) (RouteEvidence, erro
 	return out, nil
 }
 
+// gatewayReachability reads the neighbour cache for a gateway, not a probe, so it
+// is a hint about the last resolution the kernel made, not proof that traffic flows.
+// A cache entry in any state but FAILED or INCOMPLETE is reachable, and a
+// FAILED or INCOMPLETE entry is not. No entry, or one the command cannot read,
+// gives nil: unknown, which the report does not present as either answer.
 func (e *netnsEnv) gatewayReachability(ctx context.Context, np *nodeProc, segment, via, family string) *bool {
 	iface := np.interfaceForSegment(segment)
 	if iface == nil {

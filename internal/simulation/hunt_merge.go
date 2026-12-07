@@ -299,6 +299,12 @@ func validateHuntCases(result *HuntResult, expected []GeneratedCaseManifest, dup
 		} else if item.Report == nil || item.Status == "generated" {
 			return fmt.Errorf("executed global case %d has no execution output", item.Manifest.Case)
 		}
+		// The derived fields are recomputed from the stored canonical report. The stored
+		// Report only feeds that recomputation and the nil checks, and no stored report
+		// is compared with another. A merge that decodes and agrees on these fields
+		// therefore says nothing about whether two campaigns' reports are comparable. Campaigns run on the candidate at 9c52f504 kept scheduled-link
+		// route tables that the corrected candidate drops, and merge accepts both
+		// populations without a signal. Keep them as separate evidence.
 		wantItem := canonicalHuntCaseResult(item.Manifest, item.Report)
 		if result.DryRun {
 			wantItem.Report = nil

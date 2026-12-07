@@ -69,7 +69,7 @@ func TestOpenedDeviceUsesOriginatingSnapshotBinding(t *testing.T) {
 		return diagnostic.ServiceScan{}, errors.New("LAN snapshot interface unavailable; rescan the network")
 	}
 	m = openDevice(t, m)
-	if view := flat(m.networkMapView()); !strings.Contains(view, "LAN snapshot interface unavailable; rescan the network") || strings.Contains(view, "Nothing answered") {
+	if view := flat(m.networkMapView()); !strings.Contains(view, "LAN snapshot interface unavailable; rescan the network") || strings.Contains(view, "ports checked") || strings.Contains(view, "attempts were refused") || strings.Contains(view, "No service connection attempts") {
 		t.Fatalf("interface failure rendered as device silence: %s", view)
 	}
 }
@@ -302,17 +302,23 @@ func TestOpenedDeviceWithNoServices(t *testing.T) {
 		want string
 	}{
 		{
-			// Refusals prove the device is still there.
-			name: "device answers but offers nothing",
+			name: "all explicitly refused",
 			scan: diagnostic.ServiceScan{Refused: 15},
-			want: "refused the connection, so the device is on the network",
+			want: "No connection succeeded. 15 of 15 attempts were refused.",
 		},
 		{
-			// Discovery found it; the service check did not. Both readings
-			// stay on the table because nothing here can separate them.
-			name: "device went quiet between the scan and now",
+			name: "all silent",
 			scan: diagnostic.ServiceScan{Silent: 15},
-			want: "may be powered off, may have left the network, or may be dropping connections",
+			want: "None of the 15 ports checked accepted or explicitly refused a connection.",
+		},
+		{
+			name: "refused and silent",
+			scan: diagnostic.ServiceScan{Refused: 4, Silent: 11},
+			want: "No connection succeeded. 4 of 15 attempts were refused.",
+		},
+		{
+			name: "no recorded attempts",
+			want: "No service connection attempts were recorded.",
 		},
 	}
 	for _, c := range cases {
@@ -322,6 +328,20 @@ func TestOpenedDeviceWithNoServices(t *testing.T) {
 			view := flat(m.View())
 			if !strings.Contains(view, c.want) {
 				t.Fatalf("view must say what was learned:\n%s", view)
+			}
+			for _, forbidden := range []string{"device is on the network", "powered off", "left the network", "dropping connections", "nothing is listening"} {
+				if strings.Contains(view, forbidden) {
+					t.Errorf("unobserved conclusion %q:\n%s", forbidden, view)
+				}
+			}
+			for _, width := range []int{60, 80} {
+				compact := m
+				compact.width, compact.height = width, 24
+				got := compact.View()
+				assertFitsWidth(t, got, width)
+				if !strings.Contains(flat(got), c.want) {
+					t.Errorf("at %d columns, evidence missing:\n%s", width, got)
+				}
 			}
 			if !strings.Contains(view, "Press r to name a port yourself") {
 				t.Errorf("a device with no services must still leave a way forward:\n%s", view)
@@ -338,6 +358,44 @@ func TestOpenedDeviceWithNoServices(t *testing.T) {
 			}
 			if !strings.Contains(m.notice, "no service answered") {
 				t.Errorf("notice = %q, want it to say why nothing happened", m.notice)
+			}
+		})
+	}
+}
+
+func TestOpenedDeviceListsOnlyEstablishedConnections(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		refused, silent int
+	}{
+		{name: "accepted only"},
+		{name: "accepted refused and silent", refused: 4, silent: 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked := stubServices(t, diagnostic.ServiceScan{
+				Open:    []diagnostic.LocalService{{Port: 443, Name: "HTTPS", Scheme: "https"}},
+				Refused: tc.refused, Silent: tc.silent,
+			})
+			m := openDevice(t, mapModel(t))
+			if len(*asked) != 1 {
+				t.Fatalf("service discovery calls = %v, want exactly one", *asked)
+			}
+			view := flat(m.View())
+			if !strings.Contains(view, "443 HTTPS") || !strings.Contains(view, "restarts the checks against the selected service") {
+				t.Fatalf("accepted connection must remain selectable:\n%s", view)
+			}
+			for _, forbidden := range []string{"No connection succeeded", "ports checked", "device is on the network", "nothing is listening", "application is healthy"} {
+				if strings.Contains(view, forbidden) {
+					t.Errorf("unexpected %q:\n%s", forbidden, view)
+				}
+			}
+			if m.svc.scan.Refused != tc.refused || m.svc.scan.Silent != tc.silent {
+				t.Fatalf("connection counts changed: %+v", m.svc.scan)
+			}
+			next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			selected := asModel(t, next)
+			if cmd == nil || selected.target.Port != 443 || selected.target.Host != (*asked)[0] || len(*asked) != 1 {
+				t.Fatalf("selection changed: target %v, discovery calls %v", selected.target, *asked)
 			}
 		})
 	}

@@ -1448,7 +1448,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `restore_ipv6_egress` | Restore IPv6 egress, or accept an IPv4-only path |
 | `read_egress_warning` | Read what the egress row is warning about |
 | `recheck_connectivity_endpoint` | Read what the connectivity endpoint answered |
-| `fix_system_resolver` | Fix or replace the configured resolver |
+| `fix_system_resolver` | Check the configured resolver and its network without replacing required settings |
 | `check_the_name` | Check the name itself |
 | `check_name_resolution` | Check name resolution on this machine |
 | `confirm_split_dns` | Confirm which of the two DNS answers is right |

@@ -684,7 +684,7 @@ func TestDiagnoseSecondOpinionDNS(t *testing.T) {
 			"system resolver broken",
 			ProbeResult{Status: StatusFail},
 			ProbeResult{Status: StatusPass, Addrs: []net.IP{net.ParseIP("192.0.2.1")}},
-			"public DNS can",
+			"a second lookup returned an address",
 			VerdictDNS,
 		},
 		{

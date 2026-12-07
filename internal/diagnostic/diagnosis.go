@@ -357,7 +357,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				contradicts(DiagnosisDNSFailure, ProbeDNSPublic, ObservationDNSAnswers),
 				rulesOut(DiagnosisDNSNameNotFound, ProbeDNSPublic, ObservationDNSAnswers),
 				rulesOut(DiagnosisOffline, ProbeInternet, ObservationStatusPass))
-			return withEvidence(DiagnosisSystemDNSFailure, ProbeDNS, "System DNS is failing, but public DNS resolves the name. Check the configured resolver, VPN, or DNS filter.", gv, evidence)
+			return withEvidence(DiagnosisSystemDNSFailure, ProbeDNS, "System DNS could not resolve the test name, but a second lookup returned an address. Check the configured resolver, VPN, or DNS filter.", gv, evidence)
 		case directOK() && fail(ProbeDNS) && bothNotFound:
 			evidence := addEvidence(supportRows(ProbeDNS, ProbeDNSPublic, ProbeInternet),
 				rulesOut(DiagnosisSystemDNSFailure, ProbeDNSPublic, ObservationDNSNotFound),
@@ -524,13 +524,17 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		v := "Cannot resolve " + host + ": DNS failure."
 		if publicResolves {
 			id = DiagnosisSystemDNSFailure
-			v = "System DNS cannot resolve " + host + ", but public DNS can, so the configured resolver is failing or filtering the name."
+			v = "System DNS could not resolve " + host + ", but a second lookup returned an address. The comparison does not show why the system lookup failed."
 		} else if bothNotFound {
 			id = DiagnosisDNSNameNotFound
 			v = host + " has no A/AAAA records according to either system or public DNS."
 		}
 		if directOK() {
-			v += " (The general internet is reachable.)"
+			if id == DiagnosisSystemDNSFailure {
+				v += " (Separate internet test destinations responded.)"
+			} else {
+				v += " (The general internet is reachable.)"
+			}
 		}
 		evidence := supportRows(ProbeDNS, ProbeDNSPublic, ProbeInternet)
 		switch id {

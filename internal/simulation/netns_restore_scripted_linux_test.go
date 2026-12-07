@@ -656,3 +656,83 @@ func TestScriptedDADFailedRestoredAddressIsNotReportedRestored(t *testing.T) {
 		t.Errorf("state after the settled restore differs from the state before the flap:\n got:\n%s\nwant:\n%s", after, before)
 	}
 }
+
+func TestScriptedNullListingDuringRestore(t *testing.T) {
+	for _, tc := range []struct {
+		listing string
+		command []string
+	}{
+		{"addresses", []string{"ip", "-j", "addr", "show", "dev", "gwup"}},
+		{"ipv4 routes", []string{"ip", "-j", "-4", "route", "show"}},
+		{"ipv6 routes", []string{"ip", "-j", "-6", "route", "show"}},
+	} {
+		for _, stage := range []string{"planning", "verification"} {
+			t.Run(stage+"/"+tc.listing, func(t *testing.T) {
+				e, k := newScriptedEnv(t)
+				seedGateway(t, e)
+				gw := k.nodes[4001]
+				// With no captured IPv6 static route, comparing restored items alone
+				// cannot distinguish a null verification listing from a valid one.
+				if stage == "verification" && tc.listing == "ipv6 routes" {
+					gw.routes = slices.DeleteFunc(gw.routes, func(r fakeRoute) bool { return r.family == "ipv6" && !r.kernel })
+				}
+				before := gw.state("gwup")
+				mustEvent(t, e, LinkStateDown)
+				conflict := fakeRoute{family: "ipv4", dst: "10.66.0.0/24", via: "10.55.1.3", dev: "gwlan", metric: 5}
+				injectAt := 2
+				if stage == "planning" {
+					injectAt = 1
+					gw.routes = append(gw.routes, conflict)
+				}
+				var reads int
+				e.command = func(ctx context.Context, argv []string) ([]byte, []byte, int, error) {
+					if sep := slices.Index(argv, "--"); sep >= 0 && slices.Equal(argv[sep+1:], tc.command) {
+						reads++
+						if reads == injectAt {
+							return []byte("null"), nil, 0, nil
+						}
+					}
+					return k.command(ctx, argv)
+				}
+				gw.log = nil
+				note, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp))
+				if reads != injectAt || err == nil || !strings.Contains(err.Error(), "parse "+tc.listing+": expected a JSON array") || note != "" {
+					t.Errorf("up with null listing: reads=%d, note=%q, error=%v", reads, note, err)
+				}
+				if _, ok := e.pending["gateway\x00gwup"]; !ok {
+					t.Error("failed restore discarded the capture")
+				}
+				if stage == "planning" {
+					assertNoRestoreWrites(t, gw.log)
+					if !slices.Contains(gw.routes, conflict) {
+						t.Fatal("failed planning removed the live conflicting route")
+					}
+					gw.routes = slices.DeleteFunc(gw.routes, func(r fakeRoute) bool { return r == conflict })
+				} else if gw.state("gwup") != before || !slices.ContainsFunc(gw.log, func(cmd string) bool { return strings.Contains(cmd, " addr add ") }) {
+					t.Fatal("verification failure did not follow completed restoration writes")
+				}
+
+				gw.log = nil
+				readsBeforeRetry := reads
+				mustEvent(t, e, LinkStateUp)
+				if reads != readsBeforeRetry+2 || gw.state("gwup") != before || len(e.pending) != 0 {
+					t.Errorf("direct retry: listing reads=%d, state=%q, pending=%v", reads-readsBeforeRetry, gw.state("gwup"), e.pending)
+				}
+				if stage == "verification" {
+					assertNoRestoreWrites(t, gw.log)
+				}
+			})
+		}
+	}
+}
+
+func assertNoRestoreWrites(t *testing.T, commands []string) {
+	t.Helper()
+	for _, cmd := range commands {
+		switch cmd {
+		case "ip link set gwup up", "ip -o link show dev gwup", "ip -j addr show dev gwup", "ip -j -4 route show", "ip -j -6 route show":
+		default:
+			t.Errorf("unexpected command during read-only restoration: %q", cmd)
+		}
+	}
+}

@@ -335,6 +335,7 @@ Both treat a status moving between PASS, WARN and FAIL as having a direction, an
 | Live `--two-sided --via`: a user interrupt cancels both acquisitions | `1` |
 | `--two-sided --route-a` or `--route-b`: an unreadable or invalid topology file, or one file named for both sides | `2` |
 | `--explain`: an explanation was printed, whether or not the path is broken | `0` |
+| `--explain`: a standard-output write returned an error | `2` |
 | `--explain`: a destination that is not an IP address, an unreadable or invalid topology file, a `--fail` that names a node or interface the file does not describe, a `--fail-ospf` that names an adjacency no control-plane OSPF neighbor record holds or that is recorded in several routing domains, or a flag that cannot be combined with it | `2` |
 | `--import-frr-ospf`: every capture accepted and every neighbor record mapped; this is not a health result | `0` |
 | `--import-frr-ospf`: a capture refused or a neighbor record left unmapped; with `--write-topology`, nothing is written | `1` |
@@ -2157,7 +2158,7 @@ The drift level is the worst finding. When the intended walk or the FIB walk fro
 
 Redundancy rests on one assumption: a route's `next_hops` names every ECMP leg. A collector that reports one leg of several makes the route read as `redundancy_lost`. A backup route from another origin reads as conflicting, which is `unknown`. Since a next hop with no interface matches any interface, one FIB next hop with no interface covers two intended legs to the same gateway on different interfaces, and the node reads as a match, not as `redundancy_lost`.
 
-Drift appears only in `--explain` output and never changes the exit code, which stays `0`. Without intended routes, the explanation has no drift section and its output is unchanged.
+Drift appears only in `--explain` output and does not change the exit code when the explanation is written. Without intended routes, the explanation has no drift section and its output is unchanged.
 
 ### Failure simulation
 

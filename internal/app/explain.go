@@ -16,10 +16,9 @@ import (
 
 // runExplain explains how traffic to one destination should leave the network
 // described in a topology file. Like compare, it reads what it is given and
-// sends nothing, so no probe setting applies. It exits 0 once it has an
+// sends nothing, so no probe setting applies. It exits 0 after writing an
 // explanation, including one that says the path is broken, and 2 when the
-// input cannot be read, the destination is not an address, or the failure to
-// simulate is not in the file.
+// input is invalid or the explanation cannot be written.
 func runExplain(paths []string, setFlags map[string]bool, jsonOut bool, fail, failOSPF, failNextHop, sources, changePolicy string, stdout, stderr io.Writer) int {
 	if rejectRunFlags("explain", setFlags, stderr) {
 		return 2
@@ -106,6 +105,7 @@ func runExplain(paths []string, setFlags map[string]bool, jsonOut bool, fail, fa
 		}
 	}
 	report := ospf.Analyze(file.Model)
+	var text string
 	if jsonOut {
 		out := explainOutput{Explanation: result, Failure: sim, Blast: blast}
 		if len(report.Findings) > 0 {
@@ -116,10 +116,14 @@ func runExplain(paths []string, setFlags map[string]bool, jsonOut bool, fail, fa
 			fmt.Fprintln(stderr, "netdoc:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, string(encoded))
-		return 0
+		text = string(encoded) + "\n"
+	} else {
+		text = result.Text() + simText + report.Text()
 	}
-	fmt.Fprint(stdout, result.Text()+simText+report.Text())
+	if _, err := io.WriteString(stdout, text); err != nil {
+		fmt.Fprintln(stderr, "netdoc: write explanation:", textsafe.Clean(err.Error()))
+		return 2
+	}
 	return 0
 }
 

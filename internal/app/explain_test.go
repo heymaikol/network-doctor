@@ -83,6 +83,29 @@ func TestExplainJSONIsTheStableEncoding(t *testing.T) {
 	}
 }
 
+func TestExplainOutputWriteFailure(t *testing.T) {
+	path := writeTopology(t, explainTopology)
+	for _, jsonOut := range []bool{false, true} {
+		name := "text"
+		if jsonOut {
+			name = "json"
+		}
+		t.Run(name, func(t *testing.T) {
+			args := []string{"--explain", path, "10.20.40.8"}
+			if jsonOut {
+				args = append([]string{"--json"}, args...)
+			}
+			var stderr bytes.Buffer
+			if code := Run("dev", args, failWriter{}, &stderr); code != 2 {
+				t.Errorf("exit = %d, want 2", code)
+			}
+			if !strings.Contains(stderr.String(), "write explanation: disk full") {
+				t.Errorf("stderr = %q, want write error", stderr.String())
+			}
+		})
+	}
+}
+
 // omittedInterfaceTopology is a complete path from r1 where the control plane
 // names the next-hop gateway without the interface it leaves by, while the FIB
 // names it. An omitted field is unreported, not different, so the pair is the

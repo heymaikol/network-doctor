@@ -287,6 +287,25 @@ cleanup. Keep that lifecycle when extending timed behavior so no event can
 reach a topology being dismantled. `internal/simulation/timeline_test.go` owns
 the detailed ordering, cancellation, and shutdown contract.
 
+A link down removes an interface's addresses and routes from the kernel, so
+the simulator records what it removes first. The matching up restores that
+state. The report names the link as up before it says what was restored, and
+it says so only after the kernel's own reading confirms the restore. A route
+that a live route of the same destination and metric blocks is left in place
+and named. The link is up, but the restore is incomplete, so the up is reported
+as a failed event whose error names the blocked route. Its record is kept until
+a later up can restore it, and a failed up does not count as a recovery. A
+`link_down` in the setup faults is recorded the same way, so a later scheduled
+up restores what it removed. A `link_down` the kernel refuses while the link
+stays up removes nothing, and records nothing. A setup route fault that
+replaces or removes a default route drops the default routes of that family
+from every record the node holds, from any earlier link down, so a later up
+restores none of them and does not put a replaced route back. A
+`no_default_route` removes every default of the requested family from the
+node's main routing table and verifies their absence before dropping those
+records. When the initial read shows no default, the fault still drops the
+records and reports an empty command array.
+
 ### Expectations and reports
 
 Expectations match netdoc's stable machine-readable contract: probe id,

@@ -392,6 +392,11 @@ func (s *scheduler) run(ctx context.Context, env Env, events []TimedEvent, t0 ti
 		item := FaultEventEvidence{Event: event, ScheduledOffset: event.Offset,
 			State: event.summary(), Result: EventApplied}
 		observed, err := env.ApplyTimedEvent(ctx, event)
+		// AppliedOffset is read after ApplyTimedEvent returns. For a link up that is
+		// the end of the restore, not the instant the link came up: the link is up
+		// before its addresses and routes return, so probes can see that state for the
+		// whole restore. Recording the link-up instant would change what applied_offset
+		// means, so it is not recorded here.
 		item.AppliedOffset, item.Observed = Millis(time.Since(t0)), observed
 		if err != nil {
 			item.Result, item.Error = EventFailed, err.Error()

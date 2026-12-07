@@ -112,7 +112,9 @@ type RouteInfo struct {
 	Family      string `json:"family,omitempty"`
 }
 
-// FaultInfo is one injected impairment and the exact command that injected it.
+// FaultInfo records a setup fault and its final mutation command.
+// For no_default_route, Command is empty when the state was already satisfied
+// or the mutation was only planned.
 type FaultInfo struct {
 	Type        string   `json:"type"`
 	Node        string   `json:"node"`
@@ -470,6 +472,9 @@ func (r *Report) WriteText(w io.Writer) {
 			}
 			p("  ROUTE %-10s %-15s via %-15s %-16s metric=%d %s %s gateway=%s", e.Node, e.Destination,
 				e.Via, e.Segment, e.Metric, e.Family, selected, gateway)
+			if e.Installed != nil {
+				p("  ROUTE %-10s %-15s installed in the kernel table at run end: %t", e.Node, e.Destination, *e.Installed)
+			}
 		}
 		for _, e := range r.Evidence.RouteTables {
 			if len(e.Routes) == 0 {

@@ -1704,3 +1704,25 @@ func TestEveryBatchFindingIsReachableFromItsOwnCase(t *testing.T) {
 		}
 	}
 }
+
+// A link that went down and came back is a transient loss only when the up was
+// applied. An up that failed, because its restore is incomplete, is not a verified
+// recovery, and the case must not be classified as one. The applied-up control shows
+// the same timeline is a transient loss when the up does succeed.
+func TestAnAppliedDownThenAFailedUpIsNotATransientLoss(t *testing.T) {
+	down := TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown}
+	up := TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateUp}
+	timeline := func(upResult, upError string) *Report {
+		return &Report{Timeline: []FaultEventEvidence{
+			{Event: down, Result: EventApplied},
+			{Event: up, Result: upResult, Error: upError, Observed: "kernel link up=true"},
+		}}
+	}
+	if got := collectObservedTruth(GeneratedCaseManifest{}, timeline(EventApplied, "")).Link; got != "transient_loss" {
+		t.Fatalf("applied down then applied up: link truth %q, want transient_loss (the control)", got)
+	}
+	failed := timeline(EventFailed, "link is up, but the restore is incomplete: 1 route(s) blocked by live routes")
+	if got := collectObservedTruth(GeneratedCaseManifest{}, failed).Link; got != "down" {
+		t.Errorf("applied down then a failed up: link truth %q, a failed restore is not a recovery", got)
+	}
+}

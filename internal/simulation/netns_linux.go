@@ -254,6 +254,15 @@ type netnsEnv struct {
 	// tables records the nodes that already have the simulator's nftables table,
 	// so repeated faults on one node do not re-add it.
 	tables map[string]bool
+	// command, when set, answers every command in place of starting a process.
+	// Tests drive a scripted kernel through it; production leaves it nil.
+	command commandFunc
+	// pending holds the interface state each simulator-issued administrative down
+	// removed, keyed by node and kernel interface. The matching up restores it, and
+	// clears the entry only once the restore is verified and nothing is blocked. Only
+	// the scheduler and the setup faults write it. Hold never calls them, and nothing
+	// enforces that, so a change to Hold must keep it so.
+	pending map[string]ifaceState
 	// holderCtx bounds the holder processes. It is deliberately detached from
 	// the context Prepare was called with: that one is cancelled the moment
 	// setup finishes, and it would take the namespaces with it. Cleanup is what
@@ -266,6 +275,10 @@ type netnsEnv struct {
 	// same thing rather than inventing errors about resources already gone.
 	cleaned *CleanupInfo
 }
+
+// commandFunc runs one argv, which already names its namespace, and reports its
+// output, exit status and any error that stopped it from starting.
+type commandFunc func(ctx context.Context, argv []string) (stdout, stderr []byte, code int, err error)
 
 // nodeProc is a holder process: it exists to own a network namespace and to run
 // that node's test services inside it.
@@ -700,13 +713,41 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		if err != nil {
 			return out, err
 		}
-		for _, argv := range steps {
-			if err := e.run(ctx, argv...); err != nil {
+		command := steps[len(steps)-1]
+		switch f.Type {
+		case FaultLinkDown:
+			// A permanent down is an administrative down like any other: lowerLink
+			// keeps the state it removes, so a later scheduled up can restore it. The read is
+			// part of the fault: if it fails, the fault and so the run fails, because the
+			// restore cannot be planned without it.
+			if err := e.lowerLink(ctx, np, np.interfaceForSegment(f.Segment).iface, steps[0]); err != nil {
 				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
 			}
+		case FaultNoDefaultRoute:
+			flushed, err := e.removeDefaults(ctx, f, command)
+			if err != nil {
+				return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+			}
+			if !flushed {
+				command = []string{}
+				if e.backend.dry {
+					summary = "would remove " + f.Node + "'s " + f.Family + " default routes"
+				} else {
+					summary += " (already absent)"
+				}
+			}
+		default:
+			for _, argv := range steps {
+				if err := e.run(ctx, argv...); err != nil {
+					return out, fmt.Errorf("fault %s on %s: %w", f.Type, f.Node, err)
+				}
+			}
+		}
+		if !e.backend.dry && (f.Type == FaultNoDefaultRoute || f.Type == FaultReplaceDefaultRoute) {
+			e.supersedeDefaults(f.Node, f.Family)
 		}
 		info := FaultInfo{Type: f.Type, Node: f.Node, Family: f.Family, Protocol: f.Protocol, Port: f.Port,
-			Direction: f.Direction, Summary: summary, Command: steps[len(steps)-1], Seed: f.Seed}
+			Direction: f.Direction, Summary: summary, Command: command, Seed: f.Seed}
 		if f.Type == FaultNetem {
 			latency, _ := time.ParseDuration(f.Delay)
 			info.Latency = Millis(latency)
@@ -719,6 +760,61 @@ func (e *netnsEnv) ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+// A successful flush still needs readback before it can supersede a captured default.
+func (e *netnsEnv) removeDefaults(ctx context.Context, f Fault, command []string) (bool, error) {
+	if e.backend.dry {
+		return false, e.run(ctx, command...)
+	}
+	present, err := e.hasMainDefault(ctx, f.Node, f.Family)
+	if err != nil || !present {
+		return false, err
+	}
+	if err := e.run(ctx, command...); err != nil {
+		return false, err
+	}
+	present, err = e.hasMainDefault(ctx, f.Node, f.Family)
+	if err != nil {
+		return false, err
+	}
+	if present {
+		return false, fmt.Errorf("%s default routes remain in the main routing table after flush", f.Family)
+	}
+	return true, nil
+}
+
+func (e *netnsEnv) hasMainDefault(ctx context.Context, node, family string) (bool, error) {
+	flag := "-4"
+	if family == "ipv6" {
+		flag = "-6"
+	}
+	res := e.Exec(ctx, node, []string{"ip", "-j", flag, "route", "show", "table", "main"}, nil)
+	if res.Err != nil || res.ExitCode != 0 {
+		return false, fmt.Errorf("read the routing table on %s: %w", node, execResultError(res))
+	}
+	var routes []struct {
+		Dst string `json:"dst"`
+	}
+	if err := json.Unmarshal(res.Stdout, &routes); err != nil {
+		return false, fmt.Errorf("read the routing table on %s: %w", node, err)
+	}
+	if routes == nil {
+		return false, fmt.Errorf("read the routing table on %s: expected a JSON array", node)
+	}
+	present := false
+	for _, r := range routes {
+		if r.Dst == "default" {
+			present = true
+			continue
+		}
+		prefix, err := parseRoutePrefix(r.Dst)
+		if err != nil || prefix.Addr().Is6() != (family == "ipv6") {
+			return false, fmt.Errorf("read the routing table on %s: invalid %s destination %q", node, family, r.Dst)
+		}
+		present = present || prefix.Bits() == 0
+	}
+	return present, nil
 }
 
 // ApplyTimedEvent moves the live topology into one scheduled state. The argv it
@@ -741,9 +837,7 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 	if iface == nil {
 		return "", fmt.Errorf("node %q has no interface on segment %q", event.Node, event.Segment)
 	}
-	in := func(argv ...string) []string {
-		return append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--"}, argv...)
-	}
+	in := func(argv ...string) []string { return inNode(np, argv...) }
 	switch event.Type {
 	case FaultScheduledNetem:
 		// replace, not add: a scheduled timeline moves between states on an
@@ -766,20 +860,470 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 		}
 		return e.observeNetem(ctx, event.Node, iface), nil
 	case FaultScheduledLink:
-		if err := e.run(ctx, in("ip", "link", "set", iface.iface, event.State)...); err != nil {
+		lctx, cancel := context.WithTimeout(ctx, linkEventTimeout)
+		defer cancel()
+		if event.State == LinkStateDown {
+			if err := e.lowerLink(lctx, np, iface.iface, in("ip", "link", "set", iface.iface, event.State)); err != nil {
+				return "", fmt.Errorf("%s/%s going down: %w", event.Node, event.Segment, err)
+			}
+		} else if err := e.run(lctx, in("ip", "link", "set", iface.iface, event.State)...); err != nil {
 			return "", err
 		}
-		res := e.Exec(ctx, event.Node, []string{"ip", "-o", "link", "show", "dev", iface.iface}, nil)
+		res := e.Exec(lctx, event.Node, []string{"ip", "-o", "link", "show", "dev", iface.iface}, nil)
+		// The command was accepted above. What follows is the kernel's word on the state,
+		// which is separate: a down already kept its capture when it was accepted, and an
+		// up has not restored anything yet.
+		kept := "the captured state is kept for the next up"
+		if event.State == LinkStateUp {
+			kept = "the restore did not run, and the captured state is kept for the next up"
+		}
 		if res.Err != nil || res.ExitCode != 0 {
-			return "", execResultError(res)
+			return "", fmt.Errorf("link %s was accepted, but its state could not be read back, so it is unverified; %s: %w",
+				event.State, kept, execResultError(res))
 		}
 		up := parseLinkUp(string(res.Stdout))
 		if up != (event.State == LinkStateUp) {
-			return "", fmt.Errorf("kernel link state did not become %s", event.State)
+			reads := "down"
+			if up {
+				reads = "up"
+			}
+			return "", fmt.Errorf("link %s was accepted, but the link reads %s, so the state is unverified; %s",
+				event.State, reads, kept)
 		}
-		return "kernel link up=" + strconv.FormatBool(up), nil
+		if !up {
+			return "kernel link up=false", nil
+		}
+		note, err := e.restoreLink(lctx, np, iface.iface)
+		if err != nil && !errors.Is(err, errRestoreIncomplete) {
+			return "", err
+		}
+		// The link is up whether or not its restore finished, so the observation keeps it.
+		return "kernel link up=true" + note, err
 	}
 	return "", fmt.Errorf("unknown scheduled event type %q", event.Type)
+}
+
+// linkEventTimeout bounds one scheduled link transition, its capture and its
+// restore. The scheduler runs its events one at a time, so a stall here delays every
+// later event on every node, not only this one. The bound keeps such a stall
+// finite; it does not keep the scheduler on its offsets.
+const linkEventTimeout = 10 * time.Second
+
+// maxIfaceStateOutput bounds one `ip -j` listing read back for link state.
+const maxIfaceStateOutput = 64 << 10
+
+// ifaceAddress is one global address on an interface. Unsettled is set while the
+// kernel reports the address tentative, or after its duplicate detection failed.
+// wireNode adds every IPv6 address nodad, so a restore adds them the same way and
+// never waits on duplicate detection; an address still unsettled after a restore
+// means the kernel did not honour the flag, and verification reports it.
+type ifaceAddress struct {
+	Prefix    netip.Prefix
+	Unsettled bool
+}
+
+// ifaceRoute is one main-table route. Kernel marks the routes the kernel generates
+// for itself, connected and link-local prefixes, which a link up regenerates on
+// its own; restoring one would add it a second time.
+//
+// Not captured, restored or compared: routes with nexthops (multipath has no
+// top-level dev), a src, a table other than main, and the other attributes this
+// struct does not name. The simulator creates none of them: installRoutes and the
+// default-route faults use one via and no src or table. A scenario that adds one
+// must extend this struct first, or a restore drops it without a sign.
+type ifaceRoute struct {
+	Family      string
+	Destination string
+	Via         string
+	Dev         string
+	Metric      int
+	Kernel      bool
+}
+
+// ifaceState is the part of the kernel's configuration an interface owns, as the
+// kernel reports it: its global addresses, and every main-table route.
+type ifaceState struct {
+	addresses []ifaceAddress
+	routes    []ifaceRoute
+}
+
+// inNode wraps argv so it runs inside the node's network namespace.
+func inNode(np *nodeProc, argv ...string) []string {
+	return append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "--"}, argv...)
+}
+
+// supersedeDefaults drops, from every capture held for node, the default routes of
+// one family. Setup faults run in order, and a route fault that replaces or removes
+// a default route runs after any capture taken before it. Without this, the next up
+// of that capture restores the default the fault replaced, beside the new one.
+// Captures taken after the fault read the live state and need no change.
+func (e *netnsEnv) supersedeDefaults(node, family string) {
+	want := "ipv4"
+	if family == "ipv6" {
+		want = "ipv6"
+	}
+	for key, captured := range e.pending {
+		if !strings.HasPrefix(key, node+"\x00") {
+			continue
+		}
+		captured.routes = slices.DeleteFunc(captured.routes, func(r ifaceRoute) bool {
+			return r.Family == want && defaultDestination(r.Destination)
+		})
+		e.pending[key] = captured
+	}
+}
+
+// lowerLink takes an interface administratively down with the command argv, and
+// keeps what that down removes for the next scheduled up. The state is read before
+// the command runs, because the kernel drops it with the link. What is kept depends
+// on what the down did:
+//
+//   - A down that succeeds keeps its capture.
+//   - A down that fails with the link still up removed nothing, so it keeps no
+//     capture: the next up would otherwise report a restore of state never removed.
+//   - A down that fails after the link went down removed state, so its capture is
+//     kept and the failure says so.
+//   - A down whose outcome cannot be read back keeps its capture. A restore that
+//     finds nothing missing does nothing, so the capture is safe to keep, while
+//     dropping it could lose state that was removed.
+//
+// A capture still owed to an earlier down is left as it is: its restore has not
+// happened yet, and this down reads state the earlier one already changed.
+func (e *netnsEnv) lowerLink(ctx context.Context, np *nodeProc, iface string, argv []string) error {
+	if e.backend.dry {
+		return e.run(ctx, argv...)
+	}
+	key := np.node.Name + "\x00" + iface
+	_, owed := e.pending[key]
+	var captured ifaceState
+	if !owed {
+		live, err := e.readIfaceState(ctx, np, iface)
+		if err != nil {
+			return fmt.Errorf("capture before going down: %w", err)
+		}
+		captured = capturedState(live, iface)
+	}
+	keep := func() {
+		if owed {
+			return
+		}
+		if e.pending == nil {
+			e.pending = map[string]ifaceState{}
+		}
+		e.pending[key] = captured
+	}
+	err := e.run(ctx, argv...)
+	if err == nil {
+		keep()
+		return nil
+	}
+	res := e.Exec(ctx, np.node.Name, []string{"ip", "-o", "link", "show", "dev", iface}, nil)
+	if res.Err != nil || res.ExitCode != 0 {
+		keep()
+		return fmt.Errorf("%w; the link state after the failure is unknown, so the captured state is kept for the next up", err)
+	}
+	if parseLinkUp(string(res.Stdout)) {
+		return fmt.Errorf("%w; the link is still up, nothing was removed", err)
+	}
+	keep()
+	return fmt.Errorf("%w; the link is down, and its state is kept for the next up", err)
+}
+
+// capturedState keeps what a down removes that the kernel will not regenerate:
+// the addresses, and the routes that leave through this interface and were not
+// generated by the kernel. Routes on other interfaces are alternate paths, and
+// they are never touched.
+func capturedState(live ifaceState, iface string) ifaceState {
+	out := ifaceState{addresses: live.addresses}
+	for _, route := range live.routes {
+		if route.Dev == iface && !route.Kernel {
+			out.routes = append(out.routes, route)
+		}
+	}
+	return out
+}
+
+// errRestoreIncomplete is returned by an up whose link came up but whose restore
+// left captured routes in place, because live routes conflict with them. Its event
+// is a failure, not a verified recovery, and the captured routes stay pending for a
+// later explicit up, which retries them once the conflict clears.
+var errRestoreIncomplete = errors.New("link is up, but the restore is incomplete")
+
+// restoreLink puts back what the matching capture recorded and reports what it
+// did. The capture is dropped only once nothing in it is missing: a restore that
+// fails part way, or fails verification, keeps its capture, so the next up plans
+// from the live state and finishes it. A blocked route also keeps the capture,
+// until the conflict clears, and is reported as errRestoreIncomplete. An up with
+// no capture restores nothing, and says so.
+func (e *netnsEnv) restoreLink(ctx context.Context, np *nodeProc, iface string) (string, error) {
+	key := np.node.Name + "\x00" + iface
+	captured, pending := e.pending[key]
+	if !pending {
+		return "; no captured state to restore", nil
+	}
+	live, err := e.readIfaceState(ctx, np, iface)
+	if err != nil {
+		return "", err
+	}
+	plan := planRestore(captured, live)
+	err = applyRestore(ctx, restoreCommands(iface, plan), func(argv []string) error {
+		return e.run(ctx, inNode(np, argv...)...)
+	})
+	if err != nil {
+		return "", fmt.Errorf("restore on %s: %w", np.node.Name, err)
+	}
+	// Every captured item is verified, not only the ones this up added: an address
+	// that was already present and is still tentative has not been restored.
+	after, err := e.readIfaceState(ctx, np, iface)
+	if err != nil {
+		return "", err
+	}
+	if err := verifyRestore(captured, plan.blocked, after); err != nil {
+		return "", fmt.Errorf("restore on %s not verified: %w", np.node.Name, err)
+	}
+	restored := len(plan.addresses) + len(plan.routes)
+	if len(plan.blocked) == 0 {
+		delete(e.pending, key)
+	}
+	// An empty note means nothing needed restoring and the captured state was already
+	// present. A blocked route is not a restore that completed: its capture stays for
+	// the next up, and the up reports errRestoreIncomplete.
+	note := ""
+	if restored > 0 {
+		note += fmt.Sprintf("; restored %d address(es) and %d route(s), verified", len(plan.addresses), len(plan.routes))
+	}
+	if len(plan.blocked) > 0 {
+		return note, fmt.Errorf("%w: %d route(s) blocked by live routes, kept for the next up: %s",
+			errRestoreIncomplete, len(plan.blocked), describeRoutes(plan.blocked))
+	}
+	return note, nil
+}
+
+// describeRoutes names routes by destination, gateway, device and metric, for a
+// note that says which captured routes a live route blocked.
+func describeRoutes(routes []ifaceRoute) string {
+	out := make([]string, 0, len(routes))
+	for _, r := range routes {
+		s := r.Destination
+		if r.Via != "" {
+			s += " via " + r.Via
+		}
+		out = append(out, fmt.Sprintf("%s dev %s metric %d", s, r.Dev, r.Metric))
+	}
+	return strings.Join(out, "; ")
+}
+
+// readIfaceState reads one interface's kernel state from inside its node.
+func (e *netnsEnv) readIfaceState(ctx context.Context, np *nodeProc, iface string) (ifaceState, error) {
+	name := np.node.Name
+	addrs := e.Exec(ctx, name, []string{"ip", "-j", "addr", "show", "dev", iface}, nil)
+	routes4 := e.Exec(ctx, name, []string{"ip", "-j", "-4", "route", "show"}, nil)
+	routes6 := e.Exec(ctx, name, []string{"ip", "-j", "-6", "route", "show"}, nil)
+	for _, res := range []ExecResult{addrs, routes4, routes6} {
+		if res.Err != nil || res.ExitCode != 0 {
+			return ifaceState{}, fmt.Errorf("read link state on %s: %w", name, execResultError(res))
+		}
+	}
+	return parseIfaceState(addrs.Stdout, routes4.Stdout, routes6.Stdout)
+}
+
+// parseIfaceState reads `ip -j addr show dev` and the two `ip -j route show`
+// listings. Only global addresses are kept: link-local ones belong to the kernel.
+func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
+	for _, raw := range [][]byte{addrs, routes4, routes6} {
+		if len(raw) > maxIfaceStateOutput {
+			return ifaceState{}, errors.New("link state output is oversized")
+		}
+	}
+	var out ifaceState
+	var links []struct {
+		AddrInfo []struct {
+			Local     string `json:"local"`
+			PrefixLen int    `json:"prefixlen"`
+			Scope     string `json:"scope"`
+			Tentative bool   `json:"tentative"`
+			DADFailed bool   `json:"dadfailed"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal(addrs, &links); err != nil {
+		return ifaceState{}, fmt.Errorf("parse addresses: %w", err)
+	}
+	if links == nil {
+		return ifaceState{}, errors.New("parse addresses: expected a JSON array")
+	}
+	for _, link := range links {
+		for _, info := range link.AddrInfo {
+			if info.Scope != "global" {
+				continue
+			}
+			addr, err := netip.ParseAddr(info.Local)
+			if err != nil {
+				return ifaceState{}, fmt.Errorf("parse address %q: %w", info.Local, err)
+			}
+			prefix := netip.PrefixFrom(addr, info.PrefixLen)
+			if !prefix.IsValid() {
+				return ifaceState{}, fmt.Errorf("address %s/%d is out of range", info.Local, info.PrefixLen)
+			}
+			out.addresses = append(out.addresses, ifaceAddress{Prefix: prefix, Unsettled: info.Tentative || info.DADFailed})
+		}
+	}
+	for _, listing := range []struct {
+		family string
+		raw    []byte
+	}{{"ipv4", routes4}, {"ipv6", routes6}} {
+		var entries []struct {
+			Dst      string `json:"dst"`
+			Gateway  string `json:"gateway"`
+			Dev      string `json:"dev"`
+			Metric   int    `json:"metric"`
+			Protocol string `json:"protocol"`
+		}
+		if err := json.Unmarshal(listing.raw, &entries); err != nil {
+			return ifaceState{}, fmt.Errorf("parse %s routes: %w", listing.family, err)
+		}
+		if entries == nil {
+			return ifaceState{}, fmt.Errorf("parse %s routes: expected a JSON array", listing.family)
+		}
+		for _, entry := range entries {
+			// The same bound parseRouteTable applies: a metric the kernel cannot hold is not state to restore.
+			if entry.Metric < 0 || entry.Metric > maxRouteMetric {
+				return ifaceState{}, fmt.Errorf("route %s metric %d is out of range", entry.Dst, entry.Metric)
+			}
+			route := ifaceRoute{Family: listing.family, Destination: entry.Dst, Dev: entry.Dev,
+				Metric: entry.Metric, Kernel: entry.Protocol == "kernel"}
+			if entry.Dst != "default" {
+				prefix, err := parseRoutePrefix(entry.Dst)
+				if err != nil {
+					return ifaceState{}, fmt.Errorf("parse route destination %q: %w", entry.Dst, err)
+				}
+				route.Destination = prefix.String()
+			}
+			if entry.Gateway != "" {
+				via, err := netip.ParseAddr(entry.Gateway)
+				if err != nil {
+					return ifaceState{}, fmt.Errorf("parse gateway %q: %w", entry.Gateway, err)
+				}
+				route.Via = via.String()
+			}
+			out.routes = append(out.routes, route)
+		}
+	}
+	return out, nil
+}
+
+// restorePlan is what a link up owes one interface: captured addresses the live
+// kernel lacks, captured routes it can take back, and captured routes a live
+// route of the same destination and metric blocks. A blocked route is reported,
+// never replaced.
+type restorePlan struct {
+	addresses []ifaceAddress
+	routes    []ifaceRoute
+	blocked   []ifaceRoute
+}
+
+// planRestore compares what the capture holds with what the kernel holds now.
+// Nothing present is planned again, so repeated cycles never duplicate a route.
+func planRestore(captured, live ifaceState) restorePlan {
+	var plan restorePlan
+	for _, want := range captured.addresses {
+		if !slices.ContainsFunc(live.addresses, func(a ifaceAddress) bool { return a.Prefix == want.Prefix }) {
+			plan.addresses = append(plan.addresses, want)
+		}
+	}
+	for _, want := range captured.routes {
+		present, blocked := false, false
+		for _, have := range live.routes {
+			if have.Family != want.Family || have.Destination != want.Destination || have.Metric != want.Metric {
+				continue
+			}
+			if have.Via == want.Via && have.Dev == want.Dev {
+				present = true
+				break
+			}
+			blocked = true
+		}
+		switch {
+		case present:
+		case blocked:
+			plan.blocked = append(plan.blocked, want)
+		default:
+			plan.routes = append(plan.routes, want)
+		}
+	}
+	return plan
+}
+
+// restoreCommands turns a plan into ip invocations, in dependency order: every
+// address before any route, so a restored gateway route finds its on-link prefix
+// already back.
+func restoreCommands(iface string, plan restorePlan) [][]string {
+	var out [][]string
+	for _, a := range plan.addresses {
+		argv := []string{"ip", "-4", "addr", "add", a.Prefix.String(), "dev", iface}
+		if a.Prefix.Addr().Is6() {
+			// Added nodad, as wireNode adds every IPv6 address: nothing waits on duplicate detection.
+			argv[1] = "-6"
+			argv = append(argv, "nodad")
+		}
+		out = append(out, argv)
+	}
+	for _, r := range plan.routes {
+		family := "-4"
+		if r.Family == "ipv6" {
+			family = "-6"
+		}
+		argv := []string{"ip", family, "route", "add", r.Destination}
+		if r.Via != "" {
+			argv = append(argv, "via", r.Via)
+		}
+		argv = append(argv, "dev", iface)
+		if r.Metric != 0 {
+			argv = append(argv, "metric", strconv.Itoa(r.Metric))
+		}
+		out = append(out, argv)
+	}
+	return out
+}
+
+// applyRestore runs the commands in order and stops at the first failure or
+// cancellation. A command that was never run restored nothing, so the caller must
+// not say it did, and no command starts once the context is done.
+func applyRestore(ctx context.Context, commands [][]string, run func(argv []string) error) error {
+	for _, argv := range commands {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("restore cancelled before %s: %w", strings.Join(argv, " "), err)
+		}
+		if err := run(argv); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyRestore checks the kernel's own reading after a restore. Every captured
+// address must be present and settled. Every captured route must be present,
+// except one a live route blocks: that one was reported, not restored, so it is
+// not verified as restored. A command that exited zero is not evidence; the state
+// it left is.
+func verifyRestore(captured ifaceState, blocked []ifaceRoute, after ifaceState) error {
+	for _, want := range captured.addresses {
+		idx := slices.IndexFunc(after.addresses, func(a ifaceAddress) bool { return a.Prefix == want.Prefix })
+		if idx < 0 {
+			return fmt.Errorf("address %s is missing", want.Prefix)
+		}
+		if after.addresses[idx].Unsettled {
+			return fmt.Errorf("address %s is not settled: the kernel reports it tentative or failed duplicate detection", want.Prefix)
+		}
+	}
+	for _, want := range captured.routes {
+		if slices.Contains(blocked, want) {
+			continue
+		}
+		if !slices.ContainsFunc(after.routes, func(have ifaceRoute) bool { return have == want }) {
+			return fmt.Errorf("route %s via %q metric %d is missing", want.Destination, want.Via, want.Metric)
+		}
+	}
+	return nil
 }
 
 // observeNetem reads the qdisc back so the report proves what the kernel holds,
@@ -971,7 +1515,8 @@ func (e *netnsEnv) faultSteps(f Fault, np *nodeProc) ([][]string, string, error)
 		if f.Family == "ipv6" {
 			flag = "-6"
 		}
-		return [][]string{in("ip", flag, "route", "del", "default")}, np.node.Name + " has no " + f.Family + " default route", nil
+		return [][]string{in("ip", flag, "route", "flush", "table", "main", "exact", "default")},
+			np.node.Name + " has no " + f.Family + " default route", nil
 	case FaultReplaceDefaultRoute:
 		segment, _ := nodeSegmentForAddress(np.node, netip.MustParseAddr(f.Via))
 		iface := np.interfaceForSegment(segment)
@@ -1070,6 +1615,10 @@ func (e *netnsEnv) Exec(ctx context.Context, node string, argv, env []string) Ex
 	// /etc/resolv.conf lives, and a resolver test that read the host's would be
 	// measuring the wrong machine.
 	full := append([]string{"nsenter", "-t", strconv.Itoa(np.pid), "-n", "-m", "--"}, argv...)
+	if e.command != nil {
+		stdout, stderr, code, err := e.command(ctx, full)
+		return ExecResult{Stdout: stdout, Stderr: stderr, ExitCode: code, Err: err}
+	}
 	start := time.Now()
 	// #nosec G204 -- full[0] is fixed nsenter; argv stays an argument vector after --.
 	cmd := exec.CommandContext(ctx, full[0], full[1:]...)
@@ -1312,6 +1861,20 @@ func parseNetemSeedSupport(out string) (bool, string) {
 func (e *netnsEnv) run(ctx context.Context, argv ...string) error {
 	e.record("%s", strings.Join(argv, " "))
 	if e.backend.dry {
+		return nil
+	}
+	if e.command != nil {
+		_, stderr, code, err := e.command(ctx, argv)
+		if err != nil || code != 0 {
+			msg := strings.TrimSpace(string(stderr))
+			if msg == "" && err != nil {
+				msg = err.Error()
+			}
+			if msg == "" {
+				msg = fmt.Sprintf("exit status %d", code)
+			}
+			return fmt.Errorf("%s: %s", strings.Join(argv, " "), msg)
+		}
 		return nil
 	}
 	// #nosec G204 -- validated simulator operations build argv; no shell interprets it.

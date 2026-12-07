@@ -34,6 +34,7 @@
     <nav class="sidebar" aria-label="Documentation">
       {%- for group in site.data.nav %}
       {%- if page.url == '/' and group.collapse_on_home %}
+      <h2 class="sidebar-group-heading">{{ group.title }}</h2>
       <details>
         <summary>{{ group.title }}</summary>
       {%- else %}

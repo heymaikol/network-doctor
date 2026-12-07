@@ -168,6 +168,11 @@ The introductory price is **$25 USD as a one-time payment, limited to the first
 5 cases**. I normally send the written diagnosis within 2 business days after
 receiving the information needed to investigate the problem.
 
+Before sharing, review the saved report and any error messages you paste. A
+[support snapshot]({{ '/docs/reference/' | relative_url }}#support-snapshots)
+redacts some details, but it is not anonymous. Share only what you are allowed
+to disclose.
+
 **[Request a personal diagnosis](https://tally.so/r/KYK7Y7)**
 
 This is diagnostic assistance, not a guarantee of repair. It is separate from

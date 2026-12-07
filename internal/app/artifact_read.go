@@ -16,8 +16,8 @@ import (
 //
 // Exit code says whether anything changed, which is the question the command
 // answers: 0 for two runs that describe the same diagnostic state, 1 for any
-// meaningful difference, and 2 when an argument or an artifact is unusable, the
-// same environment-is-wrong code the rest of the CLI spends. A snapshot that
+// meaningful difference, and 2 when an argument or an artifact is unusable or
+// the report could not be written. A snapshot that
 // records a failed run is not itself an error here; a comparison is about
 // change, not about health.
 func runCompare(paths []string, setFlags map[string]bool, jsonOut bool, stdout, stderr io.Writer) int {
@@ -29,15 +29,17 @@ func runCompare(paths []string, setFlags map[string]bool, jsonOut bool, stdout, 
 		return 2
 	}
 	result := compare.Snapshots(snapshots[0], snapshots[1])
+	var err error
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(result); err != nil {
-			fmt.Fprintln(stderr, "netdoc:", err)
-			return 1
-		}
+		err = enc.Encode(result)
 	} else {
-		fmt.Fprint(stdout, result.Text())
+		_, err = io.WriteString(stdout, result.Text())
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc: -compare: write report:", textsafe.Clean(err.Error()))
+		return 2
 	}
 	if result.Same() {
 		return 0

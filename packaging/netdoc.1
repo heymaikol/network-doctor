@@ -366,8 +366,12 @@ Exit
 .B 0
 means the two runs describe the same diagnostic state and
 .B 1
-means they do not; a snapshot recording a failed run is not itself an error
-here. Headless, so it needs no terminal, and independent of
+means they do not. If a standard-output write returns an error, the command
+prints an error and exits
+.BR 2 .
+Signal termination, such as when the reader closes a Unix pipe, is unchanged.
+A snapshot recording a failed run is not itself an error here.
+Headless, so it needs no terminal, and independent of
 .BR \-json ,
 which prints the separate
 .B netdoc.comparison.v1
@@ -1060,7 +1064,10 @@ Bad arguments, a target or pairing input the parser rejected, a snapshot
 .B \-compare
 or offline
 .B \-two\-sided
-could not read, or no terminal on standard output to run the terminal UI on.
+could not read, a
+.B \-compare
+report whose write returned an error, or no terminal on standard output to
+run the terminal UI on.
 Under
 .B \-via
 it also means the diagnosis never happened: the SSH connection failed, no

@@ -1760,7 +1760,7 @@ This is the offline comparison of two files. The comparison a TUI retest shows i
 
 It runs no probes and opens no socket. Everything reported comes out of the two artifacts, so a comparison works long after the fact and on a machine that has never seen either network. It is headless, needs no terminal, and cannot be combined with any flag that describes a run netdoc would perform (`--toolbox`, `--watch`, `--save`, `--support`, `--check`, `--skip`, `--no-reference-egress`, `--iface`, `--public-dns`, `--no-history`, `--keys`, `--timeout`, and either peer flag). Those settings are already recorded in the files.
 
-Exit `0` means the two snapshots describe the same diagnostic state, `1` means they differ, and `2` means an argument or an artifact was unusable. A snapshot that records a failed run is not itself an error here: the question `--compare` answers is whether anything moved, not whether the network is healthy.
+When the report is written, exit `0` means the two snapshots describe the same diagnostic state and `1` means they differ. Exit `2` means an argument or an artifact was unusable, or a standard-output write returned an error. Signal termination, such as when the reader closes a Unix pipe, is unchanged. A snapshot that records a failed run is not itself an error here: the question `--compare` answers is whether anything moved, not whether the network is healthy.
 
 ### What counts as a difference
 

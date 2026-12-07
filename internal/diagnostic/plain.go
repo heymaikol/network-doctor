@@ -55,8 +55,8 @@ var (
 	}
 	plainSelected = plainText{
 		"A check you selected failed",
-		"Only some checks ran, so the ones that would explain this failure were never made.",
-		"Run Network Doctor again without --check or --skip for a full diagnosis.",
+		"The checks that ran did not show why it failed.",
+		"Keep your DNS and network limits. Add only checks relevant to the problem that are allowed on this network.",
 	}
 )
 

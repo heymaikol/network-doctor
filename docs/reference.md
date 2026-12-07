@@ -435,6 +435,8 @@ checked only for being present, and rewording it is not a format change.
 Human output lists every component and endpoint, then the aggregate verdict.
 For affected components it shows the existing finding ID and the check rows
 that support it. It does not replace the evidence model with profile prose.
+If writing a profile report to stdout returns an error, netdoc exits `2`
+rather than returning the diagnostic verdict's exit code.
 
 The JSON shape keeps profile state as data and embeds each unchanged ordinary
 report:
@@ -2704,9 +2706,10 @@ The exit code is netdoc's, not `ssh`'s. A completed protocol exchange is a trans
 | No usable `netdoc` ran on the SSH host | `2` |
 | The two ends do not speak the same remote protocol | `2` |
 | The acquisition outlasted the overall bound below | `2` |
+| Writing the result to stdout returned an error on the local machine | `2` |
 | The remote refused the request (a rejected target, an unknown probe ID) | `2` |
 
-The separation is the point. "The network you asked about is broken" and "I could not reach the machine to ask" are opposite conclusions, and a script must never confuse them. Each `2` says which one it was and quotes what the remote itself said.
+The separation is the point. "The network you asked about is broken" and "I could not reach the machine to ask" are opposite conclusions, and a script must never confuse them. Each `2` says what failed, including the remote's error when there was one.
 
 ### The remote executable
 

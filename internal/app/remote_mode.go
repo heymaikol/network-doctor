@@ -105,16 +105,17 @@ func runVia(parent context.Context, h headless, stdout, stderr io.Writer) int {
 	case h.json:
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
-			fmt.Fprintln(stderr, "netdoc:", err)
-			return 1
-		}
+		err = enc.Encode(rep)
 	case h.save == "":
 		// The one presentation --via adds. A local run with neither -json nor
 		// an artifact has the TUI; a remote one has no live run to draw, so the
 		// finished report is written out instead. A run asked for an artifact
 		// stays silent on stdout, the same as a local -save does.
-		fmt.Fprint(stdout, reportText(rep))
+		_, err = fmt.Fprint(stdout, reportText(rep))
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc: -via: cannot write result:", textsafe.Clean(err.Error()))
+		return 2
 	}
 	if h.save != "" {
 		if err := saveSnapshot(h, *resp.Snapshot); err != nil {

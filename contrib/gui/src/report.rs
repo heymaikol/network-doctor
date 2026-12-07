@@ -653,7 +653,7 @@ pub fn step_says(c: &Check, host: Option<&str>) -> String {
         "SKIP" => return "Skipped: an earlier step failed.".into(),
         "N/A" => {
             return match c.id.as_str() {
-                "proxy_connect" => "No proxy is set up, so there's nothing to check.".into(),
+                "proxy_connect" => "No proxy connection was tested.".into(),
                 "dns" | "dns_public" => "Not needed: the target is an address, not a name.".into(),
                 _ => "Doesn't apply here.".into(),
             };
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(step_says(get("ssid"), host), "On Wi-Fi \"Example Wi-Fi\".");
         assert_eq!(
             step_says(get("proxy_connect"), host),
-            "No proxy is set up, so there's nothing to check."
+            "No proxy connection was tested."
         );
         let d = load("dns");
         let dns = d.checks.iter().find(|c| c.id == "dns").unwrap();

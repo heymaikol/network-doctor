@@ -52,7 +52,7 @@ jobs:
       # input is left alone. The VHS version is pinned for the same reason
       # every other tool in this repository is: a recording that changes because
       # the renderer moved underneath it is not a recording of a change here.
-      - uses: charmbracelet/vhs-action@f6d7db07a432fcd3b06772628d36a57f96d95dcf # v2.1.1
+      - uses: charmbracelet/vhs-action@0aaf74bab0f8f2acdeb31659800925cce8923073 # v3.0.0
         with:
           path: hero.tape
           version: v0.11.0

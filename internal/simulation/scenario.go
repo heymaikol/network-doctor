@@ -275,7 +275,7 @@ const (
 	FaultDrop = "drop"
 	// FaultNetem attaches delay/jitter/loss to the node's segment interface.
 	FaultNetem = "netem"
-	// FaultNoDefaultRoute deletes the node's default route.
+	// FaultNoDefaultRoute removes all main-table defaults of the selected family.
 	FaultNoDefaultRoute = "no_default_route"
 	// FaultReplaceDefaultRoute replaces every default route on a node with one
 	// validated on-link next hop.

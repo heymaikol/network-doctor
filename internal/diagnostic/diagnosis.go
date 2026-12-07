@@ -559,11 +559,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		if localTarget(t, res) {
 			switch {
 			case res[ProbeTargetTCP].Cause == ConnectionCauseRefused:
-				// Something answered for that address, so the device is on the
-				// network and the port is the whole of the problem.
-				evidence := addEvidence(supportRows(ProbeTargetTCP),
-					rulesOut(DiagnosisLocalDeviceUnreachable, ProbeTargetTCP, ObservationCause))
-				return withEvidence(DiagnosisTCPConnectionRefused, ProbeTargetTCP, "Every TCP connection attempt to "+hp+" was explicitly refused: the device is on the network, but nothing is listening on that port.", VerdictService, evidence)
+				// A refusal proves the client received a rejection, not who sent it.
+				evidence := supportRows(ProbeTargetTCP)
+				return withEvidence(DiagnosisTCPConnectionRefused, ProbeTargetTCP, "Every TCP connection attempt to "+hp+" was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.", VerdictService, evidence)
 			case directOK():
 				// Reference success does not locate silence on the local
 				// device or distinguish forward-path loss from lost replies.
@@ -590,10 +588,10 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// direct route this target needs.
 		if directOK() {
 			if res[ProbeTargetTCP].Cause == ConnectionCauseRefused {
-				evidence := addEvidence(supportRows(ProbeTargetTCP, ProbeInternet),
-					rulesOut(DiagnosisTargetUnreachable, ProbeTargetTCP, ObservationCause),
-					rulesOut(DiagnosisLocalEgressFailure, ProbeInternet, ObservationStatusPass))
-				return withEvidence(DiagnosisTCPConnectionRefused, ProbeTargetTCP, "Every TCP connection attempt to "+hp+" was explicitly refused: the service may not be listening, or a firewall may be actively rejecting it.", VerdictService, evidence)
+				// Reference egress selects the existing verdict branch, but
+				// does not rule out a failure along this target's path.
+				evidence := supportRows(ProbeTargetTCP)
+				return withEvidence(DiagnosisTCPConnectionRefused, ProbeTargetTCP, "Every TCP connection attempt to "+hp+" was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.", VerdictService, evidence)
 			}
 			// The egress row is the control that lets a silent target be read
 			// as the target's own silence, and a control speaks only for the
@@ -601,10 +599,8 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// family whose reference endpoints were silent too, egress in the
 			// other family says this machine is online and nothing about the
 			// path this target needs: the unlocalized picture below, confined
-			// to one family. Under the refusal, which is a peer answering in
-			// that family. A finding on the target row and not a plain answer,
-			// because the sentence has a subject and the first failed row in
-			// probe order is often a sibling that failed for the same reason.
+			// to one family. Keep the finding on the target row rather than
+			// pointing at a sibling check because it failed first.
 			if failed, worked, ok := familyWithoutReference(res, ProbeTargetTCP, ProbeHTTP); ok {
 				evidence := addEvidence(supportRows(ProbeTargetTCP, ProbeDNS),
 					CausalEvidence{Kind: EvidenceSupport, Check: ProbeInternet, Observation: ObservationFamilyFailed, Value: failed},

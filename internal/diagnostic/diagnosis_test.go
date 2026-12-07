@@ -733,17 +733,16 @@ func TestDiagnoseLocalDeviceTargetTCPFailure(t *testing.T) {
 		wantVerdict string
 	}{
 		{
-			// The device answered with a reset, so it is demonstrably there.
+			// The client got an explicit rejection; no claim about its sender.
 			name: "refused with the internet up", target: "192.168.1.23:631",
 			internet: StatusPass, cause: ConnectionCauseRefused,
-			want: "the device is on the network, but nothing is listening on that port", wantVerdict: VerdictService,
+			want: "the service may not be listening, or a firewall or other device on the path may be rejecting the connection", wantVerdict: VerdictService,
 		},
 		{
-			// Still a complete answer with no internet at all: reaching the
-			// device never needed egress in the first place.
+			// The observed local refusal does not depend on reference egress.
 			name: "refused with the internet down", target: "192.168.1.23:631",
 			internet: StatusFail, cause: ConnectionCauseRefused,
-			want: "the device is on the network, but nothing is listening on that port", wantVerdict: VerdictService,
+			want: "the service may not be listening, or a firewall or other device on the path may be rejecting the connection", wantVerdict: VerdictService,
 		},
 		{
 			name: "silent with the internet up", target: "192.168.1.23:9100",
@@ -765,7 +764,7 @@ func TestDiagnoseLocalDeviceTargetTCPFailure(t *testing.T) {
 		{
 			name: "loopback counts as local", target: "127.0.0.1:8080",
 			internet: StatusFail, cause: ConnectionCauseRefused,
-			want: "the device is on the network, but nothing is listening on that port", wantVerdict: VerdictService,
+			want: "the service may not be listening, or a firewall or other device on the path may be rejecting the connection", wantVerdict: VerdictService,
 		},
 		{
 			// A public literal keeps the internet-facing reading it always had.

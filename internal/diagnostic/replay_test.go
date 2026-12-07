@@ -1,6 +1,7 @@
 package diagnostic
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -190,6 +191,49 @@ func TestReplaySnapshotIgnoresHistoricalDiagnosisAndProse(t *testing.T) {
 	}
 	if got.Verdict != VerdictOK || len(got.Findings) != 0 {
 		t.Fatalf("replay used stored diagnosis or prose: %+v", got)
+	}
+}
+
+func TestReplayRefusalPreservesHistoricalArtifact(t *testing.T) {
+	const legacy = "The device is on the network, but nothing is listening."
+	const host = "192.168.1.10"
+	artifact := withSnapshotProvenance(snapshot.Snapshot{
+		Schema: snapshot.Schema,
+		Target: &snapshot.Target{Raw: host + ":9100", Host: host, IP: host, Port: 9100, Protocol: "none", PortExplicit: true},
+		Checks: []snapshot.Check{
+			{ID: string(ProbeIface), Name: "Interface", Status: snapshot.StatusPass, Ran: true},
+			{ID: string(ProbeDNS), Name: "DNS", Status: snapshot.StatusPass, Ran: true},
+			{ID: string(ProbeTargetTCP), Name: "Target TCP", Status: snapshot.StatusFail, Ran: true, Cause: ConnectionCauseRefused, Detail: legacy},
+		},
+		Diagnosis: snapshot.Diagnosis{Verdict: VerdictService, Summary: legacy, FailedStage: string(ProbeTargetTCP)},
+	})
+	data, err := snapshot.Encode(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := snapshot.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReplaySnapshot(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != VerdictService || got.Focus() != ProbeTargetTCP || len(got.Findings) != 1 ||
+		got.Findings[0].ID != DiagnosisTCPConnectionRefused || got.Findings[0].Confidence != ConfidenceHigh {
+		t.Fatalf("refusal classification changed on replay: %+v", got)
+	}
+	if strings.Contains(got.Summary, "nothing is listening") ||
+		!strings.Contains(got.Summary, "service may not be listening") ||
+		!strings.Contains(got.Summary, "a firewall or other device") {
+		t.Errorf("replay did not qualify the refusal: %q", got.Summary)
+	}
+	after, err := snapshot.Encode(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(data, after) {
+		t.Error("replay changed the historical artifact")
 	}
 }
 

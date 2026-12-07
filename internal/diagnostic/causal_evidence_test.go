@@ -46,9 +46,6 @@ func TestCausalEvidenceRecordsTheSelectingBranch(t *testing.T) {
 			name: "target refuses the connection",
 			want: []CausalEvidence{
 				{Kind: EvidenceSupport, Check: ProbeTargetTCP, Observation: ObservationCause},
-				{Kind: EvidenceSupport, Check: ProbeInternet, Observation: ObservationStatusPass},
-				{Kind: EvidenceRuledOut, Check: ProbeTargetTCP, Observation: ObservationCause, Candidate: DiagnosisTargetUnreachable},
-				{Kind: EvidenceRuledOut, Check: ProbeInternet, Observation: ObservationStatusPass, Candidate: DiagnosisLocalEgressFailure},
 			},
 		},
 		{

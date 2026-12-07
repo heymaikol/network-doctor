@@ -242,11 +242,15 @@ func TestGatewayFlapLeavesAMissingClientDefaultRouteMissing(t *testing.T) {
 	// flap is on the gateway's upstream link, not the client's own: holdRun keeps the
 	// run open over client-lan, and flapping client-lan would take that holder down
 	// before the up. The same-link case runs in the scripted kernel harness.
-	if defaults := defaultRoutesIn(kernelTable(rep, "client", "ipv4")); len(defaults) != 0 {
+	routes, observed := kernelRouteTable(rep.Evidence, "client", "ipv4")
+	if !observed {
+		t.Fatal("missing client IPv4 kernel route table")
+	}
+	if defaults := defaultRoutesIn(routes); len(defaults) != 0 {
 		t.Errorf("client IPv4 table has a default route after the flap: %+v", defaults)
 	}
-	if row := declaredRow(rep, "client", "default"); row != nil && row.Installed != nil && *row.Installed {
-		t.Errorf("declared client default reported installed although the fault removed it: %+v", row)
+	if row := declaredFamilyRow(rep, "client", "default", "ipv4"); row == nil || row.Installed == nil || *row.Installed {
+		t.Errorf("declared client IPv4 default = %+v, want installed=false", row)
 	}
 	assertCleanedUp(t, rep)
 }

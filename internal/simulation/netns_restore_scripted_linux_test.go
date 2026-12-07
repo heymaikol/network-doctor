@@ -231,6 +231,37 @@ func TestScriptedCompletedRestoreLeavesNothingToRestoreAgain(t *testing.T) {
 	}
 }
 
+func TestScriptedNullCaptureRefusesLinkDown(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cmd  []string
+	}{
+		{"addresses", []string{"ip", "-j", "addr", "show", "dev", "gwup"}},
+		{"ipv4 routes", []string{"ip", "-j", "-4", "route", "show"}},
+		{"ipv6 routes", []string{"ip", "-j", "-6", "route", "show"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, k := newScriptedEnv(t)
+			seedGateway(t, e)
+			gw := k.nodes[4001]
+			before := gw.state("gwup")
+			e.command = func(ctx context.Context, argv []string) ([]byte, []byte, int, error) {
+				if slices.Equal(argv[slices.Index(argv, "--")+1:], tc.cmd) {
+					return []byte("null"), nil, 0, nil
+				}
+				return k.command(ctx, argv)
+			}
+			_, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateDown))
+			if err == nil || !strings.Contains(err.Error(), tc.name) {
+				t.Errorf("down with null %s: got %v, want capture error", tc.name, err)
+			}
+			if !gw.links["gwup"].up || gw.state("gwup") != before || len(e.pending) != 0 || slices.Contains(gw.log, "ip link set gwup down") {
+				t.Error("invalid capture changed the link, attempted a down or left pending state")
+			}
+		})
+	}
+}
+
 // A down the kernel refuses while the link stays up changed nothing, so it must
 // leave no capture: the next up would otherwise report a restore of state that was
 // never removed.

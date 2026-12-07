@@ -1148,6 +1148,9 @@ func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
 	if err := json.Unmarshal(addrs, &links); err != nil {
 		return ifaceState{}, fmt.Errorf("parse addresses: %w", err)
 	}
+	if links == nil {
+		return ifaceState{}, errors.New("parse addresses: expected a JSON array")
+	}
 	for _, link := range links {
 		for _, info := range link.AddrInfo {
 			if info.Scope != "global" {
@@ -1177,6 +1180,9 @@ func parseIfaceState(addrs, routes4, routes6 []byte) (ifaceState, error) {
 		}
 		if err := json.Unmarshal(listing.raw, &entries); err != nil {
 			return ifaceState{}, fmt.Errorf("parse %s routes: %w", listing.family, err)
+		}
+		if entries == nil {
+			return ifaceState{}, fmt.Errorf("parse %s routes: expected a JSON array", listing.family)
 		}
 		for _, entry := range entries {
 			// The same bound parseRouteTable applies: a metric the kernel cannot hold is not state to restore.

@@ -262,6 +262,14 @@ func TestParseIfaceStateRejectsOversizedAndMalformedOutput(t *testing.T) {
 	}
 }
 
+func TestParseIfaceStateAcceptsEmptyListings(t *testing.T) {
+	empty := []byte("[]")
+	got, err := parseIfaceState(empty, empty, empty)
+	if err != nil || len(got.addresses) != 0 || len(got.routes) != 0 {
+		t.Fatalf("empty listings yielded %+v, %v", got, err)
+	}
+}
+
 // A route metric outside the range the route-table parser accepts is refused here
 // too, while the boundary itself is still state to restore.
 func TestParseIfaceStateBoundsRouteMetrics(t *testing.T) {

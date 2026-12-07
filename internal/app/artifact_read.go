@@ -97,7 +97,8 @@ func readSnapshotPair(mode string, paths []string, usage string, stderr io.Write
 // netdoc meaning of 1 rather than --compare's "something moved": 0 when no
 // check failed on either machine, 1 when a failure was placed anywhere or the
 // evidence could not place one, and 2 when an argument or an artifact is
-// unusable. Two runs that observed different endpoints are exit 2 as well:
+// unusable or the result cannot be written. Two runs that observed different
+// endpoints are exit 2 as well:
 // unlike a comparison, a localization across two endpoints is not a question
 // with an answer, since a row that failed against one host and passed against
 // another says nothing about which machine is at fault.

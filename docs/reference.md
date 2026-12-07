@@ -1919,7 +1919,7 @@ The two files are arguments, this machine's run first. This form runs no probes 
 
 Live acquisition does not introduce another report or reasoning model. The local run builds its ordinary report and `netdoc.snapshot.v1` artifact through the normal path. The remote worker returns the same two canonical artifacts over remote protocol version 1. Network Doctor passes those snapshots directly to `compare.TwoSidedSnapshots`; it never parses rendered prose. The two runs start concurrently so changing network conditions have less time to weaken the differential. They retain independent probe dependency graphs and bounded timeouts.
 
-Exit `0` means no comparable check failed on either machine, `1` means a failure was placed or the evidence could not place one, and `2` means an argument or artifact was unusable, the effective targets differed, or live remote acquisition failed. A remote diagnostic `FAIL` is a completed measurement and is localized normally; it is not confused with an SSH or protocol failure. Both forms are headless and need no terminal.
+Exit `0` means no comparable check failed on either machine, `1` means a failure was placed or the evidence could not place one, and `2` means an argument or artifact was unusable, the effective targets differed, live remote acquisition failed, or the result could not be written. A remote diagnostic `FAIL` is a completed measurement and is localized normally; it is not confused with an SSH or protocol failure. Both forms are headless and need no terminal.
 
 ### Flags in live two-sided mode
 

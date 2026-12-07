@@ -498,10 +498,10 @@ var remedies = map[remedyKey]remedy{
 		why:    "Resolution is failing with no second opinion to separate a broken resolver from a name that does not exist, so both are still possible.",
 		steps: []string{
 			"Check which resolvers are configured, and whether they answer anything at all.",
-			"Rerun with the public DNS check enabled to get the second opinion that tells those two apart.",
+			"For an internal name, verify the spelling, the expected network or VPN, and the resolver approved for that name. Keep existing lookup restrictions in place.",
 		},
 		command: showResolvers,
-		expect:  "Either a resolver that answers, or a second opinion showing the name itself is missing.",
+		expect:  "An answer or documented failure from the resolver approved for this name.",
 	},
 	{id: DiagnosisDNSDisagreement}: {
 		id:     RemedyConfirmSplitDNS,
@@ -611,12 +611,12 @@ var remedies = map[remedyKey]remedy{
 	},
 	{id: DiagnosisReachabilityUntested}: {
 		id:     RemedyRerunWithEgress,
-		action: "Rerun with the general connectivity check included",
-		why:    "The target did not answer, and the check that would say whether this machine's own network works was not part of this run, so a local problem cannot be told apart from one on the far end.",
+		action: "Check the route to this target without changing probe restrictions",
+		why:    "General internet reachability was not measured. This run cannot locate the reason the target connection failed.",
 		steps: []string{
-			"Rerun without the --check or --skip selection that left the egress check out.",
+			"Check the local route and the expected VPN or network for this target. If you retry, keep the current egress and lookup restrictions.",
 		},
-		expect: "A run that can attribute the silence to one end or the other.",
+		expect: "A route and source that match the intended local path, without assuming where the failure occurred.",
 	},
 	{id: DiagnosisProbablePathMTU}: {
 		id:     RemedyLowerMTU,

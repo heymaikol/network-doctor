@@ -221,7 +221,10 @@ type ProbeResult struct {
 	// sentence. It is runtime only, never written to a snapshot, and empty when
 	// the row has no such fact. Compare it for equality, never parse it.
 	DetailKey string
-	Fix       string
+	// HTTPStatusCode is the status observed by a live HTTP or HTTPS probe.
+	// It is presentation metadata, not part of a report or snapshot schema.
+	HTTPStatusCode int `json:"-"`
+	Fix            string
 	// ConnectCleartext records that this row reached a working result over a
 	// plaintext HTTP CONNECT: the destination hostname was sent to the proxy
 	// without TLS on the client-to-proxy hop. It is a property of the proxy
@@ -271,6 +274,16 @@ func (r *ProbeResult) SetProtocolTimeout(timedOut bool) { r.timedOut = timedOut 
 // time rather than shown as measured by the current pass.
 func (r ProbeResult) ReusedFrom() (time.Time, bool) {
 	return r.reusedFrom, !r.reusedFrom.IsZero()
+}
+
+// FreshHTTPResponseCode returns only a response observed on this pass.
+// Reused checks and historical results without this field cannot supply it.
+func (r ProbeResult) FreshHTTPResponseCode() (int, bool) {
+	code := r.HTTPStatusCode
+	if r.Status != StatusPass || r.Dur <= 0 || !r.reusedFrom.IsZero() || code < 100 || code > 599 {
+		return 0, false
+	}
+	return code, true
 }
 
 // SetFailureCause records a classified failure and the address family that

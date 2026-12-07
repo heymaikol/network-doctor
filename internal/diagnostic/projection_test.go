@@ -107,6 +107,9 @@ var evidenceProjection = map[string]decision{
 		"never parses that back, so the key is neither written nor rebuilt. Replay leaves it empty, which is right: no " +
 		"diagnosis rule reads it."},
 
+	"diagnostic.ProbeResult.HTTPStatusCode": {category: transient, why: "a typed status for the live HTTP answer only; " +
+		"never serialized or extracted from historical prose."},
+
 	"diagnostic.Attempt.IP":      {category: replayed},
 	"diagnostic.Attempt.Cause":   {category: replayed},
 	"diagnostic.Attempt.Aborted": {category: replayed},
@@ -340,6 +343,7 @@ func maximalResult() ProbeResult {
 		Detail:           "the second opinion disagreed",
 		Fix:              "check the configured resolver",
 		DetailKey:        "503",
+		HTTPStatusCode:   598,
 		ConnectCleartext: true,
 		timedOut:         true,
 		clockOffset:      90 * time.Second,

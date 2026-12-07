@@ -1,24 +1,13 @@
 # Network Doctor
 
-<img src="site/assets/network-doctor-logo-128.png" alt="Network Doctor logo" width="96" height="96">
+<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out where a connection is failing and what to try next.**
 
-[![CI](https://github.com/heymaikol/network-doctor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/heymaikol/network-doctor/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/heymaikol/network-doctor)](https://github.com/heymaikol/network-doctor/releases/latest)
-[![License: Apache-2.0](https://img.shields.io/github/license/heymaikol/network-doctor)](LICENSE)
-[![Documentation](https://img.shields.io/badge/docs-networkdoctor.dev-1f6feb)](https://networkdoctor.dev/)
-[![Go Reference](https://pkg.go.dev/badge/github.com/heymaikol/network-doctor/v2.svg)](https://pkg.go.dev/github.com/heymaikol/network-doctor/v2)
-[![Coverage](https://codecov.io/gh/heymaikol/network-doctor/branch/main/graph/badge.svg)](https://app.codecov.io/gh/heymaikol/network-doctor)
+Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows. It checks
+your network or a specific site or server, explains what it found, and says when
+there is not enough evidence to pin down a cause.
 
-**Find out what's wrong with your network.**
-
-Network Doctor is a free, open-source terminal app that helps you troubleshoot
-network problems. It checks your connection, explains what it finds, and
-suggests what to try next.
-
-Whether a website won't load, a server won't connect, or your internet keeps
-dropping, Network Doctor helps you figure out where the problem might be.
-
-![Network Doctor showing a failed DNS check and explaining what to fix](assets/hero.gif)
+**[Install Network Doctor](#install), then run `netdoc`.**
+[See a diagnosis](#see-a-diagnosis) · [Follow the first-run guide](https://networkdoctor.dev/wiki/Getting-Started/)
 
 ## Install
 
@@ -36,6 +25,8 @@ brew install network-doctor
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
+
+<a name="linux"></a>
 
 ### Linux packages
 
@@ -58,22 +49,20 @@ go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
 Homebrew installs `netdoc` only. See the
 [installation guide](docs/installation.md) for updates and download verification.
 
+<a name="usage"></a>
+
 ## Try it
 
-Open a terminal and run:
+Choose the command that matches your problem:
 
-```sh
-netdoc                  # Check your local network and internet connection
-netdoc github.com       # Check a website or server
-netdoc github.com:22    # Check a specific port
-netdoc --watch github.com  # Watch for intermittent problems
-```
+- **Several things will not connect:** `netdoc`
+- **One website will not load:** `netdoc github.com`, using the website hostname.
+- **An SSH service will not connect:** `netdoc ssh://server.example.com`. For a different port, use `netdoc ssh://server.example.com:2222`.
+- **The problem comes and goes:** Add `--watch` to the command, for example `netdoc --watch github.com`.
 
-Network Doctor shows what passed, what failed, and what you can try next.
-It also tells you when there isn't enough information to identify the cause.
-
-Select a check to see its results, press `D` for details, `w` to save a report,
-or `?` to see the keyboard shortcuts.
+Read the summary, then select a failed check to see the evidence and what to
+try next. Press `?` for controls. Watch Mode samples the connection; it can miss
+interruptions between checks.
 
 **Sharing a report?** Files saved with `w` can include private network details.
 Create a privacy-conscious support report instead:
@@ -84,6 +73,14 @@ netdoc --support support.ndoc github.com
 
 Network Doctor does not upload the file. Review it before sharing.
 See [support reports](docs/reference.md#support-snapshots) for details.
+
+## See a diagnosis
+
+[![Network Doctor showing a failed DNS check and explaining what to try next](assets/hero-poster.png)](https://networkdoctor.dev/assets/hero.mp4)
+
+[Play the demonstration](https://networkdoctor.dev/assets/hero.mp4). In this
+example a printer name does not resolve, so checks that need its address do not
+run. The first step is to verify the name and name resolution.
 
 ## What can Network Doctor help with?
 
@@ -104,6 +101,8 @@ See [support reports](docs/reference.md#support-snapshots) for details.
 
 For service profiles, two-sided diagnosis, route analysis, imports, and every
 available option, see the [technical reference](docs/reference.md).
+
+<a name="think-you-can-beat-network-doctor"></a>
 
 ## Challenge Mode
 
@@ -138,6 +137,13 @@ for more ways to play.
 - [Installation details](docs/installation.md) and [technical reference](docs/reference.md): platforms, flags, and advanced features
 - [Simulator guide](docs/simulation.md): Challenge Mode and network simulation
 
+If you came here from an older guide:
+
+- <a name="verify-your-download"></a>[Verify your download](docs/installation.md#verify-your-download)
+- <a name="drill-down-tools"></a>[Drill-down tools](docs/reference.md#drill-down-tools)
+- <a name="json-output"></a>[JSON output](docs/reference.md#json-output) and <a name="exit-codes"></a>[exit codes](docs/reference.md#exit-codes)
+- <a name="how-it-diagnoses"></a>[How Network Doctor diagnoses a connection](docs/reference.md#how-it-diagnoses)
+
 You can also browse the [documentation site](https://networkdoctor.dev/).
 
 ## Contributing
@@ -146,8 +152,11 @@ Contributions are welcome, from Go and terminal UI development to
 documentation, packaging, and testing on real networks. Start with
 [good first issues](https://github.com/heymaikol/network-doctor/issues?q=is:issue+is:open+label:%22good+first+issue%22),
 [help wanted](https://github.com/heymaikol/network-doctor/issues?q=is:issue+is:open+label:%22help+wanted%22),
-or [CONTRIBUTING.md](CONTRIBUTING.md). Run `./scripts/check.sh` to validate
-changes. Report security issues privately using [SECURITY.md](SECURITY.md).
+or [CONTRIBUTING.md](CONTRIBUTING.md).
+
+<a name="tests"></a>
+
+Run `./scripts/check.sh` to validate changes. Report security issues privately using [SECURITY.md](SECURITY.md).
 
 ## Support
 
@@ -159,6 +168,15 @@ a repair. Reports remain local unless you choose to share one.
 
 Network Doctor is free and independently maintained. You can
 [sponsor development](https://github.com/sponsors/heymaikol) if it has helped you.
+
+## Project status
+
+[![CI](https://github.com/heymaikol/network-doctor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/heymaikol/network-doctor/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/heymaikol/network-doctor)](https://github.com/heymaikol/network-doctor/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/github/license/heymaikol/network-doctor)](LICENSE)
+[![Documentation](https://img.shields.io/badge/docs-networkdoctor.dev-1f6feb)](https://networkdoctor.dev/)
+[![Go Reference](https://pkg.go.dev/badge/github.com/heymaikol/network-doctor/v2.svg)](https://pkg.go.dev/github.com/heymaikol/network-doctor/v2)
+[![Coverage](https://codecov.io/gh/heymaikol/network-doctor/branch/main/graph/badge.svg)](https://app.codecov.io/gh/heymaikol/network-doctor)
 
 ## License
 

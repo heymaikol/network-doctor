@@ -2,9 +2,9 @@
 layout: default
 title: Network Doctor
 description: >-
-  Network Doctor is a cross-platform TUI that shows whether a broken connection
-  is your network, the path, or the service. Install it, run a diagnosis, or
-  try Challenge Mode.
+  Troubleshoot Wi-Fi, DNS, and connections to sites or servers. Network Doctor
+  is a free terminal app for Linux, macOS, and Windows that suggests what to
+  check next.
 permalink: /
 ---
 
@@ -12,30 +12,17 @@ permalink: /
 
 # Network Doctor
 
-**Find the layer where your connection breaks.** Network Doctor is a
-cross-platform network troubleshooting TUI that turns interface, DNS, TCP, TLS,
-HTTP, proxy, and path-MTU checks into one plain-English diagnosis.
+**Find out where a connection is failing and what to try next.**
 
-Instead of handing you a wall of `ping`, `dig`, and `curl` output, it answers
-the useful question: **is the problem on my network, along the path, or at the
-service?**
+A site will not load, a server will not connect, or the internet keeps dropping?
+Network Doctor runs checks in your terminal and explains what they found,
+including when it cannot pin down the cause.
 
-> **Get started:** [Install and try Network Doctor](#install-and-try)
-> · [Run your first diagnosis]({{ '/wiki/Getting-Started/' | relative_url }})
-> · [Play Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }})
+**[Install Network Doctor](#install-and-try), then run `netdoc`.**
+[See a diagnosis](#see-a-diagnosis) ·
+[Follow the first-run guide]({{ '/wiki/Getting-Started/' | relative_url }})
 
 </div>
-
-<figure class="demo">
-  <video controls loop playsinline preload="none" width="1100" height="640"
-    poster="{{ '/assets/hero-poster.png' | relative_url }}"
-    tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption">
-    <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
-  </video>
-  <p><a href="{{ '/assets/hero.mp4' | relative_url }}">Download the demo video</a>.</p>
-  <figcaption id="demo-caption">Demo: diagnosing a printer hostname that will not resolve.
-    DNS fails, dependent checks are skipped, and the diagnosis suggests checking name resolution.</figcaption>
-</figure>
 
 ## Install and try
 
@@ -57,18 +44,57 @@ On Linux without Homebrew, download a `.deb`, `.rpm`, or `.apk` from the
 See [installation details]({{ '/docs/installation/' | relative_url }}) for other
 options and download verification.
 
-Then try a diagnosis in your terminal:
+Choose the command that matches your problem:
 
-```sh
-netdoc                   # Check your network and internet connection
-netdoc github.com        # Find where a connection to one site fails
-netdoc --watch github.com  # Catch an intermittent problem
-```
+- **Several things will not connect:** `netdoc`
+- **One website will not load:** `netdoc github.com`, using the website hostname.
+- **An SSH service will not connect:** `netdoc ssh://server.example.com`. For a different port, use `netdoc ssh://server.example.com:2222`.
+- **The problem comes and goes:** Add `--watch` to the command, for example `netdoc --watch github.com`. Watch Mode samples the connection and can miss interruptions between checks.
 
 No account is required, and ordinary diagnostics do not need root access.
 Choose a failed row to read the evidence and what to try next. A passing run
 means no obvious problem was found by those checks, not that every application
 is guaranteed to work.
+
+## See a diagnosis
+
+<figure class="demo">
+  <video controls loop playsinline preload="none" width="1100" height="640"
+    poster="{{ '/assets/hero-poster.png' | relative_url }}"
+    tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption">
+    <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
+  </video>
+  <p><a href="{{ '/assets/hero.mp4' | relative_url }}">Download the demo video</a>.</p>
+  <figcaption id="demo-caption">Demo: diagnosing a printer hostname that will not resolve.
+    DNS fails, dependent checks are skipped, and the diagnosis suggests checking name resolution.</figcaption>
+</figure>
+
+## Common symptoms
+
+- [Wi-Fi connected but no internet]({{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }})
+- [DNS server not responding]({{ '/wiki/DNS-Server-Not-Responding/' | relative_url }})
+- [Internet keeps disconnecting]({{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }})
+- [VPN connected but websites won't load]({{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }})
+- [Ping works but websites won't load]({{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }})
+
+<details markdown="1">
+<summary>More about individual checks and results</summary>
+
+- [DNS resolves but nothing loads: the path is unavailable]({{ '/wiki/Understanding-Your-Diagnosis/#network-the-path-is-unavailable' | relative_url }})
+- [The path works but the far end does not answer]({{ '/wiki/Understanding-Your-Diagnosis/#service-the-path-works-the-far-end-does-not' | relative_url }})
+- [A name did not resolve at all]({{ '/wiki/Understanding-Your-Diagnosis/#dns-the-name-did-not-resolve' | relative_url }})
+- [Telling "my network" and "their service" apart, worked through]({{ '/wiki/Understanding-Your-Diagnosis/#worked-example-telling-the-two-important-cases-apart' | relative_url }})
+- [The Path MTU row warned: what to actually do]({{ '/wiki/Troubleshooting-and-FAQ/#the-path-mtu-row-warned-what-do-i-actually-do' | relative_url }})
+- [How path MTU is measured without root]({{ '/wiki/How-Network-Doctor-Works/#path-mtu-without-root' | relative_url }})
+- [`ping` works but Network Doctor says the network is broken, or the reverse]({{ '/wiki/Troubleshooting-and-FAQ/#why-does-ping-work-but-netdoc-says-the-network-is-broken-or-vice-versa' | relative_url }})
+- [A row says WARN: is that a failure?]({{ '/wiki/Troubleshooting-and-FAQ/#a-row-says-warn-is-that-a-failure' | relative_url }})
+- [A row says N/A instead of failing]({{ '/wiki/Troubleshooting-and-FAQ/#why-is-a-row-na-instead-of-failing' | relative_url }})
+- [The QUIC row fails but everything else works]({{ '/wiki/Troubleshooting-and-FAQ/#the-quic-row-fails-but-everything-else-works' | relative_url }})
+- [Encrypted DNS fails but `dig` works fine]({{ '/wiki/Troubleshooting-and-FAQ/#encrypted-dns-fails-but-dig-works-fine' | relative_url }})
+- [TLS failure causes, from expired certificates to hostname mismatch]({{ '/docs/reference/#how-it-diagnoses' | relative_url }})
+- [A port that refuses versus one that is filtered]({{ '/wiki/How-Network-Doctor-Works/#why-each-branch-is-separate' | relative_url }})
+
+</details>
 
 ## Start here
 
@@ -115,27 +141,6 @@ Investigate a simulated network, submit your diagnosis, and compare it with Netw
 <script src="{{ '/assets/watch-video.js' | relative_url }}" defer></script>
 
 Try it yourself in [Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }}).
-
-## Common symptoms
-
-- [Wi-Fi connected but no internet]({{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }})
-- [DNS server not responding]({{ '/wiki/DNS-Server-Not-Responding/' | relative_url }})
-- [Internet keeps disconnecting]({{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }})
-- [VPN connected but websites won't load]({{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }})
-- [Ping works but websites won't load]({{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }})
-- [DNS resolves but nothing loads: the path is unavailable]({{ '/wiki/Understanding-Your-Diagnosis/#network-the-path-is-unavailable' | relative_url }})
-- [The path works but the far end does not answer]({{ '/wiki/Understanding-Your-Diagnosis/#service-the-path-works-the-far-end-does-not' | relative_url }})
-- [A name did not resolve at all]({{ '/wiki/Understanding-Your-Diagnosis/#dns-the-name-did-not-resolve' | relative_url }})
-- [Telling "my network" and "their service" apart, worked through]({{ '/wiki/Understanding-Your-Diagnosis/#worked-example-telling-the-two-important-cases-apart' | relative_url }})
-- [The Path MTU row warned: what to actually do]({{ '/wiki/Troubleshooting-and-FAQ/#the-path-mtu-row-warned-what-do-i-actually-do' | relative_url }})
-- [How path MTU is measured without root]({{ '/wiki/How-Network-Doctor-Works/#path-mtu-without-root' | relative_url }})
-- [`ping` works but Network Doctor says the network is broken, or the reverse]({{ '/wiki/Troubleshooting-and-FAQ/#why-does-ping-work-but-netdoc-says-the-network-is-broken-or-vice-versa' | relative_url }})
-- [A row says WARN: is that a failure?]({{ '/wiki/Troubleshooting-and-FAQ/#a-row-says-warn-is-that-a-failure' | relative_url }})
-- [A row says N/A instead of failing]({{ '/wiki/Troubleshooting-and-FAQ/#why-is-a-row-na-instead-of-failing' | relative_url }})
-- [The QUIC row fails but everything else works]({{ '/wiki/Troubleshooting-and-FAQ/#the-quic-row-fails-but-everything-else-works' | relative_url }})
-- [Encrypted DNS fails but `dig` works fine]({{ '/wiki/Troubleshooting-and-FAQ/#encrypted-dns-fails-but-dig-works-fine' | relative_url }})
-- [TLS failure causes, from expired certificates to hostname mismatch]({{ '/docs/reference/#how-it-diagnoses' | relative_url }})
-- [A port that refuses versus one that is filtered]({{ '/wiki/How-Network-Doctor-Works/#why-each-branch-is-separate' | relative_url }})
 
 ## Did Network Doctor help?
 

@@ -56,8 +56,9 @@ Homebrew installs `netdoc` only. See the
 Choose the command that matches your problem:
 
 - **Several things will not connect:** `netdoc`
-- **One site or server will not connect:** `netdoc github.com`, using the hostname that fails.
-- **The problem comes and goes:** `netdoc --watch github.com`, using the hostname that fails.
+- **One website will not load:** `netdoc github.com`, using the website hostname.
+- **An SSH service will not connect:** `netdoc ssh://server.example.com`. For a different port, use `netdoc ssh://server.example.com:2222`.
+- **The problem comes and goes:** Add `--watch` to the command, for example `netdoc --watch github.com`.
 
 Read the summary, then select a failed check to see the evidence and what to
 try next. Press `?` for controls. Watch Mode samples the connection; it can miss

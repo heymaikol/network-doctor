@@ -114,6 +114,38 @@ func TestScriptedRefusedRouteRestoreIsFinishedByTheNextUp(t *testing.T) {
 	}
 }
 
+func TestScriptedDirectUpFinishesOnlyTheMissingRoute(t *testing.T) {
+	e, k := newScriptedEnv(t)
+	seedGateway(t, e)
+	gw := k.nodes[4001]
+	before := gw.state("gwup")
+
+	mustEvent(t, e, LinkStateDown)
+	refuseRouteAdd(gw, "2001:db8:9::/48")
+	if _, err := e.ApplyTimedEvent(context.Background(), gatewayUplinkEvent(LinkStateUp)); err == nil || !strings.Contains(err.Error(), "No route to host") {
+		t.Fatalf("first up: %v, want a refused IPv6 route", err)
+	}
+	gw.fail = nil
+	gw.log = nil
+	note := mustEvent(t, e, LinkStateUp)
+	if !strings.HasSuffix(note, "; restored 0 address(es) and 1 route(s), verified") {
+		t.Errorf("direct retry reported %q", note)
+	}
+	var adds []string
+	for _, cmd := range gw.log {
+		if strings.Contains(cmd, " add ") {
+			adds = append(adds, cmd)
+		}
+	}
+	want := "ip -6 route add 2001:db8:9::/48 via 2001:db8:1::2 dev gwup metric 1024"
+	if !slices.Equal(adds, []string{want}) {
+		t.Errorf("direct retry issued adds %v, want only %q", adds, want)
+	}
+	if after := gw.state("gwup"); after != before || len(e.pending) != 0 {
+		t.Errorf("after retry: state %q, want %q and no pending capture; pending=%v", after, before, e.pending)
+	}
+}
+
 // A restore the kernel reports as done but did not do must fail verification,
 // and the next up must still restore what is missing.
 func TestScriptedUnverifiedRestoreKeepsItsCaptureForTheNextUp(t *testing.T) {

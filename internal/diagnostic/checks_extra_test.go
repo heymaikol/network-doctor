@@ -1756,8 +1756,8 @@ func noProxyDial(t *testing.T) func(context.Context, string, string) (net.Conn, 
 // finds no proxy, the probe answers N/A without dialing the plain-HTTP proxy, and
 // the report carries neither its credentials nor the raw lookup error.
 func TestProxyProbeNADoesNotDialPlainHTTPProxy(t *testing.T) {
-	const plainHTTP = "no proxy applies to HTTPS requests, but one applies to plain HTTP"
-	const lookupFailed = "no proxy applies to HTTPS requests; the plain-HTTP proxy lookup failed, so plain HTTP could not be assessed"
+	const plainHTTP = "no environment proxy applies to the HTTPS reference request; one applies to the plain HTTP reference request"
+	const lookupFailed = "no environment proxy applies to the HTTPS reference request; the plain HTTP reference proxy lookup failed"
 	// Built at run time, so the fixture holds no literal credential URL.
 	httpOnly := (&url.URL{Scheme: "http", User: url.UserPassword("user", "secret"), Host: "proxy.corp:8080"}).String()
 	failedLookup := func(req *http.Request) (*url.URL, error) {
@@ -1774,10 +1774,11 @@ func TestProxyProbeNADoesNotDialPlainHTTPProxy(t *testing.T) {
 	}{
 		{"HTTP_PROXY only", goProxyEnv(httpproxy.Config{HTTPProxy: httpOnly}), plainHTTP, []string{"secret"}},
 		// Scoped to :443, so the HTTPS probe is exempt but plain HTTP on port 80 is not.
-		{"NO_PROXY 443 exempts HTTPS", goProxyEnv(httpproxy.Config{HTTPProxy: httpOnly, HTTPSProxy: "http://proxy.corp:3128", NoProxy: ConnectivityProbeHost + ":443"}), "", []string{"secret"}},
+		{"NO_PROXY 443 exempts HTTPS", goProxyEnv(httpproxy.Config{HTTPProxy: httpOnly, HTTPSProxy: "http://proxy.corp:3128", NoProxy: ConnectivityProbeHost + ":443"}), plainHTTP, []string{"secret"}},
 		// Under CGI net/http refuses HTTP_PROXY. The refusal only explains an N/A, so the
 		// detail reports the failed lookup without claiming HTTP_PROXY is set or unset.
 		{"CGI refuses HTTP_PROXY", goProxyEnv(httpproxy.Config{HTTPProxy: httpOnly, CGI: true}), lookupFailed, []string{"secret", "HTTP_PROXY"}},
+		{"NO_PROXY 443 exemption with CGI refusal", goProxyEnv(httpproxy.Config{HTTPProxy: httpOnly, HTTPSProxy: "http://proxy.corp:3128", NoProxy: ConnectivityProbeHost + ":443", CGI: true}), lookupFailed, []string{"secret", "HTTP_PROXY"}},
 		// The error does not name its variable (HTTP_PROXY or ALL_PROXY), so neither does the detail.
 		{"plain-HTTP lookup error", failedLookup, lookupFailed, []string{"SENSITIVE_PROXY_VALUE", "HTTP_PROXY"}},
 	} {
@@ -1787,7 +1788,7 @@ func TestProxyProbeNADoesNotDialPlainHTTPProxy(t *testing.T) {
 			if r.Status != StatusNA || r.Cause != "" || r.Fix != "" {
 				t.Errorf("result = %+v, want N/A with no cause or fix", r)
 			}
-			if tc.detail != "" && r.Detail != tc.detail {
+			if r.Detail != tc.detail {
 				t.Errorf("detail = %q, want %q", r.Detail, tc.detail)
 			}
 			for _, s := range tc.absent {

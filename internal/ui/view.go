@@ -1564,9 +1564,8 @@ func (m model) namePending(address string) bool {
 	return m.cur.lanNames[address].label == "" && (m.cur.lanPending[address] || m.cur.active != nil)
 }
 
-// serviceChooserView renders what one opened device answered on the common
-// service ports: the endpoints the checks can be pointed at, or, when there
-// are none, exactly what was learned instead of guessing at one.
+// serviceChooserView renders observed connection attempts on common service
+// ports. Only successful connections offer an endpoint to diagnose.
 func (m model) serviceChooserView() string { return m.serviceChooserViewRows(0) }
 
 func (m model) serviceChooserViewRows(rows int) string {
@@ -1602,15 +1601,16 @@ func (m model) serviceChooserViewRows(rows int) string {
 			}
 			items = append(items, marker+m.st.faint.Render(branch)+m.st.pass.Render("●")+" "+row)
 		}
-	case scan.Refused > 0:
-		// A refusal is an answer: the device is there and reachable, and the
-		// only thing missing is something listening.
-		fixed = append(fixed,
-			m.st.faint.Render(fmt.Sprintf("└─ No common service answered, but %d of %d ports refused the connection, so the device is on the network.", scan.Refused, scan.Checked())),
-			m.st.faint.Render("Press "+m.keys.label(ctxList, actRestart)+" to name a port yourself."))
 	default:
+		summary := "No service connection attempts were recorded."
+		switch {
+		case scan.Refused > 0:
+			summary = fmt.Sprintf("No connection succeeded. %d of %d attempts were refused.", scan.Refused, scan.Checked())
+		case scan.Silent > 0:
+			summary = fmt.Sprintf("None of the %d ports checked accepted or explicitly refused a connection.", scan.Checked())
+		}
 		fixed = append(fixed,
-			m.st.faint.Render(fmt.Sprintf("└─ Nothing answered on any of the %d ports checked: the device may be powered off, may have left the network, or may be dropping connections.", scan.Checked())),
+			m.st.faint.Render("└─ "+summary),
 			m.st.faint.Render("Press "+m.keys.label(ctxList, actRestart)+" to name a port yourself."))
 	}
 	return m.mapPanel(fixed, fixed, items, m.svc.sel, rows)

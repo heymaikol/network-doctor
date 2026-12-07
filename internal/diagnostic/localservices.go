@@ -80,17 +80,11 @@ var localServices = []LocalService{
 	{Port: 9100, Name: "JetDirect"},
 }
 
-// ServiceScan is what one device said when its common service ports were
-// tried: the ports that accepted a connection, and a count of how the rest
-// declined.
-//
-// The two ways of declining are kept apart because they answer different
-// questions. Refused means something answered for that address, which is
-// evidence the device is switched on and reachable even when nothing useful is
-// listening. Silent means nothing came back inside the budget, and a device
-// that is powered off, gone from the network, or simply dropping unsolicited
-// traffic all look identical from here, so nothing downstream may claim to
-// tell them apart.
+// ServiceScan records TCP attempts to common service ports. Open lists
+// successful connections; it does not establish application health.
+// Refused counts explicit connection refusals, not who refused or whether a
+// listener exists. Silent counts the remaining unsuccessful attempts: none
+// established a connection or yielded an explicit refusal.
 type ServiceScan struct {
 	Open    []LocalService
 	Refused int

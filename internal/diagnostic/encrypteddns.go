@@ -459,6 +459,8 @@ func settleSibling(first transportOutcome, sibling <-chan transportOutcome, canc
 // real name.
 func (o *netops) dohExchange(ctx context.Context, ep encryptedDNSEndpoint, query dnsQuery) transportOutcome {
 	start := time.Now()
+	ctx, done := context.WithCancel(ctx)
+	defer done()
 	// The transport dials on its own goroutine, which can outlive client.Do on a
 	// context timeout, so the closure publishes under a lock instead of writing
 	// the outcome directly.
@@ -466,8 +468,12 @@ func (o *netops) dohExchange(ctx context.Context, ep encryptedDNSEndpoint, query
 	var out transportOutcome
 	tr := &http.Transport{
 		Proxy: nil,
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			conn, selected, attempts, _ := o.dialIPs(ctx, ep.ips, ep.dohPort)
+		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+			conn, selected, attempts, _ := o.dialIPs(dialCtx, ep.ips, ep.dohPort)
+			if conn != nil {
+				// Closing raw TCP on cancellation unblocks a TLS shutdown write.
+				context.AfterFunc(ctx, func() { _ = conn.Close() })
+			}
 			mu.Lock()
 			out.selected, out.attempts = selected, attempts
 			if conn != nil {

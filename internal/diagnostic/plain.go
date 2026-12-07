@@ -115,8 +115,8 @@ var plainTexts = map[DiagnosisID]plainText{
 
 	DiagnosisSystemDNSFailure: {
 		"Website names are not being found",
-		"This computer's name lookup service (DNS), which turns names like example.com into the addresses computers connect to, is failing, while a public lookup service found the name. The problem is the lookup service this computer is set to use.",
-		plainTryDNS,
+		"This computer could not look up the tested name. A separate lookup found an address, but the comparison cannot tell why the first one failed.",
+		"Check the name and the network you expect to use. Keep required VPN and DNS settings.",
 	},
 	DiagnosisDNSFailure:             {"Website names are not being found", plainDNSMeaning, plainTryDNSName},
 	DiagnosisSelectedDNSCheckFailed: plainSelected,
@@ -318,12 +318,16 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	if f.ID == DiagnosisDNSFailure || f.ID == DiagnosisSystemDNSFailure || f.ID == DiagnosisDNSNameNotFound {
 		switch r, ok := res[ProbeInternet]; {
 		case directEgressOK(res):
-			if f.ID != DiagnosisDNSNameNotFound {
+			if f.ID == DiagnosisSystemDNSFailure {
+				e.Meaning += " Separate internet test destinations responded."
+			} else if f.ID != DiagnosisDNSNameNotFound {
 				e.Meaning += " Your internet connection itself works."
 			}
 		case ok && r.Status == StatusFail:
 			e.Meaning += " Network Doctor's test connections to the internet failed too, so the connection itself may be down."
-			e.TryFirst = plainTryOffline
+			if f.ID != DiagnosisSystemDNSFailure {
+				e.TryFirst = plainTryOffline
+			}
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and
 			// the proxy carries traffic, so the router is not the suspect.

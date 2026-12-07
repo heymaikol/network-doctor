@@ -473,14 +473,14 @@ var remedies = map[remedyKey]remedy{
 	// Name resolution.
 	{id: DiagnosisSystemDNSFailure}: {
 		id:     RemedyFixSystemResolver,
-		action: "Fix or replace the configured resolver",
-		why:    "Public DNS resolves the same name this machine's resolver could not, so the path is fine and the configured resolver is the part that is failing or filtering.",
+		action: "Check the configured resolver and its network",
+		why:    "The configured DNS lookup failed while a second lookup returned an address. This does not show why the configured lookup failed: resolver policy, a failing resolver, or the path to it may be involved.",
 		steps: []string{
-			"Check which resolvers this machine uses, and whether a VPN or filtering service installed them.",
-			"Point at another resolver temporarily to confirm, then fix the configured one rather than leaving the override in place.",
+			"Check which resolver and network or VPN are expected for this name.",
+			"Keep required VPN and DNS settings. If you retry, use the approved resolver and check its response or ask the network administrator.",
 		},
 		command: showResolvers,
-		expect:  "The name resolving through the configured resolver, not only through public DNS.",
+		expect:  "An address or a documented failure from the resolver approved for this name.",
 	},
 	{id: DiagnosisDNSNameNotFound}: {
 		id:     RemedyCheckTheName,

@@ -561,6 +561,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// would spend exit 1, which is already "a check failed". Name the fix and
 	// exit 2 instead: the environment is wrong, not the network.
 	if !stdoutIsTerminal(stdout) {
+		if *toolbox {
+			fmt.Fprintln(stderr, "netdoc: --toolbox needs an interactive terminal on stdout")
+			return 2
+		}
 		fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
 		return 2
 	}

@@ -100,11 +100,11 @@ func (o *netops) proxyProbe(ctx context.Context, _ map[ProbeID]ProbeResult) Prob
 	}
 	if proxyURL == nil {
 		r.Status = StatusNA
-		r.Detail = "no proxy in environment (HTTPS_PROXY/HTTP_PROXY/ALL_PROXY unset)"
+		r.Detail = "no environment proxy applies to the HTTPS reference request"
 		if plainHTTPProxy {
-			r.Detail = "no proxy applies to HTTPS requests, but one applies to plain HTTP"
+			r.Detail += "; one applies to the plain HTTP reference request"
 		} else if plainHTTPUnknown {
-			r.Detail = "no proxy applies to HTTPS requests; the plain-HTTP proxy lookup failed, so plain HTTP could not be assessed"
+			r.Detail += "; the plain HTTP reference proxy lookup failed"
 		}
 		return r
 	}

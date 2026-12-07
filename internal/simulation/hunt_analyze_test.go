@@ -1715,14 +1715,14 @@ func TestAnAppliedDownThenAFailedUpIsNotATransientLoss(t *testing.T) {
 	timeline := func(upResult, upError string) *Report {
 		return &Report{Timeline: []FaultEventEvidence{
 			{Event: down, Result: EventApplied},
-			{Event: up, Result: upResult, Error: upError},
+			{Event: up, Result: upResult, Error: upError, Observed: "kernel link up=true"},
 		}}
 	}
 	if got := collectObservedTruth(GeneratedCaseManifest{}, timeline(EventApplied, "")).Link; got != "transient_loss" {
 		t.Fatalf("applied down then applied up: link truth %q, want transient_loss (the control)", got)
 	}
 	failed := timeline(EventFailed, "link is up, but the restore is incomplete: 1 route(s) blocked by live routes")
-	if got := collectObservedTruth(GeneratedCaseManifest{}, failed).Link; got == "transient_loss" {
+	if got := collectObservedTruth(GeneratedCaseManifest{}, failed).Link; got != "down" {
 		t.Errorf("applied down then a failed up: link truth %q, a failed restore is not a recovery", got)
 	}
 }

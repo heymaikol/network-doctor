@@ -265,15 +265,15 @@ func TestParseIfaceStateRejectsOversizedAndMalformedOutput(t *testing.T) {
 // A route metric outside the range the route-table parser accepts is refused here
 // too, while the boundary itself is still state to restore.
 func TestParseIfaceStateBoundsRouteMetrics(t *testing.T) {
-	route := func(metric int) string {
+	route := func(metric int64) string {
 		return fmt.Sprintf(`[{"dst":"10.66.0.0/24","gateway":"10.55.1.2","dev":"p0","metric":%d}]`, metric)
 	}
-	for _, metric := range []int{-1, maxRouteMetric + 1} {
+	for _, metric := range []int64{-1, int64(maxRouteMetric) + 1} {
 		if _, err := parseIfaceState([]byte(restoreAddrs), []byte(route(metric)), []byte("[]")); err == nil {
 			t.Errorf("metric %d was accepted; the route-table parser refuses it", metric)
 		}
 	}
-	got, err := parseIfaceState([]byte(restoreAddrs), []byte(route(maxRouteMetric)), []byte("[]"))
+	got, err := parseIfaceState([]byte(restoreAddrs), []byte(route(int64(maxRouteMetric))), []byte("[]"))
 	if err != nil {
 		t.Fatalf("boundary metric %d refused: %v", maxRouteMetric, err)
 	}

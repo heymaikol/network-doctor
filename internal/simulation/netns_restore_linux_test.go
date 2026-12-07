@@ -228,13 +228,17 @@ func TestVerifyRestoreRejectsStateTheKernelDoesNotHold(t *testing.T) {
 // settle to the same configuration every cycle without duplicate routes.
 func TestRestoreCyclesLeaveNoStaleStateOrDuplicates(t *testing.T) {
 	configured := capturedState(restoreFixture(t), "p0")
-	kernel := ifaceState{addresses: configured.addresses, routes: append([]ifaceRoute(nil), configured.routes...)}
+	kernel := ifaceState{addresses: slices.Clone(configured.addresses), routes: slices.Clone(configured.routes)}
 	for cycle := 1; cycle <= 3; cycle++ {
 		captured := capturedState(kernel, "p0")
+		captured.addresses = slices.Clone(captured.addresses)
 		// admin-down: IPv4 address survives, IPv6 address and static routes go.
 		kernel.addresses = slices.DeleteFunc(kernel.addresses, func(a ifaceAddress) bool { return a.Prefix.Addr().Is6() })
 		kernel.routes = slices.DeleteFunc(kernel.routes, func(r ifaceRoute) bool { return r.Dev == "p0" && !r.Kernel })
 		plan := planRestore(captured, kernel)
+		if len(plan.addresses) != 1 || plan.addresses[0].Prefix != netip.MustParsePrefix("2001:db8:1::1/64") {
+			t.Fatalf("cycle %d planned addresses = %+v, want the original IPv6 address", cycle, plan.addresses)
+		}
 		kernel.addresses = append(kernel.addresses, plan.addresses...)
 		kernel.routes = append(kernel.routes, plan.routes...)
 		if len(plan.blocked) != 0 {

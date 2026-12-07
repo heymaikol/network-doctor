@@ -1425,7 +1425,7 @@ A finding says what is wrong. Its `remediation` says what to do about it, as dat
 
 The advice is chosen from the finding's `id` and, where the focused check classified its failure further, that check's stable `cause`. So one conclusion can lead to several remediations: `offline` with `no_default_route` says to restore the route, with `gateway_unreachable` says to get the gateway answering, and with `selected_path_failed` suggests investigating the gateway and upstream without claiming where the break is. `preferred_route_failed` suggests measuring both paths before changing route preference. A cause netdoc does not have specific advice for keeps the conclusion's general answer rather than losing the remediation.
 
-Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` says the run itself was too narrow to blame either end.
+Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` points to the route the target needs without asking you to relax your lookup or egress restrictions.
 
 In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. The rest of the remediation (`why`, `steps` and `expect`) appears in the Details section of the row the diagnosis focuses. `R` reruns the identical checks against the same target once you have acted on it.
 
@@ -1458,7 +1458,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `test_the_untried_address` | Test one of the addresses this run never tried |
 | `trace_the_path` | Work out where the packets stop |
 | `check_the_device` | Check the local device itself |
-| `rerun_with_egress_check` | Rerun with the general connectivity check included |
+| `rerun_with_egress_check` | Check the route to this target without changing probe restrictions |
 | `lower_path_mtu` | Try a lower MTU on the path |
 | `renew_certificate` | Renew the certificate, or check this machine's clock |
 | `await_certificate_validity` | Check the clock, then the certificate's start date |

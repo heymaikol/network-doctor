@@ -163,8 +163,8 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisReachabilityUntested: {
 		"{host} did not answer",
-		"The general internet connection was not tested in this run, and that is what would show whether the problem is on this side or on {host}'s side.",
-		"Run Network Doctor again with all checks enabled so it can tell the two apart.",
+		"This run did not check general internet reachability. Even a successful check to a reference address would not tell us where the connection to {host} failed.",
+		"Check the route and the network or VPN this target needs. If you retry, keep your current lookup and connection restrictions.",
 	},
 	DiagnosisIPv4TargetUnreachable: {
 		"{host} works one way but not the other",

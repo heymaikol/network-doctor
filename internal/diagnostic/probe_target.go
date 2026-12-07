@@ -540,6 +540,7 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 		r.Status = StatusPass
 		r.Detail = fmt.Sprintf("%s %d (responded)", protocol, resp.StatusCode)
 		r.DetailKey = strconv.Itoa(resp.StatusCode)
+		r.HTTPStatusCode = resp.StatusCode
 		return r
 	}
 }

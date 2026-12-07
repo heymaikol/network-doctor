@@ -2454,14 +2454,14 @@ func TestProxyOnlyNetworkHTTPProxyScenario(t *testing.T) {
 		}
 	}
 
-	// The rows, pinned exactly. The N/A detail is the only proof HTTP_PROXY reached
-	// netdoc: unset, the detail would say no proxy is in the environment at all.
+	// The rows, pinned exactly. The N/A detail distinguishes an HTTP-only
+	// reference proxy from one that did not apply to either reference request.
 	internet := diagnosisCheck(out, string(diagnostic.ProbeInternet))
 	if internet.Status != "FAIL" || strings.Contains(internet.Detail, "but the environment proxy works") {
 		t.Errorf("direct egress row = %+v", internet)
 	}
 	proxy := diagnosisCheck(out, string(diagnostic.ProbeProxy))
-	if proxy.Status != "N/A" || proxy.Detail != "no proxy applies to HTTPS requests, but one applies to plain HTTP" {
+	if proxy.Status != "N/A" || proxy.Detail != "no environment proxy applies to the HTTPS reference request; one applies to the plain HTTP reference request" {
 		t.Errorf("proxy_connect = %+v", proxy)
 	}
 	if out.ActualVerdict != "network" {

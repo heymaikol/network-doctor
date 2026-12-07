@@ -368,3 +368,25 @@ func TestGUIFixturesAreTheSharedContract(t *testing.T) {
 		}
 	}
 }
+
+// A machine-readable answer is not delivered when stdout rejects its write.
+func TestExplicitUpdateReportsOutputFailure(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			u := &updateTest{tag: "v2.4.2", code: 200}
+			setUpdateTest(t, u, "2.4.0")
+			args := []string{"--update-check", "--no-reference-egress"}
+			if format == "json" {
+				args = append(args, "--json")
+			}
+			var stderr bytes.Buffer
+			code := run(args, failWriter{}, &stderr)
+			if code != 1 || !strings.Contains(stderr.String(), "disk full") {
+				t.Fatalf("exit = %d; stderr = %q; want exit 1 and the write error", code, stderr.String())
+			}
+			if u.calls.Load() != 0 {
+				t.Fatal("an output failure must not cause a request")
+			}
+		})
+	}
+}

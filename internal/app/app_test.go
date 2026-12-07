@@ -1261,8 +1261,18 @@ func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 		t.Error("runAll called; the guard must reject before any probe runs")
 		return nil
 	}
-	const want = "netdoc: stdout is not a terminal; use --json for non-interactive output\n"
-	for _, args := range [][]string{nil, {"example.com"}, {"-toolbox"}, {"-watch"}} {
+	const fallback = "netdoc: stdout is not a terminal; use --json for non-interactive output\n"
+	const toolbox = "netdoc: --toolbox needs an interactive terminal on stdout\n"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, fallback},
+		{[]string{"example.com"}, fallback},
+		{[]string{"-toolbox"}, toolbox},
+		{[]string{"-watch"}, fallback},
+	} {
+		args, want := tc.args, tc.want
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			if code := run(args, &stdout, &stderr); code != 2 {

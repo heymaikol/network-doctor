@@ -87,35 +87,56 @@ type ScheduledEvent struct {
 }
 
 // UnmarshalYAML decodes one event and keeps ParseScenario's strict field check.
-// Decoding a nested node drops KnownFields, so the keys are checked here.
+// Decoding into a map applies YAML merge keys, so the checks see the effective
+// mapping: an explicit key overrides a merged one, and a merged trigger counts
+// as written. Decoding a nested node drops KnownFields, so names are checked here.
 func (e *ScheduledEvent) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: a scheduled event must be a mapping", value.Line)
 	}
+	var effective map[string]yaml.Node
+	if err := value.Decode(&effective); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(effective))
+	for name := range effective {
+		names = append(names, name)
+	}
+	// Map order is random, so the first refusal is the one earliest in the source.
+	sort.Slice(names, func(i, j int) bool {
+		a, b := effective[names[i]], effective[names[j]]
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column < b.Column
+		}
+		return names[i] < names[j]
+	})
 	known := yamlFieldNames(reflect.TypeOf(ScheduledEvent{}))
-	for i := 0; i+1 < len(value.Content); i += 2 {
-		key := value.Content[i]
-		if !known[key.Value] {
-			return fmt.Errorf("line %d: field %s not found in type simulation.ScheduledEvent", key.Line, key.Value)
+	for _, name := range names {
+		v := effective[name]
+		if !known[name] {
+			return fmt.Errorf("line %d: field %s not found in type simulation.ScheduledEvent", v.Line, name)
 		}
 		// A test name is a string. An unquoted 1 or true would otherwise decode into
-		// the name of a test that is also called "1" or "true".
-		if v := value.Content[i+1]; key.Value == "before_test" && (v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str") {
-			return fmt.Errorf("line %d: before_test must be a YAML string", v.Line)
+		// the name of a test that is also called "1" or "true". An alias is judged by
+		// the value it names.
+		if name == "before_test" {
+			if v.Kind == yaml.AliasNode && v.Alias != nil {
+				v = *v.Alias
+			}
+			if v.Kind != yaml.ScalarNode || v.ShortTag() != "!!str" {
+				return fmt.Errorf("line %d: before_test must be a YAML string", v.Line)
+			}
 		}
 	}
 	type plain ScheduledEvent
 	if err := value.Decode((*plain)(e)); err != nil {
 		return err
 	}
-	for i := 0; i+1 < len(value.Content); i += 2 {
-		switch value.Content[i].Value {
-		case "at":
-			e.atSet = true
-		case "before_test":
-			e.beforeSet = true
-		}
-	}
+	_, e.atSet = effective["at"]
+	_, e.beforeSet = effective["before_test"]
 	return nil
 }
 

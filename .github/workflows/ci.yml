@@ -286,9 +286,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: matrix.shard == 'check'
+        id: go-floor
+        name: Read the supported source compiler minimum
+        run: |
+          set -euo pipefail
+          version=$(awk '$1 == "go" {print $2; exit}' go.mod)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go-floor.outputs.version }}
+          go-version-file: ${{ matrix.shard != 'check' && 'go.mod' || '' }}
+      - name: Verify the running Go compiler
+        env:
+          FLOOR: ${{ steps.go-floor.outputs.version }}
+        run: |
+          set -euo pipefail
+          expected=${FLOOR:+go$FLOOR}
+          if [[ -z "$expected" ]]; then
+            expected=$(awk '$1 == "toolchain" {print $2; exit}' go.mod)
+          fi
+          [[ "$expected" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          actual=$(go env GOVERSION)
+          printf 'Expected %s, running %s\n' "$expected" "$actual"
+          test "$actual" = "$expected"
       # Which packages carry integration-tagged tests is discovered rather than
       # listed, because two shards have to agree on it: the race shard leaves
       # these packages out and the race-integration shard picks them up. A list
@@ -642,7 +664,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: Print runner and toolchain identity
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -721,6 +743,32 @@ jobs:
           printf '%s\n' "$capabilities"
           grep -Fx 'Backend:   linux-netns' <<< "$capabilities"
           grep -Fx 'Supported: true' <<< "$capabilities"
+      - name: Verify the compiler embedded in both container binaries
+        run: |
+          set -euo pipefail
+          expected=$(awk '$1 == "toolchain" {print $2; exit}' go.mod)
+          [[ "$expected" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(go env GOVERSION)" = "$expected"
+          scratch=$(mktemp -d "$RUNNER_TEMP/netdoc-image.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          verify_image() (
+            platform=$1
+            image=$2
+            arch=${platform#linux/}
+            container=$(docker create --platform "$platform" "$image")
+            trap 'docker rm "$container" >/dev/null' EXIT
+            for binary in netdoc netdoc-sim; do
+              docker cp "$container:/usr/bin/$binary" "$scratch/$binary"
+              metadata=$(go version -m "$scratch/$binary")
+              first_line=${metadata%%$'\n'*}
+              printf '%s\n' "$first_line"
+              test "$first_line" = "$scratch/$binary: $expected"
+              grep -Fx $'\tbuild\tGOARCH='"$arch" <<< "$metadata"
+              grep -Fx $'\tbuild\tGOOS=linux' <<< "$metadata"
+            done
+          )
+          verify_image linux/amd64 netdoc-sim:ci
+          verify_image linux/arm64 netdoc-sim:ci-arm64
 
   lint:
     runs-on: ubuntu-latest
@@ -730,12 +778,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # Not go.mod: that pins the oldest *supported* toolchain, and
-          # govulncheck reports every stdlib CVE patched since it. The test
-          # matrix above still proves the code builds on that minimum.
-          # Pin the patched release so setup-go cannot reuse an older,
-          # vulnerable toolchain from the runner cache.
-          go-version: "1.27.4"
+          # Pin the patched compiler for stdlib vulnerability analysis.
+          # The Linux contributor check separately tests the source minimum.
+          go-version: "1.27.5"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.14.0

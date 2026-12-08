@@ -8,6 +8,7 @@ import (
 	"net"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,11 +29,15 @@ type Options struct {
 	Repeat int
 	// Keep leaves the environment running after the report is written.
 	Keep bool
-	// Hold, when set, is called once the topology is built, every fault is
-	// applied and the timeline's opening state has landed, and before the first
-	// netdoc process starts. Challenge Mode uses it to hand the finished network
-	// to a person, so both they and netdoc face the same state. A non-nil error
-	// abandons the run before any test, and cleanup still happens.
+	// Hold, when set, is called once the topology is built, every clock-scheduled
+	// fault is applied and the timeline's opening state has landed, and before the
+	// first netdoc process starts. Challenge Mode uses it to hand the finished
+	// network to a person, so both they and netdoc face the same state. A non-nil
+	// error abandons the run before any test, and cleanup still happens.
+	//
+	// Boundary-triggered changes do not run during Hold. Each one runs after Hold
+	// returns and before the test it precedes, so Hold sees the network without
+	// them. When Hold abandons the run, those changes are recorded as skipped.
 	Hold func(context.Context, Env) error
 	// SetupTimeout, TestTimeout and CleanupTimeout bound the three phases. Each
 	// falls back to a sane default when zero.
@@ -85,6 +90,21 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 		rep.finish()
 	}()
 
+	// Checked before anything else, and again here because a campaign adds clock
+	// faults after validation. A boundary trigger cannot share a scenario with them.
+	boundaries, err := resolveBoundaries(s.Faults, s.Tests, s.Campaign != nil)
+	if err != nil {
+		rep.Error = "scheduled faults are invalid: " + textsafe.Clean(err.Error())
+		return rep
+	}
+	// Every requested change is recorded from here, so a run that never starts
+	// still shows what it was asked to do. The scheduler's record replaces this
+	// once it has run.
+	if len(boundaries) > 0 {
+		rep.Timeline = unreachedEvidence(boundaries)
+		rep.TimelineID = timelineFingerprint(identityTimeline(s.Faults, boundaries))
+	}
+
 	caps := b.Capabilities(ctx)
 	rep.Backend = caps.Backend
 	if !caps.Supported {
@@ -135,10 +155,13 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 	// T0. Every scheduled offset is measured from this instant, the moment
 	// just before the first netdoc process starts. The timeline was resolved
 	// during validation and does not change from here on.
-	timeline := timelineFrom(s.Faults)
+	timeline := identityTimeline(s.Faults, boundaries)
 	t0 := time.Now()
 	scheduleCtx, endSchedule := context.WithCancel(ctx)
-	sched := startScheduler(scheduleCtx, env, timeline, t0)
+	// Boundary events never reach the clock scheduler. A scenario cannot have both
+	// kinds, so the scheduler is empty whenever boundaries exist.
+	sched := startScheduler(scheduleCtx, env, clockEvents(timeline), t0)
+	plan := &boundaryPlan{pending: boundaries, t0: t0, timeout: opts.SetupTimeout}
 	// This defer is registered after environment cleanup, so it always runs
 	// first. In particular, a panic in a probe must not take the normal-path
 	// cancellation and join with it and leave a scheduler touching teardown.
@@ -147,7 +170,7 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 			return
 		}
 		endSchedule()
-		rep.Timeline = sched.wait()
+		rep.Timeline = append(sched.wait(), plan.finish()...)
 		rep.TimelineID = timelineFingerprint(timeline)
 		sched = nil
 	}
@@ -161,7 +184,24 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 			return rep
 		}
 	}
-	for _, t := range s.Tests {
+	for i, t := range s.Tests {
+		// A boundary change this test depends on must be confirmed first. If it is
+		// not, the test would run against a network the scenario did not describe,
+		// so the run stops here and the remaining tests never start.
+		applied, err := plan.before(ctx, env, i)
+		if err != nil {
+			rep.Error = fmt.Sprintf("scheduled fault before test %q did not take effect, so the run stopped: %s",
+				textsafe.Clean(t.Name), textsafe.Clean(err.Error()))
+			break
+		}
+		// A change confirmed just before a cancellation stays on the record, and the
+		// test it preceded does not start. A diagnostic that timed out does not reach
+		// this point, because the parent context is still live.
+		if applied && ctx.Err() != nil {
+			rep.Error = fmt.Sprintf("run was cancelled after a scheduled fault before test %q was applied, so the test did not run",
+				textsafe.Clean(t.Name))
+			break
+		}
 		rep.Tests = append(rep.Tests, runTest(ctx, env, t, s.Expect, opts, t0))
 	}
 	// Stop the scheduler and join it before anything else touches the
@@ -173,12 +213,116 @@ func Run(ctx context.Context, s *Scenario, b Backend, opts Options) (rep *Report
 	rep.Evidence, err = env.Evidence(evidenceCtx)
 	evidenceCancel()
 	if err != nil {
-		rep.Error = "collecting evidence failed: " + textsafe.Clean(err.Error())
+		// Evidence collection often fails for the reason the run stopped, such as a
+		// cancelled context. The first failure is the cause, so it is kept.
+		evidenceErr := "collecting evidence failed: " + textsafe.Clean(err.Error())
+		if rep.Error != "" {
+			rep.Error += "; " + evidenceErr
+		} else {
+			rep.Error = evidenceErr
+		}
 	} else {
 		rep.addPacketObservations()
 		rep.placeEvidenceOnTimeline(t0)
 	}
 	return rep
+}
+
+// boundaryPlan applies boundary-triggered changes on the runner's own goroutine.
+// Each change is applied and confirmed before the test it precedes starts. The
+// first change that cannot be confirmed stops the run, and the changes after it
+// are recorded as skipped.
+type boundaryPlan struct {
+	pending  []boundaryEvent
+	evidence []FaultEventEvidence
+	t0       time.Time
+	timeout  time.Duration
+}
+
+// before applies, in order, the changes that precede test i. It reports whether
+// any change was confirmed here, and returns the failure of the first change that
+// was not.
+func (p *boundaryPlan) before(ctx context.Context, env Env, i int) (bool, error) {
+	applied := false
+	for len(p.pending) > 0 && p.pending[0].test == i {
+		event := p.pending[0].event
+		p.pending = p.pending[1:]
+		item := FaultEventEvidence{Event: event, State: event.summary(), Result: EventSkipped}
+		if err := ctx.Err(); err != nil {
+			p.evidence = append(p.evidence, item)
+			return applied, err
+		}
+		// The attempt is recorded before the call as a failure, so a panic inside
+		// ApplyTimedEvent still leaves an entry for this change. A return replaces it.
+		item.Result, item.Error = EventFailed, "the change did not return"
+		item.AppliedOffset = Millis(time.Since(p.t0))
+		p.evidence = append(p.evidence, item)
+		slot := len(p.evidence) - 1
+		actx, cancel := context.WithTimeout(ctx, p.timeout)
+		observed, err := env.ApplyTimedEvent(actx, event)
+		cancel()
+		item.AppliedOffset = Millis(time.Since(p.t0))
+		if err == nil {
+			err = confirmBoundaryReadback(event, observed)
+		}
+		if err != nil {
+			item.Result, item.Error = EventFailed, textsafe.Clean(err.Error())
+			p.evidence[slot] = item
+			return applied, err
+		}
+		item.Result, item.Observed, item.Error = EventApplied, observed, ""
+		p.evidence[slot] = item
+		applied = true
+	}
+	return applied, nil
+}
+
+// finish records every change never attempted as skipped, and returns the boundary
+// evidence in the order it happened.
+func (p *boundaryPlan) finish() []FaultEventEvidence {
+	p.evidence = append(p.evidence, unreachedEvidence(p.pending)...)
+	p.pending = nil
+	return p.evidence
+}
+
+// identityTimeline is the requested timeline in the order it is identified. A
+// clock-only scenario keeps the key order it has always had. A boundary scenario
+// is identified in the order its changes run: test index, then key.
+func identityTimeline(faults []Fault, boundaries []boundaryEvent) []TimedEvent {
+	if len(boundaries) == 0 {
+		return timelineFrom(faults)
+	}
+	out := make([]TimedEvent, 0, len(boundaries))
+	for _, b := range boundaries {
+		out = append(out, b.event)
+	}
+	return out
+}
+
+// unreachedEvidence records changes that never ran as skipped, in the order they
+// would have run.
+func unreachedEvidence(events []boundaryEvent) []FaultEventEvidence {
+	out := make([]FaultEventEvidence, 0, len(events))
+	for _, b := range events {
+		out = append(out, FaultEventEvidence{Event: b.event, State: b.event.summary(), Result: EventSkipped})
+	}
+	return out
+}
+
+// confirmBoundaryReadback accepts an application only when the environment read
+// the kernel state back and it is the state the event asked for. Boundary events
+// are link transitions, so any other type is refused.
+func confirmBoundaryReadback(event TimedEvent, observed string) error {
+	if event.Type != FaultScheduledLink {
+		return fmt.Errorf("%s cannot be confirmed before a test", event.Type)
+	}
+	want := "kernel link up=" + strconv.FormatBool(event.State == LinkStateUp)
+	// An up may add the restore note the kernel reading is followed by, as
+	// "; restored ..." or "; no captured state to restore". The reading must match.
+	if observed != want && !strings.HasPrefix(observed, want+"; ") {
+		return fmt.Errorf("kernel readback %q does not confirm %s on %s/%s", observed, event.State, event.Node, event.Segment)
+	}
+	return nil
 }
 
 // placeEvidenceOnTimeline converts the wall clock the node holders recorded

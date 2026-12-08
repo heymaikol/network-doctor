@@ -181,6 +181,68 @@ func TestSchemaAcceptsEveryScenarioShape(t *testing.T) {
 // are the cases that would break if the schema were tightened towards the
 // normalized value a scenario ends up with rather than the file as written.
 var acceptedScenarios = map[string]string{
+	// campaign: null is an ordinary single run, so the campaign rule does not
+	// refuse boundary anchors beside it.
+	"boundary anchored link with a null campaign": `
+name: boundary-anchored-null-campaign
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - type: scheduled_link
+    node: target
+    events:
+      - {before_test: first run, state: down}
+tests:
+  - {name: first run, node: client}
+campaign: null
+expect:
+  checks: [{id: iface, status: PASS}]
+`,
+	// A test with no name may sit in a boundary scenario, provided no anchor names
+	// it. Only the named tests can be anchors.
+	"boundary anchored link beside an unnamed test": `
+name: boundary-unnamed
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - type: scheduled_link
+    node: target
+    events:
+      - {before_test: first run, state: down}
+      - {before_test: second run, state: up}
+tests:
+  - {name: first run, node: client}
+  - {name: second run, node: client}
+  - {node: client}
+expect:
+  checks: [{id: iface, status: PASS}]
+`,
+	// A scheduled_link event may name the test whose start it precedes instead
+	// of carrying a clock offset. The schema takes either trigger, but a
+	// scenario uses one kind throughout.
+	"boundary anchored link": `
+name: boundary-anchored
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - type: scheduled_link
+    node: target
+    events:
+      - {before_test: second run, state: down}
+      - {before_test: third run, state: up}
+tests:
+  - {name: first run, node: client}
+  - {name: second run, node: client}
+  - {name: third run, node: client}
+expect:
+  checks: [{id: iface, status: PASS}]
+`,
 	"minimal legacy scenario": `
 name: minimal
 topology:
@@ -349,6 +411,155 @@ func TestSchemaAcceptsWhatTheParserAccepts(t *testing.T) {
 // halves, since a schema that accepts what `netdoc-sim validate` refuses gives
 // an editor nothing to say.
 var rejectedScenarios = map[string]string{
+	// A scheduled event carries exactly one trigger: a clock offset or a test
+	// name, never both and never neither.
+	"scheduled event with both triggers": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{at: 0ms, before_test: first run, state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	"scheduled event with no trigger": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	"empty boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: "", state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// before_test is a scheduled_link trigger. The other scheduled fault types
+	// take only clock offsets.
+	"boundary anchor on a scheduled netem fault": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_netem, node: target, events: [{before_test: first run, latency: 10ms}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	"boundary anchor on a scheduled dns fault": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10, resolver: 10.77.0.1}
+    - {name: resolver, address: 10.77.0.1, services: [{name: sched, type: dns}]}
+faults: [{type: scheduled_dns, service: sched, events: [{before_test: first run, outcome: answer}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// One scenario uses one trigger kind. A clock event beside a boundary event
+	// is refused, whichever fault each sits in.
+	"clock and boundary triggers in one scenario": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - {type: scheduled_link, node: target, events: [{at: 0ms, state: down}]}
+  - {type: scheduled_link, node: target, events: [{before_test: first run, state: up}]}
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// A campaign generates its own clock timeline, so boundary events are refused
+	// there whatever the campaign holds.
+	"boundary anchor in a campaign scenario": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: first run, state: down}]}]
+tests: [{name: first run, node: client}]
+campaign:
+  runs: 2
+  netem: {node: client, segment: lan, latency: {min: 1ms, max: 2ms}, jitter: {min: 0s, max: 0s}}
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// The trigger is a test name. YAML reads a bare number as an integer, which
+	// is refused rather than taken as a position in the test list.
+	"numeric boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: 1, state: down}]}]
+tests: [{name: "1", node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// The name matches a test, so the only reason to refuse this is the control
+	// character. Anchor names are joined with control bytes in the timeline key.
+	"control character in a boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: "first\nrun", state: down}]}]
+tests: [{name: "first\nrun", node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// The name matches a test, so the only reason to refuse this is its type.
+	"list boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: [first run], state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	"blank boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: "   ", state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// Both triggers are present, so the event is refused whatever the values.
+	"empty clock trigger beside a boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{at: "", before_test: first run, state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	"clock trigger beside an empty boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{at: 0ms, before_test: "", state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
 	"unknown top level key": `
 name: bad
 nodes: []
@@ -728,7 +939,9 @@ var requiredCases = []requiredCase{
 	{"DNSRecord", "name", "legacy", "topology.nodes.1.services.1.records.0.name"},
 	{"DNSRecord", "address", "legacy", "topology.nodes.1.services.1.records.0.address"},
 	{"Fault", "type", "legacy", "faults.0.type"},
-	{"ScheduledEvent", "at", "legacy", "faults.1.events.0.at"},
+	// No ScheduledEvent row. Its trigger is a oneOf, which requiredNames does not
+	// read, so a row here would claim an unconditional requirement. The rejected
+	// cases for a missing trigger and for both triggers cover it.
 	{"Test", "node", "legacy", "tests.0.node"},
 	{"TestProxy", "scheme", "legacy", "tests.0.proxy.scheme"},
 	{"TestProxy", "node", "legacy", "tests.0.proxy.node"},

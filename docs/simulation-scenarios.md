@@ -104,8 +104,10 @@ and default compatibility cases the parser accepts (`port: 0`, `status: 0`,
 cross-reference and topology-aware rules stay in Go: that exactly one node is a
 client, that referenced names exist and are unique, that an address sits inside
 its segment, that a gateway is on-link, that durations and percentages parse,
-that scheduled offsets increase, and that a service or fault carries only the
-options its type supports. Schema-valid does not imply semantically valid; a
+that scheduled offsets increase, that a `before_test` names exactly one test by
+its explicit name and that the named tests strictly increase within each fault,
+and that a service or
+fault carries only the options its type supports. Schema-valid does not imply semantically valid; a
 file that passes the schema can still be rejected by `netdoc-sim validate`.
 
 Network Doctor validates every built-in scenario against the file and compares
@@ -271,21 +273,86 @@ Some semantics are easy to get wrong even after reading a scenario:
 
 ### Timed faults
 
-The `scheduled_netem`, `scheduled_dns`, and `scheduled_link` examples in the
-scenario directory change the network while netdoc is running. T0 is the
-instant just before the first netdoc process starts, and one timeline spans all
-tests in that scenario.
+Scheduled faults change the network while netdoc is running. Each scheduled
+event carries exactly one trigger, and a scenario uses one trigger kind
+throughout:
 
-The complete requested timeline is resolved and validated before a namespace
-exists. Timing is best-effort: normal scheduling may delay application, so the
-report records requested and actual offsets and marks events that were applied,
-failed, or skipped. The requested timeline and its fingerprint are
-deterministic; wall-clock application is not a hard real-time guarantee.
+- `at` is a clock trigger. It is an offset from T0, the instant just before the
+  first netdoc process starts. One timeline spans every test, so an offset may
+  land while a test is running.
+- `before_test` is a boundary trigger. It names a test. The change is applied
+  after the preceding test's netdoc process has exited and before the named
+  test's process starts, so the named test runs entirely inside or entirely
+  outside the change. It is valid only on `scheduled_link` events.
+
+The `transient-connectivity-loss` example uses boundary triggers: its outage
+lies between the first and second diagnostics, and its recovery between the
+second and third. The `latency-spike` and `fault-during-probe` examples use clock
+triggers.
+
+Boundary rules. A `before_test` value is a YAML string naming exactly one test by
+its explicit `name`, which no other test in the scenario may share. A test with
+no `name` still runs in a boundary scenario, but it cannot be an anchor: netdoc
+gives it a derived name for reporting, and that derived name is refused as an
+anchor. A name that matches no test, or more than one, is refused. A name may
+not contain control characters, because the timeline key joins its fields with
+control bytes. Within one
+fault the named tests must strictly increase in test order,
+so a fault names any one test at most once. Several links may share a boundary:
+links with different `node` and `segment` pairs anchored to the same test apply
+together, in canonical key order (independent of fault declaration order), all before that test starts. Two
+transitions on the same `node`, `segment` and `before_test` are refused, across
+faults as well as within one.
+
+The schema enforces the trigger shape: exactly one of `at` or `before_test` on
+each event, a string name that is not blank and has no control characters (a
+number or list is refused), the
+restriction to `scheduled_link`, the refusal of mixed clock and boundary triggers,
+and the refusal of boundary events in a campaign scenario. A `campaign: null` is
+an ordinary run and is not constrained. The Go validator enforces what JSON
+Schema cannot express: that a name is the explicit name of exactly one test (a
+derived name is refused), the strictly increasing order within each fault, and
+the duplicate-transition rule. `netdoc-sim validate` is authoritative for those.
+
+Requested and applied offsets. A boundary transition has no requested offset, so
+the JSON report omits its `offset_ms` on the event and its `scheduled_offset_ms`,
+and the text report never prints a `+0ms` for it. The trigger it was requested
+with is recorded as `before_test`, the test name. `applied_offset_ms` is the
+offset from T0 at which the change was actually applied. It is present for an
+applied or failed change and omitted for one that was skipped, because a skipped
+change was never applied. A clock event keeps `offset_ms` and
+`scheduled_offset_ms` even at zero. Read the applied offset as the evidence of
+when the change happened.
+
+Failure. If a boundary transition cannot be applied, or the kernel readback does
+not confirm it, the run stops before the test it precedes. That test and every
+later test do not run, the transitions not yet applied are recorded as skipped,
+and the report result is ERROR, with an error naming the test. Cleanup runs as
+usual. A test never reports a result against an unconfirmed transition.
+Cancellation before a boundary transition is handled the same way, and the
+transition is recorded as skipped.
+
+Hold. The runner's `Hold` hook, which Challenge Mode uses to hand the finished
+network to a person, runs once the topology is built and the clock-based opening
+state has landed, before any boundary transition. Boundary transitions anchored
+to the first test are applied after `Hold` returns, immediately before that test
+starts. So `Hold` observes the network before the first boundary transition, and
+the first test runs after it. Boundary transitions anchored to later tests are
+applied between tests, after the earlier test's process has exited.
+
+Clock-based timing is best-effort: normal scheduling may delay application, so
+the report records requested and actual offsets and marks events that were
+applied, failed, or skipped. The requested timeline and its fingerprint are
+deterministic; wall-clock application is not a hard real-time guarantee. A
+boundary transition is not timed at all. Its order comes from the test sequence,
+and its confirmation comes from the readback that completes before the next
+test starts.
 
 The runner cancels and joins the scheduler before evidence collection and
 cleanup. Keep that lifecycle when extending timed behavior so no event can
-reach a topology being dismantled. `internal/simulation/timeline_test.go` owns
-the detailed ordering, cancellation, and shutdown contract.
+reach a topology being dismantled. Boundary transitions run between netdoc
+processes, so they never overlap a test. `internal/simulation/timeline_test.go`
+owns the detailed ordering, cancellation, and shutdown contract.
 
 A link down removes an interface's addresses and routes from the kernel, so
 the simulator records what it removes first. The matching up restores that

@@ -341,8 +341,8 @@ Both treat a status moving between PASS, WARN and FAIL as having a direction, an
 | `--import-frr-ospf`: a capture refused or a neighbor record left unmapped; with `--write-topology`, nothing is written | `1` |
 | `--import-tunnels`: every modeled node has a usable `ip -d -j link` capture, and no candidate is refused or left unproven; with `--write-topology`, the base topology is written | `0` |
 | `--import-tunnels`: a candidate refused or left unproven, such as a gre or ipip device or a WireGuard endpoint, or a modeled node with no usable capture; with `--write-topology`, nothing is written | `1` |
-| `--import-tunnels`: an invalid manifest, an unreadable or unsafe base topology or capture, a flag that cannot be combined with it, or a topology that cannot be written | `2` |
-| `--import-frr-ospf`: an invalid manifest, an unsafe or unreadable capture, a flag that cannot be combined with it, or a topology that cannot be written | `2` |
+| `--import-tunnels`: an invalid manifest, an unreadable or unsafe base topology or capture, a flag that cannot be combined with it, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
+| `--import-frr-ospf`: an invalid manifest, an unsafe or unreadable capture, a flag that cannot be combined with it, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
 | `--import-frr-bgp`: every capture valid; this is not a health result, and an Active or Idle peer is reported as observed | `0` |
 | `--import-frr-bgp`: an invalid manifest, a capture or transcript that cannot be used, a manifest that names another command, FRR version, VRF, or `source_node`, a flag that cannot be combined with it, a `--withdraw-bgp` selector that is malformed or that the node's route table does not describe, a `--fail-bgp-session` selector that is malformed or that names a peer neither capture of the node names, or output that cannot be written | `2` |
 | Quit before the chain finished | `1` |
@@ -2370,7 +2370,9 @@ A node with any LSDB command needs exactly two `show ip ospf json` captures, one
 |---|---|
 | Every capture accepted and every neighbor record mapped | `0` |
 | A capture refused, including an LSDB capture, or a neighbor record left unmapped. With `--write-topology`, nothing is written. | `1` |
-| Invalid manifest, unsafe or unreadable capture, a flag that cannot be combined with the import, or a topology that cannot be written | `2` |
+| Invalid manifest, unsafe or unreadable capture, a flag that cannot be combined with the import, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
+
+An error writing the report does not remove a topology file that was already written.
 
 Exit `0` is not a health result. It means the captures were read and each neighbor record was mapped. It does not mean the network is healthy, that OSPF is complete on every router, or that every router was captured. OSPF findings and LSDB findings do not change the exit code. Read the [LSDB comparison](#lsdb-comparison) for them.
 
@@ -2517,7 +2519,7 @@ Every modeled node of the base topology needs a usable `ip -d -j link` capture. 
 
 Exit `0` means every modeled node has a usable capture and no candidate was refused or left unproven. A complete import writes the base topology with its tunnel records added. The kernel creates fallback tunnel devices (`gre0`, `gretap0`, `erspan0`, and `tunl0`) once their modules load. The lab saw them in every fresh network namespace; real hosts were not tested. A node whose fallbacks are all inert completes an import, and each one is listed as inert. A fallback that is not inert is refused, so such a node never completes an import, and `--write-topology` writes no file. Exit `1` means the import is incomplete: something was refused or left unproven, or a modeled node has no usable capture. With `--write-topology` nothing is written. Exit `2` means the manifest, the base topology, a capture, or the output cannot be used.
 
-`--write-topology FILE` publishes a complete import by hard link, so it never replaces an existing file. A path that already exists is refused, and that includes the base topology's own path.
+`--write-topology FILE` publishes a complete import by hard link, so it never replaces an existing file. A path that already exists is refused, and that includes the base topology's own path. An error writing the report does not remove a topology file that was already written.
 
 `--json` prints one report object. Its fields are `version`, `manifest`, `base_topology`, `complete`, `tunnels`, `unproven`, `refused`, `inert_fallbacks`, `nodes_without_capture`, `not_imported`, `limitations`, and `topology`. The `topology` object holds `requested`, `written`, `path`, and `reason`. `nodes_without_capture` lists each modeled node with no usable capture, including one whose capture was refused; that refusal is also under `refused`. `inert_fallbacks` lists each kernel fallback device the captures show inert, with its `node`, `interface`, `kind`, the `sources` that show it, and the `from` and `until` collection times that bound them. An inert device is a fact about the captures, and it is never a record in the topology. The text output reports the same results.
 

@@ -75,6 +75,10 @@ type boundaryEnv struct {
 	cancel      context.CancelFunc
 	// evidenceErr is returned by Evidence, to test a failure after the tests.
 	evidenceErr error
+	// pairKey, when it matches an apply, reports pairObs with pairErr, as an apply
+	// whose restore is incomplete does: the kernel reads the state, and an error is returned.
+	pairKey, pairObs string
+	pairErr          error
 }
 
 func newBoundaryEnv() *boundaryEnv {
@@ -102,6 +106,11 @@ func (e *boundaryEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (st
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if key == e.pairKey {
+		e.kernel[event.Node] = event.State == LinkStateUp
+		e.changed = append(e.changed, key)
+		return e.pairObs, e.pairErr
+	}
 	if err := e.opFail[key]; err != nil {
 		return "", err
 	}

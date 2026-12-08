@@ -1004,3 +1004,19 @@ func TestOrdinaryBoundaryKeyKeepsItsLegacyBytes(t *testing.T) {
 		t.Fatalf("ordinary anchored key = %q, want %q", got, want)
 	}
 }
+
+// A link up accepts the kernel reading with the note that follows it, and nothing
+// else: the readback must still be the kernel's state for the requested link state.
+func TestBoundaryReadbackAcceptsRestoreNote(t *testing.T) {
+	up := TimedEvent{Type: FaultScheduledLink, Node: "target", Segment: "lan", State: LinkStateUp, BeforeTest: "a"}
+	for _, obs := range []string{"kernel link up=true", "kernel link up=true; no captured state to restore", "kernel link up=true; restored 2 address(es) and 1 route(s), verified"} {
+		if err := confirmBoundaryReadback(up, obs); err != nil {
+			t.Errorf("%q refused: %v", obs, err)
+		}
+	}
+	for _, obs := range []string{"kernel link up=false", "kernel link up=truex", "kernel link up=true;"} {
+		if err := confirmBoundaryReadback(up, obs); err == nil {
+			t.Errorf("%q accepted for a link up", obs)
+		}
+	}
+}

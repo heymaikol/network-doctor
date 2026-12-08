@@ -29,7 +29,7 @@ func TestVerifyReportOnBrokenStdout(t *testing.T) {
 	}
 	for _, mode := range []string{"text", "json", "closed-text", "closed-json"} {
 		t.Run(mode, func(t *testing.T) {
-			// #nosec G204 -- This reexecutes the test binary with a fixed test selector.
+			// #nosec G204 G702 -- This reexecutes the test binary with a fixed test selector.
 			cmd := exec.Command(os.Args[0], "-test.run=^TestVerifyReportOnBrokenStdout$")
 			cmd.Env = append(os.Environ(), childMode+"="+mode)
 			r, w, err := os.Pipe()

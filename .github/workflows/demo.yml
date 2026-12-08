@@ -40,6 +40,9 @@ jobs:
         run: go build -o netdoc .
         env:
           CGO_ENABLED: "0"
+      # A recorder that creates nothing must not pass using checked-in media.
+      - name: Clear checked-in demo outputs
+        run: rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png
       # The action installs its default fonts whatever its install-fonts input
       # says, JetBrains Mono among them, which is the first family in VHS's own
       # default font stack and the one hero.tape records with. install-fonts

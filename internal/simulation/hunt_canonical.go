@@ -235,6 +235,9 @@ func canonicalTimeline(events []FaultEventEvidence) []FaultEventEvidence {
 		out[i].Event.Service = huntCanonicalName(event.Event.Service)
 		out[i].Event.Outcome = huntCanonicalName(event.Event.Outcome)
 		out[i].Event.State = huntCanonicalName(event.Event.State)
+		// The anchor is a test name, so it takes the same canonical form as the
+		// name in TestOutcome.
+		out[i].Event.BeforeTest = huntCanonicalText(event.Event.BeforeTest)
 	}
 	return out
 }

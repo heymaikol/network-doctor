@@ -349,6 +349,25 @@ func offsetLabel(d time.Duration) string {
 	return "+" + strconv.FormatInt(d.Milliseconds(), 10) + "ms"
 }
 
+// scheduleLabel is the requested time of one timeline entry. A boundary event has
+// no clock offset, so it is labelled by its trigger rather than a made-up +0ms.
+func scheduleLabel(e FaultEventEvidence) string {
+	if e.Event.BeforeTest != "" {
+		return "boundary"
+	}
+	return offsetLabel(time.Duration(e.ScheduledOffset))
+}
+
+// skippedReason says why a timeline entry was never applied. Clock events are
+// skipped when the run ends first; boundary events are also skipped when an
+// earlier change stopped the run.
+func skippedReason(e FaultEventEvidence) string {
+	if e.Event.BeforeTest != "" {
+		return "skipped, the run stopped first"
+	}
+	return "skipped, the run ended first"
+}
+
 func diagnosisStatus(d *Diagnosis, id string) string {
 	for _, check := range d.Checks {
 		if check.ID == id {
@@ -427,12 +446,12 @@ func (r *Report) WriteText(w io.Writer) {
 		for _, e := range r.Timeline {
 			switch e.Result {
 			case EventApplied:
-				p("  %-9s %-52s applied at +%-8s %s", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State),
+				p("  %-9s %-52s applied at +%-8s %s", scheduleLabel(e), textsafe.Clean(e.State),
 					time.Duration(e.AppliedOffset).Round(time.Millisecond), textsafe.Clean(e.Observed))
 			case EventSkipped:
-				p("  %-9s %-52s skipped, the run ended first", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State))
+				p("  %-9s %-52s %s", scheduleLabel(e), textsafe.Clean(e.State), skippedReason(e))
 			default:
-				p("  %-9s %-52s FAILED: %s", offsetLabel(time.Duration(e.ScheduledOffset)), textsafe.Clean(e.State), textsafe.Clean(e.Error))
+				p("  %-9s %-52s FAILED: %s", scheduleLabel(e), textsafe.Clean(e.State), textsafe.Clean(e.Error))
 			}
 		}
 		for _, t := range r.Tests {

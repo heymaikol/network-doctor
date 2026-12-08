@@ -40,7 +40,45 @@
           "description": "Bounded ranges a seeded campaign resolves per iteration. Absent, or explicitly null, means an ordinary single run.",
           "oneOf": [{ "$ref": "#/$defs/CampaignSpec" }, { "type": "null" }]
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Clock-based and boundary-anchored scheduled events are not mixed. If any event in the scenario carries before_test, every event in every fault must carry it, so a scenario that mixes the two triggers is rejected here.",
+          "if": {
+            "properties": {
+              "faults": {
+                "contains": {
+                  "required": ["events"],
+                  "properties": { "events": { "contains": { "required": ["before_test"] } } }
+                }
+              }
+            },
+            "required": ["faults"]
+          },
+          "then": {
+            "properties": {
+              "faults": {
+                "items": {
+                  "properties": { "events": { "items": { "required": ["before_test"] } } }
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "A campaign generates its own clock-based timeline, so a campaign scenario carries no boundary events. A null campaign is an ordinary run and is not constrained.",
+          "if": { "required": ["campaign"], "properties": { "campaign": { "type": "object" } } },
+          "then": {
+            "properties": {
+              "faults": {
+                "items": {
+                  "properties": { "events": { "items": { "not": { "required": ["before_test"] } } } }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
 
     "Topology": {
@@ -300,6 +338,11 @@
               "port": { "type": "integer", "minimum": 0, "maximum": 65535 }
             }
           }
+        },
+        {
+          "description": "before_test is a boundary trigger for scheduled_link only. Every other fault type rejects it here; the Go validator checks the remaining boundary rules.",
+          "if": { "properties": { "type": { "not": { "const": "scheduled_link" } } }, "required": ["type"] },
+          "then": { "properties": { "events": { "items": { "not": { "required": ["before_test"] } } } } }
         }
       ],
       "properties": {
@@ -342,7 +385,7 @@
         },
         "events": {
           "type": "array",
-          "description": "The timed transition list of a scheduled_* fault, resolved before the topology exists. At most 16 per fault, and 64 across the scenario.",
+          "description": "The transition list of a scheduled_* fault. Each entry carries one trigger: a clock offset (at) or a boundary anchor (before_test). See ScheduledEvent. At most 16 per fault, and 64 across the scenario.",
           "maxItems": 16,
           "items": { "$ref": "#/$defs/ScheduledEvent" }
         }
@@ -352,11 +395,16 @@
     "ScheduledEvent": {
       "type": "object",
       "title": "ScheduledEvent",
-      "description": "One timed change. Offsets are measured from a single simulation epoch, must not exceed 30s, and must strictly increase within a fault. Which of the remaining properties an event may carry follows from its fault's type and is left to the Go validator.",
-      "required": ["at"],
+      "description": "One timed change with exactly one trigger. `at` is a clock offset from the single simulation epoch: it must not exceed 30s and must strictly increase within a fault. `before_test` is a boundary anchor: the change is applied after the preceding test has exited and before the named test starts, and for the first test it applies after Hold returns, immediately before the first netdoc process. It is valid only on scheduled_link, and a scenario uses one trigger kind throughout. Go validation, which the schema cannot express, also checks that a before_test names exactly one test of the scenario by its explicit name, that the named tests strictly increase within each fault, and that no (node, segment, before_test) transition appears twice across the scenario. Which of the remaining properties an event may carry follows from its fault's type and is left to the Go validator.",
+      "oneOf": [{ "required": ["at"] }, { "required": ["before_test"] }],
       "additionalProperties": false,
       "properties": {
-        "at": { "type": "string", "description": "Offset from T0, in Go duration syntax, such as \"700ms\"." },
+        "at": { "type": "string", "description": "Clock trigger: offset from T0, in Go duration syntax, such as \"700ms\". Absent on a boundary event." },
+        "before_test": {
+          "type": "string",
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*[^\\x00-\\x1f\\x7f-\\x9f \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\\x00-\\x1f\\x7f-\\x9f]*$",
+          "description": "Boundary trigger: the explicit name of the one test this change precedes. It must be the name of a test in this scenario, and no other test may share it. A test with no name has only a derived name netdoc gives it for reporting, and that derived name is not a valid anchor. The value may not be blank and may not contain control characters. It must be a YAML string; a number or list is refused. Valid only on scheduled_link."
+        },
         "latency": { "type": "string", "description": "scheduled_netem latency, in Go duration syntax, at most 10s." },
         "jitter": { "type": "string", "description": "scheduled_netem jitter, in Go duration syntax, at most 10s. Needs a latency to vary." },
         "loss_percent": {

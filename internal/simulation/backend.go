@@ -33,8 +33,19 @@ type Env interface {
 	ApplyFaults(ctx context.Context, faults []Fault) ([]FaultInfo, error)
 	// ApplyTimedEvent applies one already-validated scheduled change while the
 	// tests are running, and returns what the kernel says the new state is.
-	// Only the fault scheduler calls it, and only before Cleanup begins, since the
-	// runner joins the scheduler first.
+	// Two paths call it, and neither runs during Cleanup: the clock scheduler, on
+	// its own goroutine, which the runner joins before Cleanup; and the boundary
+	// plan, on the runner goroutine between two tests. A link change returns
+	// "kernel link up=<bool>" for the state it reached. An up whose restore ran
+	// may append "; " and a note, such as "; restored 2 address(es) and 1
+	// route(s), verified" or "; no captured state to restore". The boundary plan
+	// accepts that reading, optionally followed by "; " and a note, and refuses
+	// any other, so an implementation must read the link back rather than repeat
+	// the state it was asked for. An up whose restore is incomplete returns
+	// errRestoreIncomplete with the reading. The boundary plan treats any error
+	// as a failed change: the run stops before the test it precedes, and the
+	// reading is not recorded as an observation, even when its state matches the
+	// request. The clock scheduler keeps the reading it returned.
 	ApplyTimedEvent(ctx context.Context, event TimedEvent) (string, error)
 	// Exec runs argv inside a node's namespaces. argv is passed to the kernel
 	// as a slice; no shell is involved anywhere in this package.

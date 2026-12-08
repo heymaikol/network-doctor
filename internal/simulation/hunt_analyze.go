@@ -363,7 +363,7 @@ func mutationObserved(mutation GeneratedMutation, report *Report, truth Observed
 	case "link.transient_down":
 		return timelineApplied(report, func(event TimedEvent) bool {
 			return event.Type == FaultScheduledLink && sameName(mutation.Node, event.Node) &&
-				sameName(mutation.Segment, event.Segment) && event.Offset == 0 && event.State == LinkStateDown
+				sameName(mutation.Segment, event.Segment) && event.BeforeTest == "" && event.Offset == 0 && event.State == LinkStateDown
 		})
 	case "routing.preferred_path_failure":
 		return preferredPathFailureObserved(mutation, report)

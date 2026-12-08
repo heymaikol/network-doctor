@@ -465,6 +465,10 @@ type Test struct {
 	Proxy         *TestProxy `yaml:"proxy"`
 	Trust         *TestTrust `yaml:"trust"`
 	Expect        *Expect    `yaml:"expect"`
+	// generatedName is set when validation synthesises Name from the node and
+	// target. before_test cannot name such a test, and the flag survives a second
+	// Validate, so the result is the same however often the scenario is checked.
+	generatedName bool
 }
 
 // TestProxy selects one SOCKS service and the public URL scheme netdoc should
@@ -616,6 +620,138 @@ func ParseScenario(r io.Reader) (*Scenario, error) {
 	return &s, nil
 }
 
+// boundaryEvent is one resolved boundary trigger: the index of the test whose
+// start it precedes, and the change itself.
+type boundaryEvent struct {
+	test  int
+	event TimedEvent
+}
+
+// resolveBoundaries checks every boundary trigger in a scenario against its tests
+// and returns them in execution order: by test, then by canonical event key. So
+// independent faults that share a boundary apply in the same order whatever order
+// the file lists them in.
+//
+// A scenario uses clock triggers or boundary triggers, never both. Whenever a
+// boundary event exists the clock scheduler has nothing to apply. It runs at
+// validation and again before each run, because a campaign adds clock faults
+// after validation.
+func resolveBoundaries(faults []Fault, tests []Test, campaign bool) ([]boundaryEvent, error) {
+	clock, boundary := false, false
+	for i := range faults {
+		f := &faults[i]
+		switch f.Type {
+		case FaultScheduledNetem, FaultScheduledDNS, FaultScheduledLink:
+		default:
+			continue
+		}
+		for j, e := range f.Events {
+			anchored, err := e.classify(j)
+			if err != nil {
+				return nil, fmt.Errorf("faults[%d]: %w", i, err)
+			}
+			if !anchored {
+				clock = true
+				continue
+			}
+			if f.Type != FaultScheduledLink {
+				return nil, fmt.Errorf("faults[%d].events[%d]: before_test is supported only by %s", i, j, FaultScheduledLink)
+			}
+			boundary = true
+		}
+	}
+	if clock && boundary {
+		return nil, errors.New("scheduled events mix at and before_test triggers; use one kind per scenario")
+	}
+	if !boundary {
+		return nil, nil
+	}
+	// A campaign appends clock faults to every iteration it compiles, which would
+	// mix kinds inside the scenario. Refusing the pair here keeps the rule whether
+	// the scenario is validated or run directly.
+	if campaign {
+		return nil, errors.New("a scenario with before_test anchors cannot declare a campaign, because a campaign adds clock faults")
+	}
+	// A boundary scenario has no clock faults to fall back on, so every test must
+	// carry a name of its own before any anchor is resolved. Clock-only scenarios
+	// are not checked this way.
+	for i := range tests {
+		if !tests[i].generatedName && strings.TrimSpace(tests[i].Name) == "" {
+			return nil, fmt.Errorf("tests[%d]: a scenario with before_test anchors needs every test named", i)
+		}
+	}
+	type slot struct {
+		node, segment string
+		test          int
+	}
+	taken := make(map[slot]bool)
+	var out []boundaryEvent
+	for i := range faults {
+		f := &faults[i]
+		if f.Type != FaultScheduledLink {
+			continue
+		}
+		resolved := f.resolve()
+		previous := -1
+		for j := range f.Events {
+			e := &f.Events[j]
+			if e.BeforeTest == "" {
+				continue
+			}
+			index, err := testIndex(tests, e.BeforeTest)
+			if err != nil {
+				return nil, fmt.Errorf("faults[%d].events[%d]: %w", i, j, err)
+			}
+			if index <= previous {
+				return nil, fmt.Errorf("faults[%d].events[%d]: before_test %q must name a later test than the event before it",
+					i, j, e.BeforeTest)
+			}
+			previous = index
+			at := slot{f.Node, f.Segment, index}
+			if taken[at] {
+				return nil, fmt.Errorf("faults[%d].events[%d]: %s/%s already changes before test %q",
+					i, j, f.Node, f.Segment, e.BeforeTest)
+			}
+			taken[at] = true
+			out = append(out, boundaryEvent{test: index, event: resolved[j]})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b boundaryEvent) int {
+		if a.test != b.test {
+			return a.test - b.test
+		}
+		return strings.Compare(a.event.key(), b.event.key())
+	})
+	return out, nil
+}
+
+// testIndex returns the position of the one test an anchor names. Only a test with
+// its own name can be named: a synthesised name follows from the node and target,
+// so it can change, and it can collide with a name someone typed. Any match
+// count other than one is refused, so a collision is ambiguous, not resolved.
+func testIndex(tests []Test, name string) (int, error) {
+	if strings.TrimSpace(name) == "" {
+		return 0, errors.New("before_test must name a test")
+	}
+	found, matches := -1, 0
+	for i := range tests {
+		if tests[i].Name == name {
+			found, matches = i, matches+1
+		}
+	}
+	switch matches {
+	case 0:
+		return 0, fmt.Errorf("before_test %q matches no test", name)
+	case 1:
+		if tests[found].generatedName {
+			return 0, fmt.Errorf("before_test %q names a test with no name of its own; give the test a name", name)
+		}
+		return found, nil
+	default:
+		return 0, fmt.Errorf("before_test %q matches %d tests; the name must be unique", name, matches)
+	}
+}
+
 // validateLimits rejects a scenario that asks for more resources than the
 // documented budget allows. It runs ahead of every other rule, so a scenario
 // over budget is refused before anything is normalized, resolved or built, and
@@ -721,6 +857,9 @@ func (s *Scenario) Validate() error {
 		if err := s.Tests[i].validate(nodes); err != nil {
 			return fmt.Errorf("tests[%d]: %w", i, err)
 		}
+	}
+	if _, err := resolveBoundaries(s.Faults, s.Tests, s.Campaign != nil); err != nil {
+		return fmt.Errorf("faults: %w", err)
 	}
 	if s.Campaign != nil {
 		if err := s.Campaign.validate(s); err != nil {
@@ -1246,6 +1385,7 @@ func (t *Test) validate(nodes map[string]*Node) error {
 		}
 	}
 	if t.Name == "" {
+		t.generatedName = true
 		t.Name = t.Node + " " + t.Target
 		if t.Target == "" {
 			t.Name = t.Node + " (generic)"

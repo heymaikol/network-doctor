@@ -819,7 +819,10 @@ func (e *netnsEnv) hasMainDefault(ctx context.Context, node, family string) (boo
 
 // ApplyTimedEvent moves the live topology into one scheduled state. The argv it
 // builds is generated here from the logical node and segment; nothing in a
-// scenario file reaches a command line.
+// scenario file reaches a command line. A link change is read back with
+// `ip -o link show` and reported as "kernel link up=<bool>" only when the kernel
+// flag list confirms the requested state; an unreadable flag list is an error,
+// never a down link.
 func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (string, error) {
 	np, ok := e.byName[event.Node]
 	if !ok {
@@ -881,7 +884,13 @@ func (e *netnsEnv) ApplyTimedEvent(ctx context.Context, event TimedEvent) (strin
 			return "", fmt.Errorf("link %s was accepted, but its state could not be read back, so it is unverified; %s: %w",
 				event.State, kept, execResultError(res))
 		}
-		up := parseLinkUp(string(res.Stdout))
+		// The strict reading from the candidate: an unusable flag list is refused for
+		// either requested state, and is never read as down.
+		up, err := parseKernelLinkFlags(string(res.Stdout), iface.iface)
+		if err != nil {
+			return "", fmt.Errorf("link %s was accepted, but its flag list is unusable, so the state is unverified; %s: %w",
+				event.State, kept, err)
+		}
 		if up != (event.State == LinkStateUp) {
 			reads := "down"
 			if up {

@@ -625,6 +625,21 @@ func TestScriptedUnconfirmedLinkStateIsReportedAsUnverified(t *testing.T) {
 			t.Error("the up dropped the capture although the restore did not run")
 		}
 	})
+	t.Run("up accepted, link reads down", func(t *testing.T) {
+		e, k := newScriptedEnv(t)
+		seedClient(t, e)
+		mustLinkEvent(t, e, "client", "lan", LinkStateDown)
+		k.nodes[4002].silent = func(cmd []string) bool { return slices.Contains(cmd, "up") }
+		err := lanEvent(e, LinkStateUp)
+		for _, want := range []string{"was accepted", "reads down", "unverified", "kept for the next up"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("up that reads down: err = %v, want it to contain %q", err, want)
+			}
+		}
+		if _, kept := e.pending[key]; !kept {
+			t.Error("the up dropped the capture although the link reads down")
+		}
+	})
 }
 
 // An address whose duplicate detection failed is not settled either. The kernel

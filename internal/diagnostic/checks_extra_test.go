@@ -304,15 +304,15 @@ func TestDialFamilyReceivesSourceZone(t *testing.T) {
 	defer func() { zoneNamesInterface = restoreZone }()
 	zoneNamesInterface = func(string) bool { return true }
 
-	sources := &SourceAddresses{IPv6: net.ParseIP("fe80::2"), Zone: "eth0"}
+	sources := &SourceAddresses{IPv6: net.ParseIP("fe80::2"), Zone: "eth0", Iface: "eth0"}
 	if _, err := dialContextFromSources(sources)(context.Background(), "tcp", "[fe80::1%eth1]:443"); err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	if got != "eth0" {
 		t.Errorf("family dial zone = %q, want the selected eth0, not the destination's eth1", got)
 	}
-	if ops := opsFromSources(sources); ops.sources.Zone != "eth0" {
-		t.Errorf("opsFromSources copied zone %q, want eth0", ops.sources.Zone)
+	if ops := opsFromSources(sources); ops.sources.Zone != "eth0" || ops.sources.Iface != "eth0" {
+		t.Errorf("opsFromSources copied zone %q and named interface %q, want eth0 for both", ops.sources.Zone, ops.sources.Iface)
 	}
 }
 
@@ -436,8 +436,8 @@ func TestIfaceForIPUnknown(t *testing.T) {
 			return nil, nil
 		},
 	}
-	if got, ambiguous := ops.ifaceForIP(net.ParseIP("203.0.113.213")); got != "(unknown iface)" || ambiguous {
-		t.Errorf("ifaceForIP(unassigned) = %q (ambiguous %t), want '(unknown iface)' and not ambiguous", got, ambiguous)
+	if got, ambiguous := ops.ifaceForIP(net.ParseIP("203.0.113.213")); got != "" || ambiguous {
+		t.Errorf("ifaceForIP(unassigned) = %q (ambiguous %t), want no interface name and not ambiguous", got, ambiguous)
 	}
 	// The same stub still resolves an address it does hold, so the unknown
 	// above is a real miss and not an empty interface list.
@@ -2355,8 +2355,7 @@ func TestLoneFamilyDialIsNotDiscarded(t *testing.T) {
 
 // Ambiguous interface selection is structured state, not the display string.
 // A source address held by two interfaces warns through a real probe, and an
-// interface whose actual name matches the placeholder text does not, while the
-// placeholder still shows up where a human reads it.
+// interface whose actual name matches old placeholder text still does not.
 func TestAmbiguousIfaceIsStateNotDisplayText(t *testing.T) {
 	src := net.ParseIP("192.0.2.7")
 	twoIfaces := func() ([]net.Interface, error) {
@@ -2366,12 +2365,12 @@ func TestAmbiguousIfaceIsStateNotDisplayText(t *testing.T) {
 		return []net.Addr{&net.IPNet{IP: src, Mask: net.CIDRMask(24, 32)}}, nil
 	}
 
-	// The producer that renders the placeholder: --iface pinned an address that
-	// two interfaces hold, so the row shows "(ambiguous)" and records the state.
+	// An exact address on two interfaces records ambiguity without publishing
+	// a presentation placeholder as the observed interface name.
 	pinned := netops{interfaces: twoIfaces, interfaceAddrs: holdsSrc, sources: &SourceAddresses{IPv4: src}}
 	r := pinned.ifaceProbe(context.Background(), nil)
-	if r.Status != StatusWarn || r.Iface != "(ambiguous)" || !r.ifaceAmbiguous {
-		t.Fatalf("ifaceProbe(two matches) = %v iface %q ambiguous %t, want WARN, the placeholder, and the state set", r.Status, r.Iface, r.ifaceAmbiguous)
+	if r.Status != StatusWarn || r.Iface != "" || !r.ifaceAmbiguous {
+		t.Fatalf("ifaceProbe(two matches) = %v iface %q ambiguous %t, want WARN, no name, and the state set", r.Status, r.Iface, r.ifaceAmbiguous)
 	}
 
 	// The consumer: a dial whose source maps to two interfaces still warns.

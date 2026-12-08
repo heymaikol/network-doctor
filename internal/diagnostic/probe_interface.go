@@ -13,41 +13,7 @@ import (
 // Interface names prefer non-link-local addresses within each family.
 func ResolveSource(iface string) (*SourceAddresses, error) {
 	if want := net.ParseIP(iface); want != nil {
-		ifaces, err := net.Interfaces()
-		if err != nil {
-			return nil, fmt.Errorf("list interfaces: %w", err)
-		}
-		// A link-local IPv6 address exists on every link, so only the interface
-		// holding it can say where a bind goes. Several holders are refused, not
-		// guessed at. Any other address names its interface by itself.
-		linkLocal := want.To4() == nil && want.IsLinkLocalUnicast()
-		var holders []string
-		for i := range ifaces {
-			addrs, err := ifaces[i].Addrs()
-			if err != nil {
-				continue
-			}
-			for _, addr := range addrs {
-				if !ipFromAddr(addr).Equal(want) {
-					continue
-				}
-				if !linkLocal {
-					return sourceAddresses([]net.Addr{&net.IPAddr{IP: want}}), nil
-				}
-				holders = append(holders, ifaces[i].Name)
-				break
-			}
-		}
-		switch len(holders) {
-		case 0:
-			return nil, fmt.Errorf("source IP %s is not assigned to a local interface", want)
-		case 1:
-			sources := sourceAddresses([]net.Addr{&net.IPAddr{IP: want}})
-			sources.Zone = holders[0]
-			return sources, nil
-		default:
-			return nil, fmt.Errorf("source IP %s is assigned to %d interfaces (%s); name the interface with --iface instead", want, len(holders), strings.Join(holders, ", "))
-		}
+		return resolveExactSource(want, net.Interfaces, (*net.Interface).Addrs)
 	}
 	chosen, err := net.InterfaceByName(iface)
 	if err != nil {
@@ -63,6 +29,50 @@ func ResolveSource(iface string) (*SourceAddresses, error) {
 		return sources, nil
 	}
 	return nil, fmt.Errorf("interface %q has no usable IP address", iface)
+}
+
+// resolveExactSource never turns an incomplete address inventory into a
+// negative result or guesses the interface zone of a link-local address.
+func resolveExactSource(want net.IP, interfaces func() ([]net.Interface, error), addresses func(*net.Interface) ([]net.Addr, error)) (*SourceAddresses, error) {
+	ifaces, err := interfaces()
+	if err != nil {
+		return nil, fmt.Errorf("list interfaces: %w", err)
+	}
+	linkLocal := want.To4() == nil && want.IsLinkLocalUnicast()
+	var holders []string
+	var firstErr error
+	for i := range ifaces {
+		addrs, err := addresses(&ifaces[i])
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, addr := range addrs {
+			if !ipFromAddr(addr).Equal(want) {
+				continue
+			}
+			if !linkLocal {
+				return sourceAddresses([]net.Addr{&net.IPAddr{IP: want}}), nil
+			}
+			holders = append(holders, ifaces[i].Name)
+			break
+		}
+	}
+	// Two positive observations establish ambiguity even if another read failed.
+	if len(holders) > 1 {
+		return nil, fmt.Errorf("source IP %s is assigned to %d interfaces (%s); name the interface with --iface instead", want, len(holders), strings.Join(holders, ", "))
+	}
+	if firstErr != nil {
+		return nil, fmt.Errorf("cannot verify source IP %s: interface address inventory incomplete: %w", want, firstErr)
+	}
+	if len(holders) == 0 {
+		return nil, fmt.Errorf("source IP %s is not assigned to a local interface", want)
+	}
+	sources := sourceAddresses([]net.Addr{&net.IPAddr{IP: want}})
+	sources.Zone = holders[0]
+	return sources, nil
 }
 
 func ipFromAddr(addr net.Addr) net.IP {
@@ -146,47 +156,41 @@ func (o *netops) routedInterface(usable []string) string {
 	return ""
 }
 
+// These reasons travel on the existing optional cause field. Only a read
+// that completed can establish absence; only observed flags establish state.
+const (
+	ifaceInventoryUnavailable = "interface_inventory_unavailable"
+	ifaceAddressesUnavailable = "interface_addresses_unavailable"
+	ifaceSourceUnassigned     = "interface_source_unassigned"
+	ifaceNoUsableLink         = "interface_no_usable_link"
+	ifaceNoNonLoopback        = "interface_no_non_loopback"
+	ifaceBoundLinkDown        = "interface_bound_link_down"
+	ifaceSourceScopeUnknown   = "interface_source_scope_unknown"
+)
+
+func isIfaceCause(cause string) bool {
+	switch cause {
+	case ifaceInventoryUnavailable, ifaceAddressesUnavailable, ifaceSourceUnassigned,
+		ifaceNoUsableLink, ifaceNoNonLoopback, ifaceBoundLinkDown, ifaceSourceScopeUnknown:
+		return true
+	}
+	return false
+}
+
+func ifaceUp(ifi net.Interface) bool {
+	return ifi.Flags&net.FlagUp != 0 && ifi.Flags&net.FlagRunning != 0
+}
+
 func (o *netops) ifaceProbe(_ context.Context, _ map[ProbeID]ProbeResult) ProbeResult {
 	var r ProbeResult
 	ifaces, err := o.interfaces()
 	if err != nil {
-		r.Status = StatusFail
+		r.Status, r.Cause = StatusFail, ifaceInventoryUnavailable
 		r.Detail, r.Fix = "cannot list interfaces: "+err.Error(), "check permissions / network stack"
 		return r
 	}
 	if o.sources != nil {
-		var matches []net.Interface
-		for i := range ifaces {
-			addrs, err := o.interfaceAddrs(&ifaces[i])
-			if err != nil {
-				continue
-			}
-			if containsSources(addrs, o.sources) {
-				matches = append(matches, ifaces[i])
-			}
-		}
-		primary := o.sources.primary()
-		if len(matches) == 0 {
-			r.Status, r.Detail = StatusFail, "selected source address is no longer assigned"
-			r.Fix = "choose an active interface with --iface"
-			return r
-		}
-		if len(matches) > 1 {
-			r.Status, r.Source, r.Iface, r.ifaceAmbiguous = StatusWarn, primary, "(ambiguous)", true
-			r.Detail = "selected source address is assigned to multiple interfaces"
-			return r
-		}
-		if matches[0].Flags&net.FlagUp == 0 || matches[0].Flags&net.FlagRunning == 0 {
-			r.Status, r.Source, r.Iface = StatusFail, primary, matches[0].Name
-			r.Detail, r.Fix = "interface "+matches[0].Name+" is down", ifaceFix(runtime.GOOS)
-			return r
-		}
-		r.Status, r.Source, r.Iface = StatusPass, primary, matches[0].Name
-		r.Detail = "using " + matches[0].Name + " source " + primary.String()
-		if o.sources.IPv4 != nil && o.sources.IPv6 != nil {
-			r.Detail = "using " + matches[0].Name + " sources " + o.sources.IPv4.String() + ", " + o.sources.IPv6.String()
-		}
-		return r
+		return o.boundIfaceProbe(ifaces)
 	}
 	// Prefer the interface the routing table says carries general Internet
 	// traffic; only fall back to kernel enumeration order when routing names
@@ -194,16 +198,23 @@ func (o *netops) ifaceProbe(_ context.Context, _ map[ProbeID]ProbeResult) ProbeR
 	// Wi-Fi and Ethernet both up it may name the one traffic does not use,
 	// which is what makes SSID detection pick the wrong link.
 	var usable []string
+	var sawNonLoopback bool
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		if ifi.Flags&net.FlagUp != 0 && ifi.Flags&net.FlagRunning != 0 {
+		sawNonLoopback = true
+		if ifaceUp(ifi) {
 			usable = append(usable, ifi.Name)
 		}
 	}
+	if !sawNonLoopback {
+		r.Status, r.Cause = StatusFail, ifaceNoNonLoopback
+		r.Detail = "no non-loopback interface was observed"
+		return r
+	}
 	if len(usable) == 0 {
-		r.Status = StatusFail
+		r.Status, r.Cause = StatusFail, ifaceNoUsableLink
 		r.Detail, r.Fix = "no interface up", ifaceFix(runtime.GOOS)
 		return r
 	}
@@ -215,8 +226,78 @@ func (o *netops) ifaceProbe(_ context.Context, _ map[ProbeID]ProbeResult) ProbeR
 	return r
 }
 
+func (o *netops) boundIfaceProbe(ifaces []net.Interface) ProbeResult {
+	src := o.sources
+	var matches []net.Interface
+	var firstErr error
+	for i := range ifaces {
+		// An explicit named interface is the scope, not merely a hint. A
+		// different interface carrying the same IP does not satisfy it.
+		if src.Iface != "" && ifaces[i].Name != src.Iface {
+			continue
+		}
+		addrs, err := o.interfaceAddrs(&ifaces[i])
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if containsSources(addrs, src) {
+			matches = append(matches, ifaces[i])
+		}
+	}
+	primary := src.primary()
+	// An exact IPv6 link-local address needs a proved unique current holder,
+	// and it must still be the zone resolved at setup. A named binding has
+	// already told us which scope to use.
+	needsZone := src.Iface == "" && src.IPv6 != nil && src.IPv6.IsLinkLocalUnicast()
+	unknownAddresses := func() ProbeResult {
+		return ProbeResult{Status: StatusFail, Cause: ifaceAddressesUnavailable,
+			Detail: "cannot verify selected source: interface address inventory incomplete: " + firstErr.Error(),
+			Fix:    "check access to interface addresses in this environment"}
+	}
+	if needsZone && (len(matches) > 1 || len(matches) == 1 && firstErr == nil && matches[0].Name != src.Zone) {
+		return ProbeResult{Status: StatusFail, Cause: ifaceSourceScopeUnknown,
+			Detail: "cannot verify the selected source's IPv6 link-local zone",
+			Fix:    "select the intended interface by name with --iface"}
+	}
+	if len(matches) > 1 {
+		return ProbeResult{Status: StatusWarn, Source: primary, ifaceAmbiguous: true,
+			Detail: "selected source address is assigned to multiple interfaces"}
+	}
+	if firstErr != nil {
+		if needsZone || len(matches) == 0 || !ifaceUp(matches[0]) {
+			return unknownAddresses()
+		}
+		// The known usable match is enough for an exact non-link-local IP
+		// bind. It does not prove a unique interface name for attribution.
+		return ProbeResult{Status: StatusPass, Source: primary,
+			Detail: "selected source addresses were observed on a usable interface; unique interface ownership could not be verified"}
+	}
+	if len(matches) == 0 {
+		return ProbeResult{Status: StatusFail, Cause: ifaceSourceUnassigned,
+			Detail: "no matching interface for the selected source addresses in the inspected scope",
+			Fix:    "choose an active interface with --iface"}
+	}
+	m := matches[0]
+	if !ifaceUp(m) {
+		return ProbeResult{Status: StatusFail, Cause: ifaceBoundLinkDown, Source: primary, Iface: m.Name,
+			Detail: "interface " + m.Name + " was not reported both up and running", Fix: ifaceFix(runtime.GOOS)}
+	}
+	r := ProbeResult{Status: StatusPass, Source: primary, Iface: m.Name, Detail: "using " + m.Name + " source " + primary.String()}
+	if src.IPv4 != nil && src.IPv6 != nil {
+		r.Detail = "using " + m.Name + " sources " + src.IPv4.String() + ", " + src.IPv6.String()
+	}
+	return r
+}
+
 func (o *netops) ssidProbe(ctx context.Context, deps map[ProbeID]ProbeResult) ProbeResult {
-	network := o.ssid(ctx, deps[ProbeIface].Iface)
+	iface := deps[ProbeIface].Iface
+	if iface == "" {
+		return ProbeResult{Status: StatusNA, Detail: "Wi-Fi interface could not be verified"}
+	}
+	network := o.ssid(ctx, iface)
 	if network == "" {
 		return ProbeResult{Status: StatusNA, Detail: "Wi-Fi network unavailable"}
 	}
@@ -269,32 +350,35 @@ func (o *netops) hasGlobalUnicast(v4 bool) bool {
 	return false
 }
 
-// ifaceForIP maps a source IP back to an interface name, plus whether that
-// mapping was ambiguous. LocalAddr gives an IP, not a name, so ambiguity (same
-// IP on >1 iface) and no-match are explicit states, not a guess. The name is
-// display text; the bool is the state callers act on.
+// ifaceForIP maps a source IP back to a verified interface name. Multiple
+// distinct holders make the mapping ambiguous; a missing or incomplete
+// mapping has no name and does not itself establish multiple holders.
+// A presentation placeholder must not be recorded as an interface identity.
 func (o *netops) ifaceForIP(ip net.IP) (string, bool) {
 	ifaces, err := o.interfaces()
 	if err != nil {
 		return "", false
 	}
 	name, count := "", 0
+	incomplete := false
 	for _, ifi := range ifaces {
 		addrs, err := o.interfaceAddrs(&ifi)
 		if err != nil {
+			incomplete = true
 			continue
 		}
 		for _, a := range addrs {
-			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.Equal(ip) {
+			if ipFromAddr(a).Equal(ip) {
 				name, count = ifi.Name, count+1
+				break // Count holders, not repeated address records on one interface.
 			}
 		}
 	}
 	switch {
-	case count == 0:
-		return "(unknown iface)", false
 	case count > 1:
-		return "(ambiguous)", true
+		return "", true
+	case incomplete || count == 0:
+		return "", false
 	default:
 		return name, false
 	}

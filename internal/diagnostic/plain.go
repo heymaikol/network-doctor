@@ -71,9 +71,19 @@ const (
 // TestEveryDiagnosisIDHasAnExplanation keeps it total.
 var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisNoUsableInterface: {
-		"This computer is not connected to a network",
-		"No network connection is active, so nothing can reach the internet or other devices.",
-		"Turn Wi-Fi on and join your network, or check that the network cable is plugged in at both ends.",
+		"No usable interface was observed",
+		"The checked interface or interfaces were not reported up and running. The checks that depend on them did not run.",
+		"Check the interface state shown by the operating system.",
+	},
+	DiagnosisInterfaceStateUnknown: {
+		"The interface state could not be verified",
+		"The interface check did not establish whether the link was up or down.",
+		"Read the Interface check's detail before changing the connection.",
+	},
+	DiagnosisInterfaceSourceUnassigned: {
+		"The selected source addresses did not match",
+		"No interface in the inspected scope matched the selected addresses. That does not establish whether a link is down.",
+		"Check the addresses assigned to the intended interface and the --iface selection.",
 	},
 	DiagnosisCaptivePortal: {
 		"This network wants you to sign in first",

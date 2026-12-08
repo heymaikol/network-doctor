@@ -116,10 +116,23 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "link down", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
 			res: map[ProbeID]ProbeResult{
-				ProbeIface: ok(StatusFail), ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail),
+				ProbeIface: {Status: StatusFail, Cause: ifaceNoUsableLink}, ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail),
 			},
 			summary: "No usable network interface: the link is down.", verdict: VerdictNetwork, focus: ProbeIface,
 			id: "no_usable_interface", evidence: []ProbeID{ProbeIface},
+		},
+
+		{
+			name: "unavailable interface inventory", order: []ProbeID{ProbeIface},
+			res:     map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: ifaceInventoryUnavailable}},
+			summary: "The interface list could not be read; the link state is unknown.", verdict: VerdictNetwork, focus: ProbeIface,
+			id: "interface_state_unknown", evidence: []ProbeID{ProbeIface},
+		},
+		{
+			name: "source absent from observed inventory", order: []ProbeID{ProbeIface},
+			res:     map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: ifaceSourceUnassigned}},
+			summary: "No matching interface was found for the selected source addresses in the inspected scope.", verdict: VerdictNetwork, focus: ProbeIface,
+			id: "interface_source_unassigned", evidence: []ProbeID{ProbeIface},
 		},
 
 		// ---- generic mode ----

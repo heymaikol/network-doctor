@@ -134,7 +134,17 @@ func replayResult(id ProbeID, status Status, check snapshot.Check) (ProbeResult,
 			causeFamily = counterfactualIPv6
 		}
 	}
-	result := ProbeResult{ID: id, Status: status, Cause: check.Cause, causeFamily: causeFamily}
+	cause := check.Cause
+	if isIfaceCause(cause) {
+		if id != ProbeIface || status != StatusFail || causeFamily != "" {
+			return ProbeResult{}, errors.New("interface failure cause is present on an incompatible row")
+		}
+		if !check.Ran {
+			// An unexecuted row cannot establish a typed interface observation.
+			cause = ""
+		}
+	}
+	result := ProbeResult{ID: id, Status: status, Cause: cause, causeFamily: causeFamily}
 	if check.Derived != nil {
 		if check.Derived.StatusDowngraded && status != StatusWarn {
 			return ProbeResult{}, errors.New("status downgrade is present on a non-WARN result")

@@ -147,8 +147,7 @@ func runVerifySSH(positional []string, set map[string]bool, f verifySSHFlags, st
 		// and the check refuses any other identity that OpenSSH trusts by then.
 		seen := verifyDiscover(ctx, tgt, opts)
 		if seen.Outcome != sshverify.Discovered || !seen.Identity.Valid() {
-			writeVerifyResult(stdout, label, seen, f.jsonOut)
-			return verifyExitCode(seen.Outcome)
+			return writeVerifyResult(stdout, stderr, label, seen, f.jsonOut)
 		}
 		attempt, code, ok := buildAttempt(ctx, f, tgt, needsPass, stdout, stderr)
 		if !ok {
@@ -157,8 +156,7 @@ func runVerifySSH(positional []string, set map[string]bool, f verifySSHFlags, st
 		attempt.Identity = seen.Identity
 		result = verifyVerify(ctx, tgt, attempt, opts)
 	}
-	writeVerifyResult(stdout, label, result, f.jsonOut)
-	return verifyExitCode(result.Outcome)
+	return writeVerifyResult(stdout, stderr, label, result, f.jsonOut)
 }
 
 // flagProblem names the first credential-flag misuse, or "". A flag that the
@@ -350,36 +348,44 @@ func readTerminalSecret(stderr io.Writer, prompt string) ([]byte, error) {
 	return value, err
 }
 
-// writeVerifyResult prints one result. Every server-supplied string has been
+// writeVerifyResult prints one result and reports its exit status. Every server-supplied string has been
 // sanitized already; the label is built from the resolved target, not the
 // secret, and no field carries a credential.
-func writeVerifyResult(w io.Writer, label string, r sshverify.Result, jsonOut bool) {
+func writeVerifyResult(stdout, stderr io.Writer, label string, r sshverify.Result, jsonOut bool) int {
+	var err error
 	if jsonOut {
-		enc := json.NewEncoder(w)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(struct {
+		err = enc.Encode(struct {
 			Target string `json:"target"`
 			sshverify.Result
 		}{Target: label, Result: r})
-		return
+	} else {
+		var text strings.Builder
+		fmt.Fprintf(&text, "SSH check for %s\n", textsafe.Clean(label))
+		fmt.Fprintf(&text, "  outcome:   %s\n", r.Outcome.Describe())
+		if r.Method != "" {
+			fmt.Fprintf(&text, "  method:    %s\n", r.Method)
+		}
+		if r.HostKey != "" {
+			fmt.Fprintf(&text, "  host key:  %s\n", textsafe.Clean(r.HostKey))
+		}
+		if len(r.Methods) > 0 {
+			fmt.Fprintf(&text, "  methods:   %s\n", textsafe.Clean(strings.Join(r.Methods, ", ")))
+		}
+		if len(r.Remaining) > 0 {
+			fmt.Fprintf(&text, "  remaining: %s\n", textsafe.Clean(strings.Join(r.Remaining, ", ")))
+		}
+		if r.Detail != "" {
+			fmt.Fprintf(&text, "  detail:    %s\n", textsafe.Clean(r.Detail))
+		}
+		_, err = io.WriteString(stdout, text.String())
 	}
-	fmt.Fprintf(w, "SSH check for %s\n", textsafe.Clean(label))
-	fmt.Fprintf(w, "  outcome:   %s\n", r.Outcome.Describe())
-	if r.Method != "" {
-		fmt.Fprintf(w, "  method:    %s\n", r.Method)
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc: -verify-ssh: cannot write result:", textsafe.Clean(err.Error()))
+		return 2
 	}
-	if r.HostKey != "" {
-		fmt.Fprintf(w, "  host key:  %s\n", textsafe.Clean(r.HostKey))
-	}
-	if len(r.Methods) > 0 {
-		fmt.Fprintf(w, "  methods:   %s\n", textsafe.Clean(strings.Join(r.Methods, ", ")))
-	}
-	if len(r.Remaining) > 0 {
-		fmt.Fprintf(w, "  remaining: %s\n", textsafe.Clean(strings.Join(r.Remaining, ", ")))
-	}
-	if r.Detail != "" {
-		fmt.Fprintf(w, "  detail:    %s\n", textsafe.Clean(r.Detail))
-	}
+	return verifyExitCode(r.Outcome)
 }
 
 // verifyExitCode maps an outcome to the exit status documented for the mode.

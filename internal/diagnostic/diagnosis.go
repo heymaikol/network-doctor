@@ -320,7 +320,24 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		evidence := addEvidence(supportRows(ProbeIface),
 			notEvaluated(ProbeInternet, NotEvaluatedPrerequisite),
 			notEvaluated(ProbeDNS, NotEvaluatedPrerequisite))
-		return withEvidence(DiagnosisNoUsableInterface, ProbeIface, "No usable network interface: the link is down.", VerdictNetwork, evidence)
+		id, summary := DiagnosisInterfaceStateUnknown, "The interface check failed, but the evidence does not establish the link state."
+		switch res[ProbeIface].Cause {
+		case ifaceInventoryUnavailable:
+			summary = "The interface list could not be read; the link state is unknown."
+		case ifaceAddressesUnavailable:
+			summary = "The interface address list was incomplete; the selected source and its link could not be verified."
+		case ifaceSourceScopeUnknown:
+			summary = "The selected source's IPv6 link-local zone could not be verified."
+		case ifaceSourceUnassigned:
+			id, summary = DiagnosisInterfaceSourceUnassigned, "No matching interface was found for the selected source addresses in the inspected scope."
+		case ifaceNoNonLoopback:
+			summary = "No non-loopback interface was observed; the link state is unknown."
+		case ifaceNoUsableLink:
+			id, summary = DiagnosisNoUsableInterface, "No usable network interface: the link is down."
+		case ifaceBoundLinkDown:
+			id, summary = DiagnosisNoUsableInterface, "The selected interface was not reported both up and running."
+		}
+		return withEvidence(id, ProbeIface, summary, VerdictNetwork, evidence)
 	}
 
 	prx := proxyCarries(res)

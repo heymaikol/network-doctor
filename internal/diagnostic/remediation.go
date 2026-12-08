@@ -61,6 +61,8 @@ type RemediationID string
 // table honest.
 const (
 	RemedyBringUpLink          RemediationID = "bring_up_link"
+	RemedyVerifyInterfaceState RemediationID = "verify_interface_state"
+	RemedyCheckInterfaceSource RemediationID = "check_interface_source"
 	RemedySignInToPortal       RemediationID = "sign_in_to_portal"
 	RemedyCheckLocalPath       RemediationID = "check_local_path"
 	RemedyRestoreDefaultRoute  RemediationID = "restore_default_route"
@@ -294,13 +296,29 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisNoUsableInterface}: {
 		id:     RemedyBringUpLink,
 		action: "Bring a network interface up",
-		why:    "No interface is up, so nothing this machine sends can leave it. Every other check is untestable until the link is back.",
+		why:    "The interface observation did not find an up and running link in the scope that was checked.",
 		steps: []string{
-			"Plug the cable back in, or turn Wi-Fi on and join a network.",
-			"If a VPN or virtual interface is the only one configured, connect it, or fall back to the physical link.",
+			"Check the interface state in the operating system before changing the connection.",
 		},
 		command: showLinks,
-		expect:  "At least one interface besides loopback listed as up with an address.",
+		expect:  "An interface in the inspected scope reported both up and running.",
+	},
+	{id: DiagnosisInterfaceStateUnknown}: {
+		id:     RemedyVerifyInterfaceState,
+		action: "Verify interface state",
+		why:    "The check could not establish the state of the relevant interfaces. A failed observation does not mean the link is down.",
+		steps: []string{
+			"Read the Interface check's detail.",
+			"If the environment cannot provide interface inventory, use an approved environment that can read it.",
+		},
+		expect: "A current observation of the relevant interface state.",
+	},
+	{id: DiagnosisInterfaceSourceUnassigned}: {
+		id:     RemedyCheckInterfaceSource,
+		action: "Check the selected interface or source addresses",
+		why:    "The completed inventory did not match the requested source addresses in the inspected scope.",
+		steps:  []string{"Check the addresses assigned to the intended interface and confirm the --iface selection."},
+		expect: "The intended interface has the requested source addresses.",
 	},
 	{id: DiagnosisCaptivePortal}: {
 		id:     RemedySignInToPortal,

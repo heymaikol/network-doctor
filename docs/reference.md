@@ -1149,11 +1149,11 @@ Those lines add a `ts` field (RFC 3339, UTC) saying when the pass ran; nothing e
 | `ok` | Every check passed |
 | `degraded` | Everything asked for works, but some rung is impaired: high latency, a proxy-only network, direct egress failed during this run while the target is fine |
 | `dns` | The name did not resolve |
-| `network` | **The path is unavailable**: the link is down, there's no egress, or the target is unreachable with nothing else proving the network usable |
+| `network` | A connectivity prerequisite failed, or a check could not establish that the prerequisite was met. See `findings` for what the checks observed. |
 | `service` | The checks narrowed the failure to a specific connection or protocol step. A refusal alone does not identify the rejecting device or establish listener state. |
 | `incomplete` | A check has no result (the chain did not finish) |
 
-The `network` and `service` verdicts classify the failed step, not who caused it. For a public target, the independent egress check can help interpret target silence. Without that observation, a local path problem may be indistinguishable from a remote problem. Reference egress is evaluated per address family: IPv6 egress does not establish IPv4 reachability, or the reverse. An explicit refusal is not silence, but it does not identify which device sent the refusal.
+The `network` and `service` verdicts classify the failed step, not who caused it. A `network` verdict with the `interface_state_unknown` finding means the interface check could not establish the link state, not that the link is down. For a public target, the independent egress check can help interpret target silence. Without that observation, a local path problem may be indistinguishable from a remote problem. Reference egress is evaluated per address family: IPv6 egress does not establish IPv4 reachability, or the reverse. An explicit refusal is not silence, but it does not identify which device sent the refusal.
 
 ### Diagnosis findings
 
@@ -1281,7 +1281,9 @@ The array is omitted when the run reached no specific conclusion: everything pas
 
 | `id` | What netdoc concluded |
 |---|---|
-| `no_usable_interface` | No interface is up, so the link is down |
+| `no_usable_interface` | The completed interface check observed no up and running link in the inspected scope |
+| `interface_state_unknown` | The check failed without establishing the link state |
+| `interface_source_unassigned` | No interface in the completed inspected scope matched the selected source addresses |
 | `captive_portal` | Traffic is intercepted by a sign-in portal |
 | `offline` | Neither DNS nor direct egress to the reference endpoints is working |
 | `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run reached a public destination directly |
@@ -1325,6 +1327,25 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `selected_dns_check_failed` | A `--check`/`--skip` selection left a failed DNS row no other case explains |
 | `selected_service_check_failed` | The same, for a service row |
 | `selected_network_check_failed` | The same, for a network row |
+
+For the Interface check, `interface_inventory_unavailable` means the interface
+list could not be read. `interface_addresses_unavailable` means an incomplete
+address inventory prevented source verification. `interface_source_scope_unknown`
+means the IPv6 link-local zone could not be verified.
+`interface_source_unassigned` means the completed inventory in the selected
+scope did not match the requested addresses. `interface_no_non_loopback`
+means the completed list contained no non-loopback interface, so it did not
+show a link's state. `interface_no_usable_link` and
+`interface_bound_link_down` require observed interface flags, not a failed
+read. A failed interface prerequisite still skips dependent checks and
+produces a nonzero exit. Replay needs a recognized executed observation;
+an older snapshot without the cause remains readable and its saved diagnosis
+unchanged, but the replay does not infer a failed link from its prose.
+A socket source address is separate from interface ownership. A live check
+omits the interface name when the readers cannot prove the mapping. A known
+duplicate remains a typed ambiguity in a saved observation; an unreadable
+address list does not by itself prove a duplicate. A historical display label
+is not an interface-ownership observation when the saved row marks it ambiguous.
 
 The TLS identities are drawn from the same classification the `cause` field publishes, so a finding stays as precise as the handshake was, and the sentence in `summary` follows that same classification rather than offering certificate causes for a handshake that timed out or was closed. `tls_certificate_expired` and `tls_certificate_not_yet_valid` say the rejection was judged against this machine's clock until a measured clock offset settles that alternative, either as `tls_clock_skew` or by ruling the clock out. `tls_handshake_failure` is what an unclassifiable handshake gets: it stays deliberately broad rather than making a specific accusation.
 
@@ -1434,6 +1455,8 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `id` | Next action |
 |---|---|
 | `bring_up_link` | Bring a network interface up |
+| `verify_interface_state` | Verify interface state without assuming a link is down |
+| `check_interface_source` | Check the selected interface or source addresses |
 | `sign_in_to_portal` | Sign in to the network |
 | `check_local_path` | Check this machine's own path off the network |
 | `restore_default_route` | Restore a default route |

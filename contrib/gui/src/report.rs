@@ -539,7 +539,29 @@ pub fn verdict_text(v: &str) -> (&'static str, &'static str, Tone) {
 /// The headline and explanation for a report, the one place the GUI decides
 /// what a result says. Only a healthy report gets "Everything checks out".
 pub fn headline(r: &Report) -> (&'static str, &'static str, Tone) {
-    let (head, explain, tone) = verdict_text(r.shown_verdict());
+    let verdict = r.shown_verdict();
+    if verdict == "network" {
+        for f in &r.findings {
+            match f.id.as_str() {
+                "interface_state_unknown" => {
+                    return (
+                        "The network interface state is unknown",
+                        "The interface check couldn't establish whether the link is up or down.",
+                        Tone::Bad,
+                    );
+                }
+                "interface_source_unassigned" => {
+                    return (
+                        "No interface matched the selected source",
+                        "The check didn't find the selected source addresses on an interface in the inspected scope.",
+                        Tone::Bad,
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    let (head, explain, tone) = verdict_text(verdict);
     if r.healthy() {
         ("Everything checks out.", explain, tone)
     } else {
@@ -805,6 +827,75 @@ mod tests {
         assert_eq!(r.shown_verdict(), "incomplete");
         assert!(!Outcome::Single(r.clone()).ok());
         assert_eq!(headline(&r).0, "The checks didn't finish");
+    }
+
+    #[test]
+    fn unknown_interface_state_is_not_link_down() {
+        let r = parse_report(
+            r#"{
+              "version": "x",
+              "target": null,
+              "checks": [],
+              "verdict": "network",
+              "ok": false,
+              "summary": "The interface list could not be read; the link state is unknown.",
+              "findings": [{ "id": "interface_state_unknown" }]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            headline(&r),
+            (
+                "The network interface state is unknown",
+                "The interface check couldn't establish whether the link is up or down.",
+                Tone::Bad
+            )
+        );
+        let copied = as_text(&r);
+        assert!(copied.starts_with("Network Doctor: The network interface state is unknown\n"));
+        assert!(!copied.contains("Your connection is the problem"));
+    }
+
+    #[test]
+    fn unassigned_interface_source_is_not_link_down() {
+        let r = parse_report(
+            r#"{
+              "version": "x",
+              "target": null,
+              "checks": [],
+              "verdict": "network",
+              "ok": false,
+              "summary": "No matching interface was found for the selected source addresses in the inspected scope.",
+              "findings": [{ "id": "interface_source_unassigned" }]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            headline(&r),
+            (
+                "No interface matched the selected source",
+                "The check didn't find the selected source addresses on an interface in the inspected scope.",
+                Tone::Bad
+            )
+        );
+        let copied = as_text(&r);
+        assert!(copied.starts_with("Network Doctor: No interface matched the selected source\n"));
+        assert!(!copied.contains("Your connection is the problem"));
+    }
+
+    #[test]
+    fn network_verdict_keeps_legacy_headline_without_specific_interface_finding() {
+        let mut r = parse_report(
+            r#"{ "version": "x", "target": null, "checks": [], "summary": "", "verdict": "network", "ok": false }"#,
+        )
+        .unwrap();
+        assert_eq!(headline(&r), verdict_text("network"));
+        r.findings.push(Finding {
+            id: "no_usable_interface".into(),
+            ..Finding::default()
+        });
+        assert_eq!(headline(&r), verdict_text("network"));
+        assert!(as_text(&r).starts_with("Network Doctor: Your connection is the problem\n"));
     }
 
     #[test]

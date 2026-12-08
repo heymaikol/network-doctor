@@ -101,13 +101,15 @@ var diagnosisConfidence = map[DiagnosisID]confidenceClass{
 	// this traffic look identical. Local egress is only ever concluded where
 	// the routing and neighbor tables classified the dead path, which is the
 	// observation the identity rests on rather than the silence around it.
-	DiagnosisNoUsableInterface:    classObserved,
-	DiagnosisCaptivePortal:        classObserved,
-	DiagnosisOffline:              classInferred,
-	DiagnosisDirectEgressBlocked:  classInferred,
-	DiagnosisDirectEgressDegraded: classObserved,
-	DiagnosisProxyOnlyNetwork:     classObserved,
-	DiagnosisLocalEgressFailure:   classInferred,
+	DiagnosisNoUsableInterface:         classObserved,
+	DiagnosisInterfaceStateUnknown:     classUnresolved,
+	DiagnosisInterfaceSourceUnassigned: classObserved,
+	DiagnosisCaptivePortal:             classObserved,
+	DiagnosisOffline:                   classInferred,
+	DiagnosisDirectEgressBlocked:       classInferred,
+	DiagnosisDirectEgressDegraded:      classObserved,
+	DiagnosisProxyOnlyNetwork:          classObserved,
+	DiagnosisLocalEgressFailure:        classInferred,
 	// The one reference-egress failure a run can settle: the endpoint under
 	// test answered a direct connection while the reference addresses did not,
 	// which is the controlled comparison that separates unreachable

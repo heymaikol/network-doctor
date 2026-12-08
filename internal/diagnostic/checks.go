@@ -256,9 +256,9 @@ type ProbeResult struct {
 	// cross-probe pass can name it in prose without reaching for a constant.
 	resolver string
 	// ifaceAmbiguous records that the source address resolved to more than one
-	// interface. Iface carries display text for that case, so this flag is what
-	// the warning path reads: an interface whose real name happens to match
-	// that text is not ambiguous.
+	// interface. The warning path reads the flag rather than the spelling of
+	// Iface. The live producer leaves Iface empty when ownership is not proved;
+	// older snapshots may still carry presentation text alongside this flag.
 	ifaceAmbiguous bool
 }
 

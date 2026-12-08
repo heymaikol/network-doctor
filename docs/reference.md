@@ -1784,6 +1784,14 @@ netdoc --compare --json good.ndoc bad.ndoc  # the same comparison, machine-reada
 
 This is the offline comparison of two files. The comparison a TUI retest shows is a different feature, described in [Manual retest comparison](#manual-retest-comparison).
 
+For a before-and-after support check, use `--compare` on the two reviewed
+`--support` files. If DNS changes from `FAIL` to `PASS` and a proxy now
+connects while direct TCP egress is only `WARN`, those files show a working
+proxy path, not restored direct access. Do not use matching pseudonyms as
+evidence that the files observed the same host. For targeted
+`--two-sided` localization, keep both full-fidelity snapshots on a trusted
+machine and compare the reviewed sanitized copies separately when sharing.
+
 It runs no probes and opens no socket. Everything reported comes out of the two artifacts, so a comparison works long after the fact and on a machine that has never seen either network. It is headless, needs no terminal, and cannot be combined with any flag that describes a run netdoc would perform (`--toolbox`, `--watch`, `--save`, `--support`, `--check`, `--skip`, `--no-reference-egress`, `--iface`, `--public-dns`, `--no-history`, `--keys`, `--timeout`, and either peer flag). Those settings are already recorded in the files.
 
 When the report is written, exit `0` means the two snapshots describe the same diagnostic state and `1` means they differ. Exit `2` means an argument or an artifact was unusable, or a standard-output write returned an error. Signal termination, such as when the reader closes a Unix pipe, is unchanged. A snapshot that records a failed run is not itself an error here: the question `--compare` answers is whether anything moved, not whether the network is healthy.
@@ -1902,7 +1910,7 @@ What survives sanitization as itself keeps its full meaning across two artifacts
 
 One artifact is one redaction pass, so values inside it keep their full meaning against each other: a profile's components and an incident's before, during and recovered phases are one vocabulary and are read as one.
 
-`--compare` and `--two-sided` take two files and cannot tell one file read twice from two files whose aliases agree, because a support artifact deliberately carries no identifier that would say. So `netdoc --compare run.ndoc run.ndoc` on a support artifact reports every row and every check as usual, finds no differences, and exits `0`, and it still withholds `same_target`. That is the conservative end of the same rule: the alternative is a claim the files do not carry, and giving them one would give every other pair one too.
+`--compare` and `--two-sided` take two files and cannot tell one file read twice from two files whose aliases agree, because a support artifact deliberately carries no identifier that would say. So `netdoc --compare run.ndoc run.ndoc` on a support artifact reports every row and every check as usual, finds no differences, and exits `0`, but `same_target` is `false` if the run named a target: the pair does not establish its identity. If both runs were generic, `same_target` is `true` because neither run selected a target, not because the files establish an endpoint identity.
 
 An empty `changes` array is the machine-readable form of "no meaningful differences", and it is what exit `0` means.
 

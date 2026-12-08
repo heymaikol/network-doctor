@@ -1785,10 +1785,12 @@ netdoc --compare --json good.ndoc bad.ndoc  # the same comparison, machine-reada
 This is the offline comparison of two files. The comparison a TUI retest shows is a different feature, described in [Manual retest comparison](#manual-retest-comparison).
 
 For a before-and-after support check, use `--compare` on the two reviewed
-`--support` files. If DNS changes from `FAIL` to `PASS` and a proxy now
-connects while direct TCP egress is only `WARN`, those files show a working
-proxy path, not restored direct access. Do not use matching pseudonyms as
-evidence that the files observed the same host. For targeted
+`--support` files. If DNS changes from `FAIL` to `PASS` and proxy CONNECT
+now passes, those files show that the lookup and proxy checks succeeded.
+If direct TCP egress reports `WARN`, read its evidence before saying direct
+access recovered: a successful but slow direct connection can also raise a
+warning. Do not use matching pseudonyms as evidence that the files observed
+the same host. For targeted
 `--two-sided` localization, keep both full-fidelity snapshots on a trusted
 machine and compare the reviewed sanitized copies separately when sharing.
 

@@ -52,7 +52,7 @@ case $state in
     case $words[1] in
     lab)
       if (( CURRENT == 2 )); then
-        _values 'lab command' list describe run
+        _values 'lab command' list describe run fuzz
       else
         case $words[2] in
           run)

@@ -322,13 +322,22 @@ offset from T0 at which the change was actually applied. It is present for an
 applied or failed change and omitted for one that was skipped, because a skipped
 change was never applied. A clock event keeps `offset_ms` and
 `scheduled_offset_ms` even at zero. Read the applied offset as the evidence of
-when the change happened.
+when the change happened. For a link up, the applied offset is taken when the
+change returned, after its restore of the captured state has finished, so it is
+no earlier than that restore.
 
 Failure. If a boundary transition cannot be applied, or the kernel readback does
 not confirm it, the run stops before the test it precedes. That test and every
 later test do not run, the transitions not yet applied are recorded as skipped,
 and the report result is ERROR, with an error naming the test. Cleanup runs as
 usual. A test never reports a result against an unconfirmed transition.
+
+A link up whose restore is incomplete is such a failure. Its record keeps no
+observed reading, even though the kernel reads the link up, and the run stops
+before the test it precedes. A clock link event keeps the kernel reading in that
+case; a boundary change does not, because it is not confirmed. A readback the
+simulator cannot read is an error for either requested state, so a scheduled
+link down with a malformed readback is refused, not accepted as down.
 Cancellation before a boundary transition is handled the same way, and the
 transition is recorded as skipped.
 

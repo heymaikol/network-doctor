@@ -9,11 +9,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Go may terminate on EPIPE from os.Stdout. Duplicate only this report's
-// real stdout to a descriptor where the write error is returned normally.
+// Go may terminate on EPIPE from stdout or stderr. Duplicate only real
+// standard streams used to deliver this result or its failure diagnostic.
 func withVerifyReportWriter(w io.Writer, render func(io.Writer) error) error {
 	f, ok := w.(*os.File)
-	if !ok || f != os.Stdout {
+	if !ok || (f != os.Stdout && f != os.Stderr) {
 		return render(w)
 	}
 	raw, err := f.SyscallConn()

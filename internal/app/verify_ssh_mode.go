@@ -356,7 +356,10 @@ func writeVerifyResult(stdout, stderr io.Writer, label string, r sshverify.Resul
 		return renderVerifyResult(out, label, r, jsonOut)
 	})
 	if err != nil {
-		fmt.Fprintln(stderr, "netdoc: -verify-ssh: cannot write result:", textsafe.Clean(err.Error()))
+		_ = withVerifyReportWriter(stderr, func(w io.Writer) error {
+			_, err := fmt.Fprintln(w, "netdoc: -verify-ssh: cannot write result:", textsafe.Clean(err.Error()))
+			return err
+		})
 		return 2
 	}
 	return verifyExitCode(r.Outcome)

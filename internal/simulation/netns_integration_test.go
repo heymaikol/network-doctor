@@ -854,40 +854,72 @@ func TestLatencySpikeScenario(t *testing.T) {
 func TestTransientConnectivityLossScenario(t *testing.T) {
 	t.Parallel()
 	requireBackend(t)
-	rep := runScenario(t, "transient-connectivity-loss", "-timeout", timedTimeout)
+	rep := runScenario(t, transientScenarioName, "-timeout", timedTimeout)
+	assertCleanupVerified(t, rep)
+	checkTransientOutage(t, rep)
+}
+
+// TestTransientConnectivityOutcomeAtOtherBudgets runs the transient scenario at
+// a 1500 ms budget and at the default budget, which is 4 s. The 1 s budget is the
+// shipped test above. The outcome must not depend on whether a SYN retransmission
+// lands inside the probe's deadline, so every budget must give the same result.
+func TestTransientConnectivityOutcomeAtOtherBudgets(t *testing.T) {
+	t.Parallel()
+	requireBackend(t)
+	for _, tc := range []struct {
+		name   string
+		args   []string // nil leaves the budget to the simulator's default
+		budget time.Duration
+	}{
+		{"1500ms", []string{"-timeout", "1500ms"}, 1500 * time.Millisecond},
+		{"default", nil, diagnostic.DefaultProbeTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rep := runScenario(t, transientScenarioName, tc.args...)
+			assertCleanupVerified(t, rep)
+			checkTransientOutage(t, rep)
+			// The budget netdoc was actually given. This is the default path when no
+			// flag was passed: nothing else in the test names the budget.
+			if got, ok := timeoutArg(rep.Tests[1].Command); !ok || got != tc.budget {
+				t.Errorf("outage probe was given -timeout %s (found %t), want %s", got, ok, tc.budget)
+			}
+		})
+	}
+}
+
+// checkTransientOutage asserts what the transient scenario exists to show on a
+// real run: reachable before the outage, unreachable during it and reachable
+// after; both link transitions applied at their boundaries and reading back the
+// kernel state they requested; the client's routes and the final link state as
+// recorded; and no transient-versus-permanent suggestion for the outage run. The
+// ordering and timeline predicates are the ones the rootless tests apply to
+// scripted runs. The outage run's failure cause is not asserted: a real outage can
+// fail the probe in more than one valid way.
+func checkTransientOutage(t *testing.T, rep Report) {
+	t.Helper()
 	if rep.Result != ResultPass {
-		t.Fatalf("result = %s (error %q); tests=%+v timeline=%+v", rep.Result, rep.Error, rep.Tests, rep.Timeline)
+		t.Errorf("result = %s (error %q); tests=%+v timeline=%+v", rep.Result, rep.Error, rep.Tests, rep.Timeline)
 	}
-	down := appliedEvent(t, rep, FaultScheduledLink, LinkStateDown)
-	up := appliedEvent(t, rep, FaultScheduledLink, LinkStateUp)
-	if down.Observed != "kernel link up=false" || up.Observed != "kernel link up=true" {
-		t.Errorf("kernel link evidence = %q / %q", down.Observed, up.Observed)
-	}
-	// Reachable before the outage, unreachable during it, reachable after.
-	if got := diagnosisCheck(rep.Tests[0], string(diagnostic.ProbeTargetTCP)); got.Status != "PASS" {
-		t.Errorf("target before the outage = %+v", got)
-	}
-	if got := diagnosisCheck(rep.Tests[1], string(diagnostic.ProbeTargetTCP)); got.Status != "FAIL" {
-		t.Errorf("target during the outage = %+v", got)
-	}
-	if got := diagnosisCheck(rep.Tests[2], string(diagnostic.ProbeTargetTCP)); got.Status != "PASS" {
-		t.Errorf("target after recovery = %+v", got)
-	}
-	// The first run's handshake happened milliseconds into it, well before the
-	// link dropped; the second run's target probe is gated behind a delayed DNS
-	// answer and so always starts after it.
-	if !(rep.Tests[0].StartOffset < down.AppliedOffset && down.AppliedOffset < rep.Tests[1].EndOffset) {
-		t.Errorf("the outage did not fall between the first and second runs: down at %s, runs %s..%s and %s..%s",
-			down.AppliedOffset, rep.Tests[0].StartOffset, rep.Tests[0].EndOffset,
-			rep.Tests[1].StartOffset, rep.Tests[1].EndOffset)
-	}
-	// The scenario breaks transport, never routing: the client's routes and its
-	// own link are exactly as configured, and the target's link is back up.
-	for _, link := range rep.Evidence.Links {
-		if !link.Up {
-			t.Errorf("link left down: %+v", link)
+	checkTransientOrdering(t, &rep)
+	checkTransientTimeline(t, &rep)
+	before, during, after := rep.Tests[0], rep.Tests[1], rep.Tests[2]
+	wantStatus(t, "before the outage", before, string(diagnostic.ProbeTargetTCP), "PASS")
+	wantStatus(t, "before the outage", before, string(diagnostic.ProbeHTTP), "PASS")
+	wantStatus(t, "during the outage", during, string(diagnostic.ProbeDNS), "PASS")
+	wantStatus(t, "during the outage", during, string(diagnostic.ProbeTargetTCP), "FAIL")
+	wantStatus(t, "during the outage", during, string(diagnostic.ProbeHTTP), "SKIP")
+	wantStatus(t, "after recovery", after, string(diagnostic.ProbeTargetTCP), "PASS")
+	wantStatus(t, "after recovery", after, string(diagnostic.ProbeHTTP), "PASS")
+	// The recovery lands after the outage run has ended, so that run's failure did
+	// not heal during it: the healed-during-run wording must not be attributed to it.
+	for _, s := range rep.Suggestions {
+		if s.Code == SuggestTransientReportedPermanent && s.Test == outageTestName {
+			t.Errorf("the outage diagnostic was reported as healed during its own run: %+v", s)
 		}
 	}
+	// The scenario breaks transport, never routing: the client's default route is
+	// exactly as configured, and every link is back up at the end.
 	routes := 0
 	for _, route := range rep.Evidence.Routes {
 		if route.Node == "client" && route.Destination == "default" && route.Via == "10.77.0.1" {
@@ -897,10 +929,44 @@ func TestTransientConnectivityLossScenario(t *testing.T) {
 	if routes != 1 {
 		t.Errorf("the client's default route did not survive the outage: %+v", rep.Evidence.Routes)
 	}
-	if !hasSuggestion(rep.Suggestions, SuggestTransientReportedPermanent) {
-		t.Errorf("no transient-versus-permanent suggestion: %+v", rep.Suggestions)
+	for _, link := range rep.Evidence.Links {
+		if !link.Up {
+			t.Errorf("link left down: %+v", link)
+		}
 	}
-	assertCleanedUp(t, rep)
+}
+
+// wantStatus fails unless the named check ran in out and reported status. A
+// check that is absent from the diagnosis fails too.
+func wantStatus(t *testing.T, when string, out TestOutcome, id, status string) {
+	t.Helper()
+	if got := diagnosisCheck(out, id); got.Status != status {
+		t.Errorf("%s: %s = %q, want %q (%+v)", when, id, got.Status, status, got)
+	}
+}
+
+// assertCleanupVerified is assertCleanedUp with no way to skip. assertCleanedUp
+// skips the whole test when `ip` cannot list links, which leaves the host-link
+// half of cleanup unverified while the test reports SKIP. The focused transient
+// tests call this instead, so a host that cannot list its links fails them. The
+// shared helper is unchanged for its other callers.
+func assertCleanupVerified(t *testing.T, rep Report) {
+	t.Helper()
+	if !rep.Cleanup.Done || len(rep.Cleanup.Errors) > 0 {
+		t.Errorf("cleanup: done=%t errors=%v", rep.Cleanup.Done, rep.Cleanup.Errors)
+	}
+	out, err := exec.Command("ip", "-o", "link", "show").Output()
+	if err != nil {
+		t.Fatalf("simulation %s: cannot list host links, so cleanup is unverified: %v", rep.ID, err)
+	}
+	if !strings.Contains(string(out), ": lo:") {
+		t.Fatalf("simulation %s: ip listed no loopback link, so its listing cannot show leftover links: %q", rep.ID, out)
+	}
+	for _, name := range []string{"nb" + rep.ID, "np" + rep.ID, "ne" + rep.ID} {
+		if strings.Contains(string(out), name) {
+			t.Errorf("simulation interface %s is visible on the host", name)
+		}
+	}
 }
 
 func TestFaultDuringProbeScenario(t *testing.T) {

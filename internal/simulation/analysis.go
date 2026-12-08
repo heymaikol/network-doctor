@@ -104,7 +104,9 @@ func (r *Report) recoveries() []FaultEventEvidence {
 		}
 		key := item.Event.Type + "\x00" + item.Event.Node + "\x00" + item.Event.Segment + "\x00" + item.Event.Service
 		if item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {
-			if impaired[key] {
+			// A before_test change is applied before the test it names starts, so it
+			// is never a recovery inside a run, even when its stamp ties that start.
+			if impaired[key] && item.Event.BeforeTest == "" {
 				out = append(out, item)
 			}
 			impaired[key] = false
@@ -299,7 +301,9 @@ func (r *Report) missedWindow(test *TestOutcome) []Suggestion {
 	var opened *FaultEventEvidence
 	for i := range r.Timeline {
 		item := r.Timeline[i]
-		if item.Result != EventApplied || item.AppliedOffset < test.StartOffset || item.AppliedOffset >= test.EndOffset {
+		// A before_test change is applied before the test it names starts, so it
+		// never opens or closes an impairment inside that run.
+		if item.Result != EventApplied || item.Event.BeforeTest != "" || item.AppliedOffset < test.StartOffset || item.AppliedOffset >= test.EndOffset {
 			continue
 		}
 		if !item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {

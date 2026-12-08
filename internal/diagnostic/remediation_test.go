@@ -269,7 +269,7 @@ func TestAmbiguousDiagnosesStayCautious(t *testing.T) {
 // TestRemediationDoesNotHandOutTheTable: a caller mutating what it was given
 // must not rewrite the advice every later run gets.
 func TestRemediationDoesNotHandOutTheTable(t *testing.T) {
-	res := map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail}}
+	res := map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: ifaceNoUsableLink}}
 	d := Interpret(nil, []ProbeID{ProbeIface}, res)
 	first, ok := Remediate(d, res, "linux")
 	if !ok || len(first.Steps) == 0 || len(first.Command) == 0 {

@@ -92,7 +92,7 @@ dpkg-query -W network-doctor
 
 Prebuilt binaries are on the
 [latest release](https://github.com/heymaikol/network-doctor/releases/latest);
-Windows ships as a `.zip`, the rest as bare binaries. With Go 1.27 or newer:
+Windows ships as a `.zip`, the rest as bare binaries. With Go 1.27.4 or newer:
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
@@ -136,3 +136,16 @@ are attested too, so pass whichever filename you downloaded. The
 vendored-dependency tarball (`*-vendor.tar.gz`) is attested as well. It
 supports optional offline source builds using the RPM spec, but is not
 needed when installing a prebuilt release RPM.
+
+## Software bills of materials
+
+Current releases include attested SPDX software bills of materials (SBOMs) for
+packages and individual binaries. The package SBOM describes the archive;
+it does not list the Go dependencies inside the two Linux executables.
+
+For Go dependencies in a Linux package, verify and inspect both binary SBOMs
+from the same release and architecture: `netdoc_VERSION_linux_ARCH.sbom.json`
+and `netdoc-sim_VERSION_linux_ARCH.sbom.json`. Use the attestation command above
+with the SBOM filename to verify the sidecar itself. For Windows and macOS,
+use the matching `netdoc` binary SBOM; those downloads do not include
+`netdoc-sim`.

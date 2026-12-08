@@ -1478,7 +1478,7 @@ func TestEncryptedDNSDialsIPv6WhenThatIsWhatTheEndpointHas(t *testing.T) {
 
 // The row is bound by the same --iface plumbing as every other outbound probe:
 // it dials through netops.dialContext, which opsFromSources replaces with the
-// source-bound dialer. No second interface lookup, no private dialer.
+// source-bound dialer; encrypted DNS never selects a different dialer.
 func TestEncryptedDNSUsesTheSharedSourceBoundDialer(t *testing.T) {
 	sources := &SourceAddresses{IPv4: net.ParseIP("127.0.0.1"), Iface: "lo"}
 	ops := opsFromSources(sources)
@@ -1508,29 +1508,62 @@ func TestEncryptedDNSUsesTheSharedSourceBoundDialer(t *testing.T) {
 	}
 }
 
-func TestEncryptedDNSReusesSelectedInterfaceResult(t *testing.T) {
-	f := newEncryptedDNSFixture(t, fixtureIPs, &dohReply{}, nil)
-	ops := f.ops()
-	ops.sources = &SourceAddresses{IPv4: net.ParseIP("192.0.2.1")}
-	dial := ops.dialContext
-	ops.dialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := dial(ctx, network, addr)
-		if err != nil {
-			return nil, err
-		}
-		return encryptedDNSLocalConn{Conn: conn, local: &net.TCPAddr{IP: ops.sources.IPv4}}, nil
-	}
-	ops.interfaces = func() ([]net.Interface, error) {
-		t.Fatal("encrypted DNS enumerated interfaces after its Interface dependency completed")
-		return nil, nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	r := ops.encryptedDNSProbe(f.ep, ConnectivityProbeHost)(ctx, map[ProbeID]ProbeResult{
-		ProbeIface: {Status: StatusPass, Iface: "selected0"},
-	})
-	if r.Status != StatusPass || r.Iface != "selected0" {
-		t.Fatalf("result = %+v, want PASS reusing selected0", r)
+func TestEncryptedDNSLocalizesTheObservedSource(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		other      bool
+		unreadable bool
+		iface      string
+		ambiguous  bool
+	}{
+		{name: "unique holder", iface: "selected0"},
+		{name: "duplicate holders", other: true, ambiguous: true},
+		{name: "incomplete inventory", unreadable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newEncryptedDNSFixture(t, fixtureIPs, &dohReply{}, nil)
+			ops := f.ops()
+			source := net.ParseIP("192.0.2.1")
+			ops.sources = opsFromSources(&SourceAddresses{IPv4: source, Iface: "selected0"}).sources
+			dial := ops.dialContext
+			ops.dialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := dial(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				return encryptedDNSLocalConn{Conn: conn, local: &net.TCPAddr{IP: source}}, nil
+			}
+			ifaces := []net.Interface{
+				{Name: "selected0", Flags: net.FlagUp | net.FlagRunning},
+				{Name: "other0", Flags: net.FlagUp | net.FlagRunning},
+			}
+			ops.interfaces = func() ([]net.Interface, error) { return ifaces, nil }
+			ops.interfaceAddrs = func(i *net.Interface) ([]net.Addr, error) {
+				if i.Name == "selected0" || tc.other {
+					return []net.Addr{&net.IPAddr{IP: source}}, nil
+				}
+				if tc.unreadable {
+					return nil, errors.New("test address inventory unavailable")
+				}
+				return nil, nil
+			}
+			iface := ops.boundIfaceProbe(ifaces)
+			if iface.Status != StatusPass || iface.Iface != "selected0" || iface.ifaceAmbiguous {
+				t.Fatalf("named source validation = %+v, want scoped pass on selected0", iface)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			r := ops.encryptedDNSProbe(f.ep, ConnectivityProbeHost)(ctx, map[ProbeID]ProbeResult{ProbeIface: iface})
+			if r.Status != StatusPass || !r.Source.Equal(source) || r.Iface != tc.iface || r.ifaceAmbiguous != tc.ambiguous {
+				t.Fatalf("encrypted DNS = %+v, want observed source %s, iface %q, ambiguity %t", r, source, tc.iface, tc.ambiguous)
+			}
+			probes := []Probe{{ID: ProbeDNSEncrypted, Name: "Encrypted DNS"}}
+			s := BuildSnapshot(nil, probes, map[ProbeID]ProbeResult{ProbeDNSEncrypted: r})
+			observed := s.Checks[0].Observed
+			if observed == nil || observed.Interface != tc.iface || observed.InterfaceAmbiguous != tc.ambiguous {
+				t.Fatalf("snapshot observation = %+v, want iface %q, ambiguity %t", observed, tc.iface, tc.ambiguous)
+			}
+		})
 	}
 }
 

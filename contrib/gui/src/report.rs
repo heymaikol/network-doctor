@@ -148,6 +148,18 @@ impl Report {
     pub fn healthy(&self) -> bool {
         self.shown_verdict() == "ok"
     }
+
+    fn interface_finding(&self) -> Option<&str> {
+        if self.shown_verdict() != "network" {
+            return None;
+        }
+        self.findings.iter().map(|f| f.id.as_str()).find(|id| {
+            matches!(
+                *id,
+                "interface_state_unknown" | "interface_source_unassigned"
+            )
+        })
+    }
 }
 
 /// What one run of netdoc produced.
@@ -175,7 +187,7 @@ impl Outcome {
 
     pub fn tone(&self) -> Tone {
         match self {
-            Outcome::Single(r) => verdict_text(r.shown_verdict()).2,
+            Outcome::Single(r) => headline(r).2,
             Outcome::Profile(p) => match p.aggregate.status.as_str() {
                 "PASS" => Tone::Good,
                 "WARN" => Tone::Warn,
@@ -187,13 +199,15 @@ impl Outcome {
     /// The short word for the header pill.
     pub fn pill(&self) -> &'static str {
         match self {
-            Outcome::Single(r) => match r.shown_verdict() {
-                "ok" => "Online",
-                "degraded" => "Working, with a problem",
-                "dns" => "Names don't work",
-                "network" => "Can't get out",
-                "service" => "The site has a problem",
-                "incomplete" => "Didn't finish",
+            Outcome::Single(r) => match (r.interface_finding(), r.shown_verdict()) {
+                (Some("interface_state_unknown"), _) => "Connection not verified",
+                (Some("interface_source_unassigned"), _) => "Selected source not found",
+                (_, "ok") => "Online",
+                (_, "degraded") => "Working, with a problem",
+                (_, "dns") => "Names don't work",
+                (_, "network") => "Can't get out",
+                (_, "service") => "The site has a problem",
+                (_, "incomplete") => "Didn't finish",
                 _ => "No answer yet",
             },
             Outcome::Profile(p) => match p.aggregate.status.as_str() {
@@ -539,7 +553,25 @@ pub fn verdict_text(v: &str) -> (&'static str, &'static str, Tone) {
 /// The headline and explanation for a report, the one place the GUI decides
 /// what a result says. Only a healthy report gets "Everything checks out".
 pub fn headline(r: &Report) -> (&'static str, &'static str, Tone) {
-    let (head, explain, tone) = verdict_text(r.shown_verdict());
+    let verdict = r.shown_verdict();
+    match r.interface_finding() {
+        Some("interface_state_unknown") => {
+            return (
+                "The network interface state is unknown",
+                "The interface check couldn't establish whether the link is up or down.",
+                Tone::Muted,
+            );
+        }
+        Some("interface_source_unassigned") => {
+            return (
+                "No interface matched the selected source",
+                "The check didn't find the selected source addresses on an interface in the inspected scope.",
+                Tone::Muted,
+            );
+        }
+        _ => {}
+    }
+    let (head, explain, tone) = verdict_text(verdict);
     if r.healthy() {
         ("Everything checks out.", explain, tone)
     } else {
@@ -805,6 +837,94 @@ mod tests {
         assert_eq!(r.shown_verdict(), "incomplete");
         assert!(!Outcome::Single(r.clone()).ok());
         assert_eq!(headline(&r).0, "The checks didn't finish");
+    }
+
+    #[test]
+    fn unknown_interface_state_is_not_link_down() {
+        let r = parse_report(
+            r#"{
+              "version": "x",
+              "target": null,
+              "checks": [],
+              "verdict": "network",
+              "ok": false,
+              "summary": "The interface list could not be read; the link state is unknown.",
+              "findings": [{ "id": "interface_state_unknown" }]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            headline(&r),
+            (
+                "The network interface state is unknown",
+                "The interface check couldn't establish whether the link is up or down.",
+                Tone::Muted
+            )
+        );
+        let outcome = Outcome::Single(r.clone());
+        assert!(!outcome.ok());
+        assert_eq!(outcome.pill(), "Connection not verified");
+        assert_eq!(outcome.tone(), Tone::Muted);
+        let copied = as_text(&r);
+        assert!(copied.starts_with("Network Doctor: The network interface state is unknown\n"));
+        assert!(!copied.contains("Your connection is the problem"));
+    }
+
+    #[test]
+    fn unassigned_interface_source_is_not_link_down() {
+        let r = parse_report(
+            r#"{
+              "version": "x",
+              "target": null,
+              "checks": [],
+              "verdict": "network",
+              "ok": false,
+              "summary": "No matching interface was found for the selected source addresses in the inspected scope.",
+              "findings": [{ "id": "interface_source_unassigned" }]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            headline(&r),
+            (
+                "No interface matched the selected source",
+                "The check didn't find the selected source addresses on an interface in the inspected scope.",
+                Tone::Muted
+            )
+        );
+        let outcome = Outcome::Single(r.clone());
+        assert!(!outcome.ok());
+        assert_eq!(outcome.pill(), "Selected source not found");
+        assert_eq!(outcome.tone(), Tone::Muted);
+        let copied = as_text(&r);
+        assert!(copied.starts_with("Network Doctor: No interface matched the selected source\n"));
+        assert!(!copied.contains("Your connection is the problem"));
+    }
+
+    #[test]
+    fn network_verdict_keeps_legacy_headline_without_specific_interface_finding() {
+        let mut r = parse_report(
+            r#"{ "version": "x", "target": null, "checks": [], "summary": "", "verdict": "network", "ok": false }"#,
+        )
+        .unwrap();
+        assert_eq!(headline(&r), verdict_text("network"));
+        r.findings.push(Finding {
+            id: "no_usable_interface".into(),
+            ..Finding::default()
+        });
+        assert_eq!(headline(&r), verdict_text("network"));
+        let outcome = Outcome::Single(r.clone());
+        assert_eq!(outcome.pill(), "Can't get out");
+        assert_eq!(outcome.tone(), Tone::Bad);
+        assert!(as_text(&r).starts_with("Network Doctor: Your connection is the problem\n"));
+
+        r.verdict = "dns".into();
+        r.findings[0].id = "interface_state_unknown".into();
+        assert_eq!(Outcome::Single(r.clone()).pill(), "Names don't work");
+
+        r.verdict = "interface_state_unknown".into();
+        assert_eq!(headline(&r).0, "Unknown result");
+        assert_eq!(Outcome::Single(r).pill(), "No answer yet");
     }
 
     #[test]

@@ -194,7 +194,9 @@ func TestSpecificExplanations(t *testing.T) {
 	cases := []struct {
 		name, headline, try string
 	}{
-		{"link down", "not connected to a network", "Wi-Fi"},
+		{"link down", "No usable interface was observed", "interface state"},
+		{"unavailable interface inventory", "could not be verified", "Interface check"},
+		{"source absent from observed inventory", "source addresses did not match", "--iface"},
 		{"generic offline", "cannot reach the internet", "other devices"},
 		{"target unreachable and the routing table names the break", "cannot reach the internet", "reconnect"},
 		{"generic captive portal", "sign in", "sign-in page"},

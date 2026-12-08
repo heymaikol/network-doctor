@@ -31,7 +31,7 @@ func TestDiagnoseTargetBranches(t *testing.T) {
 		{
 			name: "iface down short-circuits",
 			res: map[ProbeID]ProbeResult{
-				ProbeIface: fail, ProbeInternet: skip, ProbeDNS: skip,
+				ProbeIface: {Status: StatusFail, Cause: ifaceNoUsableLink}, ProbeInternet: skip, ProbeDNS: skip,
 				ProbeTargetTCP: skip, ProbeTLS: skip, ProbeHTTP: skip, ProbeHTTPS: skip,
 			},
 			want: "link is down",

@@ -23,14 +23,16 @@ type DiagnosisID string
 // TestDiagnosisIDsAreDocumented keeps that table honest.
 const (
 	// Link and path.
-	DiagnosisNoUsableInterface    DiagnosisID = "no_usable_interface"
-	DiagnosisCaptivePortal        DiagnosisID = "captive_portal"
-	DiagnosisOffline              DiagnosisID = "offline"
-	DiagnosisDirectEgressBlocked  DiagnosisID = "direct_egress_blocked"
-	DiagnosisDirectEgressDegraded DiagnosisID = "direct_egress_degraded"
-	DiagnosisProxyOnlyNetwork     DiagnosisID = "proxy_only_network"
-	DiagnosisLocalEgressFailure   DiagnosisID = "local_egress_failure"
-	DiagnosisProbablePathMTU      DiagnosisID = "probable_path_mtu_problem"
+	DiagnosisNoUsableInterface         DiagnosisID = "no_usable_interface"
+	DiagnosisInterfaceStateUnknown     DiagnosisID = "interface_state_unknown"
+	DiagnosisInterfaceSourceUnassigned DiagnosisID = "interface_source_unassigned"
+	DiagnosisCaptivePortal             DiagnosisID = "captive_portal"
+	DiagnosisOffline                   DiagnosisID = "offline"
+	DiagnosisDirectEgressBlocked       DiagnosisID = "direct_egress_blocked"
+	DiagnosisDirectEgressDegraded      DiagnosisID = "direct_egress_degraded"
+	DiagnosisProxyOnlyNetwork          DiagnosisID = "proxy_only_network"
+	DiagnosisLocalEgressFailure        DiagnosisID = "local_egress_failure"
+	DiagnosisProbablePathMTU           DiagnosisID = "probable_path_mtu_problem"
 	// The egress row dials a fixed pair of reference addresses, so these two
 	// are what is left of a reference failure once the run's other
 	// observations have had their say: one where a public destination

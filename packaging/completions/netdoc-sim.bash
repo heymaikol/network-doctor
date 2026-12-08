@@ -35,7 +35,7 @@ _netdoc_sim() {
     cmd=${COMP_WORDS[1]}
     if [[ $cmd == lab ]]; then
         if ((COMP_CWORD == 2)); then
-            COMPREPLY=($(compgen -W "list describe run" -- "$cur"))
+            COMPREPLY=($(compgen -W "list describe run fuzz" -- "$cur"))
         elif [[ ${COMP_WORDS[2]} == run && $cur == -* ]]; then
             words=""
             for flag in $(_netdoc_sim_flags "lab run"); do words+=" -$flag --$flag"; done

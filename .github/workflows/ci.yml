@@ -279,7 +279,6 @@ jobs:
         shard: [check, unit-coverage, coverage, supervisor-netns, race, race-integration, race-integration-hunt, fuzz]
     runs-on: ubuntu-26.04
     env:
-      GOTOOLCHAIN: local
       # One definition of the Hunt budget partition. The race-integration shard skips
       # these names and race-integration-hunt runs them, so the two cannot drift apart.
       HUNT_BUDGET_TESTS: '^(TestMaximumBudgetedHuntResultFitsTheDeclaredMaximum|TestHuntResultDecodeReadsTheLargestLegalCaseList|TestLargestGeneratedHuntShardFitsTheIngestionBudget)$'
@@ -299,6 +298,19 @@ jobs:
         with:
           go-version: ${{ steps.go-floor.outputs.version }}
           go-version-file: ${{ matrix.shard != 'check' && 'go.mod' || '' }}
+      - name: Verify the running Go compiler
+        env:
+          FLOOR: ${{ steps.go-floor.outputs.version }}
+        run: |
+          set -euo pipefail
+          expected=${FLOOR:+go$FLOOR}
+          if [[ -z "$expected" ]]; then
+            expected=$(awk '$1 == "toolchain" {print $2; exit}' go.mod)
+          fi
+          [[ "$expected" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          actual=$(go env GOVERSION)
+          printf 'Expected %s, running %s\n' "$expected" "$actual"
+          test "$actual" = "$expected"
       # Which packages carry integration-tagged tests is discovered rather than
       # listed, because two shards have to agree on it: the race shard leaves
       # these packages out and the race-integration shard picks them up. A list

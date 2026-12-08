@@ -293,7 +293,7 @@ func TestIssue530ExactSourceSetup(t *testing.T) {
 		{"missing IPv4 with complete read", "192.0.2.13", "", "", "", "not assigned", false},
 		{"link-local partial match cannot give zone", "fe80::13", "", "fe80::13", "", "incomplete", true},
 		{"unique complete link-local", "fe80::13", "", "fe80::13", "b", "", false},
-		{"complete duplicate link-local", "fe80::13", "fe80::13", "fe80::13", "", "multiple interfaces", false},
+		{"complete duplicate link-local", "fe80::13", "fe80::13", "fe80::13", "", "2 interfaces (a, b)", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := resolveExactSource(net.ParseIP(c.want), func() ([]net.Interface, error) { return []net.Interface{{Name: "a"}, {Name: "b"}}, nil }, func(i *net.Interface) ([]net.Addr, error) {

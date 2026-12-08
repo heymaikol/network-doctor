@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -36,7 +35,10 @@ func TestIssue530HeadlessReportAndSupportPreserveGating(t *testing.T) {
 				}
 			}
 			var stdout, stderr bytes.Buffer
-			path := filepath.Join(t.TempDir(), "support.ndoc")
+			dir := t.TempDir()
+			root := openRoot(t, dir)
+			const name = "support.ndoc"
+			path := filepath.Join(dir, name)
 			h := headless{json: true, timeout: time.Second, save: path, support: true}
 			if rc := runHeadless(context.Background(), h, &stdout, &stderr); rc != 1 {
 				t.Fatalf("exit=%d, stderr=%s", rc, stderr.String())
@@ -58,7 +60,7 @@ func TestIssue530HeadlessReportAndSupportPreserveGating(t *testing.T) {
 			if f.ID != c.id || f.Confidence != c.confidence || f.Remediation == nil || f.Remediation.ID != c.remedy {
 				t.Fatalf("finding=%+v", f)
 			}
-			data, err := os.ReadFile(path)
+			data, err := root.ReadFile(name)
 			if err != nil {
 				t.Fatal(err)
 			}

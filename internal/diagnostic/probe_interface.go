@@ -62,7 +62,7 @@ func resolveExactSource(want net.IP, interfaces func() ([]net.Interface, error),
 	}
 	// Two positive observations establish ambiguity even if another read failed.
 	if len(holders) > 1 {
-		return nil, fmt.Errorf("source IP %s is assigned to multiple interfaces (%s); name the interface with --iface instead", want, strings.Join(holders, ", "))
+		return nil, fmt.Errorf("source IP %s is assigned to %d interfaces (%s); name the interface with --iface instead", want, len(holders), strings.Join(holders, ", "))
 	}
 	if firstErr != nil {
 		return nil, fmt.Errorf("cannot verify source IP %s: interface address inventory incomplete: %w", want, firstErr)

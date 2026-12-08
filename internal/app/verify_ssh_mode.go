@@ -352,40 +352,45 @@ func readTerminalSecret(stderr io.Writer, prompt string) ([]byte, error) {
 // sanitized already; the label is built from the resolved target, not the
 // secret, and no field carries a credential.
 func writeVerifyResult(stdout, stderr io.Writer, label string, r sshverify.Result, jsonOut bool) int {
-	var err error
-	if jsonOut {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		err = enc.Encode(struct {
-			Target string `json:"target"`
-			sshverify.Result
-		}{Target: label, Result: r})
-	} else {
-		var text strings.Builder
-		fmt.Fprintf(&text, "SSH check for %s\n", textsafe.Clean(label))
-		fmt.Fprintf(&text, "  outcome:   %s\n", r.Outcome.Describe())
-		if r.Method != "" {
-			fmt.Fprintf(&text, "  method:    %s\n", r.Method)
-		}
-		if r.HostKey != "" {
-			fmt.Fprintf(&text, "  host key:  %s\n", textsafe.Clean(r.HostKey))
-		}
-		if len(r.Methods) > 0 {
-			fmt.Fprintf(&text, "  methods:   %s\n", textsafe.Clean(strings.Join(r.Methods, ", ")))
-		}
-		if len(r.Remaining) > 0 {
-			fmt.Fprintf(&text, "  remaining: %s\n", textsafe.Clean(strings.Join(r.Remaining, ", ")))
-		}
-		if r.Detail != "" {
-			fmt.Fprintf(&text, "  detail:    %s\n", textsafe.Clean(r.Detail))
-		}
-		_, err = io.WriteString(stdout, text.String())
-	}
+	err := withVerifyReportWriter(stdout, func(out io.Writer) error {
+		return renderVerifyResult(out, label, r, jsonOut)
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, "netdoc: -verify-ssh: cannot write result:", textsafe.Clean(err.Error()))
 		return 2
 	}
 	return verifyExitCode(r.Outcome)
+}
+
+func renderVerifyResult(stdout io.Writer, label string, r sshverify.Result, jsonOut bool) error {
+	if jsonOut {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(struct {
+			Target string `json:"target"`
+			sshverify.Result
+		}{Target: label, Result: r})
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "SSH check for %s\n", textsafe.Clean(label))
+	fmt.Fprintf(&text, "  outcome:   %s\n", r.Outcome.Describe())
+	if r.Method != "" {
+		fmt.Fprintf(&text, "  method:    %s\n", r.Method)
+	}
+	if r.HostKey != "" {
+		fmt.Fprintf(&text, "  host key:  %s\n", textsafe.Clean(r.HostKey))
+	}
+	if len(r.Methods) > 0 {
+		fmt.Fprintf(&text, "  methods:   %s\n", textsafe.Clean(strings.Join(r.Methods, ", ")))
+	}
+	if len(r.Remaining) > 0 {
+		fmt.Fprintf(&text, "  remaining: %s\n", textsafe.Clean(strings.Join(r.Remaining, ", ")))
+	}
+	if r.Detail != "" {
+		fmt.Fprintf(&text, "  detail:    %s\n", textsafe.Clean(r.Detail))
+	}
+	_, err := io.WriteString(stdout, text.String())
+	return err
 }
 
 // verifyExitCode maps an outcome to the exit status documented for the mode.

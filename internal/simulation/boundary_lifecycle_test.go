@@ -149,7 +149,14 @@ func (e *boundaryEnv) Exec(ctx context.Context, node string, argv, env []string)
 		<-ctx.Done()
 		return ExecResult{TimedOut: true, Err: ctx.Err()}
 	}
-	res := e.fakeEnv.Exec(ctx, node, argv, env)
+	// Only the scripted outage above times out. A healthy diagnostic answers from
+	// the script, so the per-test deadline must not turn that answer into a timeout
+	// when the test goroutine is descheduled past it. Parent cancellation is still
+	// reported as cancellation.
+	if err := ctx.Err(); errors.Is(err, context.Canceled) {
+		return ExecResult{Err: err, Cancelled: true}
+	}
+	res := e.fakeEnv.Exec(context.WithoutCancel(ctx), node, argv, env)
 	if n == e.cancelAfter {
 		e.cancel()
 	}
@@ -993,6 +1000,23 @@ func TestBoundaryTestTimeoutRecoversWhileTheRunLives(t *testing.T) {
 		t.Errorf("recovery evidence = %+v, want applied with kernel link up=true", ev)
 	}
 	assertBoundaryLifecycle(t, env)
+}
+
+// A healthy scripted answer does not depend on the per-test deadline, but parent
+// cancellation still ends a diagnostic. Both are checked with no clock involved
+// beyond a deadline that has already passed.
+func TestBoundaryHealthyExecIgnoresOnlyTheDeadline(t *testing.T) {
+	env := newBoundaryEnv()
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	if res := env.Exec(expired, "client", []string{"probe"}, nil); res.TimedOut || res.Cancelled || res.Err != nil {
+		t.Fatalf("expired deadline: %+v, want the scripted answer", res)
+	}
+	parent, cancelParent := context.WithCancel(context.Background())
+	cancelParent()
+	if res := env.Exec(parent, "client", []string{"probe"}, nil); !res.Cancelled || res.TimedOut {
+		t.Fatalf("canceled parent: %+v, want cancelled and not timed out", res)
+	}
 }
 
 // A panic inside a diagnostic is reported in the run error, and the environment

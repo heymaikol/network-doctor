@@ -74,7 +74,7 @@ complete -c netdoc-sim -n 'not __fish_seen_subcommand_from lab; and __fish_seen_
 complete -c netdoc-sim -n 'not __fish_seen_subcommand_from lab; and __fish_seen_subcommand_from cleanup' -o all -l all -d 'Release every kept simulation'
 
 # Lab has its own nested grammar, not the namespace run flags.
-complete -c netdoc-sim -n '__fish_seen_subcommand_from lab; and not __fish_seen_subcommand_from list describe run' -a 'list describe run'
+complete -c netdoc-sim -n '__fish_seen_subcommand_from lab; and not __fish_seen_subcommand_from list describe run fuzz' -a 'list describe run fuzz'
 complete -c netdoc-sim -n '__fish_seen_subcommand_from lab; and __fish_seen_subcommand_from describe run' -a '(netdoc-sim lab list 2>/dev/null | string replace -r " .*" "")'
 complete -c netdoc-sim -n '__fish_seen_subcommand_from lab; and __fish_seen_subcommand_from run' -o all -l all -d 'Run every lab scenario'
 complete -c netdoc-sim -n '__fish_seen_subcommand_from lab; and __fish_seen_subcommand_from run' -o json -l json -d 'Print experimental lab JSON'

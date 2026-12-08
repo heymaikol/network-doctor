@@ -1055,7 +1055,7 @@ netdoc -verify-ssh -verify-auth agent host.example     # without a fingerprint, 
 
 Flags that the chosen method would never read are refused, not ignored. `-password-stdin` needs `-verify-auth password`, or `key` with an encrypted key file, since an unencrypted key has no passphrase to read. `-verify-key` needs `-verify-auth key`, and `-verify-auth key` needs `-verify-key`. `-verify-agent-key` needs `-verify-auth agent`, and `-json` with `-verify-auth agent` needs `-verify-agent-key`, because the key listing is plain text. Each misuse exits 2 before the configuration is read, the host is contacted, or any input is read.
 
-`-json` prints the same result as one object with no secret in it.
+`-json` prints the same result as one object with no secret in it. A write error when printing the result exits `2`, regardless of the authentication outcome.
 
 What works in this build:
 

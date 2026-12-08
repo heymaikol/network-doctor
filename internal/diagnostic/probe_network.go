@@ -21,9 +21,10 @@ func opsFromSources(sources *SourceAddresses) *netops {
 		return &o
 	}
 	copySources := &SourceAddresses{
-		IPv4: append(net.IP(nil), sources.IPv4...),
-		IPv6: append(net.IP(nil), sources.IPv6...),
-		Zone: sources.Zone,
+		IPv4:  append(net.IP(nil), sources.IPv4...),
+		IPv6:  append(net.IP(nil), sources.IPv6...),
+		Zone:  sources.Zone,
+		Iface: sources.Iface,
 	}
 	o.sources = copySources
 	o.dialContext = dialContextFromSources(copySources)

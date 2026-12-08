@@ -334,7 +334,7 @@ func encryptedDNSFailureCause(ctx context.Context, dohErr, dotErr error) string 
 // There is no fallback to plaintext 53 anywhere in here, by design. This row's
 // only job is to say whether encrypted DNS itself works.
 func (o *netops) encryptedDNSProbe(ep encryptedDNSEndpoint, name string) func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
-	return func(ctx context.Context, deps map[ProbeID]ProbeResult) ProbeResult {
+	return func(ctx context.Context, _ map[ProbeID]ProbeResult) ProbeResult {
 		var r ProbeResult
 		dotQuery, err := newDNSQuery(name)
 		if err != nil {
@@ -366,11 +366,9 @@ func (o *netops) encryptedDNSProbe(ep encryptedDNSEndpoint, name string) func(co
 		if resolverAnswered(won) {
 			r.SelectedIP, r.Source = won.selected, won.source
 			if won.source != nil {
-				if o.sources != nil {
-					r.Iface, r.ifaceAmbiguous = deps[ProbeIface].Iface, deps[ProbeIface].ifaceAmbiguous
-				} else {
-					r.Iface, r.ifaceAmbiguous = o.ifaceForIP(won.source)
-				}
+				// Named-source validation does not identify the interface
+				// that owns this socket's observed address.
+				r.Iface, r.ifaceAmbiguous = o.ifaceForIP(won.source)
 			}
 		}
 		switch {

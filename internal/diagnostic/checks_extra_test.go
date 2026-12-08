@@ -304,15 +304,15 @@ func TestDialFamilyReceivesSourceZone(t *testing.T) {
 	defer func() { zoneNamesInterface = restoreZone }()
 	zoneNamesInterface = func(string) bool { return true }
 
-	sources := &SourceAddresses{IPv6: net.ParseIP("fe80::2"), Zone: "eth0"}
+	sources := &SourceAddresses{IPv6: net.ParseIP("fe80::2"), Zone: "eth0", Iface: "eth0"}
 	if _, err := dialContextFromSources(sources)(context.Background(), "tcp", "[fe80::1%eth1]:443"); err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	if got != "eth0" {
 		t.Errorf("family dial zone = %q, want the selected eth0, not the destination's eth1", got)
 	}
-	if ops := opsFromSources(sources); ops.sources.Zone != "eth0" {
-		t.Errorf("opsFromSources copied zone %q, want eth0", ops.sources.Zone)
+	if ops := opsFromSources(sources); ops.sources.Zone != "eth0" || ops.sources.Iface != "eth0" {
+		t.Errorf("opsFromSources copied zone %q and named interface %q, want eth0 for both", ops.sources.Zone, ops.sources.Iface)
 	}
 }
 

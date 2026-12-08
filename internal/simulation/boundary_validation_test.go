@@ -237,9 +237,15 @@ func TestKernelLinkReadback(t *testing.T) {
 	}{
 		{"reads an up link", up, true, false},
 		{"reads a down link", "2: veth0: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN", false, false},
+		{"reads a peer-qualified up link", "2: veth0@if3: <BROADCAST,UP> mtu 1500", true, false},
+		{"reads a peer-qualified down link", "2: veth0@if3: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN", false, false},
 		{"does not take LOWER_UP for UP", "2: veth0: <LOWER_UP> mtu 1500", false, false},
 		{"refuses empty output", "", false, true},
 		{"refuses output with no flag list", "2: veth0: mtu 1500 state DOWN", false, true},
+		// The only brackets are an alias after the header, so they are not the flag list.
+		{"refuses a down reading taken from an alias", "2: veth0: mtu 1500 alias <BROADCAST>", false, true},
+		{"refuses a flag list placed after another field", "2: veth0: mtu 1500 <UP>", false, true},
+		{"refuses a peer-qualified line whose flag list is not first", "2: veth0@if3: mtu 1500 <UP>", false, true},
 		{"refuses two lines", up + "\n" + up, false, true},
 		{"refuses another device's line", "2: veth1: <BROADCAST,UP> mtu 1500", false, true},
 		{"refuses an empty flag list", "2: veth0: <> mtu 1500", false, true},

@@ -652,6 +652,11 @@ func parseKernelLinkFlags(readback, device string) (bool, error) {
 	if name, _, _ := strings.Cut(strings.TrimSuffix(fields[1], ":"), "@"); name != device {
 		return false, fmt.Errorf("readback describes %q, not %q", name, device)
 	}
+	// The flag list is the field right after the interface header. A later <...>,
+	// such as one in an alias, is not a flag list.
+	if len(fields) < 3 || !strings.HasPrefix(fields[2], "<") {
+		return false, errors.New("readback has no flag list after the interface header")
+	}
 	if strings.Count(line, "<") != 1 || strings.Count(line, ">") != 1 {
 		return false, errors.New("readback does not carry exactly one flag list")
 	}

@@ -303,12 +303,18 @@ func TestDemoWorkflowIsArtifactOnly(t *testing.T) {
 
 func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 	workflow := parseDemoWorkflow(t)
-	built, recorded, verified, converted, uploaded := -1, -1, -1, -1, -1
+	built, cleared, recorded, verified, converted, uploaded := -1, -1, -1, -1, -1, -1
 	for i, step := range workflow.Jobs["hero"].Steps {
 		if step.Name == "Build Network Doctor" {
 			built = i
 			if step.Run != "go build -o netdoc ." || step.Env["CGO_ENABLED"] != "0" {
 				t.Error("recording must build the release-shaped Network Doctor binary")
+			}
+		}
+		if step.Name == "Clear checked-in demo outputs" {
+			cleared = i
+			if step.If != "" || step.ContinueOnError || step.Run != "rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png" {
+				t.Fatal("recording must remove every old output before starting")
 			}
 		}
 		if strings.HasPrefix(step.Uses, "charmbracelet/vhs-action@") {
@@ -338,8 +344,8 @@ func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 			}
 		}
 	}
-	if built < 0 || built >= recorded || recorded >= verified || verified >= converted || converted >= uploaded {
-		t.Fatal("recording must build, record, verify the GIF, generate and validate derivatives, then upload")
+	if built < 0 || built >= cleared || cleared >= recorded || recorded >= verified || verified >= converted || converted >= uploaded {
+		t.Fatal("recording must build, clear old outputs, record, verify the GIF, generate and validate derivatives, then upload")
 	}
 
 }

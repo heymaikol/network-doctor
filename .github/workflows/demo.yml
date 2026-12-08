@@ -1,17 +1,14 @@
 name: demo
 
 # Records the README's hero GIF from hero.tape on a disposable Linux runner
-# for every release tag or a manual request. VHS, ttyd and ffmpeg all come
-# from the official action.
+# for every release tag or a manual request. The official action sets up VHS v2, ffmpeg,
+# and fonts; v2 does not use ttyd or a browser.
 #
 # The recording uses live probes, so latencies and spinner phases make fresh
 # recordings differ byte for byte. Every run verifies the GIF, website video
-# and final-frame poster and uploads them. Only a manual run from main commits
-# them back, so the tracked media follow the newest recording together.
-#
-# Recording has read-only access. Only the publishing job for a manual run
-# from main persists GITHUB_TOKEN for its push, after checking that main still
-# points to the revision that was recorded.
+# and final-frame poster and uploads them. To refresh tracked media, review the
+# three files from a run at the current main revision and submit them together
+# in a pull request. The recording does not write to the repository.
 
 on:
   push:
@@ -28,8 +25,6 @@ concurrency:
 jobs:
   hero:
     runs-on: ubuntu-latest
-    outputs:
-      media-artifact-id: ${{ steps.media.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +40,9 @@ jobs:
         run: go build -o netdoc .
         env:
           CGO_ENABLED: "0"
+      # A recorder that creates nothing must not pass using checked-in media.
+      - name: Clear checked-in demo outputs
+        run: rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png
       # The action installs its default fonts whatever its install-fonts input
       # says, JetBrains Mono among them, which is the first family in VHS's own
       # default font stack and the one hero.tape records with. install-fonts
@@ -55,7 +53,7 @@ jobs:
       - uses: charmbracelet/vhs-action@0aaf74bab0f8f2acdeb31659800925cce8923073 # v3.0.0
         with:
           path: hero.tape
-          version: v0.11.0
+          version: v2.0.0
       # A tape that fails part way still leaves a file behind, so check that the
       # recording is a real one: the dimensions hero.tape declares, and enough
       # frames to be the whole story rather than a truncated screen. ffprobe is
@@ -85,7 +83,6 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts -p 'test_demo_media.py'
           python3 .github/scripts/demo_media.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: media
         with:
           name: hero-media
           path: |
@@ -93,66 +90,3 @@ jobs:
             assets/hero.mp4
             assets/hero-poster.png
           if-no-files-found: error
-
-  # Release tags only record and upload; write access belongs to this job.
-  publish:
-    needs: [hero]
-    if: success() && needs.hero.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.hero.outputs.media-artifact-id }}
-          path: ${{ runner.temp }}/hero-media
-      - name: Verify downloaded media
-        env:
-          MEDIA_DIR: ${{ runner.temp }}/hero-media
-        run: |
-          set -euo pipefail
-          python3 -B - <<'PY'
-          import os
-          import sys
-          from pathlib import Path
-          sys.path.insert(0, ".github/scripts")
-          import demo_media
-
-          media = Path(os.environ["MEDIA_DIR"])
-          gif = media / "hero.gif"
-          recording = demo_media.probe(gif)
-          stream = recording["streams"][0]
-          if (stream["width"], stream["height"]) != (1100, 640) or len(recording["frames"]) < 100:
-              raise ValueError("incomplete hero recording")
-          demo_media.verify(gif, media / "hero.mp4", media / "hero-poster.png")
-          PY
-          cp "$MEDIA_DIR/hero.gif" "$MEDIA_DIR/hero.mp4" "$MEDIA_DIR/hero-poster.png" assets/
-      - name: Commit the changed recording
-        env:
-          EXPECTED_HEAD: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png; then
-            echo "Demo media are unchanged"
-            exit 0
-          fi
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$EXPECTED_HEAD" origin/main; then
-            echo "::error::$EXPECTED_HEAD is not on main; refusing to push a recording there"
-            exit 1
-          fi
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_HEAD" ] ||
-             [ "$(git rev-parse origin/main)" != "$EXPECTED_HEAD" ]; then
-            echo "::error::main or the checkout changed since recording; refusing to push stale media"
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/hero.gif assets/hero.mp4 assets/hero-poster.png
-          git commit -m "Refresh homepage demo media" -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png
-          git push origin HEAD:main

@@ -1,19 +1,21 @@
 name: transient-connectivity-loss
-description: The path to the target goes away for 750 ms in the middle of a diagnostic run, then comes back.
+description: The target's link goes down between the first and second diagnostics and comes back between the second and third, so the second diagnostic runs entirely inside the outage.
 
-# The outage is a scheduled link transition on the target, not on the client:
-# the client's addresses, routes and default gateway are never touched, so the
-# evidence can show that the route configuration itself stayed intact while the
-# transport did not.
+# The outage lies between diagnostics, not inside one. Each netdoc run is its
+# own process, so the link transitions are anchored to test boundaries: each
+# one is applied after the preceding run has exited and before the named run
+# starts. No clock governs them.
 #
-#   +0ms      resolver answers, 250 ms late   (a metronome, not the fault)
-#   +150ms    target link down
-#   +900ms    target link up
+#   test 1   target reachable before the outage     target/lan link is up
+#            target/lan link down, applied after test 1, before test 2
+#   test 2   target unreachable during the outage   target/lan link is down
+#            target/lan link up, applied after test 2, before test 3
+#   test 3   target reachable after recovery        target/lan link is up
 #
-# The first run reaches the target within milliseconds of T0, well before the
-# link drops. The second run's target probe is gated behind the delayed DNS
-# answer, so it always starts after the drop. Recovery lands while that probe is
-# still waiting out its deadline, and the third run sees a healthy network again.
+# The client's addresses, routes and default gateway are never touched, so the
+# evidence can show that the route configuration stayed intact while the
+# transport did not. The resolver answers normally throughout: the second run's
+# lookup succeeds, and its target probe fails because the link is down.
 
 topology:
   subnet: 10.77.0.0/24
@@ -26,7 +28,7 @@ topology:
     - name: resolver
       address: 10.77.0.53
       services:
-        - name: outage-metronome
+        - name: resolver-dns
           type: dns
           zone:
             flap-target.test: 10.77.0.20
@@ -48,17 +50,12 @@ topology:
         - {type: http, port: 80}
 
 faults:
-  - type: scheduled_dns
-    service: outage-metronome
-    events:
-      - {at: 0ms, outcome: delay, delay: 250ms}
-      - {at: 900ms, outcome: answer}
   - type: scheduled_link
     node: target
     segment: lan
     events:
-      - {at: 150ms, state: down}
-      - {at: 900ms, state: up}
+      - {before_test: target unreachable during the outage, state: down}
+      - {before_test: target reachable after recovery, state: up}
 
 tests:
   - name: target reachable before the outage

@@ -664,8 +664,10 @@ another says nothing about which machine is at fault. Exit
 .B 0
 means no comparable check failed on either machine and
 .B 1
-means a failure was placed or the evidence could not place one. Headless, so it
-needs no terminal, and independent of
+means a failure was placed or the evidence could not place one. If the result
+cannot be written to standard output, either form exits
+.BR 2 .
+Headless, so it needs no terminal, and independent of
 .BR \-json ,
 which prints the separate
 .B netdoc.twosided.v1

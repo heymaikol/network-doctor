@@ -341,8 +341,8 @@ Both treat a status moving between PASS, WARN and FAIL as having a direction, an
 | `--import-frr-ospf`: a capture refused or a neighbor record left unmapped; with `--write-topology`, nothing is written | `1` |
 | `--import-tunnels`: every modeled node has a usable `ip -d -j link` capture, and no candidate is refused or left unproven; with `--write-topology`, the base topology is written | `0` |
 | `--import-tunnels`: a candidate refused or left unproven, such as a gre or ipip device or a WireGuard endpoint, or a modeled node with no usable capture; with `--write-topology`, nothing is written | `1` |
-| `--import-tunnels`: an invalid manifest, an unreadable or unsafe base topology or capture, a flag that cannot be combined with it, or a topology that cannot be written | `2` |
-| `--import-frr-ospf`: an invalid manifest, an unsafe or unreadable capture, a flag that cannot be combined with it, or a topology that cannot be written | `2` |
+| `--import-tunnels`: an invalid manifest, an unreadable or unsafe base topology or capture, a flag that cannot be combined with it, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
+| `--import-frr-ospf`: an invalid manifest, an unsafe or unreadable capture, a flag that cannot be combined with it, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
 | `--import-frr-bgp`: every capture valid; this is not a health result, and an Active or Idle peer is reported as observed | `0` |
 | `--import-frr-bgp`: an invalid manifest, a capture or transcript that cannot be used, a manifest that names another command, FRR version, VRF, or `source_node`, a flag that cannot be combined with it, a `--withdraw-bgp` selector that is malformed or that the node's route table does not describe, a `--fail-bgp-session` selector that is malformed or that names a peer neither capture of the node names, or output that cannot be written | `2` |
 | Quit before the chain finished | `1` |
@@ -435,6 +435,8 @@ checked only for being present, and rewording it is not a format change.
 Human output lists every component and endpoint, then the aggregate verdict.
 For affected components it shows the existing finding ID and the check rows
 that support it. It does not replace the evidence model with profile prose.
+If writing a profile report to stdout returns an error, netdoc exits `2`
+rather than returning the diagnostic verdict's exit code.
 
 The JSON shape keeps profile state as data and embeds each unchanged ordinary
 report:
@@ -1448,7 +1450,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `restore_ipv6_egress` | Restore IPv6 egress, or accept an IPv4-only path |
 | `read_egress_warning` | Read what the egress row is warning about |
 | `recheck_connectivity_endpoint` | Read what the connectivity endpoint answered |
-| `fix_system_resolver` | Fix or replace the configured resolver |
+| `fix_system_resolver` | Check the configured resolver and its network without replacing required settings |
 | `check_the_name` | Check the name itself |
 | `check_name_resolution` | Check name resolution on this machine |
 | `confirm_split_dns` | Confirm which of the two DNS answers is right |
@@ -1919,7 +1921,7 @@ The two files are arguments, this machine's run first. This form runs no probes 
 
 Live acquisition does not introduce another report or reasoning model. The local run builds its ordinary report and `netdoc.snapshot.v1` artifact through the normal path. The remote worker returns the same two canonical artifacts over remote protocol version 1. Network Doctor passes those snapshots directly to `compare.TwoSidedSnapshots`; it never parses rendered prose. The two runs start concurrently so changing network conditions have less time to weaken the differential. They retain independent probe dependency graphs and bounded timeouts.
 
-Exit `0` means no comparable check failed on either machine, `1` means a failure was placed or the evidence could not place one, and `2` means an argument or artifact was unusable, the effective targets differed, or live remote acquisition failed. A remote diagnostic `FAIL` is a completed measurement and is localized normally; it is not confused with an SSH or protocol failure. Both forms are headless and need no terminal.
+Exit `0` means no comparable check failed on either machine, `1` means a failure was placed or the evidence could not place one, and `2` means an argument or artifact was unusable, the effective targets differed, live remote acquisition failed, or the result could not be written. A remote diagnostic `FAIL` is a completed measurement and is localized normally; it is not confused with an SSH or protocol failure. Both forms are headless and need no terminal.
 
 ### Flags in live two-sided mode
 
@@ -2368,7 +2370,9 @@ A node with any LSDB command needs exactly two `show ip ospf json` captures, one
 |---|---|
 | Every capture accepted and every neighbor record mapped | `0` |
 | A capture refused, including an LSDB capture, or a neighbor record left unmapped. With `--write-topology`, nothing is written. | `1` |
-| Invalid manifest, unsafe or unreadable capture, a flag that cannot be combined with the import, or a topology that cannot be written | `2` |
+| Invalid manifest, unsafe or unreadable capture, a flag that cannot be combined with the import, a topology that cannot be written, or a report that cannot be written to stdout | `2` |
+
+An error writing the report does not remove a topology file that was already written.
 
 Exit `0` is not a health result. It means the captures were read and each neighbor record was mapped. It does not mean the network is healthy, that OSPF is complete on every router, or that every router was captured. OSPF findings and LSDB findings do not change the exit code. Read the [LSDB comparison](#lsdb-comparison) for them.
 
@@ -2515,7 +2519,7 @@ Every modeled node of the base topology needs a usable `ip -d -j link` capture. 
 
 Exit `0` means every modeled node has a usable capture and no candidate was refused or left unproven. A complete import writes the base topology with its tunnel records added. The kernel creates fallback tunnel devices (`gre0`, `gretap0`, `erspan0`, and `tunl0`) once their modules load. The lab saw them in every fresh network namespace; real hosts were not tested. A node whose fallbacks are all inert completes an import, and each one is listed as inert. A fallback that is not inert is refused, so such a node never completes an import, and `--write-topology` writes no file. Exit `1` means the import is incomplete: something was refused or left unproven, or a modeled node has no usable capture. With `--write-topology` nothing is written. Exit `2` means the manifest, the base topology, a capture, or the output cannot be used.
 
-`--write-topology FILE` publishes a complete import by hard link, so it never replaces an existing file. A path that already exists is refused, and that includes the base topology's own path.
+`--write-topology FILE` publishes a complete import by hard link, so it never replaces an existing file. A path that already exists is refused, and that includes the base topology's own path. An error writing the report does not remove a topology file that was already written.
 
 `--json` prints one report object. Its fields are `version`, `manifest`, `base_topology`, `complete`, `tunnels`, `unproven`, `refused`, `inert_fallbacks`, `nodes_without_capture`, `not_imported`, `limitations`, and `topology`. The `topology` object holds `requested`, `written`, `path`, and `reason`. `nodes_without_capture` lists each modeled node with no usable capture, including one whose capture was refused; that refusal is also under `refused`. `inert_fallbacks` lists each kernel fallback device the captures show inert, with its `node`, `interface`, `kind`, the `sources` that show it, and the `from` and `until` collection times that bound them. An inert device is a fact about the captures, and it is never a record in the topology. The text output reports the same results.
 
@@ -2704,9 +2708,10 @@ The exit code is netdoc's, not `ssh`'s. A completed protocol exchange is a trans
 | No usable `netdoc` ran on the SSH host | `2` |
 | The two ends do not speak the same remote protocol | `2` |
 | The acquisition outlasted the overall bound below | `2` |
+| Writing the result to stdout returned an error on the local machine | `2` |
 | The remote refused the request (a rejected target, an unknown probe ID) | `2` |
 
-The separation is the point. "The network you asked about is broken" and "I could not reach the machine to ask" are opposite conclusions, and a script must never confuse them. Each `2` says which one it was and quotes what the remote itself said.
+The separation is the point. "The network you asked about is broken" and "I could not reach the machine to ask" are opposite conclusions, and a script must never confuse them. Each `2` says what failed, including the remote's error when there was one.
 
 ### The remote executable
 

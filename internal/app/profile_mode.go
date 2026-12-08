@@ -60,12 +60,13 @@ func runProfile(parent context.Context, base headless, plan profile.Plan, stdout
 		}
 		switch {
 		case base.json:
-			if err := enc.Encode(result); err != nil {
-				fmt.Fprintln(stderr, "netdoc:", err)
-				return 1
-			}
+			err = enc.Encode(result)
 		case base.save == "":
-			fmt.Fprint(stdout, profileText(result))
+			_, err = fmt.Fprint(stdout, profileText(result))
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "netdoc: -profile: cannot write result:", textsafe.Clean(err.Error()))
+			return 2
 		}
 		if base.save != "" && !saveable(snapshots) {
 			// A component that did not finish has no snapshot to write, so nothing is written. A save

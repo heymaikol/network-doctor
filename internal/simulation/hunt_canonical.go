@@ -235,6 +235,9 @@ func canonicalTimeline(events []FaultEventEvidence) []FaultEventEvidence {
 		out[i].Event.Service = huntCanonicalName(event.Event.Service)
 		out[i].Event.Outcome = huntCanonicalName(event.Event.Outcome)
 		out[i].Event.State = huntCanonicalName(event.Event.State)
+		// The anchor is a test name, so it takes the same canonical form as the
+		// name in TestOutcome.
+		out[i].Event.BeforeTest = huntCanonicalText(event.Event.BeforeTest)
 	}
 	return out
 }
@@ -414,16 +417,29 @@ func canonicalHuntEvidence(e Evidence, tests []TestOutcome) Evidence {
 		}
 	}
 	if e.RouteTables != nil {
-		out.RouteTables = make([]RouteTableEvidence, len(e.RouteTables))
-		for i, table := range e.RouteTables {
-			out.RouteTables[i] = RouteTableEvidence{Node: huntCanonicalName(table.Node), Family: huntCanonicalName(table.Family)}
+		// Only the test nodes' tables are kept. A scheduled link also gets a table in
+		// the raw evidence, for the restore check, but the hunt readers only ever
+		// consulted test-node tables, so the canonical form keeps the same inputs they
+		// had, and the cap counts test-node tables only.
+		testNodes := make(map[string]bool, len(tests))
+		for _, test := range tests {
+			testNodes[test.Node] = true
+		}
+		out.RouteTables = make([]RouteTableEvidence, 0, len(e.RouteTables))
+		for _, table := range e.RouteTables {
+			node := huntCanonicalName(table.Node)
+			if !testNodes[node] {
+				continue
+			}
+			projected := RouteTableEvidence{Node: node, Family: huntCanonicalName(table.Family)}
 			if table.Routes != nil {
-				out.RouteTables[i].Routes = make([]KernelRoute, len(table.Routes))
+				projected.Routes = make([]KernelRoute, len(table.Routes))
 				for j, route := range table.Routes {
-					out.RouteTables[i].Routes[j] = KernelRoute{Destination: huntCanonicalName(route.Destination),
+					projected.Routes[j] = KernelRoute{Destination: huntCanonicalName(route.Destination),
 						Via: huntCanonicalName(route.Via), Segment: huntCanonicalName(route.Segment), Metric: route.Metric}
 				}
 			}
+			out.RouteTables = append(out.RouteTables, projected)
 		}
 	}
 	if e.Routers != nil {

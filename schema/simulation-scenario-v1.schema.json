@@ -402,7 +402,7 @@
         "at": { "type": "string", "description": "Clock trigger: offset from T0, in Go duration syntax, such as \"700ms\". Absent on a boundary event." },
         "before_test": {
           "type": "string",
-          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*\\S[^\\x00-\\x1f\\x7f-\\x9f]*$",
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*[^\\x00-\\x1f\\x7f-\\x9f \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000][^\\x00-\\x1f\\x7f-\\x9f]*$",
           "description": "Boundary trigger: the explicit name of the one test this change precedes. It must be the name of a test in this scenario, and no other test may share it. A test with no name has only a derived name netdoc gives it for reporting, and that derived name is not a valid anchor. The value may not be blank and may not contain control characters. It must be a YAML string; a number or list is refused. Valid only on scheduled_link."
         },
         "latency": { "type": "string", "description": "scheduled_netem latency, in Go duration syntax, at most 10s." },

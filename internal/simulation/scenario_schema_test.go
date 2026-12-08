@@ -200,6 +200,40 @@ campaign: null
 expect:
   checks: [{id: iface, status: PASS}]
 `,
+	// Only control characters and blank text are refused. EM SPACE between two words
+	// is text, so the name is accepted.
+	"boundary anchor with an inner Unicode space": `
+name: boundary-inner-space
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - type: scheduled_link
+    node: target
+    events:
+      - {before_test: "first\u2003run", state: down}
+tests:
+  - {name: "first\u2003run", node: client}
+expect:
+  checks: [{id: iface, status: PASS}]
+`,
+	"boundary anchor with punctuation and letters": `
+name: boundary-punctuated
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults:
+  - type: scheduled_link
+    node: target
+    events:
+      - {before_test: "run #2 (café)", state: down}
+tests:
+  - {name: "run #2 (café)", node: client}
+expect:
+  checks: [{id: iface, status: PASS}]
+`,
 	// A test with no name may sit in a boundary scenario, provided no anchor names
 	// it. Only the named tests can be anchors.
 	"boundary anchored link beside an unnamed test": `
@@ -526,6 +560,30 @@ topology:
     - {name: client, role: client, address: 10.77.0.10}
     - {name: target, address: 10.77.0.20}
 faults: [{type: scheduled_link, node: target, events: [{before_test: [first run], state: down}]}]
+tests: [{name: first run, node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// A NUL is a control character wherever it sits, so the anchor is refused even
+	// though the characters on each side of it are ordinary text.
+	"embedded NUL in a boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: "first\0run", state: down}]}]
+tests: [{name: "first\0run", node: client}]
+expect: {checks: [{id: iface, status: PASS}]}
+`,
+	// EM SPACE is Unicode whitespace, so an anchor made only of it is blank to
+	// strings.TrimSpace, although it is not a control character.
+	"Unicode-only blank boundary anchor": `
+name: bad
+topology:
+  nodes:
+    - {name: client, role: client, address: 10.77.0.10}
+    - {name: target, address: 10.77.0.20}
+faults: [{type: scheduled_link, node: target, events: [{before_test: "\u2003", state: down}]}]
 tests: [{name: first run, node: client}]
 expect: {checks: [{id: iface, status: PASS}]}
 `,
@@ -1149,6 +1207,42 @@ func TestSchemaNamePatternMatchesIsSafeName(t *testing.T) {
 		t.Run(strconv.Quote(name), func(t *testing.T) {
 			if got, want := re.MatchString(name) && len(name) <= maximum, isSafeName(name); got != want {
 				t.Errorf("the schema pattern accepts %q = %v, and isSafeName says %v", name, got, want)
+			}
+		})
+	}
+}
+
+// TestSchemaBeforeTestPatternMatchesClassify compares the schema's before_test
+// pattern with the rule that classifies an anchor. The pattern is compiled with
+// Go's regexp, which is the engine this package uses for schema patterns, so
+// each name must agree between the schema and the validator on both sides.
+func TestSchemaBeforeTestPatternMatchesClassify(t *testing.T) {
+	def, ok := scenarioSchemaDefs(t)["ScheduledEvent"].(map[string]any)
+	if !ok {
+		t.Fatal("the schema has no $defs/ScheduledEvent")
+	}
+	props, _ := def["properties"].(map[string]any)
+	prop, ok := props["before_test"].(map[string]any)
+	if !ok {
+		t.Fatal("$defs/ScheduledEvent has no before_test property")
+	}
+	pattern, ok := prop["pattern"].(string)
+	if !ok {
+		t.Fatal("before_test has no pattern")
+	}
+	re := regexp.MustCompile(pattern)
+
+	for _, name := range []string{
+		"first run", "a", "run #2 (café)", "клиент", "first\u2003run", "a\u00a0b",
+		"\u200b", "\ufeff", "",
+		" ", "\t", "\u2003", "\u00a0", "\u3000", "\u2028 \u2029", " \u2003 ",
+		"first\x00run", "first\x7frun", "run\u0085", "first\nrun",
+	} {
+		t.Run(strconv.Quote(name), func(t *testing.T) {
+			_, err := ScheduledEvent{BeforeTest: name}.classify(0)
+			want := err == nil
+			if got := re.MatchString(name); got != want {
+				t.Errorf("the schema pattern accepts %q = %v, and classify accepts it = %v (%v)", name, got, want, err)
 			}
 		})
 	}

@@ -151,12 +151,13 @@ func runTunnelImport(setFlags map[string]bool, manifestPath, topologyPath string
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(report); err != nil {
-			fmt.Fprintln(stderr, "netdoc:", err)
-			return 1
-		}
+		err = enc.Encode(report)
 	} else {
-		fmt.Fprint(stdout, renderTunnelText(report))
+		_, err = fmt.Fprint(stdout, renderTunnelText(report))
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "netdoc: -import-tunnels: cannot write report:", textsafe.Clean(err.Error()))
+		return 2
 	}
 	return code
 }

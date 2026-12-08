@@ -600,11 +600,12 @@ func (s *scheduler) wait() []FaultEventEvidence {
 }
 
 // transitionsDuring returns the events applied inside a half-open window, which
-// is how the report answers "did the network change while this probe ran".
+// is how the report answers "did the network change while this probe ran". A
+// before_test change is applied before its test starts, so it never counts.
 func transitionsDuring(timeline []FaultEventEvidence, from, to time.Duration) []FaultEventEvidence {
 	var out []FaultEventEvidence
 	for _, item := range timeline {
-		if item.Result == EventApplied && time.Duration(item.AppliedOffset) >= from && time.Duration(item.AppliedOffset) < to {
+		if item.Result == EventApplied && item.Event.BeforeTest == "" && time.Duration(item.AppliedOffset) >= from && time.Duration(item.AppliedOffset) < to {
 			out = append(out, item)
 		}
 	}

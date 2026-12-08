@@ -160,9 +160,9 @@ networking problem, and send a written explanation of the likely cause with
 specific troubleshooting steps to try next. One follow-up reply about the
 diagnosis is included.
 
-Create the sharing artifact locally with
-`netdoc --support support.ndoc example.com`, or omit the target for a general
-connectivity problem. Network Doctor does not upload the file.
+Open the request form first. It shows how to save a support report locally
+with fewer external checks and explains which connections the diagnostic
+still makes. Network Doctor does not upload the file.
 
 The introductory price is **$25 USD as a one-time payment, limited to the first
 5 cases**. I normally send the written diagnosis within 2 business days after

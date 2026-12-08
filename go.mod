@@ -2,6 +2,8 @@ module github.com/heymaikol/network-doctor/v2
 
 go 1.27.4
 
+toolchain go1.27.5
+
 require (
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11

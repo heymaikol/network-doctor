@@ -357,25 +357,11 @@ func TestTLSFailuresWithoutACertificateDoNotOfferCertificateCauses(t *testing.T)
 	}
 }
 
-// A run that says nothing failed has to be a run where nothing failed. This is
-// the general form of the defect the first test above reproduces, and it holds
-// over the whole reachable state space rather than over the two states that
-// happened to expose it.
-func TestAVerdictOfOKNeverCoversAFailedRow(t *testing.T) {
-	forEachReachableState(t, func(t *testing.T, target *Target, order []ProbeID, res map[ProbeID]ProbeResult) {
-		d := Interpret(target, order, res)
-		failed := failedRows(order, res)
-		if d.Verdict == VerdictOK && len(failed) > 0 {
-			t.Errorf("verdict %q with %v failed: %q", d.Verdict, failed, d.Summary)
-		}
-	})
-}
-
 // Adding a failure never softens the answer. A run cannot learn that a check
 // it had not yet seen fail is broken and conclude that less is wrong, and a
 // sentence that gets less severe as evidence gets worse is a branch reading
 // one rung while another one speaks for the run.
-func TestAddingAFailureNeverSoftensTheVerdict(t *testing.T) {
+func TestReachableDiagnosisVerdictLaws(t *testing.T) {
 	severity := map[string]int{VerdictOK: 0, VerdictDegraded: 1}
 	rank := func(verdict string) int {
 		if s, ok := severity[verdict]; ok {
@@ -385,6 +371,11 @@ func TestAddingAFailureNeverSoftensTheVerdict(t *testing.T) {
 	}
 	forEachReachableState(t, func(t *testing.T, target *Target, order []ProbeID, res map[ProbeID]ProbeResult) {
 		before := Interpret(target, order, res)
+		// An OK verdict must not conceal any failed row.
+		failed := failedRows(order, res)
+		if before.Verdict == VerdictOK && len(failed) > 0 {
+			t.Errorf("verdict %q with %v failed: %q", before.Verdict, failed, before.Summary)
+		}
 		for _, id := range order {
 			r, ok := res[id]
 			// Only a row that ran and did not fail can newly fail, and only

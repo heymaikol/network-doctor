@@ -41,8 +41,10 @@ Run the deterministic, offline Scenario Lab. Commands are
 .BR "list" ,
 .BI "describe " NAME ,
 .BI "run " NAME ,
+.BR "run \-\-all" ,
+.BR "fuzz" ,
 and
-.BR "run --all" .
+.BI "fuzz replay " FILE .
 Lab run accepts
 .B \-json
 for experimental machine-readable results and
@@ -161,6 +163,36 @@ Print experimental internal lab JSON.
 .TP
 .B \-trace
 Include simulator-only packet paths.
+.SS lab fuzz
+Generate deterministic synthetic cases and check diagnostic reasoning offline.
+Use
+.B \-seed
+and
+.B \-cases
+for a campaign, or
+.B \-case
+to rerun one zero-based case.
+Keep the original
+.BR \-seed ,
+.BR \-max\-faults ,
+.BR \-two\-sided ,
+and
+.B \-property
+settings.
+A failure in text output includes a complete
+.B Reproduce
+command.
+With
+.BR \-json ,
+save one element of the
+.B Failures
+array to a file and pass it to
+.BI "lab fuzz replay " FILE .
+Replay exits 1 if the saved property and violation code reproduce,
+0 if they do not, 2 for invalid arguments or input, and 3 if execution fails.
+Use
+.B "lab fuzz \-h"
+for all options.
 .SS run
 .TP
 .B \-json

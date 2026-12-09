@@ -35,6 +35,7 @@ emulate -L zsh
 zmodload zsh/zpty || exit 77
 compdir=$1; shift
 zpty -b Z zsh -f
+trap 'zpty -d Z' EXIT
 zpty -w Z 'PROMPT="RDY>"'
 zpty -w Z "fpath=($compdir \$fpath)"
 zpty -w Z 'autoload -Uz compinit; compinit -u -D'
@@ -42,21 +43,31 @@ zpty -w Z 'setopt NO_BEEP NO_ALWAYS_LAST_PROMPT AUTO_LIST NO_LIST_AMBIGUOUS'
 zpty -w Z 'zstyle ":completion:*" completer _complete'
 zpty -w Z 'zstyle ":completion:*" menu no'
 zpty -w Z 'zstyle ":completion:*" format ""'
-drain() {
-  local chunk buf=""
+# Split marker literals so the shell's command echo cannot satisfy the wait.
+zpty -w Z 'end_probe() { zle -M "__ND_""COMPLETE__"; }; zle -N end_probe; bindkey "^X^T" end_probe'
+zpty -w Z 'print -r -- "__ND_""READY__"'
+read_until() {
+  local marker=$1 chunk buf=""
   local -i i
-  for (( i = 0; i < $1; i++ )); do
-    if zpty -r -t Z chunk 2>/dev/null; then buf+=$chunk; fi
-    sleep 0.1
+  for (( i = 0; i < 250; i++ )); do
+    if zpty -r -t Z chunk 2>/dev/null; then
+      buf+=$chunk
+      if [[ $buf == *"$marker"* ]]; then
+        print -rn -- "${buf%%$marker*}"
+        return
+      fi
+    fi
+    sleep 0.02
   done
-  print -rn -- "$buf"
+  print -u2 -r -- "zsh probe timed out waiting for $marker: $buf"
+  return 1
 }
-drain 12 >/dev/null
-zpty -n -w Z "$*"
-drain 4 >/dev/null
-zpty -n -w Z $'\t'
-drain 30
-zpty -d
+read_until __ND_READY__ >/dev/null || exit 1
+# Discard the prompt and typed text before capturing Tab's response.
+zpty -n -w Z "$*"$'\x18\x14'
+read_until __ND_COMPLETE__ >/dev/null || exit 1
+zpty -n -w Z $'\t\x18\x14'
+read_until __ND_COMPLETE__ || exit 1
 `
 
 var zshEscape = regexp.MustCompile("\x1b" + `\[[0-9?]*[a-zA-Z]`)

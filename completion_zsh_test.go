@@ -44,7 +44,8 @@ zpty -w Z 'zstyle ":completion:*" completer _complete'
 zpty -w Z 'zstyle ":completion:*" menu no'
 zpty -w Z 'zstyle ":completion:*" format ""'
 # Split marker literals so the shell's command echo cannot satisfy the wait.
-zpty -w Z 'end_probe() { zle -M "__ND_""COMPLETE__"; }; zle -N end_probe; bindkey "^X^T" end_probe'
+# Use a private escape sequence, not Ctrl-T (the macOS terminal status key).
+zpty -w Z 'end_probe() { zle -M "__ND_""COMPLETE__"; }; zle -N end_probe; bindkey "\e[99~" end_probe'
 zpty -w Z 'print -r -- "__ND_""READY__"'
 read_until() {
   local marker=$1 chunk buf=""
@@ -64,9 +65,9 @@ read_until() {
 }
 read_until __ND_READY__ >/dev/null || exit 1
 # Discard the prompt and typed text before capturing Tab's response.
-zpty -n -w Z "$*"$'\x18\x14'
+zpty -n -w Z "$*"$'\e[99~'
 read_until __ND_COMPLETE__ >/dev/null || exit 1
-zpty -n -w Z $'\t\x18\x14'
+zpty -n -w Z $'\t\e[99~'
 read_until __ND_COMPLETE__ || exit 1
 `
 

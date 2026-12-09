@@ -164,7 +164,8 @@ func (m model) View() string {
 	// yields to nothing but the answer, so the elaboration never decides whether
 	// it shows.
 	elaborate := !m.actionsOpen && !m.summaryOnScreen()
-	if out, bodyKept := m.layout(elaborate); bodyKept {
+	// If elaboration was already off, retrying would render the same layout.
+	if out, bodyKept := m.layout(elaborate); bodyKept || !elaborate {
 		return out
 	}
 	out, _ := m.layout(false)

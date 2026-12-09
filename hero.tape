@@ -4,8 +4,8 @@
 #
 # Record on a clean Linux machine whose interface name and optional Wi-Fi name
 # are safe to publish. The machine needs ordinary internet access, Go, VHS
-# v0.11.0, plus the tools needed by the live probes. VHS also needs its normal
-# ttyd, browser, ffmpeg, and font setup.
+# v2.0.0, plus ffmpeg, fonts, and the tools needed by the live probes.
+# VHS v2 does not need ttyd or a browser.
 #
 # Regenerate with:
 #

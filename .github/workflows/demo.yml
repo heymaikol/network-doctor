@@ -1,8 +1,8 @@
 name: demo
 
 # Records the README's hero GIF from hero.tape on a disposable Linux runner
-# for every release tag or a manual request. VHS, ttyd and ffmpeg all come
-# from the official action.
+# for every release tag or a manual request. The official action sets up VHS v2, ffmpeg,
+# and fonts; v2 does not use ttyd or a browser.
 #
 # The recording uses live probes, so latencies and spinner phases make fresh
 # recordings differ byte for byte. Every run verifies the GIF, website video
@@ -50,10 +50,10 @@ jobs:
       # input is left alone. The VHS version is pinned for the same reason
       # every other tool in this repository is: a recording that changes because
       # the renderer moved underneath it is not a recording of a change here.
-      - uses: charmbracelet/vhs-action@f6d7db07a432fcd3b06772628d36a57f96d95dcf # v2.1.1
+      - uses: charmbracelet/vhs-action@0aaf74bab0f8f2acdeb31659800925cce8923073 # v3.0.0
         with:
           path: hero.tape
-          version: v0.11.0
+          version: v2.0.0
       # A tape that fails part way still leaves a file behind, so check that the
       # recording is a real one: the dimensions hero.tape declares, and enough
       # frames to be the whole story rather than a truncated screen. ffprobe is

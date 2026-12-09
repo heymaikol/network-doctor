@@ -1776,10 +1776,14 @@ func (m model) mapPanel(full, fixed, items []string, sel, rows int) string {
 	render := func(content []string) string {
 		return m.st.panel.Width(panelWidth).Render(strings.Join(content, "\n"))
 	}
-	complete := append(slices.Clone(full), items...)
-	if view := render(complete); rows <= 0 || lipgloss.Height(view) <= rows {
-		return view
-	}
+	// Joined rows keep their explicit line breaks; skip the full render
+	// when even the count of entries exceeds the viewport.
+	preservesRows := !m.st.panel.GetInline() && m.st.panel.GetMaxHeight() == 0 && m.st.panel.GetTransform() == nil
+	if rows <= 0 || !preservesRows || len(full)+len(items) <= rows {
+		complete := append(slices.Clone(full), items...)
+		if view := render(complete); rows <= 0 || lipgloss.Height(view) <= rows {
+			return view
+		}
 	budget := rows - m.st.panel.GetVerticalFrameSize()
 	if len(items) == 0 {
 		return fitBlock(render(fitRows(full, budget, contentWidth)), rows)

@@ -1784,6 +1784,7 @@ func (m model) mapPanel(full, fixed, items []string, sel, rows int) string {
 		if view := render(complete); rows <= 0 || lipgloss.Height(view) <= rows {
 			return view
 		}
+	}
 	budget := rows - m.st.panel.GetVerticalFrameSize()
 	if len(items) == 0 {
 		return fitBlock(render(fitRows(full, budget, contentWidth)), rows)

@@ -87,13 +87,16 @@ body:
     attributes:
       label: Sanitized Network Doctor evidence
       description: >
-        Optional. `netdoc --support support.ndoc example.com` writes a
-        sanitized `.ndoc` snapshot locally. Review the file before posting it,
-        then paste the useful parts here or drag the file into this box to
-        attach it. The sanitizer covers known identifiers, addresses, and
-        credential patterns, but it is not a guarantee, so read the file
-        yourself. Do not include secrets, VPN configuration, or confidential
-        corporate or campus information.
+        Optional. Prefer posting only excerpts needed to explain the diagnosis.
+        To create a sanitized snapshot that skips the built-in reference checks
+        and public DNS second opinion, run
+        `netdoc --no-reference-egress --public-dns= --support support.ndoc example.com`
+        (use the hostname you want to test). The run can still contact the
+        chosen target and your configured resolver. Some diagnoses need
+        those checks. If you used this command, say so with your excerpt.
+        Review everything you post: sanitized snapshots can
+        still contain private details. Do not include secrets, VPN
+        configuration, or confidential corporate or campus information.
   - type: textarea
     attributes:
       label: Additional context

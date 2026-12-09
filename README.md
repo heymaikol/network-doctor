@@ -65,13 +65,16 @@ try next. Press `?` for controls. Watch Mode samples the connection; it can miss
 interruptions between checks.
 
 **Sharing a report?** Files saved with `w` can include private network details.
-Create a privacy-conscious support report instead:
+Start with a sanitized support report that skips external reference checks:
 
 ```sh
-netdoc --support support.ndoc github.com
+netdoc --no-reference-egress --public-dns= --support support.ndoc github.com
 ```
 
-Network Doctor does not upload the file. Review it before sharing.
+These flags omit Network Doctor's built-in reference checks and the public DNS
+second opinion. The run can still use your configured DNS resolver and contact
+the target you choose. Some diagnoses need the omitted checks. Network Doctor
+does not upload the report. Review it before sharing.
 See [support reports](docs/reference.md#support-snapshots) for details.
 
 ## See a diagnosis

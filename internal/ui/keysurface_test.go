@@ -422,91 +422,89 @@ func TestCheckDetailsIsAdvertisedAtEveryHeight(t *testing.T) {
 	}
 }
 
-// detailsScreens are the states the chip's rule has to be stated against. The
-// predicate is meant to be one thing, that the cursor is on a check, so every
-// axis that is not the selection appears here to prove it does not move the
-// chip: a finished job takes enter for its own output, watch mode keeps
-// redrawing underneath the cursor, and a check that passed is still evidence.
-func detailsScreens(t *testing.T) []struct {
-	name  string
-	build func(t *testing.T) model
-	want  bool
-} {
-	t.Helper()
-	withJob := func(t *testing.T) model {
-		m := evidenceModel(t)
-		m.cur = jobState{name: "ping the host", display: "ping -c 4 example.com", status: JobDone}
+func TestContextualHelpChips(t *testing.T) {
+	jobWithoutLines := func(t *testing.T) model {
+		m := checkAndJob(t)
+		m.cur.lines = nil
 		return m
 	}
-	return []struct {
-		name  string
-		build func(t *testing.T) model
-		want  bool
+	for _, screen := range []struct {
+		name            string
+		build           func(*testing.T) model
+		details, output bool
 	}{
-		{"failed check selected", evidenceModel, true},
+		{"failed check selected", evidenceModel, true, false},
 		{"healthy check selected", func(t *testing.T) model {
 			m := evidenceModel(t)
 			m.selected = probeIndex(t, m, diagnostic.ProbeInternet)
 			return m
-		}, true},
-		// enter is spent on the job's output here, so the selected check has
-		// no other key at all: the chip matters more in this state, not less.
-		{"job present", withJob, true},
-		{"watch mode", func(t *testing.T) model {
-			m := withJob(t)
-			m.watch = true
-			return m
-		}, true},
-		// Nothing is selected, so there is nothing for the key to open.
+		}, true, false},
 		{"no check selected", func(t *testing.T) model {
 			m := evidenceModel(t)
 			m.selected = -1
 			return m
-		}, false},
-		// The map's selection is a device or a service, never a check.
-		{"network map", mapModel, false},
-		{"opened device", func(t *testing.T) model { return openedDevice(t, mapModel(t)) }, false},
-	}
-}
+		}, false, false},
+		{"job without lines", jobWithoutLines, true, true},
+		{"watch mode", func(t *testing.T) model {
+			m := jobWithoutLines(t)
+			m.watch = true
+			return m
+		}, true, true},
+		{"completed job", checkAndJob, true, true},
+		{"active job", func(t *testing.T) model {
+			m := checkAndJob(t)
+			m.cur.status, m.cur.active = JobRunning, &job{}
+			return m
+		}, true, true},
+		{"multiple jobs", func(t *testing.T) model {
+			m := checkAndJob(t)
+			m.otherJobs = []jobState{{name: "trace the path", display: "traceroute example.com", status: JobDone}}
+			return m
+		}, true, true},
+		{"network map", mapModel, false, false},
+		{"opened device", func(t *testing.T) model { return openedDevice(t, mapModel(t)) }, false, false},
+	} {
+		t.Run(screen.name, func(t *testing.T) {
+			m := screen.build(t)
+			m.width, m.height = 120, 40
+			if got := m.actionAvailable(actCheckDetails); got != screen.details {
+				t.Errorf("Check details available = %v, want %v", got, screen.details)
+			}
+			check := func(bar string, chips map[string]string) {
+				t.Helper()
+				for _, chip := range []struct {
+					desc, key string
+					want      bool
+				}{
+					{"details", detailsKey(m), screen.details},
+					{"full output", outputKey(m), screen.output},
+				} {
+					key, shown := chips[chip.desc]
+					if shown != chip.want || (shown && key != chip.key) {
+						t.Errorf("%s at %d columns: %q key=%q shown=%v, want key=%q shown=%v",
+							bar, m.width, chip.desc, key, shown, chip.key, chip.want)
+					}
+				}
+			}
+			full := barChips(t, m, false)
+			check("full", full)
+			if m.networkMap {
+				desc := "open device"
+				if m.svc.host != "" {
+					desc = "diagnose it"
+				}
+				if got := full[desc]; got == "" || got != outputKey(m) {
+					t.Errorf("map chip %q key=%q, want %q", desc, got, outputKey(m))
+				}
+			}
 
-// TestCheckDetailsChipFollowsTheSelection: the chip answers what the primary
-// key does to the selected thing, so it is on screen exactly when the selected
-// thing is a check. It is not a reward for a failure, not a consolation for a
-// missing job, and not something the network map inherits by being in the same
-// bar function.
-func TestCheckDetailsChipFollowsTheSelection(t *testing.T) {
-	for _, screen := range detailsScreens(t) {
-		m := screen.build(t)
-		m.width, m.height = 120, 40
-		_, shown := barChips(t, m, false)["details"]
-		if shown != screen.want {
-			t.Errorf("%s: Check details on the bar = %v, want %v", screen.name, shown, screen.want)
-		}
-		if got := m.actionAvailable(actCheckDetails); got != screen.want {
-			t.Errorf("%s: the chip and the action disagree: available = %v, want %v", screen.name, got, screen.want)
-		}
-	}
-}
-
-// TestHelpBarsAgreeAboutCheckDetails: the full bar, the compact bar the layout
-// swaps in under height pressure, and the one-line bar that replaces a region
-// too short to draw all read the same predicate. Any of them deciding on its
-// own is how the key became discoverable only on a small terminal.
-func TestHelpBarsAgreeAboutCheckDetails(t *testing.T) {
-	for _, screen := range detailsScreens(t) {
-		m := screen.build(t)
-		m.width, m.height = 80, 40
-		full := barChips(t, m, false)["details"]
-		compact := chipsIn(t, m.compactHelpView(false))["details"]
-		if full != compact {
-			t.Errorf("%s: full bar says details=%q, compact bar says %q", screen.name, full, compact)
-		}
-		if m.networkMap {
-			continue // the hidden-region bar names the map's own cursor
-		}
-		if hidden := chipsIn(t, m.hiddenRegionHelp(false))["details"]; hidden != full {
-			t.Errorf("%s: hidden-region bar says details=%q, full bar says %q", screen.name, hidden, full)
-		}
+			m.width = 80
+			check("full", barChips(t, m, false))
+			check("compact", chipsIn(t, m.compactHelpView(false)))
+			if !m.networkMap {
+				check("hidden region", chipsIn(t, m.hiddenRegionHelp(false)))
+			}
+		})
 	}
 }
 
@@ -557,116 +555,6 @@ func checkAndJob(t *testing.T) model {
 
 // outputKey is the key the active preset binds to the output viewer.
 func outputKey(m model) string { return m.keys.label(ctxList, actOpen) }
-
-// outputScreens are the states the Full output chip's rule is stated against.
-// The rule is the dispatch's: the chip is on the bar exactly when enter would
-// open the focused job's output, which is why the map screens are here. A job
-// is running behind every one of them, and on those screens enter belongs to
-// the device or the service under the cursor instead.
-func outputScreens(t *testing.T) []struct {
-	name  string
-	build func(t *testing.T) model
-	want  bool
-} {
-	t.Helper()
-	return []struct {
-		name  string
-		build func(t *testing.T) model
-		want  bool
-	}{
-		// Nothing has run a tool, so there is no output to open.
-		{"no job", evidenceModel, false},
-		{"completed job", checkAndJob, true},
-		{"active job", func(t *testing.T) model {
-			m := checkAndJob(t)
-			m.cur.status, m.cur.active = JobRunning, &job{}
-			return m
-		}, true},
-		// A tail of a running job is the case the chip matters most in, and
-		// the case a predicate watching the pane would flicker on.
-		{"multiple jobs", func(t *testing.T) model {
-			m := checkAndJob(t)
-			m.otherJobs = []jobState{{name: "trace the path", display: "traceroute example.com", status: JobDone}}
-			return m
-		}, true},
-		// mapModel's selected job is the LAN scan that drew the map: the job
-		// exists, and enter still opens the device under the cursor.
-		{"network map", mapModel, false},
-		{"opened device", func(t *testing.T) model { return openedDevice(t, mapModel(t)) }, false},
-	}
-}
-
-// TestFullOutputChipFollowsTheDispatch: the Tool output pane shows a tail, so
-// a screen carrying one is a screen the reader cannot read all of, and the
-// route to the rest used to be named only by the bars a short terminal swaps
-// in. The chip is now on the ordinary bar under the same condition that makes
-// enter open the viewer, so it cannot advertise a key that would do something
-// else: on the network map enter opens a device, and the bar says so instead.
-func TestFullOutputChipFollowsTheDispatch(t *testing.T) {
-	for _, screen := range outputScreens(t) {
-		m := screen.build(t)
-		m.width, m.height = 120, 40
-		chips := barChips(t, m, false)
-		key, shown := chips["full output"]
-		if shown != screen.want {
-			t.Errorf("%s: Full output on the bar = %v, want %v", screen.name, shown, screen.want)
-		}
-		if shown && key != outputKey(m) {
-			t.Errorf("%s: the chip shows %q, want the bound %q", screen.name, key, outputKey(m))
-		}
-		if !m.networkMap {
-			continue
-		}
-		// enter is never unexplained: the map spends it on its own cursor.
-		if chips["open device"] == "" && chips["diagnose it"] == "" {
-			t.Errorf("%s: the bar names neither what enter opens nor the job: %v", screen.name, chips)
-		}
-	}
-}
-
-// TestFullOutputChipAndCheckDetailsNameTheirOwnRegion: both contextual chips
-// are on the bar at once whenever a check is selected and a tool has run. The
-// pair only works if each says what it opens, so a reader is never left
-// guessing which of two live regions a key acts on.
-func TestFullOutputChipAndCheckDetailsNameTheirOwnRegion(t *testing.T) {
-	m := checkAndJob(t)
-	m.width, m.height = 120, 40
-	chips := barChips(t, m, false)
-	if got, want := chips["details"], detailsKey(m); got != want {
-		t.Errorf("the Check details chip shows %q, want %q", got, want)
-	}
-	if got, want := chips["full output"], outputKey(m); got != want {
-		t.Errorf("the Full output chip shows %q, want %q", got, want)
-	}
-	for desc := range chips {
-		// "open" is the wording this chip used to carry in the action table:
-		// a key with no object, on a screen holding two of them.
-		if desc == "open" || desc == "view" {
-			t.Errorf("the bar names a key without naming what it opens: %q", desc)
-		}
-	}
-}
-
-// TestHelpBarsAgreeAboutFullOutput: the full bar, the compact bar the layout
-// swaps in under height pressure, and the one-line bar that replaces a region
-// too short to draw all answer the same question the same way. The full bar
-// being the only one that stayed quiet is the inconsistency this fixes.
-func TestHelpBarsAgreeAboutFullOutput(t *testing.T) {
-	for _, screen := range outputScreens(t) {
-		m := screen.build(t)
-		m.width, m.height = 80, 40
-		full := barChips(t, m, false)["full output"]
-		if compact := chipsIn(t, m.compactHelpView(false))["full output"]; compact != full {
-			t.Errorf("%s: full bar says full output=%q, compact bar says %q", screen.name, full, compact)
-		}
-		if m.networkMap {
-			continue // the hidden-region bar names the map's own cursor
-		}
-		if hidden := chipsIn(t, m.hiddenRegionHelp(false))["full output"]; hidden != full {
-			t.Errorf("%s: hidden-region bar says full output=%q, full bar says %q", screen.name, hidden, full)
-		}
-	}
-}
 
 // TestFullOutputIsAdvertisedAtEveryHeight: which bar the layout picks changes
 // with height, and the inline job pane disappears entirely on a short

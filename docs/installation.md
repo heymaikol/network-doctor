@@ -92,7 +92,8 @@ dpkg-query -W network-doctor
 
 Prebuilt binaries are on the
 [latest release](https://github.com/heymaikol/network-doctor/releases/latest);
-Windows ships as a `.zip`, the rest as bare binaries. With Go 1.27.4 or newer:
+Windows ships as a `.zip`, the rest as bare binaries. For source installs,
+use a current patched Go release. The minimum supported version is 1.27.4.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

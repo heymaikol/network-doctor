@@ -40,7 +40,7 @@ platform, see the [Linux installation guide](docs/installation.md#linux).
 ### Everywhere else
 
 Download a [prebuilt binary](https://github.com/heymaikol/network-doctor/releases/latest)
-or install with Go 1.27.4 or newer:
+or install with a current patched Go release (minimum: 1.27.4):
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

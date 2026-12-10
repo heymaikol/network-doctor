@@ -582,7 +582,10 @@ func diffOptions(d *diff, before, after snapshot.Options, resolverIdentityHidden
 	// Read as an address, not as text: one resolver spelled two ways is one
 	// resolver. The recorded spellings still go into the change when the
 	// resolvers really do differ.
-	if !resolverIdentityHidden && !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
+	if resolverIdentityHidden {
+		d.field(SectionOptions, "", "options.public_dns", "second-opinion resolver enabled",
+			yesNo(before.PublicDNS != ""), yesNo(after.PublicDNS != ""))
+	} else if !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
 		d.field(SectionOptions, "", "options.public_dns", "second-opinion resolver", before.PublicDNS, after.PublicDNS)
 	}
 	// Beside the address rather than folded into it: the same resolver reached

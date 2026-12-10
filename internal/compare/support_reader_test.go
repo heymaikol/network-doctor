@@ -44,3 +44,23 @@ func TestPrivacyReducedComparisonReadsAttemptOutcomesNotAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivacyReducedComparisonKeepsResolverSwitchWithoutIdentity(t *testing.T) {
+	a := snapshot.Snapshot{Schema: snapshot.Schema}
+	a.Options.PublicDNS = "9.9.9.9"
+	b := snapshot.Snapshot{Schema: snapshot.SupportSnapshotSchemaV2}
+	for _, pair := range [][2]snapshot.Snapshot{{a, b}, {b, a}} {
+		got := Snapshots(pair[0], pair[1])
+		if len(got.Changes) != 1 {
+			t.Errorf("want one resolver setting change, got %+v", got.Changes)
+		} else if ch := got.Changes[0]; ch.Path != "options.public_dns" ||
+			ch.Before != yesNo(pair[0].Options.PublicDNS != "") ||
+			ch.After != yesNo(pair[1].Options.PublicDNS != "") {
+			t.Errorf("want enabled state, not resolver address: %+v", ch)
+		}
+		notes := strings.Join(caveats(pair[0], pair[1], nil), " ")
+		if !strings.Contains(notes, "enabled in only one run") || strings.Contains(notes, a.Options.PublicDNS) {
+			t.Errorf("want two-sided resolver-state caveat without identity, got %q", notes)
+		}
+	}
+}

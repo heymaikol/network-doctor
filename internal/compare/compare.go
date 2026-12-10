@@ -974,6 +974,10 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 			d.field(SectionCheck, id, path+"resolver_route_"+field.name+"_states",
 				"resolver route "+field.name+" states", evidenceWord(b.facts), evidenceWord(a.facts))
 		}
+		b := evidenceRoutes(before.Routes, false, resolverRouteReason)
+		a := evidenceRoutes(after.Routes, false, resolverRouteReason)
+		d.field(SectionCheck, id, path+"resolver_route_reason_states",
+			"resolver route selection reasons", evidenceWord(b.facts), evidenceWord(a.facts))
 	} else {
 		diffRoutes(d, id, path, before.Routes, after.Routes)
 	}
@@ -1245,6 +1249,17 @@ func routeDestinations(routes []snapshot.Route) []string {
 		out[i] = addressKey(r.Destination)
 	}
 	return out
+}
+
+// resolverRouteReason admits only the diagnostic route-reason vocabulary.
+func resolverRouteReason(r snapshot.Route) string {
+	switch r.Reason {
+	case "no_route", "default_route", "more_specific_than_default", "same_path_as_default",
+		"differs_from_default_path", "on_link", "host_route", "lower_metric":
+		return r.Reason
+	default:
+		return ""
+	}
 }
 
 func routesByDestination(routes []snapshot.Route) map[string]snapshot.Route {

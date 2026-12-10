@@ -111,3 +111,23 @@ func TestSupportV2ErasedResolverDestinationKeepsRouteState(t *testing.T) {
 		t.Fatalf("lost route state even though the family was retained: %+v", got.Changes)
 	}
 }
+
+func TestSupportV2ResolverRouteReasonIsSafeEvidence(t *testing.T) {
+	makeRun := func(reason string) snapshot.Snapshot {
+		s := relativeResolverCapture(snapshot.Check{ID: "dns", Status: snapshot.StatusPass, Ran: true,
+			Observed: &snapshot.Observed{Routes: []snapshot.Route{{
+				Destination: "192.0.2.10", Interface: "if-1", Family: "ipv4", Reason: reason,
+			}}}})
+		if err := snapshot.Validate(s); err != nil {
+			t.Fatalf("invalid route reason fixture: %v", err)
+		}
+		return s
+	}
+	a, b := makeRun("same_path_as_default"), makeRun("differs_from_default_path")
+	if got := Snapshots(a, b); len(got.Changes) != 1 || got.Changes[0].Path != "checks.dns.observed.resolver_route_reason_states" {
+		t.Errorf("lost recorded routing information: %+v", got.Changes)
+	}
+	if got := Snapshots(makeRun(""), makeRun("private-imported-text")); !got.Same() {
+		t.Errorf("unknown reason became evidence: %+v", got.Changes)
+	}
+}

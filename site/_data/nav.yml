@@ -4,7 +4,7 @@
 # It is not a second source of truth: these URLs are checked against the pages
 # the site actually built, so renaming or deleting a page fails the build here
 # rather than leaving a dead link in every page's sidebar.
-- title: Diagnosing with netdoc
+- title: Getting started
   items:
     - title: Getting Started
       url: /wiki/Getting-Started/
@@ -14,6 +14,9 @@
       url: /wiki/Understanding-Your-Diagnosis/
     - title: How Network Doctor Works
       url: /wiki/How-Network-Doctor-Works/
+
+- title: Troubleshooting
+  items:
     - title: Troubleshooting and FAQ
       url: /wiki/Troubleshooting-and-FAQ/
     - title: Wi-Fi connected but no internet
@@ -26,13 +29,15 @@
       url: /wiki/VPN-Connected-but-Websites-Wont-Load/
     - title: Ping works but websites won't load
       url: /wiki/Ping-Works-but-Websites-Wont-Load/
+
+- title: Reference
+  items:
     - title: Network Doctor reference
       url: /docs/reference/
     - title: v2.0.0 release notes
       url: /docs/release-notes-v2/
 
 - title: Simulator and Challenge Mode
-  collapse_on_home: true
   items:
     - title: Challenge Mode
       url: /wiki/Challenge-Mode/
@@ -56,7 +61,6 @@
       url: /docs/simulation-hunts/
 
 - title: Contributing
-  collapse_on_home: true
   items:
     - title: Architecture
       url: /wiki/Architecture/

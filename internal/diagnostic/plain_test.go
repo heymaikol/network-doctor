@@ -3,7 +3,7 @@
 // in plainer words, but it never claims more than the finding established,
 // never reads an unfinished run as a verdict, and never advises something the
 // evidence does not point at. The rendering of it is pinned in
-// internal/ui/plain_test.go.
+// internal/ui/answer_test.go.
 
 package diagnostic
 

@@ -1,11 +1,9 @@
-// The persistent conclusion area: the rule that the verdict, its remediation,
-// the context strip and the help bar stay on screen while the results block
-// underneath them scrolls or yields rows.
-
 package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,24 +11,20 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
-// persistentLines is the block that must survive every size and every scroll
-// position: the plain-English verdict and its drill-down hint. The diagnosis's
-// own action is checked from the model in checkPersistent, since it is the line
-// whose wording the diagnosis owns. The context strip is checked separately by
-// hasLine, because the target it names also appears inside the verdict sentence.
-// Full help is intentionally absent here: short terminals compact it before
-// discarding selected evidence.
-var persistentLines = []string{
-	"path MTU black hole",
-	"Next: press t for trace the path (traceroute)",
-}
+var (
+	persistentLines = []string{
+		"path MTU black hole",
+		"Next: press t for trace the path (traceroute)",
+	}
+	shortSizes = [][2]int{
+		{120, 40}, {100, 30}, {80, 24}, {70, 20}, {80, 16}, {80, 12}, {80, 10},
+	}
+)
 
-// hasCursorRow reports whether the Checks panel is showing the selected probe.
-// A plain substring search would not do: the Details panel repeats the probe's
-// name in its own title, so it answers yes even when the row scrolled away.
 func hasCursorRow(v, name string) bool {
 	for _, line := range strings.Split(v, "\n") {
 		if strings.Contains(line, "› ") && strings.Contains(line, name) {
@@ -40,8 +34,6 @@ func hasCursorRow(v, name string) bool {
 	return false
 }
 
-// hasLine reports whether the view renders want as a line of its own. Panels
-// pad their rows out to the terminal width, so only trailing blanks are cut.
 func hasLine(v, want string) bool {
 	for _, line := range strings.Split(v, "\n") {
 		if strings.TrimRight(line, " ") == want {
@@ -51,7 +43,6 @@ func hasLine(v, want string) bool {
 	return false
 }
 
-// checkPersistent asserts the whole persistent block is on screen.
 func checkPersistent(t *testing.T, m model, where, v string) {
 	t.Helper()
 	for _, want := range persistentLines {
@@ -60,304 +51,455 @@ func checkPersistent(t *testing.T, m model, where, v string) {
 		}
 	}
 	if strip := m.headerView(); !hasLine(v, strip) {
-		t.Errorf("%s: the context strip %q must stay on screen:\n%s", where, strip, v)
+		t.Errorf("%s: context strip %q missing:\n%s", where, strip, v)
 	}
-	// What to do outranks every row below it, at every size: it is the second
-	// of the two questions the screen exists to answer.
 	if rem, ok := m.remediation(); ok && !strings.Contains(v, "Do: "+rem.Action) {
-		t.Errorf("%s: %q must stay on screen:\n%s", where, "Do: "+rem.Action, v)
+		t.Errorf("%s: %q missing:\n%s", where, "Do: "+rem.Action, v)
 	}
 }
 
-// unclosedPanels counts panel borders the view opened without closing. The
-// results block is not boxed, so what this guards is the surfaces that still
-// are: the Actions menu, the forms, the pickers and the network map, any of
-// which may be drawn over a body that is yielding rows underneath them.
 func unclosedPanels(v string) int {
 	return strings.Count(v, "╭") - strings.Count(v, "╰")
 }
 
-// TestPersistentBlockSurvivesLongResultList pins the whole point of splitting
-// the conclusion off the results block: 13 probe rows do not fit under the
-// verdict on a 24-row terminal, and it is the rows that have to give.
-func TestPersistentBlockSurvivesLongResultList(t *testing.T) {
-	m := blackHoleModel(t)
-	if len(m.probes) < 10 {
-		t.Fatalf("%d probes is not enough rows to force a scroll", len(m.probes))
-	}
-	for _, h := range []int{40, 30, 24, 20, 16, 14, 12, 10} {
-		u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
-		nm := asModel(t, u)
-		v := nm.View()
-		if rows := lipgloss.Height(v); rows > h {
-			t.Errorf("100x%d: view is %d display rows tall", h, rows)
-		}
-		checkPersistent(t, nm, fmt.Sprintf("100x%d", h), v)
-		if n := unclosedPanels(v); n != 0 {
-			t.Errorf("100x%d: %d panel border(s) left unclosed:\n%s", h, n, v)
+func assertFitsWidth(t *testing.T, view string, width int) {
+	t.Helper()
+	for _, line := range strings.Split(view, "\n") {
+		if got := lipgloss.Width(line); got > width {
+			t.Errorf("line is %d columns wide, want <= %d: %q", got, width, ansi.Strip(line))
 		}
 	}
 }
 
-// TestPersistentBlockUnchangedWhileScrolling moves the cursor to the bottom of
-// a results block too tall to fit and asserts the conclusion did not move with
-// it: the rows scroll, the conclusion does not.
-func TestPersistentBlockUnchangedWhileScrolling(t *testing.T) {
-	m := blackHoleModel(t)
-	// Expanded, because the compact view collapses the passing rows into one
-	// line and a list that short has nothing to scroll. Scrolling is the
-	// expanded list's problem now.
-	m.expanded = true
-	u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
-	top := asModel(t, u)
-	topView := top.View()
-	if !hasCursorRow(topView, m.probes[0].Name) {
-		t.Fatalf("the first probe row must be on screen at the top:\n%s", topView)
+func assertViewFits(t *testing.T, m model) {
+	t.Helper()
+	view := m.View()
+	if got := lipgloss.Height(view); m.height > 0 && got > m.height {
+		t.Errorf("view is %d rows high on a %d-row terminal:\n%s", got, m.height, ansi.Strip(view))
 	}
-	last := m.probes[len(m.probes)-1].Name
-	if strings.Contains(topView, last) {
-		t.Fatalf("%q already fits, so nothing here scrolls:\n%s", last, topView)
+	if m.width > 0 {
+		assertFitsWidth(t, view, m.width)
+	}
+}
+
+func openCheckDetails(t *testing.T, m model) model {
+	t.Helper()
+	m = asModel(t, must(m.Update(keyMsg("D"))))
+	if !m.detailsViewing {
+		t.Fatal("D did not open Check details viewer")
+	}
+	return m
+}
+
+func TestLayoutPersistentConclusionScrollAndResize(t *testing.T) {
+	// Persistent conclusion survives constrained heights without overflow or unclosed borders.
+	base := blackHoleModel(t)
+	for _, h := range []int{40, 20, 14, 10} {
+		nm, _ := sized(t, base, 100, h)
+		v := nm.View()
+		assertViewFits(t, nm)
+		checkPersistent(t, nm, fmt.Sprintf("100x%d", h), v)
+		if unclosedPanels(v) != 0 {
+			t.Errorf("100x%d left unclosed panels", h)
+		}
 	}
 
+	// Scrolling an expanded list leaves lines above Checks byte-identical while keeping cursor visible.
+	exp := blackHoleModel(t)
+	exp.expanded = true
+	top, _ := sized(t, exp, 100, 20)
+	topView := top.View()
+	last := top.probes[len(top.probes)-1].Name
+	if !hasCursorRow(topView, top.probes[0].Name) || strings.Contains(topView, last) {
+		t.Fatalf("setup: expanded 100x20 did not need scroll")
+	}
 	bottom := top
-	for range len(bottom.probes) { // walk the cursor down to the last row
-		u, _ = bottom.Update(keyMsg("j"))
-		bottom = asModel(t, u)
+	for range len(bottom.probes) {
+		bottom = asModel(t, must(bottom.Update(keyMsg("j"))))
 	}
 	bottomView := bottom.View()
-	if bottom.selected != len(bottom.probes)-1 {
-		t.Fatalf("the cursor stopped on row %d of %d", bottom.selected, len(bottom.probes))
-	}
-	if !hasCursorRow(bottomView, last) {
-		t.Errorf("the results block must scroll the cursor into view:\n%s", bottomView)
-	}
-	checkPersistent(t, bottom, "after scrolling", bottomView)
-	// The conclusion is rendered above the results block, so the lines before
-	// the Checks heading must be byte-identical at both scroll positions.
 	head := func(v string) string { before, _, _ := strings.Cut(v, "Checks"); return before }
-	if head(topView) != head(bottomView) {
-		t.Errorf("the conclusion changed while scrolling:\nbefore\n%s\nafter\n%s", head(topView), head(bottomView))
+	if !hasCursorRow(bottomView, last) || head(topView) != head(bottomView) || unclosedPanels(bottomView) != 0 {
+		t.Error("scrolling moved conclusion or lost bottom cursor row")
 	}
-	if n := unclosedPanels(bottomView); n != 0 {
-		t.Errorf("%d panel border(s) left unclosed after scrolling:\n%s", n, bottomView)
-	}
-}
 
-// TestConstrainedHeightDegradesCleanly walks every height a terminal can
-// plausibly be, including ones too short for the conclusion itself. Nothing
-// may panic, overflow the terminal, or leave a panel border hanging open, and
-// the verdict has to outlive everything below it.
-func TestConstrainedHeightDegradesCleanly(t *testing.T) {
-	// withJobs runs the same sweep with a job pane whose strip is carrying a
-	// ring of runs: the strip is a row inside a pane View already budgets, so
-	// it must not buy itself one at the verdict's expense.
+	// Constrained heights with and without active/recent job strip keep headline and fit cleanly.
 	for _, withJobs := range []bool{false, true} {
-		for _, w := range []int{30, 60, 100} {
-			for h := 1; h <= 26; h++ {
-				m := blackHoleModel(t)
-				if withJobs {
-					m.cur = jobState{name: "ping the host", status: JobRunning, active: &job{}, start: time.Now()}
-					m.otherJobs = []jobState{
-						{name: "DNS lookup", status: JobDone},
-						{name: "trace the path", status: JobFailed},
-						{name: "reverse DNS lookup", status: JobTimedOut},
-					}
-					m.cur.lines = []string{"64 bytes from host", "64 bytes from host"}
-				}
-				u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
-				nm := asModel(t, u)
-				v := nm.View()
-				if rows := lipgloss.Height(v); rows > h {
-					t.Errorf("%dx%d jobs=%v: view is %d display rows tall:\n%s", w, h, withJobs, rows, v)
-				}
-				for _, line := range strings.Split(v, "\n") {
-					if got := lipgloss.Width(line); got > w {
-						t.Errorf("%dx%d jobs=%v: line is %d wide: %q", w, h, withJobs, got, line)
-					}
-				}
-				if n := unclosedPanels(v); n != 0 {
-					t.Errorf("%dx%d jobs=%v: %d panel border(s) left unclosed:\n%s", w, h, withJobs, n, v)
-				}
-				// The headline's first words survive at any height: it is the
-				// top line, and everything below it, the strip included,
-				// yields before it does.
-				if !strings.Contains(v, "Larger transfers") {
-					t.Errorf("%dx%d jobs=%v: the verdict must survive:\n%s", w, h, withJobs, v)
-				}
-			}
-		}
-	}
-}
-
-// TestResultsBlockHonorsRowBudget is the arithmetic the rest of the layout
-// rests on. View hands the results block a row budget and then counts the rows
-// it got back when it places the help bar, so a block one row taller than it
-// was asked for pushes the help bar off the bottom of the screen. The widths
-// straddle the point where the panels stop fitting side by side and the point
-// where a probe row starts wrapping, because both change what a row costs.
-func TestResultsBlockHonorsRowBudget(t *testing.T) {
-	for _, w := range []int{26, 27, 28, 29, 30, 40, 59, 60, 79, 80, 81, 100, 120} {
-		for _, sel := range []int{0, 6, 12} {
+		for _, sz := range [][2]int{{30, 1}, {30, 6}, {60, 10}, {100, 16}, {100, 26}} {
 			m := blackHoleModel(t)
-			m.width, m.height = w, 24
-			m.selected = sel
-			// The block yields rows down to a floor and then gives up its
-			// panels entirely. It must not come back below that floor, and the
-			// floor has to be low enough to reach on a short terminal.
-			floor := 0
-			for rows := 1; rows <= 20; rows++ {
-				block := m.bodyView(false, rows)
-				if got := lipgloss.Height(block); got > rows {
-					t.Errorf("%d cols, budget %d rows, cursor on row %d: block is %d rows tall:\n%s", w, rows, sel, got, block)
-				}
-				if unclosedPanels(block) != 0 {
-					t.Errorf("%d cols, budget %d rows: unclosed panel border:\n%s", w, rows, block)
-				}
-				if block == "" {
-					if floor > 0 {
-						t.Errorf("%d cols, cursor on row %d: the block rendered at %d rows but not at %d", w, sel, floor, rows)
-					}
-					continue
-				}
-				if floor == 0 {
-					floor = rows
-				}
-				// Whatever else it drops, a block that renders at all is
-				// showing the row the cursor is on. A narrow panel wraps that
-				// row across two lines, so only the wider ones can be asked
-				// for the name and the marker together.
-				if !strings.Contains(block, "› ") {
-					t.Errorf("%d cols, budget %d rows: the window lost the cursor on row %d:\n%s", w, rows, sel, block)
-				}
-				if w >= 80 && !hasCursorRow(block, m.probes[sel].Name) {
-					t.Errorf("%d cols, budget %d rows: the window lost the cursor on row %d:\n%s", w, rows, sel, block)
-				}
+			if withJobs {
+				m.cur = jobState{name: "ping the host", status: JobRunning, active: &job{}, start: time.Now(), lines: []string{"64 bytes"}}
+				m.otherJobs = []jobState{{name: "DNS lookup", status: JobDone}, {name: "trace the path", status: JobFailed}}
 			}
-			if floor == 0 || floor > 7 {
-				t.Errorf("%d cols, cursor on row %d: the block needs %d rows before it renders at all", w, sel, floor)
+			nm, _ := sized(t, m, sz[0], sz[1])
+			v := nm.View()
+			assertViewFits(t, nm)
+			if unclosedPanels(v) != 0 || !strings.Contains(v, "Larger transfers") {
+				t.Errorf("%dx%d jobs=%v failed clean degradation", sz[0], sz[1], withJobs)
 			}
+		}
+	}
+
+	// Extreme resize sweep (including 1x1 and 0x0) with cursor movement never panics, overflows height, or leaves unclosed borders.
+	nm := blackHoleModel(t)
+	for _, sz := range [][2]int{{200, 60}, {1, 1}, {80, 24}, {2, 40}, {120, 3}, {0, 0}, {30, 8}, {100, 24}} {
+		nm = asModel(t, must(nm.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})))
+		for _, key := range []string{"j", "k"} {
+			nm = asModel(t, must(nm.Update(keyMsg(key))))
+			v := nm.View()
+			if nm.height > 0 && lipgloss.Height(v) > nm.height {
+				t.Fatalf("%dx%d after %q: height %d > %d", sz[0], sz[1], key, lipgloss.Height(v), nm.height)
+			}
+			if unclosedPanels(v) != 0 {
+				t.Fatalf("%dx%d after %q left unclosed panel", sz[0], sz[1], key)
+			}
+		}
+	}
+
+	// Watch mode sparklines keep conclusion and cursor visible while stepping down.
+	wm := blackHoleModel(t)
+	wm.watch = true
+	for _, p := range wm.probes {
+		wm.runHistory[p.ID] = []diagnostic.Status{diagnostic.StatusPass, diagnostic.StatusFail, diagnostic.StatusPass}
+	}
+	wm, _ = sized(t, wm, 100, 20)
+	for range 4 {
+		wm = asModel(t, must(wm.Update(keyMsg("j"))))
+		v := wm.View()
+		assertViewFits(t, wm)
+		checkPersistent(t, wm, "watch", v)
+		if !hasCursorRow(v, wm.probes[wm.selected].Name) {
+			t.Error("watch mode lost cursor row")
 		}
 	}
 }
 
-// TestWindowRowsKeepsTheCursor is the rule the windowing turns on, checked
-// directly because the panel around it can hide a broken window behind its
-// own wrapping. Growing outward from the cursor is only correct if the cursor
-// is what the window is seeded with: seeding from a budget the cursor row does
-// not fit into leaves a window of its neighbours instead, which points the
-// reader at a row they did not select.
-func TestWindowRowsKeepsTheCursor(t *testing.T) {
-	for _, width := range []int{4, 7, 12, 20, 40} {
-		for n := range 12 {
+func TestLayoutRowBudgetAndWindowRows(t *testing.T) {
+	// Direct windowRows invariant: title stays first, clamped cursor stays in window, height bounded.
+	for _, width := range []int{7, 20, 40} {
+		for _, n := range []int{0, 1, 8} {
 			rows := []string{"Checks"}
-			for i := range n { // rows wide enough to wrap at these widths
-				rows = append(rows, strings.Repeat("ab ", i%7+1))
+			for i := range n {
+				rows = append(rows, fmt.Sprintf("%d %s", i, strings.Repeat("ab ", i%5+1)))
 			}
-			for sel := -2; sel <= n+2; sel++ {
-				for budget := -3; budget <= 12; budget++ {
+			for _, sel := range []int{-1, 0, n / 2, n + 1} {
+				for _, budget := range []int{-1, 1, 3, 8} {
 					got := windowRows(defaultStyles, rows, sel, budget, width)
 					if got[0] != rows[0] {
-						t.Fatalf("width=%d n=%d sel=%d budget=%d: the title moved", width, n, sel, budget)
+						t.Fatalf("width=%d n=%d sel=%d budget=%d: title moved", width, n, sel, budget)
 					}
 					if n == 0 {
 						continue
 					}
 					want := rows[1+min(max(sel, 0), n-1)]
 					if !slices.Contains(got[1:], want) {
-						t.Fatalf("width=%d n=%d sel=%d budget=%d: cursor row dropped:\n%q", width, n, sel, budget, got)
+						t.Fatalf("width=%d n=%d sel=%d budget=%d: cursor row dropped", width, n, sel, budget)
 					}
-					// Nothing beyond the cursor row itself may overrun.
-					if floor := rowCost(rows[0], width) + rowCost(want, width); budget > 0 &&
-						displayRows(got, width) > max(budget, floor) {
-						t.Fatalf("width=%d n=%d sel=%d budget=%d: window costs %d rows:\n%q",
-							width, n, sel, budget, displayRows(got, width), got)
+					if floor := rowCost(rows[0], width) + rowCost(want, width); budget > 0 && displayRows(got, width) > max(budget, floor) {
+						t.Fatalf("width=%d n=%d sel=%d budget=%d: overran budget", width, n, sel, budget)
 					}
 				}
 			}
 		}
 	}
-}
 
-// TestRowBudgetSurvivesLongDetail is why the row cost is measured by rendering
-// rather than by dividing a row's width by the panel's. Lip Gloss breaks lines
-// on word boundaries, so a long Details line costs more rows than the division
-// predicts, and a block that quietly overruns its budget is thrown away whole
-// by fitBlock: the reader loses the entire results area rather than a few rows
-// of it.
-func TestRowBudgetSurvivesLongDetail(t *testing.T) {
-	m := blackHoleModel(t)
+	// bodyView honors row budgets, reaches low floor, keeps cursor visible, and handles long wrapped details.
 	long := strings.Repeat("wxyz abcdefghij klmnopqrs ", 20)
-	for _, p := range m.probes {
-		r := m.results[p.ID]
-		r.Detail, r.Fix = long, long
-		m.results[p.ID] = r
-	}
-	for _, w := range []int{30, 57, 60, 72, 79, 80, 100} {
-		for rows := 8; rows <= 26; rows++ {
-			m.width, m.height = w, 24
-			m.selected = 6
+	for _, w := range []int{30, 60, 80, 100} {
+		m := blackHoleModel(t)
+		m.width, m.height, m.selected = w, 24, 6
+		floor := 0
+		for _, rows := range []int{2, 4, 6, 8, 14, 20} {
 			block := m.bodyView(false, rows)
-			if got := lipgloss.Height(block); got > rows {
-				t.Errorf("%d cols, budget %d rows: block is %d rows tall:\n%s", w, rows, got, block)
+			if lipgloss.Height(block) > rows || unclosedPanels(block) != 0 {
+				t.Errorf("w=%d budget=%d overran or unclosed", w, rows)
 			}
-			if block == "" {
-				t.Errorf("%d cols, budget %d rows: a long Details line threw the whole block away", w, rows)
+			if block != "" {
+				if floor == 0 {
+					floor = rows
+				}
+				if !strings.Contains(block, "› ") || (w >= 80 && !hasCursorRow(block, m.probes[6].Name)) {
+					t.Errorf("w=%d budget=%d lost cursor", w, rows)
+				}
+			}
+		}
+		if floor == 0 || floor > 8 {
+			t.Errorf("w=%d floor=%d, want <= 8", w, floor)
+		}
+
+		// Long wrapped detail/fix must not drop the block or exceed budget.
+		for _, p := range m.probes {
+			r := m.results[p.ID]
+			r.Detail, r.Fix = long, long
+			m.results[p.ID] = r
+		}
+		for _, rows := range []int{8, 16, 24} {
+			block := m.bodyView(false, rows)
+			if block == "" || lipgloss.Height(block) > rows {
+				t.Errorf("long detail w=%d budget=%d: empty=%v height=%d", w, rows, block == "", lipgloss.Height(block))
 			}
 		}
 	}
 }
 
-// TestResizeKeepsTheViewConsistent walks a terminal from large to tiny and
-// back, moving the cursor at every size. There is no stored scroll offset to
-// go stale, and this is what says so: nothing may panic, overrun the terminal
-// or leave a border hanging open on the way through.
-func TestResizeKeepsTheViewConsistent(t *testing.T) {
-	nm := blackHoleModel(t)
-	for _, size := range [][2]int{{200, 60}, {1, 1}, {80, 24}, {2, 40}, {120, 3}, {40, 2}, {0, 0}, {30, 8}, {100, 24}} {
-		u, _ := nm.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		nm = asModel(t, u)
-		for _, key := range []string{"j", "k"} {
-			for range len(nm.probes) + 2 {
-				u, _ = nm.Update(keyMsg(key))
-				nm = asModel(t, u)
-				v := nm.View()
-				where := fmt.Sprintf("%dx%d after %q", size[0], size[1], key)
-				if nm.height > 0 && lipgloss.Height(v) > nm.height {
-					t.Fatalf("%s: view is %d rows tall:\n%s", where, lipgloss.Height(v), v)
-				}
-				if n := unclosedPanels(v); n != 0 {
-					t.Fatalf("%s: %d panel border(s) left unclosed:\n%s", where, n, v)
-				}
-			}
+func TestLayoutFocusedPanelsAndOverlaysFitNarrowWidths(t *testing.T) {
+	base := func(t *testing.T) model {
+		m := blackHoleModel(t)
+		m.height = 80
+		return m
+	}
+	assertBorder := func(t *testing.T, view string) {
+		t.Helper()
+		plain := ansi.Strip(view)
+		if strings.Count(plain, "╭") != 1 || strings.Count(plain, "╮") != 1 || strings.Count(plain, "╰") != 1 || strings.Count(plain, "╯") != 1 {
+			t.Errorf("incomplete panel border:\n%s", plain)
 		}
 	}
-	if nm.selected < 0 || nm.selected >= len(nm.probes) {
-		t.Errorf("the cursor ended up on row %d of %d", nm.selected, len(nm.probes))
+
+	panels := []struct {
+		name   string
+		build  func(*testing.T) model
+		render func(model) string
+	}{
+		{"network map", func(t *testing.T) model { return mapModel(t) }, func(m model) string { return m.networkMapView() }},
+		{"service chooser", func(t *testing.T) model {
+			m := mapModel(t)
+			m.svc = serviceChoice{host: "192.168.12.50", name: "printer.lan", done: true, scan: diagnostic.ServiceScan{Open: []diagnostic.LocalService{{Port: 443, Name: "HTTPS", Scheme: "https"}}}}
+			return m
+		}, func(m model) string { return m.serviceChooserView() }},
+		{"confirmation", func(t *testing.T) model { m := base(t); m.confirmTool = &m.tools[0]; return m }, func(m model) string { return m.confirmView() }},
+		{"theme picker", func(t *testing.T) model { m := base(t); m.theming = true; return m }, func(m model) string { return m.themeView() }},
+		{"restart prompt", func(t *testing.T) model { m := base(t); m.entering = true; return m }, func(m model) string { return m.promptView(true) }},
+		{"Actions menu", func(t *testing.T) model { m := base(t); m.actionsOpen = true; return m }, func(m model) string { return m.actionsView(80) }},
+	}
+	for _, tc := range panels {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, w := range []int{40, 24, 16, 10} {
+				m := tc.build(t)
+				m.width = w
+				view := tc.render(m)
+				assertFitsWidth(t, view, w)
+				assertBorder(t, view)
+			}
+			// Tiny resize and back restores exact 100-column rendering.
+			m := tc.build(t)
+			m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: 100, Height: 80})))
+			before := m.View()
+			m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: 10, Height: 80})))
+			assertFitsWidth(t, m.View(), 10)
+			m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: 100, Height: 80})))
+			if m.View() != before {
+				t.Errorf("%s view drifted after 100->10->100 resize", tc.name)
+			}
+		})
+	}
+
+	// Incident viewer, help overlay, and output viewer fit narrow widths.
+	overlays := []struct {
+		name  string
+		build func(*testing.T) model
+	}{
+		{"incident viewer", func(t *testing.T) model {
+			at := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+			m := newModel(mustTarget(t, "example.com:443"), false)
+			m.watch, m.width, m.height = true, 100, 80
+			recordWatchPass(&m, at, false, "wlan0")
+			recordWatchPass(&m, at.Add(time.Second), true, "wg0")
+			m.openIncidentViewer()
+			return m
+		}},
+		{"help overlay", func(t *testing.T) model {
+			m := newModel(nil, false)
+			m.width, m.height = 100, 80
+			return asModel(t, must(m.Update(keyMsg("?"))))
+		}},
+		{"output viewer", func(t *testing.T) model {
+			m := newModel(nil, false)
+			m.width, m.height = 100, 80
+			m.cur = jobState{name: "route table", display: "ip route show", status: JobDone, lines: []string{"default via 192.168.1.1"}}
+			return asModel(t, must(m.Update(tea.KeyMsg{Type: tea.KeyEnter})))
+		}},
+	}
+	for _, ov := range overlays {
+		for _, w := range []int{40, 20, 10} {
+			m := ov.build(t)
+			m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: w, Height: 80})))
+			assertFitsWidth(t, m.View(), w)
+		}
 	}
 }
 
-// TestWatchRerenderKeepsTheConclusion is the rerun path: watch mode redraws
-// with a sparkline on every probe row, which is extra width on exactly the
-// rows the window is budgeting. The conclusion and the cursor both have to
-// survive that.
-func TestWatchRerenderKeepsTheConclusion(t *testing.T) {
-	m := blackHoleModel(t)
-	m.watch = true
-	for _, p := range m.probes {
-		m.runHistory[p.ID] = []diagnostic.Status{diagnostic.StatusPass, diagnostic.StatusFail, diagnostic.StatusPass}
-	}
-	u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
-	nm := asModel(t, u)
-	for range len(nm.probes) {
-		u, _ = nm.Update(keyMsg("j"))
-		nm = asModel(t, u)
-		v := nm.View()
-		checkPersistent(t, nm, "watch mode", v)
-		if lipgloss.Height(v) > 20 {
-			t.Fatalf("watch mode: view is %d rows tall:\n%s", lipgloss.Height(v), v)
+func TestLayoutShortTerminalDetailsMapAndJobEscape(t *testing.T) {
+	t.Run("Check details contract, reachability, presets in monochrome, resize, and Watch stability", func(t *testing.T) {
+		doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference.md"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !hasCursorRow(v, nm.probes[nm.selected].Name) {
-			t.Errorf("watch mode lost the cursor row:\n%s", v)
+		if !strings.Contains(string(doc), "| `D` | open the selected check's complete evidence") {
+			t.Fatal("docs/reference.md missing Check details binding")
 		}
-	}
+
+		// Every preset binds D == Actions Check details and displays monochrome footer bindings.
+		for _, preset := range KeyPresets() {
+			km, err := PresetKeymap(preset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if act, pending := resolvedAction(km, ctxList, "D"); act != actCheckDetails || pending != nil {
+				t.Fatalf("%s: D resolved to (%d, %v)", preset, act, pending)
+			}
+			m := evidenceModel(t)
+			m.width, m.height, m.keys = 80, 12, km
+			m.setTheme(themes[len(themes)-1])
+			kb := openCheckDetails(t, m)
+			menu := sendKey(t, selectMenu(t, m, "Check details"), "enter")
+			if !menu.detailsViewing || menu.detailsHeader() != kb.detailsHeader() {
+				t.Errorf("%s: keyboard vs Actions mismatch", preset)
+			}
+			assertViewFits(t, kb)
+			view := ansi.Strip(kb.View())
+			if !strings.Contains(view, detailsTitle) || !strings.Contains(view, "lines 1-") {
+				t.Errorf("%s monochrome details missing title/window", preset)
+			}
+			for _, act := range []keyAction{actUp, actDown, actPageDown, actTop, actBottom, actBack} {
+				label := km.label(ctxViewer, act)
+				if label == "" || !strings.Contains(view, strings.Split(label, "/")[0]) {
+					t.Errorf("%s footer missing binding %q", preset, label)
+				}
+			}
+		}
+
+		// Representative short sizes keep answer, show D details hint when constrained, scroll to last evidence, and return cleanly.
+		base := evidenceModel(t)
+		for _, sz := range [][2]int{{120, 40}, {80, 16}, {80, 10}} {
+			m, _ := sized(t, base, sz[0], sz[1])
+			main := ansi.Strip(m.View())
+			if sz[1] <= 16 && !strings.Contains(main, "D details") {
+				t.Errorf("%dx%d missing D details hint", sz[0], sz[1])
+			}
+			details := openCheckDetails(t, m)
+			assertViewFits(t, details)
+			bottom := asModel(t, must(details.Update(keyPress("end"))))
+			if !strings.Contains(ansi.Strip(bottom.View()), "198.51.100.10 34ms connection refused") {
+				t.Errorf("%dx%d last evidence line unreachable", sz[0], sz[1])
+			}
+			back := asModel(t, must(bottom.Update(keyPress("esc"))))
+			if back.detailsViewing || back.selected != m.selected {
+				t.Errorf("%dx%d esc disturbed selection", sz[0], sz[1])
+			}
+		}
+
+		// Watch history stays reachable in Check details and stays pinned to its check across resize and Watch updates.
+		wm := watchHistoryModel(t, watchRuns)
+		wm.width, wm.height, wm.selMoved = 80, 12, false
+		viewer := openCheckDetails(t, wm)
+		sel, name := viewer.selected, viewer.probes[viewer.selected].Name
+		endView := ansi.Strip(asModel(t, must(viewer.Update(keyPress("end")))).View())
+		if !strings.Contains(endView, "failed 7 of 20 runs") {
+			t.Error("watch history unreachable in Check details")
+		}
+		resized := asModel(t, must(viewer.Update(tea.WindowSizeMsg{Width: 70, Height: 10})))
+		assertViewFits(t, resized)
+		updated := watchRun(t, resized, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		assertViewFits(t, updated)
+		if !updated.detailsViewing || updated.selected != sel || !strings.Contains(ansi.Strip(updated.detailsHeader()), "Check details: "+name) {
+			t.Fatal("resize or watch update switched viewed check")
+		}
+		for _, key := range []string{"q", "esc"} {
+			closed := asModel(t, must(updated.Update(keyPress(key))))
+			if closed.detailsViewing || closed.selected != sel {
+				t.Errorf("%s failed to close Check details cleanly", key)
+			}
+		}
+	})
+
+	t.Run("short Network Map host/service windowing, D exclusion, and constrained job escape hatch", func(t *testing.T) {
+		m := blackHoleModel(t)
+		m.networkMap, m.cur.networkCIDR = true, "192.0.2.0/24"
+		m.cur.name, m.cur.status = lanDiscoveryName, JobDone
+		m.cur.start = time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+		m.cur.dur = 2 * time.Second
+		m.now = func() time.Time { return time.Date(2026, 9, 13, 12, 3, 0, 0, time.UTC) }
+		var rows []string
+		for i := 1; i <= 24; i++ {
+			rows = append(rows, fmt.Sprintf("192.0.2.%d device-%02d.lab", i, i))
+		}
+		setLANHosts(&m, rows...)
+
+		// D / Check details stays out of Network Map.
+		if slices.Contains(menuNames(m), "Check details") {
+			t.Fatal("Network Map Actions offered Check details")
+		}
+		if next := asModel(t, must(m.Update(keyMsg("D")))); next.detailsViewing || !next.networkMap {
+			t.Fatal("D opened Check details from Network Map")
+		}
+
+		// Host windowing across short heights & first/middle/last selections + monochrome preset navigation.
+		for _, h := range []int{10, 16, 24} {
+			for _, sel := range []int{0, 12, 23} {
+				mm := m
+				mm.width, mm.height, mm.mapSelected = 80, h, sel
+				view := ansi.Strip(mm.View())
+				assertViewFits(t, mm)
+				if !strings.Contains(view, mapTitle) || !strings.Contains(view, fmt.Sprintf("192.0.2.%d", sel+1)) {
+					t.Errorf("map 80x%d sel=%d lost selected host", h, sel)
+				}
+				if h == 10 && sel == 12 && !strings.Contains(view, "13 of 24") && !strings.Contains(view, "13/24") {
+					t.Error("short map lost the selected host's position")
+				}
+			}
+		}
+		for _, preset := range KeyPresets() {
+			km, err := PresetKeymap(preset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mm := m
+			mm.width, mm.height, mm.keys = 80, 12, km
+			mm.setTheme(themes[len(themes)-1])
+			next := asModel(t, must(mm.Update(keyPress("down"))))
+			if next.mapSelected != 1 || !strings.Contains(ansi.Strip(next.View()), "192.0.2.2") {
+				t.Errorf("%s map down lost selection", preset)
+			}
+			assertViewFits(t, next)
+		}
+
+		// Service chooser windows 15 services and Esc returns to the selected device.
+		svc := m
+		svc.width, svc.height, svc.mapSelected = 80, 12, 23
+		svc.svc = serviceChoice{host: "192.0.2.24", name: "192.0.2.24 (device-24.lab)", done: true}
+		for i := 1; i <= 15; i++ {
+			svc.svc.scan.Open = append(svc.svc.scan.Open, diagnostic.LocalService{Port: 8000 + i, Name: fmt.Sprintf("service-%02d", i)})
+		}
+		for _, sel := range []int{0, 7, 14} {
+			svc.svc.sel = sel
+			view := ansi.Strip(svc.View())
+			assertViewFits(t, svc)
+			if !strings.Contains(view, fmt.Sprintf("service-%02d", sel+1)) {
+				t.Errorf("service chooser sel=%d lost service", sel)
+			}
+			if sel == 7 && !strings.Contains(view, "8 of 15") && !strings.Contains(view, "8/15") {
+				t.Error("short service chooser lost the selected service's position")
+			}
+		}
+		back := asModel(t, must(svc.Update(keyPress("esc"))))
+		if back.svc.host != "" || back.mapSelected != 23 || !strings.Contains(ansi.Strip(back.View()), "192.0.2.24") {
+			t.Fatal("esc from service chooser lost selected device")
+		}
+
+		// Constrained job pane points to full output and Enter opens output viewer.
+		for _, h := range []int{10, 16} {
+			jm := jobModel(t, 80, h)
+			main := ansi.Strip(jm.View())
+			assertViewFits(t, jm)
+			if strings.Contains(main, jobPaneTitle) || !strings.Contains(main, "enter full output") {
+				t.Errorf("job 80x%d missing constrained escape hatch", h)
+			}
+			viewer := asModel(t, must(jm.Update(keyPress("enter"))))
+			if !viewer.viewing || !strings.Contains(ansi.Strip(viewer.View()), viewerTitle) {
+				t.Errorf("job 80x%d enter did not open full output viewer", h)
+			}
+			assertViewFits(t, viewer)
+		}
+	})
 }

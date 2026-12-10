@@ -1,6 +1,4 @@
-/* One stylesheet, no build step, no web fonts: the site is documentation and
-   the pages are long, so this only has to be readable in both themes and out
-   of the way on a phone. */
+/* Shared documentation and landing-page styles. No web fonts or runtime dependencies. */
 
 :root {
   color-scheme: light dark;
@@ -86,27 +84,17 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 }
 
 .sidebar { font-size: 0.92rem; }
-.sidebar h2,
-.sidebar summary {
-  font-size: 0.75rem;
+.sidebar h2 {
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--muted);
-  margin: 1.5rem 0 0.4rem;
+  margin: 0 0 0.35rem;
 }
-.sidebar h2:first-child { margin-top: 0; }
-.sidebar summary { cursor: pointer; font-weight: 700; }
-/* Keep collapsed group headings available to assistive technology. */
-.sidebar-group-heading {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.sidebar ul { list-style: none; margin: 0; padding: 0; }
-.sidebar li { margin: 0.28rem 0; }
+.sidebar details { border-bottom: 1px solid var(--rule); }
+.sidebar summary { cursor: pointer; font-weight: 650; padding: 0.5rem 0; }
+.sidebar ul { list-style: none; margin: 0 0 0.65rem; padding: 0 0 0 0.9rem; }
+.sidebar li { margin: 0.35rem 0; }
 
 main { min-width: 0; max-width: var(--max); }
 
@@ -120,10 +108,6 @@ h2 {
 h3 { font-size: 1.1rem; margin: 1.75rem 0 0.5rem; }
 
 img, video { max-width: 100%; height: auto; }
-
-.demo { margin: 1.5rem 0; }
-.demo video { display: block; }
-.demo figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 0.5rem; }
 
 code, pre {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
@@ -155,23 +139,6 @@ th { background: var(--surface); }
 
 hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
-.hero h1 { margin-bottom: 0.6rem; }
-
-.cards ul { list-style: none; padding: 0; }
-.cards > ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
-  gap: 1rem;
-  margin: 1rem 0;
-}
-.cards > ul > li {
-  background: var(--surface);
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  padding: 0.85rem 1.1rem 1rem;
-}
-.cards h3 { margin-top: 0.2rem; }
-
 .editlink { color: var(--muted); font-size: 0.9rem; }
 
 .sitefoot {
@@ -185,13 +152,163 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 @media (max-width: 52rem) {
   .page { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-  .sidebar {
-    order: 2;
-    border-top: 1px solid var(--rule);
-    padding-top: 1rem;
+}
+
+:where(a, button, summary, video):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+.home-page {
+  --home-accent: #096567;
+  --home-wash: #edf8f7;
+  --home-on-accent: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .home-page {
+    --home-accent: #7ce2dc;
+    --home-wash: #142627;
+    --home-on-accent: #082525;
   }
 }
 
+.home-page .topbar {
+  justify-content: space-between;
+  padding: 0.6rem max(1rem, calc((100% - 75rem) / 2));
+  background: var(--bg);
+}
+
+.home-page .topnav { gap: 0.35rem 1.1rem; }
+.home-page .topnav a { padding: 0.3rem 0; }
+.home-page .sitefoot p { max-width: 75rem; }
+
+.home {
+  max-width: 78rem;
+  margin: auto;
+  padding: 0 clamp(1rem, 4vw, 2.5rem) 3rem;
+  line-height: 1.55;
+}
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: clamp(1.5rem, 5vw, 4.5rem);
+  align-items: center;
+  padding: clamp(2rem, 6vw, 5rem) 0 clamp(1.7rem, 4vw, 3.25rem);
+}
+
+.eyebrow {
+  color: var(--home-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin: 0 0 0.75rem;
+}
+
+.home h1 {
+  font-size: clamp(2.3rem, 5vw, 4.1rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+.hero-lead { font-size: clamp(1.05rem, 2vw, 1.25rem); margin: 1rem 0 1.25rem; }
+.home-platforms, .home-fine, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
+
+.home-actions, .home-shortcuts, .section-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+}
+
+.home-shortcuts {
+  border-top: 1px solid var(--rule);
+  margin-top: 1rem;
+  padding-top: 0.6rem;
+}
+.home-shortcuts a { display: inline-flex; gap: 0.35rem; align-items: center; min-height: 2rem; font-size: 0.88rem; }
+.home-shortcuts .site-icon { width: 1rem; height: 1rem; }
+
+.site-icon { flex: none; width: 1.3rem; height: 1.3rem; }
+
+.home-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--home-accent);
+  border-radius: 0.55rem;
+  color: var(--home-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.home-button.primary { background: var(--home-accent); color: var(--home-on-accent); }
+.home-button:hover { text-decoration: underline; text-underline-offset: 0.22em; }
+
+.home-demo { margin: 0; }
+.home-demo video { display: block; width: 100%; border-radius: 0.75rem; background: #0b1620; box-shadow: 0 10px 35px #0d263224; }
+.home-demo figcaption p { margin: 0.6rem 0 0.15rem; }
+
+.home-section { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.home-section h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.9rem;
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.home-section h2 .site-icon { align-self: center; color: var(--home-accent); }
+
+.install-grid, .home-next, .home-resources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.25rem; }
+.install-grid > div { min-width: 0; }
+.install-grid h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+.install-grid h3 span { color: var(--muted); font-weight: 400; }
+.install-grid pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.home-details summary { cursor: pointer; width: fit-content; padding-block: 0.25rem; color: var(--link); font-weight: 600; }
+.home-details li { margin-bottom: 0.35rem; }
+.home-details code { overflow-wrap: anywhere; }
+
+.symptom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.65rem;
+  list-style: none;
+  padding: 0;
+}
+.symptom-grid a {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+  height: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.6rem;
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.symptom-grid a:hover { background: var(--home-wash); text-decoration: underline; }
+.symptom-grid .site-icon { color: var(--home-accent); }
+
+.home-next > section { padding: clamp(1rem, 3vw, 1.75rem); background: var(--home-wash); border: 1px solid var(--rule); border-radius: 0.85rem; }
+.home-next p:last-child, .home-resources p:last-child { margin-bottom: 0; }
+.home-resources .section-links { list-style: none; padding: 0; }
+
+@media (max-width: 46rem) {
+  .home-hero, .install-grid, .home-next, .home-resources { grid-template-columns: minmax(0, 1fr); }
+  .home-hero { padding-top: 1.8rem; }
+}
 
 /* The demonstration contacts YouTube only after activation. */
 .watch-video {

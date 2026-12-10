@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,6 +27,11 @@ import (
 
 // startsBackgroundChild is a client that backgrounds one child, records its pid in pidFile, and exits.
 func startsBackgroundChild(pidFile string) string {
+	if runtime.GOOS == "darwin" {
+		// Record the client group leader with the child PID in one builtin
+		// write. That changes the fixture slightly, but adds no wait.
+		return "sleep 37 </dev/null >/dev/null 2>&1 & printf '%s %s\\n' \"$!\" \"$$\" > " + pidFile
+	}
 	return "sleep 37 </dev/null >/dev/null 2>&1 & echo $! > " + pidFile
 }
 
@@ -46,17 +52,19 @@ func processIDs(pid int) (pgid, sid int, ok bool) {
 }
 
 // readPID reads the pid the client wrote, which the client has written before it exits.
-func readPID(t *testing.T, pidFile string) int {
+func readPID(t *testing.T, pidFile string) (pid, pgid int) {
 	t.Helper()
 	data, err := os.ReadFile(pidFile) // #nosec G304 -- a file this test wrote in its own directory
 	if err != nil {
 		t.Fatalf("the client did not record its child's pid: %v", err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	pidText, pgidText, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
+	pid, err = strconv.Atoi(pidText)
 	if err != nil || pid <= 0 {
 		t.Fatalf("the recorded pid %q is not a pid", data)
 	}
-	return pid
+	pgid, _ = strconv.Atoi(pgidText) // Missing identity affects evidence, not the cleanup assertion.
+	return pid, pgid
 }
 
 // killIfRunning stops a child a test left behind, so a failing test does not leak a sleep.
@@ -76,11 +84,12 @@ func TestRouteReadLeavesNoBackgroundChildRunning(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run %d: the client read failed: %v", run, err)
 		}
-		pid := readPID(t, pidFile)
+		pid, expectedGroup := readPID(t, pidFile)
 		if !processEnded(pid) {
+			evidence := routeChildEvidence(pid, expectedGroup)
 			pgid, sid, _ := processIDs(pid)
 			killIfRunning(pid)
-			t.Fatalf("run %d: the read returned while its background child was still running: pid %d, pgid %d, sid %d", run, pid, pgid, sid)
+			t.Fatalf("run %d: the read returned while its background child was still running: pid %d, pgid %d, sid %d%s", run, pid, pgid, sid, evidence)
 		}
 	}
 }
@@ -95,7 +104,7 @@ func TestRouteReadEndsItsChildOnTimeoutAndCancellation(t *testing.T) {
 		start := time.Now()
 		_, _, err := readConfig(ctx, "/bin/sh", []string{"-c", startsBackgroundChild(pidFile) + "; sleep 30"}, nil)
 		elapsed := time.Since(start)
-		pid := readPID(t, pidFile)
+		pid, expectedGroup := readPID(t, pidFile)
 		defer killIfRunning(pid)
 		if err == nil {
 			t.Fatal("a read that hit its deadline returned no error")
@@ -104,7 +113,7 @@ func TestRouteReadEndsItsChildOnTimeoutAndCancellation(t *testing.T) {
 			t.Fatalf("a read at its deadline took %v; the cleanup is not bounded", elapsed)
 		}
 		if !processEnded(pid) {
-			t.Fatalf("the read at its deadline returned while its background child was still running: pid %d", pid)
+			t.Fatalf("the read at its deadline returned while its background child was still running: pid %d%s", pid, routeChildEvidence(pid, expectedGroup))
 		}
 	})
 
@@ -124,7 +133,7 @@ func TestRouteReadEndsItsChildOnTimeoutAndCancellation(t *testing.T) {
 		start := time.Now()
 		_, _, err := readConfig(ctx, "/bin/sh", []string{"-c", startsBackgroundChild(pidFile) + "; sleep 30"}, nil)
 		elapsed := time.Since(start)
-		pid := readPID(t, pidFile)
+		pid, expectedGroup := readPID(t, pidFile)
 		defer killIfRunning(pid)
 		if err == nil {
 			t.Fatal("a cancelled read returned no error")
@@ -133,7 +142,7 @@ func TestRouteReadEndsItsChildOnTimeoutAndCancellation(t *testing.T) {
 			t.Fatalf("a cancelled read took %v; the cleanup is not bounded", elapsed)
 		}
 		if !processEnded(pid) {
-			t.Fatalf("the cancelled read returned while its background child was still running: pid %d", pid)
+			t.Fatalf("the cancelled read returned while its background child was still running: pid %d%s", pid, routeChildEvidence(pid, expectedGroup))
 		}
 	})
 }
@@ -153,7 +162,7 @@ func TestRouteReadLeavesASetsidChildAsTheDocumentedLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the client read failed: %v", err)
 	}
-	pid := readPID(t, pidFile)
+	pid, _ := readPID(t, pidFile)
 	defer killIfRunning(pid)
 	pgid, sid, ok := processIDs(pid)
 	if !ok {

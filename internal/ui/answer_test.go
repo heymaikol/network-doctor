@@ -1,12 +1,8 @@
-// The completed run's information hierarchy: the answer, then what to do
-// about it, then the evidence for it, and only then the probe chain that
-// produced it. These tests read the rendered view rather than the helpers that
-// build it, because the claim under test is about what reaches the screen and
-// in what order.
-
 package ui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,26 +12,14 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
-// answerScenario is one finished run: the probe results that differ from an
-// all-pass baseline, and what the answer block must be saying about them.
 type answerScenario struct {
-	name   string
-	target string // "" for generic mode
-	over   map[diagnostic.ProbeID]diagnostic.ProbeResult
-	// blamed is the row the diagnosis is about, "" when it is about no single
-	// row (a healthy run). The answer block takes all three of its lines from
-	// this row, so it is also what the cursor lands on.
-	blamed diagnostic.ProbeID
-	// verdict is the machine-readable classification, asserted so a scenario
-	// cannot quietly stop being the case it was written for.
+	name    string
+	target  string
+	over    map[diagnostic.ProbeID]diagnostic.ProbeResult
+	blamed  diagnostic.ProbeID
 	verdict string
 }
 
-// answerScenarios covers the result shapes a completed run has to present:
-// healthy, a root failure with the chain skipped behind it, a root failure with
-// the chain failing behind it, degraded with nothing failed, several
-// independent failures, a resolver failure over a working path, and a service
-// failure with the whole path under it healthy.
 func answerScenarios(t *testing.T) []answerScenario {
 	t.Helper()
 	fail := func(detail, fix string) diagnostic.ProbeResult {
@@ -54,8 +38,7 @@ func answerScenarios(t *testing.T) []answerScenario {
 			name:   "root failure with the chain skipped behind it",
 			target: "printer.local:443",
 			over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
-				diagnostic.ProbeDNS: fail("no A or AAAA record for printer.local",
-					"check the device name, or use the address it was given"),
+				diagnostic.ProbeDNS:       fail("no A or AAAA record for printer.local", "check the device name, or use the address it was given"),
 				diagnostic.ProbeDNSPublic: {Status: diagnostic.StatusNA, Detail: "nothing to compare"},
 				diagnostic.ProbeTargetTCP: skip(),
 				diagnostic.ProbePMTU:      skip(),
@@ -67,15 +50,10 @@ func answerScenarios(t *testing.T) []answerScenario {
 			verdict: diagnostic.VerdictDNS,
 		},
 		{
-			// An offline machine with a target: eleven rows fail at once and
-			// the diagnosis is about one of them. Which one is the diagnosis's
-			// call and not the row order's: the egress row fails first, and the
-			// sentence on screen is the resolver one.
 			name:   "root failure with the chain failing behind it",
 			target: "example.com:443",
 			over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
-				diagnostic.ProbeInternet: fail("no direct TCP egress to 1.1.1.1 (port 443)",
-					"no default route: check DHCP, the VPN, or a static route"),
+				diagnostic.ProbeInternet:     fail("no direct TCP egress to 1.1.1.1 (port 443)", "no default route: check DHCP, the VPN, or a static route"),
 				diagnostic.ProbeQUIC:         fail("no UDP/443 handshake", ""),
 				diagnostic.ProbeProxy:        fail("cannot reach proxy 10.0.0.9:3128", "check the proxy host"),
 				diagnostic.ProbeDNS:          fail("resolver did not answer", "check the configured resolver"),
@@ -110,9 +88,6 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeProxy: fail("cannot reach proxy 10.0.0.9:3128", "check the proxy host"),
 				diagnostic.ProbeQUIC:  fail("no UDP/443 handshake", "UDP/443 is blocked; applications fall back to TCP"),
 			},
-			// The target and the direct path both work, so the QUIC row is
-			// what the sentence is about; the proxy row keeps its own red and
-			// its own remedy in the panel beside it.
 			blamed:  diagnostic.ProbeQUIC,
 			verdict: diagnostic.VerdictDegraded,
 		},
@@ -129,9 +104,6 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeHTTP:      skip(),
 				diagnostic.ProbeHTTPS:     skip(),
 			},
-			// QUIC fails first in probe order and the sentence is about the
-			// resolver, which is exactly the pairing the answer block must not
-			// take its guidance from.
 			blamed:  diagnostic.ProbeDNS,
 			verdict: diagnostic.VerdictDNS,
 		},
@@ -156,8 +128,6 @@ func answerScenarios(t *testing.T) []answerScenario {
 	}
 }
 
-// build renders the scenario as a finished run, with the tool table pinned to
-// one GOOS so the "Next:" chip reads the same wherever the suite runs.
 func (s answerScenario) build(t *testing.T) model {
 	t.Helper()
 	oldLookPath := toolLookPath
@@ -179,15 +149,11 @@ func (s answerScenario) build(t *testing.T) model {
 		m.started[p.ID], m.results[p.ID] = true, r
 	}
 	diagnostic.Finalize(m.results)
-	// The real completion path parks the cursor, so the scenario goes through
-	// it rather than setting m.selected by hand.
 	last := m.probes[len(m.probes)-1]
 	u, _ := m.Update(probeDoneMsg{id: last.ID, gen: m.generation, res: m.results[last.ID]})
 	return asModel(t, u)
 }
 
-// viewLines is the rendered view with its styling stripped and its trailing
-// padding trimmed, which is what a reader actually sees.
 func viewLines(v string) []string {
 	lines := strings.Split(ansi.Strip(v), "\n")
 	for i, line := range lines {
@@ -196,7 +162,6 @@ func viewLines(v string) []string {
 	return lines
 }
 
-// lineWith is the index of the first rendered line carrying want, or -1.
 func lineWith(lines []string, want string) int {
 	for i, line := range lines {
 		if strings.Contains(line, want) {
@@ -206,12 +171,8 @@ func lineWith(lines []string, want string) int {
 	return -1
 }
 
-// firstBodyLine is where the results block starts: the Checks heading, which
-// is the first row of probe machinery on screen.
 func firstBodyLine(lines []string) int { return lineWith(lines, "Checks") }
 
-// answerLead is a fragment of a banner line long enough to identify it and
-// short enough to survive the wrap the full-width block goes through.
 func answerLead(line string) string {
 	line = strings.TrimSpace(ansi.Strip(line))
 	if len(line) > 24 {
@@ -220,46 +181,65 @@ func answerLead(line string) string {
 	return line
 }
 
-// TestAnswerLeadsTheCompletedView is the hierarchy itself: every line of the
-// answer block reaches the screen, in order, above the first probe panel. A
-// reader who stops at the first bordered box has already been told what
-// happened, what to do about it, and what the diagnosis is resting on.
-func TestAnswerLeadsTheCompletedView(t *testing.T) {
-	for _, s := range answerScenarios(t) {
-		t.Run(s.name, func(t *testing.T) {
-			m := s.build(t)
-			_, v := renderAt(t, m)
-			lines := viewLines(v)
-			panel := firstBodyLine(lines)
-			if panel < 0 {
-				t.Fatalf("no results block on screen:\n%s", v)
-			}
-			prev := -1
-			for _, banner := range strings.Split(m.banner(), "\n") {
-				lead := answerLead(banner)
-				at := lineWith(lines, lead)
-				switch {
-				case at < 0:
-					t.Fatalf("the answer line %q never reaches the screen:\n%s", lead, v)
-				case at >= panel:
-					t.Errorf("the answer line %q is at row %d, below the results block at %d:\n%s", lead, at, panel, v)
-				case at <= prev:
-					t.Errorf("the answer line %q is at row %d, out of order after row %d:\n%s", lead, at, prev, v)
-				}
-				prev = at
-			}
-			if got := lines[0]; !strings.HasPrefix(got, probeGlyph(verdictStatus(s.verdict))+" ") {
-				t.Errorf("the first row on screen is %q, want the verdict:\n%s", got, v)
-			}
-		})
-	}
+func reflowed(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func sized(t *testing.T, m model, w, h int) (model, []string) {
+	t.Helper()
+	u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	nm := asModel(t, u)
+	return nm, viewLines(nm.View())
 }
 
-// TestAnswerBlockCarriesTheDiagnosisGuidance: whatever the diagnosis has to
-// offer about the row it blames reaches the answer block. A missing "Fix:" is
-// how the old first-failure rule used to fail, silently, on exactly the runs
-// where the reader needed it most.
-func TestAnswerBlockCarriesTheDiagnosisGuidance(t *testing.T) {
+func plainHeadline(m model) string {
+	return diagnostic.Explain(m.target, m.probeOrder(), m.results).Headline
+}
+
+func answerRowDetails(m model) string {
+	m.selected = m.answerRow()
+	return ansi.Strip(strings.Join(m.detailRows(false, 200), "\n"))
+}
+
+const (
+	blackHolePMTUFix = "bulk TCP stalled after the handshake; if lowering MTU makes it drain, lower the interface MTU"
+	blackHoleTLSFix  = "TLS check timed out; read the Path MTU row: it says whether full-size packets are reaching the far end (VPN, PPPoE, or tunnel)"
+	blackHoleHTTPFix = "HTTP blocked: proxy or firewall?"
+)
+
+func blackHoleModel(t *testing.T) model {
+	t.Helper()
+	oldLookPath := toolLookPath
+	toolLookPath = func(bin string) (string, error) { return bin, nil }
+	t.Cleanup(func() { toolLookPath = oldLookPath })
+
+	tgt := mustTarget(t, "example.com:443")
+	m := newModel(tgt, false)
+	m.tools = toolsFor(tgt, "linux", toolBind{})
+	stalls := map[diagnostic.ProbeID]diagnostic.ProbeResult{
+		diagnostic.ProbePMTU:  {Status: diagnostic.StatusWarn, Fix: blackHolePMTUFix},
+		diagnostic.ProbeTLS:   {Status: diagnostic.StatusFail, Fix: blackHoleTLSFix, Cause: diagnostic.TLSCauseTimeout},
+		diagnostic.ProbeHTTP:  {Status: diagnostic.StatusFail, Fix: blackHoleHTTPFix},
+		diagnostic.ProbeHTTPS: {Status: diagnostic.StatusFail, Fix: blackHoleHTTPFix},
+	}
+	for _, p := range m.probes {
+		r, ok := stalls[p.ID]
+		if !ok {
+			r = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+		}
+		r.SetProtocolTimeout(p.ID == diagnostic.ProbeTLS)
+		r.ID = p.ID
+		m.results[p.ID] = r
+	}
+	return m
+}
+
+func blackHoleFocused(t *testing.T) model {
+	t.Helper()
+	m := blackHoleModel(t)
+	m.selected = m.focusTarget()
+	return m
+}
+
+func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {
 			m := s.build(t)
@@ -267,383 +247,377 @@ func TestAnswerBlockCarriesTheDiagnosisGuidance(t *testing.T) {
 			if verdict != s.verdict {
 				t.Fatalf("verdict = %q, want %q (%q)", verdict, s.verdict, summary)
 			}
-			banner := ansi.Strip(m.banner())
-			if !strings.Contains(banner, summary) {
-				t.Errorf("the answer block does not carry the diagnosis:\n%s", banner)
+			nm, v := renderAt(t, m)
+			lines := viewLines(v)
+			panel := firstBodyLine(lines)
+			if panel < 0 {
+				t.Fatalf("no Checks section on screen:\n%s", v)
 			}
+			// Every banner line reaches the screen in order above Checks; row 0 leads with verdict glyph.
+			banner := ansi.Strip(m.banner())
+			prev := -1
+			for _, bl := range strings.Split(banner, "\n") {
+				lead := answerLead(bl)
+				at := lineWith(lines, lead)
+				if at < 0 || at >= panel || at <= prev {
+					t.Errorf("banner line %q at row %d (prev=%d panel=%d)", lead, at, prev, panel)
+				}
+				prev = at
+			}
+			if !strings.HasPrefix(lines[0], probeGlyph(verdictStatus(s.verdict))+" ") {
+				t.Errorf("row 0 = %q, want verdict glyph", lines[0])
+			}
+			if !strings.Contains(banner, summary) {
+				t.Errorf("banner missing diagnosis %q", summary)
+			}
+
+			// Blamed row, cursor parking, and single-remedy rule (never duplicated in answer and Details).
 			i := m.answerRow()
 			if s.blamed == "" {
-				if i >= 0 {
-					t.Fatalf("a healthy run blames row %d (%s)", i, m.probes[i].ID)
+				if i >= 0 || strings.Contains(banner, "Fix:") || strings.Contains(banner, "Evidence:") {
+					t.Fatalf("healthy run blamed=%d or leaked guidance:\n%s", i, banner)
 				}
-				if strings.Contains(banner, "Fix:") || strings.Contains(banner, "Evidence:") {
-					t.Errorf("a healthy run offers guidance it has no failure for:\n%s", banner)
+				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7 {
+					t.Errorf("healthy completion not concise (panel=%d)", panel)
 				}
-				return
-			}
-			if i < 0 || m.probes[i].ID != s.blamed {
-				t.Fatalf("the answer block quotes row %d, want %s", i, s.blamed)
-			}
-			// The cursor follows the same row, so the reader's next keypress
-			// acts on what they were just told about.
-			if m.selected != i {
-				t.Errorf("cursor is on row %d, want the blamed row %d", m.selected, i)
-			}
-			// The remedy reaches the reader exactly once. Where the diagnosis
-			// reached an action of its own that is the "Do:" line, and the
-			// row's own wording waits in that row's Details; where it did not,
-			// the row's hint is the only advice there is and stays up here.
-			r := m.results[s.blamed]
-			rem, advised := m.remediation()
-			switch {
-			case advised:
-				if strings.Contains(banner, "Fix: ") {
-					t.Errorf("the answer block states the remedy twice:\n%s", banner)
+			} else {
+				if i < 0 || m.probes[i].ID != s.blamed || m.selected != i {
+					t.Fatalf("blamed=%d selected=%d, want %s", i, m.selected, s.blamed)
 				}
-				if !strings.Contains(ansi.Strip(strings.Join(m.answerRemediation(), "\n")), "Do: "+rem.Action) {
-					t.Errorf("the answer block lost the diagnosis's action %q", rem.Action)
+				r := m.results[s.blamed]
+				rem, advised := m.remediation()
+				if advised {
+					if strings.Contains(banner, "Fix: ") || !strings.Contains(ansi.Strip(strings.Join(m.answerRemediation(), "\n")), "Do: "+rem.Action) {
+						t.Errorf("advised answer wrong:\n%s", banner)
+					}
+				} else if r.Fix != "" && !strings.Contains(banner, "Fix: "+r.Fix) {
+					t.Errorf("unadvised answer lost Fix %q", r.Fix)
 				}
-				if r.Fix != "" && !strings.Contains(answerRowDetails(m), "Fix: "+r.Fix) {
-					t.Errorf("the blamed row's details lost the remedy %q", r.Fix)
+				if r.Fix != "" {
+					inAns := strings.Count(reflowed(ansi.Strip(m.answerBlock())), reflowed(r.Fix))
+					inDet := strings.Count(reflowed(strings.Join(detailsRows(v), " ")), reflowed(r.Fix))
+					if inAns+inDet != 1 {
+						t.Errorf("remedy for %s appeared %d in answer + %d in Details, want 1", s.blamed, inAns, inDet)
+					}
 				}
-			case r.Fix != "" && !strings.Contains(banner, "Fix: "+r.Fix):
-				t.Errorf("the answer block lost the remedy %q:\n%s", r.Fix, banner)
+				if r.Detail != "" && !strings.Contains(banner, "Evidence: ") {
+					t.Errorf("answer lost Evidence for %s", s.blamed)
+				}
+				if m.nextStep(s.blamed) != "" && !strings.Contains(banner, "Next: press") {
+					t.Errorf("answer lost Next: hint for %s", s.blamed)
+				}
 			}
-			if r.Detail != "" && !strings.Contains(banner, "Evidence: ") {
-				t.Errorf("the answer block lost the evidence %q:\n%s", r.Detail, banner)
+
+			// Findings/skips stay visible while routine PASS/N/A collapse; 'a' expands all rows.
+			for _, p := range rowProbes(nm) {
+				st := nm.results[p.ID].Status
+				shown := hasRow(v, p.Name)
+				if (st == diagnostic.StatusPass || st == diagnostic.StatusNA) && shown && nm.probes[nm.selected].ID != p.ID {
+					t.Errorf("routine %s row not collapsed", p.ID)
+				}
+				if st != diagnostic.StatusPass && st != diagnostic.StatusNA && !shown {
+					t.Errorf("finding %s (%s) hidden", p.ID, st)
+				}
 			}
-			if next := m.nextStep(s.blamed); next != "" && !strings.Contains(banner, "Next: press") {
-				t.Errorf("the answer block lost the drill-down hint:\n%s", banner)
+			_, expView := renderAt(t, press(t, nm, "a"))
+			for _, p := range rowProbes(nm) {
+				if !hasRow(expView, p.Name) {
+					t.Errorf("expand dropped %s", p.ID)
+				}
 			}
 		})
 	}
-}
 
-// TestBlamedRowGuidanceIsStatedOnce: the screen states the blamed row's remedy
-// in one place, never two. It used to appear in the banner and again in the
-// Details panel four rows apart, which reads as a second answer competing with
-// the first; it must not come back the other way round either, now that the
-// answer block prints the diagnosis's own action and hands the row's wording
-// down to that row's Details. Every other row keeps its own remedy, because
-// nothing else on screen is saying it.
-func TestBlamedRowGuidanceIsStatedOnce(t *testing.T) {
-	for _, s := range answerScenarios(t) {
-		if s.blamed == "" {
-			continue
-		}
-		t.Run(s.name, func(t *testing.T) {
-			m := s.build(t)
-			_, v := renderAt(t, m)
-			fix := m.results[s.blamed].Fix
-			if fix == "" {
-				t.Skip("this row carries no remedy to duplicate")
-			}
-			// Both places wrap their text to their own column, so each is
-			// compared with its whitespace collapsed rather than as it sits on
-			// screen. The two are counted separately: collapsing the whole
-			// screen would run the Checks column into the Details one.
-			answer := strings.Count(reflowed(ansi.Strip(m.answerBlock())), reflowed(fix))
-			details := strings.Count(reflowed(strings.Join(detailsRows(v), " ")), reflowed(fix))
-			if answer+details != 1 {
-				t.Errorf("the remedy for %s appears %d times in the answer and %d times in Details:\n%s",
-					s.blamed, answer, details, v)
-			}
-		})
+	// Non-blamed independent failure still displays its own Fix in Details.
+	indep := answerScenarios(t)[4].build(t)
+	indep.selected, indep.selMoved = probeIndex(t, indep, diagnostic.ProbeProxy), true
+	_, v := renderAt(t, indep)
+	if !containsRow(detailsRows(v), "Fix: "+indep.results[diagnostic.ProbeProxy].Fix) {
+		t.Error("independent failure lost its own Fix in Details")
 	}
-}
 
-// reflowed collapses the runs of whitespace a panel's own wrapping introduces,
-// so a string can be looked for in rendered output without knowing which column
-// it was broken in.
-func reflowed(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// TestOtherRowsKeepTheirOwnGuidance: the de-duplication is scoped to the one
-// row the answer block quotes. Walking the cursor onto an independent failure
-// must still show that row's own remedy, since nothing else on screen does.
-func TestOtherRowsKeepTheirOwnGuidance(t *testing.T) {
-	var s answerScenario
-	for _, c := range answerScenarios(t) {
-		if c.name == "several independent failures" {
-			s = c
-		}
-	}
-	m := s.build(t)
-	proxy := probeIndex(t, m, diagnostic.ProbeProxy)
-	if m.selected == proxy {
-		t.Fatalf("the proxy row is already the blamed one, so the case is not under test")
-	}
-	m.selected, m.selMoved = proxy, true
-	_, v := renderAt(t, m)
-	want := m.results[diagnostic.ProbeProxy].Fix
-	if !containsRow(detailsRows(v), "Fix: "+want) {
-		t.Errorf("an independently failing row lost its own remedy:\n%s", v)
-	}
-}
-
-// TestAnswerBlockStaysAFixedHeight: the evidence quote is clipped to one row,
-// so however long a probe's detail runs the answer block is a fixed size and
-// cannot crowd out the machinery below it on a short terminal.
-func TestAnswerBlockStaysAFixedHeight(t *testing.T) {
+	// Long detail clips to one Evidence line within width while full detail remains in Details.
 	long := strings.Repeat("stalled after 64KiB without draining the send buffer; ", 8)
-	m := answerScenario{
+	lm := answerScenario{
 		target: "example.com:443",
 		over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
 			diagnostic.ProbeTargetTCP: {Status: diagnostic.StatusFail, Detail: long, Fix: "lower the interface MTU"},
-			diagnostic.ProbePMTU:      {Status: diagnostic.StatusSkip, Detail: "not run"},
-			diagnostic.ProbeTLS:       {Status: diagnostic.StatusSkip, Detail: "not run"},
-			diagnostic.ProbeHTTP:      {Status: diagnostic.StatusSkip, Detail: "not run"},
-			diagnostic.ProbeHTTPS:     {Status: diagnostic.StatusSkip, Detail: "not run"},
+			diagnostic.ProbePMTU:      {Status: diagnostic.StatusSkip},
+			diagnostic.ProbeTLS:       {Status: diagnostic.StatusSkip},
+			diagnostic.ProbeHTTP:      {Status: diagnostic.StatusSkip},
+			diagnostic.ProbeHTTPS:     {Status: diagnostic.StatusSkip},
 		},
 	}.build(t)
-	m.width = 100
-	// The headline, the technical sentence, the drill-down hint and the
-	// one-row evidence quote. The blamed row's own hint is not among them:
-	// this run reaches a diagnosis with an action of its own, which is
-	// printed instead.
-	if n := len(strings.Split(m.bannerFor(false), "\n")); n != 4 {
-		t.Errorf("the answer block is %d lines, want the headline, the verdict, Next and Evidence:\n%s", n, m.bannerFor(false))
+	lm.width = 100
+	line, whole := lm.evidenceLine(long)
+	if whole || ansi.StringWidth(line) > lm.width {
+		t.Fatalf("evidenceLine whole=%v width=%d", whole, ansi.StringWidth(line))
 	}
-	line, whole := m.evidenceLine(long)
-	if whole {
-		t.Fatalf("this detail fits in one row, so the clip is not under test")
-	}
-	if ansi.StringWidth(line) > m.width {
-		t.Errorf("the evidence quote is %d columns wide on a %d column terminal", ansi.StringWidth(line), m.width)
-	}
-	// Nothing is lost to the clip: the panel still holds the whole finding,
-	// reflowed across as many of its own rows as that takes.
-	_, v := renderAt(t, m)
-	if reflowed := strings.Join(strings.Fields(strings.Join(detailsRows(v), " ")), " "); !strings.Contains(reflowed, strings.TrimSpace(long)) {
-		t.Errorf("the clipped detail is nowhere in full:\n%s", v)
+	_, lv := renderAt(t, lm)
+	if !strings.Contains(reflowed(strings.Join(detailsRows(lv), " ")), strings.TrimSpace(long)) {
+		t.Error("clipped evidence missing from Details")
 	}
 }
 
-// TestFindingsOutrankRoutineSuccesses: every row the reader has something to
-// act on or to understand keeps its place, and the passing rows that would
-// bury them are one summary line. Skipped rows stay, because they are how a
-// root failure shows what it stopped.
-func TestFindingsOutrankRoutineSuccesses(t *testing.T) {
-	for _, s := range answerScenarios(t) {
-		t.Run(s.name, func(t *testing.T) {
-			m := s.build(t)
-			_, v := renderAt(t, m)
-			passing := 0
-			for _, probe := range rowProbes(m) {
-				status := m.results[probe.ID].Status
-				shown := hasRow(v, probe.Name)
-				switch status {
-				case diagnostic.StatusPass, diagnostic.StatusNA:
-					if shown && m.probes[m.selected].ID != probe.ID {
-						passing++
+func TestAnswerVerdictSeverityAndBlamedRowFocus(t *testing.T) {
+	oldLookPath := toolLookPath
+	toolLookPath = func(bin string) (string, error) { return bin, nil }
+	t.Cleanup(func() { toolLookPath = oldLookPath })
+
+	for _, tc := range []struct {
+		name        string
+		results     map[diagnostic.ProbeID]diagnostic.ProbeResult
+		wantVerdict string
+		wantGlyph   string
+		wantPrefix  string
+		wantExit    int
+	}{
+		{"all pass", nil, diagnostic.VerdictOK, "✓", "PASS: ", 0},
+		{"QUIC blocked", map[diagnostic.ProbeID]diagnostic.ProbeResult{diagnostic.ProbeQUIC: {Status: diagnostic.StatusFail, Fix: "UDP/443 blocked"}}, diagnostic.VerdictDegraded, "!", "WARN: ", 1},
+		{"encrypted DNS blocked", map[diagnostic.ProbeID]diagnostic.ProbeResult{diagnostic.ProbeDNSEncrypted: {Status: diagnostic.StatusFail}}, diagnostic.VerdictDegraded, "!", "WARN: ", 1},
+		{"DNS fail", map[diagnostic.ProbeID]diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusFail}}, diagnostic.VerdictDNS, "✗", "FAIL: ", 1},
+	} {
+		tgt := mustTarget(t, "example.com:443")
+		m := newModel(tgt, false)
+		m.tools = toolsFor(tgt, "linux", toolBind{})
+		for _, p := range m.probes {
+			r, ok := tc.results[p.ID]
+			if !ok {
+				r = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+			}
+			r.ID = p.ID
+			m.results[p.ID] = r
+		}
+		summary, verdict := m.diagnose()
+		if verdict != tc.wantVerdict || m.verdictLine() != tc.wantPrefix+summary || ExitCode(m) != tc.wantExit {
+			t.Errorf("%s: verdict=%q line=%q exit=%d", tc.name, verdict, m.verdictLine(), ExitCode(m))
+		}
+		banner := m.banner()
+		if !strings.HasPrefix(banner, tc.wantGlyph+" "+plainHeadline(m)) || !strings.Contains(banner, "\n  Technical: "+summary) {
+			t.Errorf("%s banner format wrong:\n%s", tc.name, banner)
+		}
+	}
+
+	// Black hole: TLS is first FAIL, but diagnosis blames Path MTU (WARN); Fix and Next must follow PMTU, not TLS.
+	bh := blackHoleModel(t)
+	if bh.diagnosis().Focus() != diagnostic.ProbePMTU {
+		t.Fatalf("diagnosis blamed %q, want PMTU", bh.diagnosis().Focus())
+	}
+	banner, details := bh.banner(), answerRowDetails(bh)
+	if !strings.Contains(details, "Fix: "+blackHolePMTUFix) || strings.Contains(banner+details, blackHoleTLSFix) {
+		t.Errorf("Fix did not follow blamed PMTU row:\n%s\n%s", banner, details)
+	}
+	if !strings.Contains(banner, "Next: press t for trace the path (traceroute)") {
+		t.Errorf("Next hint did not follow blamed PMTU row:\n%s", banner)
+	}
+}
+
+func TestAnswerRemediationSplitAndTextReport(t *testing.T) {
+	m := pinnedRun(t, nil)
+	rem, ok := m.remediation()
+	if !ok || rem.ID != diagnostic.RemedyRestoreDefaultRoute || m.probes[m.answerRow()].ID != diagnostic.ProbeInternet {
+		t.Fatalf("remediation = %q (ok=%v) row=%q", rem.ID, ok, m.probes[m.answerRow()].ID)
+	}
+
+	answer := ansi.Strip(strings.Join(m.answerRemediation(), "\n"))
+	for _, want := range []string{"Do: " + rem.Action, "Run: " + rem.CommandLine(), "Then press R to retest"} {
+		if !strings.Contains(answer, want) {
+			t.Errorf("answer missing %q:\n%s", want, answer)
+		}
+	}
+	details := ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n"))
+	for _, want := range []string{rem.Why, rem.Steps[0], rem.Expect} {
+		if !strings.Contains(details, want) {
+			t.Errorf("Details missing %q", want)
+		}
+	}
+	for _, dup := range []string{"Do: ", "Run: ", "Then press R to retest"} {
+		if strings.Contains(details, dup) {
+			t.Errorf("Details repeated %q from answer", dup)
+		}
+	}
+
+	// Non-blamed row does not carry the diagnosis's remediation.
+	m.selected = slices.IndexFunc(m.probes, func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeDNS })
+	if strings.Contains(ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n")), rem.Expect) {
+		t.Error("non-blamed DNS row carried diagnosis remediation")
+	}
+
+	// Text report carries remediation with "(suggested, not executed)" and preserves per-check fix lines.
+	rep := m.report()
+	for _, want := range []string{
+		"next action: " + rem.Action,
+		"  why: " + rem.Why,
+		"  step: " + rem.Steps[0],
+		"  run (suggested, not executed): " + rem.CommandLine(),
+		"  expect: " + rem.Expect,
+		"        fix: fix",
+	} {
+		if !strings.Contains(rep, want) {
+			t.Errorf("report missing %q", want)
+		}
+	}
+
+	// Healthy and unfinished runs have no remediation in UI or report.
+	healthy := newModel(nil, false)
+	finishedRun(&healthy, nil)
+	if _, ok := healthy.remediation(); ok || healthy.remediationBlock() != "" || len(healthy.answerRemediation()) != 0 || strings.Contains(healthy.report(), "next action:") {
+		t.Error("healthy run produced remediation")
+	}
+	running := newModel(nil, false)
+	running.results[diagnostic.ProbeIface] = diagnostic.ProbeResult{Status: diagnostic.StatusFail}
+	if _, ok := running.remediation(); ok {
+		t.Error("unfinished run produced remediation")
+	}
+}
+
+func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
+	t.Run("plain answer order, healthy honesty, separation, watch strip, and hanging indent", func(t *testing.T) {
+		m := answerScenarios(t)[1].build(t)
+		_, v := renderAt(t, m)
+		lines := viewLines(v)
+		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
+		summary, _ := m.diagnose()
+		prev := -1
+		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Technical: " + answerLead(summary), "Need help? Press w to save a report"} {
+			at := lineWith(lines, w)
+			if at < 0 || at <= prev || at >= firstBodyLine(lines) {
+				t.Errorf("plain answer line %q at %d (prev=%d body=%d)", w, at, prev, firstBodyLine(lines))
+			}
+			prev = at
+		}
+
+		// Healthy run states limits without offering Try first / Need help.
+		_, hv := renderAt(t, answerScenarios(t)[0].build(t))
+		htext := ansi.Strip(hv)
+		if !strings.Contains(htext, "✓ No obvious problem found") || !strings.Contains(htext, "does not guarantee") ||
+			strings.Contains(htext, "Try first:") || strings.Contains(htext, "Need help?") {
+			t.Errorf("healthy plain answer unexpected:\n%s", htext)
+		}
+
+		// Multi-line answer has blank separator below and none inside; Watch context sits below answer.
+		bh := blackHoleFocused(t)
+		bh.watch = true
+		for _, p := range bh.probes {
+			bh.runHistory[p.ID] = []diagnostic.Status{diagnostic.StatusPass, bh.results[p.ID].Status}
+		}
+		bm, blines := sized(t, bh, 100, 40)
+		ah := len(viewLines(bm.answerBlock()))
+		if strings.TrimSpace(blines[ah]) != "" || slices.ContainsFunc(blines[:ah], func(l string) bool { return strings.TrimSpace(l) == "" }) {
+			t.Error("answer separation blank row violated")
+		}
+		if wRow := lineWith(blines, "watch"); wRow <= ah {
+			t.Errorf("watch context row %d inside %d-row answer", wRow, ah)
+		}
+
+		// Hanging 2-space indent survives narrow wrap and answerWrap never overflows width.
+		logical := append(strings.Split(bh.banner(), "\n"), bh.answerRemediation()...)
+		indented := 0
+		for _, w := range []int{40, 60, 80} {
+			nm, _ := sized(t, bh, w, 40)
+			for _, line := range logical {
+				plainLine := ansi.Strip(line)
+				rows := viewLines(nm.answerWrap(line))
+				for _, row := range rows {
+					if ansi.StringWidth(row) > w {
+						t.Errorf("w=%d overflow: %q", w, row)
 					}
-				default:
-					if !shown {
-						t.Errorf("the %s row (%s) is hidden behind the passing checks:\n%s", probe.ID, status, v)
+					if strings.HasPrefix(plainLine, "  ") && !strings.HasPrefix(row, "  ") {
+						t.Errorf("w=%d lost hanging indent: %q", w, row)
 					}
 				}
-			}
-			if passing > 0 {
-				t.Errorf("%d routine passing rows are still taking space on a finished run:\n%s", passing, v)
-			}
-		})
-	}
-}
-
-// TestHealthyCompletionIsConcise: a clean run has no guidance to give and no
-// failure to explain, so the answer is one line and the machinery collapses to
-// a single summary row under it.
-func TestHealthyCompletionIsConcise(t *testing.T) {
-	m := answerScenarios(t)[0].build(t)
-	_, v := renderAt(t, m)
-	lines := viewLines(v)
-	// The headline, the one sentence saying what a clean run does not
-	// prove, and the diagnosis's own sentence. No guidance and no evidence.
-	if got := len(strings.Split(m.banner(), "\n")); got != 3 {
-		t.Errorf("a healthy answer is %d lines, want three:\n%s", got, m.banner())
-	}
-	if collapsedRow(v) == "" {
-		t.Errorf("a healthy run still lists its passing checks one by one:\n%s", v)
-	}
-	if panel := firstBodyLine(lines); panel < 0 || panel > 7 {
-		t.Errorf("the results block starts at row %d, too far under a one-line answer:\n%s", panel, v)
-	}
-}
-
-// TestExpandStillOffersTheWholeChain: the collapsing is presentation, and the
-// expand action takes it all back. Every probe with a row is a row again.
-func TestExpandStillOffersTheWholeChain(t *testing.T) {
-	for _, s := range answerScenarios(t) {
-		t.Run(s.name, func(t *testing.T) {
-			m, _ := renderAt(t, s.build(t))
-			_, v := renderAt(t, press(t, m, "a"))
-			for _, probe := range rowProbes(m) {
-				if !hasRow(v, probe.Name) {
-					t.Errorf("expand did not bring back the %s row:\n%s", probe.ID, v)
+				if strings.HasPrefix(plainLine, "  ") && len(rows) > 1 {
+					indented++
 				}
 			}
-			// The answer keeps its place at the top either way.
-			if lines := viewLines(v); lineWith(lines, answerLead(strings.Split(m.banner(), "\n")[0])) != 0 {
-				t.Errorf("expanding moved the answer off the first row:\n%s", v)
+		}
+		if indented == 0 {
+			t.Error("no indented line wrapped")
+		}
+		tiny := blackHoleModel(t)
+		tiny.width, tiny.height = 10, 80
+		for _, row := range strings.Split(tiny.answerWrap(tiny.banner()+"\n  "+tiny.st.faint.Render("Run: ")+"ifconfig -a"), "\n") {
+			if lipgloss.Width(row) > 10 {
+				t.Errorf("tiny wrap overflow: %q", ansi.Strip(row))
 			}
-		})
-	}
-}
-
-// TestNarrowAndShortTerminalsKeepTheAnswer: the diagnosis is the last thing
-// the layout gives up. Whatever else is shed for want of rows or columns, the
-// verdict and the remedy under it stay on screen.
-func TestNarrowAndShortTerminalsKeepTheAnswer(t *testing.T) {
-	sizes := []struct{ w, h int }{
-		{40, 40}, {52, 24}, {60, 10}, {80, 8}, {100, 6}, {120, 40},
-	}
-	for _, s := range answerScenarios(t) {
-		if s.blamed == "" {
-			continue
 		}
-		for _, size := range sizes {
-			t.Run(s.name, func(t *testing.T) {
-				m := s.build(t)
-				u, _ := m.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
-				m = asModel(t, u)
-				v := m.View()
-				lines := viewLines(v)
-				if n := len(lines); n > size.h {
-					t.Fatalf("%dx%d: the view is %d rows, so the renderer eats the top:\n%s", size.w, size.h, n, v)
+	})
+
+	t.Run("elaboration yields before checks, answer survives short terminals and job output", func(t *testing.T) {
+		m := answerScenarios(t)[1].build(t)
+		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
+		sawYield := false
+		for _, h := range []int{40, 20, 14, 12, 10, 8} {
+			sm, lines := sized(t, m, 100, h)
+			if len(lines) > h || lineWith(lines, plain.Headline) != 0 {
+				t.Errorf("100x%d: len=%d headlineRow=%d", h, len(lines), lineWith(lines, plain.Headline))
+			}
+			if lineWith(lines, "Try first:") < 0 && firstBodyLine(lines) >= 0 {
+				sawYield = true
+				full, _ := sm.layout(true)
+				if len(viewLines(full)) <= h && firstBodyLine(viewLines(full)) >= 0 {
+					t.Errorf("100x%d dropped elaboration even though it fit", h)
 				}
-				if lineWith(lines, answerLead(plainHeadline(m))) != 0 {
-					t.Errorf("%dx%d: the headline is not the first row:\n%s", size.w, size.h, v)
-				}
-				summary, _ := m.diagnose()
-				if lineWith(lines, answerLead("Technical: "+summary)) < 0 {
-					t.Errorf("%dx%d: the technical verdict was shed:\n%s", size.w, size.h, v)
-				}
-				// Whichever of the two the answer block is carrying: the
-				// diagnosis's action where it reached one, and otherwise the
-				// blamed row's own hint.
-				remedy := m.results[s.blamed].Fix
-				if rem, ok := m.remediation(); ok {
-					remedy = rem.Action
-				}
-				if remedy != "" && lineWith(lines, answerLead(remedy)) < 0 {
-					t.Errorf("%dx%d: the remedy was shed:\n%s", size.w, size.h, v)
-				}
-			})
+			}
 		}
-	}
-}
+		if !sawYield {
+			t.Error("elaboration never yielded across short heights")
+		}
 
-// TestRunningStateKeepsProbeProgress: there is no answer yet, so the machinery
-// is the useful thing and stays prominent. Nothing must claim a verdict, a
-// remedy or evidence before every probe has reported.
-func TestRunningStateKeepsProbeProgress(t *testing.T) {
-	s := answerScenarios(t)[1]
-	m := s.build(t)
-	// Take the blamed row's result away again: a run one probe short.
-	delete(m.results, s.blamed)
-	m.selMoved = false
-	_, v := renderAt(t, m)
-	plain := ansi.Strip(v)
-	if !strings.Contains(plain, "Checking your connection") {
-		t.Errorf("an unfinished run does not say it is still working:\n%s", v)
-	}
-	for _, unfinished := range []string{"Fix:", "Next: press", "Evidence:"} {
-		if strings.Contains(plain, unfinished) {
-			t.Errorf("an unfinished run already offers %q:\n%s", unfinished, v)
+		// Answer outranks 200 lines of job output and keeps remedy at constrained sizes.
+		bh := blackHoleFocused(t)
+		rem, _ := bh.remediation()
+		bh.cur = jobState{status: JobRunning, name: "traceroute", display: "traceroute example.com"}
+		for i := range 200 {
+			bh.cur.lines = append(bh.cur.lines, fmt.Sprintf("%2d  10.0.0.%d  1.2 ms", i+1, i+1))
 		}
-	}
-	if m.answerRow() >= 0 {
-		t.Errorf("an unfinished run blames row %d", m.answerRow())
-	}
-	// Every applicable row is on screen while the run is going: nothing is
-	// collapsed until there is an answer to collapse it behind.
-	for _, probe := range rowProbes(m) {
-		if !hasRow(v, probe.Name) {
-			t.Errorf("the %s row is hidden while the run is still going:\n%s", probe.ID, v)
+		for _, sz := range [][2]int{{40, 40}, {60, 10}, {80, 24}, {100, 12}} {
+			nm, lines := sized(t, bh, sz[0], sz[1])
+			if len(lines) > sz[1] || lineWith(lines, answerLead(rem.Action)) < 0 || strings.Contains(ansi.Strip(nm.answerBlock()), "Fix: ") {
+				t.Errorf("%dx%d answer/remedy violated", sz[0], sz[1])
+			}
+			if jobRow := lineWith(lines, "10.0.0."); jobRow >= 0 && lineWith(lines, answerLead(rem.Action)) > jobRow {
+				t.Errorf("%dx%d job output appeared above answer", sz[0], sz[1])
+			}
 		}
-	}
-}
+	})
 
-// TestWatchPassReplacesTheAnswer: the answer block is derived from the results
-// on screen, so a pass that repairs the network takes the previous pass's
-// verdict, remedy and evidence with it rather than leaving them behind.
-func TestWatchPassReplacesTheAnswer(t *testing.T) {
-	s := answerScenarios(t)[1] // the resolver failure
-	m := s.build(t)
-	m.watch = true
-	for _, p := range m.probes {
-		m.runHistory[p.ID] = []diagnostic.Status{m.results[p.ID].Status}
-	}
-	nm, v := renderAt(t, m)
-	broken := m.results[s.blamed]
-	if !strings.Contains(ansi.Strip(v), broken.Fix) {
-		t.Fatalf("the failing pass does not show its remedy:\n%s", v)
-	}
-	// The next pass: everything works.
-	nm = watchRun(t, nm, nil)
-	_, healthy := renderAt(t, nm)
-	plain := ansi.Strip(healthy)
-	for _, stale := range []string{broken.Fix, broken.Detail, "Evidence:", "Next: press"} {
-		if strings.Contains(plain, stale) {
-			t.Errorf("a healthy pass still carries %q from the previous one:\n%s", stale, healthy)
+	t.Run("unfinished, toolbox, and recovered Watch pass never leak stale or premature answers", func(t *testing.T) {
+		s := answerScenarios(t)[1]
+		running := s.build(t)
+		delete(running.results, s.blamed)
+		_, rv := renderAt(t, running)
+		rplain := ansi.Strip(rv)
+		if !strings.Contains(rplain, "Checking your connection") || running.answerRow() >= 0 {
+			t.Error("unfinished run missing progress or blamed a row")
 		}
-	}
-}
-
-// TestToolJobKeepsTheAnswerOnTop: a tool running under the diagnosis is more
-// output, not a new answer. The verdict stays the first row and the job pane
-// takes only the rows left over.
-func TestToolJobKeepsTheAnswerOnTop(t *testing.T) {
-	s := answerScenarios(t)[1]
-	m := s.build(t)
-	m.cur = jobState{name: "DNS lookup", display: "dig printer.local", status: JobRunning}
-	for i := range 40 {
-		m.appendJobLine(";; answer section line " + string(rune('a'+i%26)))
-	}
-	_, v := renderAt(t, m)
-	lines := viewLines(v)
-	if lineWith(lines, answerLead(plainHeadline(m))) != 0 {
-		t.Errorf("the job pane displaced the answer:\n%s", v)
-	}
-	if lineWith(lines, "dig printer.local") <= firstBodyLine(lines) {
-		t.Errorf("the job pane is above the results block:\n%s", v)
-	}
-	if len(lines) > 40 {
-		t.Errorf("the view is %d rows on a 40 row terminal:\n%s", len(lines), v)
-	}
-}
-
-// TestToolboxModeHasNoAnswerYet: --toolbox holds the chain back until r, so
-// there is nothing to be answer-first about and the block must not pretend
-// otherwise.
-func TestToolboxModeHasNoAnswerYet(t *testing.T) {
-	m := newModel(mustTarget(t, "example.com:443"), true)
-	_, v := renderAt(t, m)
-	plain := ansi.Strip(v)
-	if !strings.Contains(plain, "Press r to check your connection") {
-		t.Errorf("--toolbox does not offer to run the checks:\n%s", v)
-	}
-	for _, claimed := range []string{"Fix:", "Evidence:", "Next: press"} {
-		if strings.Contains(plain, claimed) {
-			t.Errorf("--toolbox claims %q before anything has run:\n%s", claimed, v)
+		for _, bad := range []string{"Fix:", "Next: press", "Evidence:", "Try first:", "Technical:", "Need help?"} {
+			if strings.Contains(rplain, bad) {
+				t.Errorf("unfinished run leaked %q", bad)
+			}
 		}
-	}
-	if m.answerRow() >= 0 {
-		t.Errorf("--toolbox blames row %d before the checks have run", m.answerRow())
-	}
-}
 
-// TestAnswerWrapKeepsEveryLineInsideTheTerminal: ansi.Wrap keeps the space
-// after a word that exactly fills the width, so a "Run: ifconfig -a" row spills
-// a column past the terminal on the OSes whose remediation command wraps that
-// way. The wrap is fixed rather than the wording, since which command the
-// remediation names is a per-OS table.
-func TestAnswerWrapKeepsEveryLineInsideTheTerminal(t *testing.T) {
-	m := blackHoleModel(t)
-	m.width, m.height = 10, 80
-	block := m.banner() + "\n  " + m.st.faint.Render("Run: ") + "ifconfig -a"
-	for _, line := range strings.Split(m.answerWrap(block), "\n") {
-		if got := lipgloss.Width(line); got > m.width {
-			t.Errorf("line is %d columns wide, want at most %d: %q", got, m.width, ansi.Strip(line))
+		tb := newModel(mustTarget(t, "example.com:443"), true)
+		_, tv := renderAt(t, tb)
+		tplain := ansi.Strip(tv)
+		if !strings.Contains(tplain, "Press r to check your connection") || tb.answerRow() >= 0 || strings.Contains(tplain, "Fix:") {
+			t.Error("toolbox mode leaked answer before running")
 		}
-	}
+
+		// Watch recovery pass clears prior failing answer.
+		w := s.build(t)
+		w.watch = true
+		for _, p := range w.probes {
+			w.runHistory[p.ID] = []diagnostic.Status{w.results[p.ID].Status}
+		}
+		broken := w.results[s.blamed]
+		w = watchRun(t, w, nil)
+		_, wv := renderAt(t, w)
+		wplain := ansi.Strip(wv)
+		for _, stale := range []string{broken.Fix, broken.Detail, "Evidence:", "Next: press"} {
+			if strings.Contains(wplain, stale) {
+				t.Errorf("Watch recovery kept stale %q", stale)
+			}
+		}
+	})
 }

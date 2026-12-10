@@ -133,8 +133,16 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(code)
 	}
+	// Apply coverage to this run, not to test helpers it re-executes.
+	const coverageEnv = "NETDOC_SIM_REQUIRE_LIBRARY_COVERAGE"
+	requireCoverage := os.Getenv(coverageEnv) == "1"
+	if requireCoverage {
+		if err := os.Unsetenv(coverageEnv); err != nil {
+			fmt.Fprintln(os.Stderr, "netns integration cannot scope library coverage:", err)
+			exit(1)
+		}
+	}
 	code := m.Run()
-	requireCoverage := os.Getenv("NETDOC_SIM_REQUIRE_LIBRARY_COVERAGE") == "1"
 	if code != 0 || (!requireCoverage && (testFlagSet("run") || testFlagSet("skip"))) {
 		exit(code)
 		return

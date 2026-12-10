@@ -65,6 +65,30 @@ not automatically download new Network Doctor releases.
 The former COPR repository is not updated by the release workflow. Existing
 COPR installations should not be assumed to have the latest version.
 
+### Arch Linux (community AUR)
+
+The Arch User Repository provides two community-maintained packages. Choose
+[`network-doctor`](https://aur.archlinux.org/packages/network-doctor) to build from
+upstream release source, or
+[`network-doctor-bin`](https://aur.archlinux.org/packages/network-doctor-bin) to
+repackage upstream release binaries. Both install `netdoc` and `netdoc-sim`.
+Neither is an official Arch package or published by the Network Doctor project.
+
+With `git` and `base-devel` installed, run these commands as a regular user.
+Review the `PKGBUILD` and accompanying files before running `makepkg`:
+
+```sh
+git clone https://aur.archlinux.org/network-doctor.git
+cd network-doctor
+# Review PKGBUILD and the other files first.
+makepkg -si
+```
+
+For the binary package, replace the clone URL with
+`https://aur.archlinux.org/network-doctor-bin.git` and run `cd network-doctor-bin` instead. See the [ArchWiki AUR guide](https://wiki.archlinux.org/title/Arch_User_Repository)
+for details. Upstream release attestations apply to upstream artifacts, not to
+packages built by the AUR recipe.
+
 ### Other Linux distributions
 
 Prebuilt `.deb`, `.rpm`, and `.apk` packages are on the

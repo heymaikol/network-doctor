@@ -57,9 +57,34 @@ func TestToolsCrossOSContractsAndHotkeys(t *testing.T) {
 	tgt := mustTarget(t, "github.com")
 	wantKeys := []string{"I", "s", "p", "d", "c", "t", "m", "n"}
 
-	// Consistent hotkey set across OSes; targetless offers only target-independent tools.
-	for _, goos := range []string{"linux", "darwin", "windows"} {
+	// Keep the real route and socket modes across platforms. On macOS both
+	// tools use netstat, so the executable alone cannot distinguish them.
+	type command struct {
+		bin  string
+		args []string
+	}
+	for _, tc := range []struct {
+		goos           string
+		route, sockets command
+	}{
+		{"linux", command{"ip", []string{"route"}}, command{"ss", []string{"-tunp"}}},
+		{"darwin", command{"netstat", []string{"-rn"}}, command{"netstat", []string{"-an", "-p", "tcp"}}},
+		{"windows", command{"route", []string{"print", "-4"}}, command{"netstat", []string{"-ano"}}},
+	} {
+		goos := tc.goos
 		tools := toolsFor(tgt, goos, toolBind{})
+		for _, cmd := range []struct {
+			key  string
+			want command
+		}{
+			{"I", tc.route}, {"s", tc.sockets},
+		} {
+			tool := toolByKey(t, tools, cmd.key)
+			args, _, _ := tool.Build(tgt, nil)
+			if tool.Bin != cmd.want.bin || !slices.Equal(args, cmd.want.args) {
+				t.Errorf("%s tool %q = %q %q, want %q %q", goos, cmd.key, tool.Bin, args, cmd.want.bin, cmd.want.args)
+			}
+		}
 		var keys []string
 		for _, tl := range tools {
 			keys = append(keys, tl.Key)
@@ -89,6 +114,9 @@ func TestToolsCrossOSContractsAndHotkeys(t *testing.T) {
 	}
 
 	winTools := toolsFor(tgt, "windows", toolBind{})
+	if got := toolByKey(t, winTools, "d").Bin; got != "nslookup" {
+		t.Errorf("windows DNS executable = %q, want nslookup", got)
+	}
 	wCurlArgs, wCurlEnv, wCurlDisp := toolByKey(t, winTools, "c").Build(tgt, nil)
 	if toolByKey(t, winTools, "c").Bin != "curl.exe" || !slices.Contains(wCurlArgs, "NUL") || slices.Contains(wCurlArgs, "/dev/null") {
 		t.Errorf("windows curl args = %q", wCurlArgs)

@@ -304,8 +304,8 @@ func TestRetestBaselineBindingDeferralAndIsolation(t *testing.T) {
 		if len(second.results) != 0 || second.generation != before+2 {
 			t.Fatal("stale first retest disturbed second retest")
 		}
-		// Inject stale FAIL at old gen and verify dropped (while current gen is accepted on a separate copy).
-		stale := asModel(t, must(second.Update(probeDoneMsg{id: diagnostic.ProbeTargetTCP, gen: before, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail}})))
+		// Inject a completion from the retest that was just replaced.
+		stale := asModel(t, must(second.Update(probeDoneMsg{id: diagnostic.ProbeTargetTCP, gen: before + 1, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail}})))
 		if len(stale.results) != 0 || stale.retesting == nil {
 			t.Fatal("stale probeDoneMsg entered retest")
 		}
@@ -316,7 +316,7 @@ func TestRetestBaselineBindingDeferralAndIsolation(t *testing.T) {
 		u, _ = m.Update(keyMsg("R"))
 		live := asModel(t, u)
 		live = asModel(t, must(live.Update(probeDoneMsg{id: diagnostic.ProbeTargetTCP, gen: live.generation, res: diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusPass}})))
-		if live.results[diagnostic.ProbeTargetTCP].Status != diagnostic.StatusPass {
+		if r, ok := live.results[diagnostic.ProbeTargetTCP]; !ok || r.Status != diagnostic.StatusPass {
 			t.Fatal("current-generation probeDoneMsg was not applied")
 		}
 	})
@@ -341,6 +341,18 @@ func TestRetestBaselineBindingDeferralAndIsolation(t *testing.T) {
 		u, cmd := held.Update(ToolDoneMsg{JobID: "scan", Generation: held.generation, Status: JobCanceled})
 		ran := settleWatch(t, asModel(t, u), cmd)
 		expectComparisonOf(t, ran, diagnostic.ProbeTargetTCP, diagnostic.StatusFail, diagnostic.StatusPass)
+
+		// A queued second retest lets the first finish and compares against its result.
+		link.down.Store(true)
+		u, firstCmd := ran.Update(keyMsg("R"))
+		first := asModel(t, u)
+		first.cur = jobState{name: "port scan", status: JobRunning, active: &job{id: "scan", cancel: func() {}}}
+		first = asModel(t, must(first.Update(keyMsg("R"))))
+		first = settleWatch(t, first, firstCmd)
+		expectComparisonOf(t, first, diagnostic.ProbeTargetTCP, diagnostic.StatusPass, diagnostic.StatusFail)
+		link.down.Store(false)
+		u, cmd = first.Update(ToolDoneMsg{JobID: "scan", Generation: first.generation, Status: JobCanceled})
+		expectComparisonOf(t, settleWatch(t, asModel(t, u), cmd), diagnostic.ProbeTargetTCP, diagnostic.StatusFail, diagnostic.StatusPass)
 
 		// Overwriting a deferred retest with another target drops retest intent and produces no comparison.
 		link.down.Store(true)
@@ -603,9 +615,19 @@ func TestRetestWatchEligibilityRejectionsAndStraddledPasses(t *testing.T) {
 		link.down.Store(true)
 		m := tuiWatchSetup(t, clock, link)
 		m.width, m.height = 120, 40
+		if r, ok := m.published[diagnostic.ProbeTargetTCP]; !ok || r.Status != diagnostic.StatusFail {
+			t.Fatal("fixture has no published TCP failure")
+		}
 		m = straddled(t, m, nil)
 		if m.accepted != nil {
 			t.Fatal("healthy straddled pass left prior accepted baseline")
+		}
+		if r, ok := m.published[diagnostic.ProbeTargetTCP]; !ok || r.Status != diagnostic.StatusPass {
+			t.Fatal("healthy straddled pass did not publish TCP recovery")
+		}
+		m = sendKey(t, m, "a")
+		if row := watchRow(t, m, m.View(), diagnostic.ProbeTargetTCP); !strings.Contains(ansi.Strip(row), "✓ TCP") {
+			t.Fatalf("healthy straddled pass did not render TCP recovery: %q", row)
 		}
 		link.down.Store(false)
 		y := retestOf(t, m)

@@ -317,7 +317,8 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 			m = asModel(t, u)
 			assertViewFits(t, m)
 			screen := ansi.Strip(m.View())
-			if !strings.Contains(screen, "Checks") || (!strings.Contains(screen, retestInlineTitle) && !strings.Contains(screen, "unchanged")) {
+			if !strings.Contains(screen, "Checks") || !hasRow(screen, m.probes[0].Name) ||
+				(!strings.Contains(screen, retestInlineTitle) && !strings.Contains(screen, "unchanged")) {
 				t.Errorf("%dx%d floor summary missing:\n%s", tc.w, tc.h, screen)
 			}
 		}
@@ -431,6 +432,29 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 
 		// Expanded Checks table preserves probe order through a status-changing Watch pass, and hides inline summary while keeping pair.
 		m = sendKey(t, m, "a")
+		drawnChecks := func(m model) []string {
+			lines := viewLines(m.View())
+			start := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "Checks") })
+			if start < 0 {
+				t.Fatal("expanded Checks heading missing")
+			}
+			var names []string
+			last := start
+			for _, p := range m.probes {
+				if offset := slices.IndexFunc(lines[start+1:], func(l string) bool {
+					return strings.Contains(ansi.Truncate(l, 40, ""), p.Name)
+				}); offset >= 0 {
+					row := start + 1 + offset
+					if row <= last {
+						t.Errorf("expanded Check %q out of order at row %d", p.Name, row)
+					}
+					names = append(names, p.Name)
+					last = row
+				}
+			}
+			return names
+		}
+		beforeChecks := drawnChecks(m)
 		link.down.Store(false)
 		after := startWatchPass(t, m)
 		assertViewFits(t, after)
@@ -441,19 +465,8 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 		if !slices.Contains(menuNames(after), "Compare with last retest") {
 			t.Error("Actions lost comparison after automatic pass")
 		}
-		lines := strings.Split(screen, "\n")
-		start := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "Checks") })
-		var drawnLines []int
-		for _, p := range after.probes {
-			for i := start + 1; i < len(lines); i++ {
-				if strings.Contains(ansi.Truncate(lines[i], 40, ""), p.Name) {
-					drawnLines = append(drawnLines, i)
-					break
-				}
-			}
-		}
-		if len(drawnLines) < 10 || !slices.IsSorted(drawnLines) {
-			t.Errorf("expanded Checks order broken: %d drawn lines at %v", len(drawnLines), drawnLines)
+		if afterChecks := drawnChecks(after); len(beforeChecks) < 10 || !slices.Equal(beforeChecks, afterChecks) {
+			t.Errorf("expanded Checks changed through recovery: before=%v after=%v", beforeChecks, afterChecks)
 		}
 	})
 }

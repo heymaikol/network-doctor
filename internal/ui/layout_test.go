@@ -180,7 +180,7 @@ func TestLayoutRowBudgetAndWindowRows(t *testing.T) {
 		for _, n := range []int{0, 1, 8} {
 			rows := []string{"Checks"}
 			for i := range n {
-				rows = append(rows, strings.Repeat("ab ", i%5+1))
+				rows = append(rows, fmt.Sprintf("%d %s", i, strings.Repeat("ab ", i%5+1)))
 			}
 			for _, sel := range []int{-1, 0, n / 2, n + 1} {
 				for _, budget := range []int{-1, 1, 3, 8} {
@@ -444,6 +444,9 @@ func TestLayoutShortTerminalDetailsMapAndJobEscape(t *testing.T) {
 				if !strings.Contains(view, mapTitle) || !strings.Contains(view, fmt.Sprintf("192.0.2.%d", sel+1)) {
 					t.Errorf("map 80x%d sel=%d lost selected host", h, sel)
 				}
+				if h == 10 && sel == 12 && !strings.Contains(view, "13 of 24") && !strings.Contains(view, "13/24") {
+					t.Error("short map lost the selected host's position")
+				}
 			}
 		}
 		for _, preset := range KeyPresets() {
@@ -474,6 +477,9 @@ func TestLayoutShortTerminalDetailsMapAndJobEscape(t *testing.T) {
 			assertViewFits(t, svc)
 			if !strings.Contains(view, fmt.Sprintf("service-%02d", sel+1)) {
 				t.Errorf("service chooser sel=%d lost service", sel)
+			}
+			if sel == 7 && !strings.Contains(view, "8 of 15") && !strings.Contains(view, "8/15") {
+				t.Error("short service chooser lost the selected service's position")
 			}
 		}
 		back := asModel(t, must(svc.Update(keyPress("esc"))))

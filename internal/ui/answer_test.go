@@ -546,6 +546,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 	t.Run("elaboration yields before checks, answer survives short terminals and job output", func(t *testing.T) {
 		m := answerScenarios(t)[1].build(t)
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
+		summary, _ := m.diagnose()
 		sawYield := false
 		for _, h := range []int{40, 20, 14, 12, 10, 8} {
 			sm, lines := sized(t, m, 100, h)
@@ -554,6 +555,9 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 			}
 			if lineWith(lines, "Try first:") < 0 && firstBodyLine(lines) >= 0 {
 				sawYield = true
+				if lineWith(lines, answerLead("Technical: "+summary)) < 0 {
+					t.Errorf("100x%d: technical verdict dropped with elaboration", h)
+				}
 				full, _ := sm.layout(true)
 				if len(viewLines(full)) <= h && firstBodyLine(viewLines(full)) >= 0 {
 					t.Errorf("100x%d dropped elaboration even though it fit", h)
@@ -570,6 +574,10 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		bh.cur = jobState{status: JobRunning, name: "traceroute", display: "traceroute example.com"}
 		for i := range 200 {
 			bh.cur.lines = append(bh.cur.lines, fmt.Sprintf("%2d  10.0.0.%d  1.2 ms", i+1, i+1))
+		}
+		_, roomy := sized(t, bh, 120, 40)
+		if checks, job := firstBodyLine(roomy), lineWith(roomy, bh.cur.display); checks < 0 || job <= checks {
+			t.Error("roomy terminal did not show the tool below Checks")
 		}
 		for _, sz := range [][2]int{{40, 40}, {60, 10}, {80, 24}, {100, 12}} {
 			nm, lines := sized(t, bh, sz[0], sz[1])
@@ -600,8 +608,13 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		tb := newModel(mustTarget(t, "example.com:443"), true)
 		_, tv := renderAt(t, tb)
 		tplain := ansi.Strip(tv)
-		if !strings.Contains(tplain, "Press r to check your connection") || tb.answerRow() >= 0 || strings.Contains(tplain, "Fix:") {
-			t.Error("toolbox mode leaked answer before running")
+		if !strings.Contains(tplain, "Press r to check your connection") || tb.answerRow() >= 0 {
+			t.Error("toolbox does not present the idle prompt")
+		}
+		for _, premature := range []string{"Fix:", "Evidence:", "Next: press"} {
+			if strings.Contains(tplain, premature) {
+				t.Errorf("toolbox mode leaked %q before running", premature)
+			}
 		}
 
 		// Watch recovery pass clears prior failing answer.
@@ -611,6 +624,10 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 			w.runHistory[p.ID] = []diagnostic.Status{w.results[p.ID].Status}
 		}
 		broken := w.results[s.blamed]
+		_, failing := renderAt(t, w)
+		if broken.Fix == "" || !strings.Contains(ansi.Strip(failing), broken.Fix) {
+			t.Fatal("failed Watch pass did not show its remedy")
+		}
 		w = watchRun(t, w, nil)
 		_, wv := renderAt(t, w)
 		wplain := ansi.Strip(wv)

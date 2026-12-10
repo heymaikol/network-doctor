@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -358,6 +359,7 @@ func TestCompareRetestVolatileEvidenceFiltering(t *testing.T) {
 			{"aborted attempt appears", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, aborted2}}, retestEvidenceChanged},
 			{"failing attempt recovers", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, failed2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, retestEvidenceChanged},
 			{"attempt starts aborting", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, clean2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, aborted2}}, retestEvidenceChanged},
+			{"same-address attempt starts timing out", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, clean2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, failed2}}, retestEvidenceChanged},
 			{"clock offset under 1s", ndoc.StatusPass, ndoc.Observed{ClockOffsetMs: ms(400)}, ndoc.Observed{ClockOffsetMs: ms(600)}, retestUnchanged},
 			{"clock offset 2s apart", ndoc.StatusPass, ndoc.Observed{ClockOffsetMs: ms(0)}, ndoc.Observed{ClockOffsetMs: ms(2000)}, retestEvidenceChanged},
 		} {
@@ -506,8 +508,13 @@ func TestAcceptedRunFreezesMetadataAndIsImmutable(t *testing.T) {
 	if rec == nil || rec.zone != "eth0" || rec.facts[diagnostic.ProbeHTTPS].detailKey != "200" {
 		t.Fatalf("accepted metadata wrong: %+v", rec)
 	}
-	if rec.snap.Options.ProbeTimeoutMs != diagnostic.ProbeTimeoutMs(m.probeTimeout) || rec.snap.Options.PublicDNS != m.publicDNS || rec.snap.Options.PublicDNS == "" {
+	if rec.snap.Options.ProbeTimeoutMs != diagnostic.ProbeTimeoutMs(m.probeTimeout) || rec.snap.Options.PublicDNS != m.publicDNS || rec.snap.Options.PublicDNS == "" || !rec.snap.Options.PublicDNSAuto {
 		t.Errorf("accepted options = %+v", rec.snap.Options)
+	}
+	i := slices.IndexFunc(rec.snap.Checks, func(c ndoc.Check) bool { return c.ID == string(diagnostic.ProbeTargetTCP) })
+	if i < 0 || rec.snap.Checks[i].Status != ndoc.StatusFail ||
+		!slices.Equal(rec.snap.Checks[i].Deps, []string{string(diagnostic.ProbeIface)}) {
+		t.Fatalf("accepted snapshot lost failed TCP or its dependency: %+v", rec.snap.Checks)
 	}
 	wantDiag := m.diagnosis()
 	if wantDiag.Summary == "" || len(wantDiag.Findings) == 0 {
@@ -521,23 +528,33 @@ func TestAcceptedRunFreezesMetadataAndIsImmutable(t *testing.T) {
 	beforeBytes := marshal(t, rec.snap)
 	beforeFacts := maps.Clone(rec.facts)
 
-	// Mutate every reference field in live results + replay + classifyRetest.
+	// Change live evidence and accept a distinct replacement before comparing both runs.
 	live := m.results[diagnostic.ProbeTargetTCP]
 	live.Addrs[0][0] = 9
 	live.Attempts[0].IP[0] = 9
 	live.Routes[0].Gateway[0] = 9
 	live.Families.IPv4 = "unreachable"
 	live.Portal.RedirectURL = "http://elsewhere.example"
-	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusPass}
 
 	if _, err := diagnostic.ReplaySnapshot(rec.snap); err != nil {
 		t.Fatalf("ReplaySnapshot failed: %v", err)
 	}
-	if _, ok := classifyRetest(rec, rec); !ok {
-		t.Fatal("self classifyRetest failed")
+	m.acceptRun()
+	replacement := m.accepted
+	if replacement == nil || replacement == rec || checkStatus(replacement, diagnostic.ProbeTargetTCP) != ndoc.StatusPass {
+		t.Fatal("no distinct passing replacement accepted")
 	}
-	if !bytes.Equal(marshal(t, rec.snap), beforeBytes) || !reflect.DeepEqual(rec.facts, beforeFacts) {
-		t.Error("live mutations or reads changed the frozen accepted run")
+	afterBytes, afterFacts := marshal(t, replacement.snap), maps.Clone(replacement.facts)
+	rows, ok := classifyRetest(rec, replacement)
+	if !ok || !slices.ContainsFunc(rows, func(r retestRow) bool {
+		return r.ID == diagnostic.ProbeTargetTCP && r.Before == ndoc.StatusFail && r.After == ndoc.StatusPass && r.Kind == retestImproved
+	}) {
+		t.Fatalf("comparison lost TCP recovery: %v", rows)
+	}
+	if !bytes.Equal(marshal(t, rec.snap), beforeBytes) || !reflect.DeepEqual(rec.facts, beforeFacts) ||
+		!bytes.Equal(marshal(t, replacement.snap), afterBytes) || !reflect.DeepEqual(replacement.facts, afterFacts) {
+		t.Error("live mutations, replacement, or reads changed a frozen run")
 	}
 
 	// Cross-zone retest is rejected by acceptRun.

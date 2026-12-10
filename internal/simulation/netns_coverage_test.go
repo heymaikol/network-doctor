@@ -103,8 +103,9 @@ func TestNetnsScenarioExecutedNeedsALibraryRunWithOutcomes(t *testing.T) {
 }
 
 // TestMain checks execution after the complete suite because library scenarios
-// are spread across scenario, campaign, and hunt tests. Filtered runs are
-// intentionally partial and cannot establish full-suite coverage.
+// are spread across scenario, campaign, and hunt tests. Filtered runs skip
+// this check by default; the broad CI lane requires coverage even with its
+// fixed-seed test filtered out.
 func TestMain(m *testing.M) {
 	// A test that re-executes this binary as its own director makes the
 	// backend spawn node holders from it too, the way netdoc-sim does.
@@ -132,9 +133,25 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(code)
 	}
+	// Apply coverage to this run, not to test helpers it re-executes.
+	const coverageEnv = "NETDOC_SIM_REQUIRE_LIBRARY_COVERAGE"
+	requireCoverage := os.Getenv(coverageEnv) == "1"
+	if requireCoverage {
+		if err := os.Unsetenv(coverageEnv); err != nil {
+			fmt.Fprintln(os.Stderr, "netns integration cannot scope library coverage:", err)
+			exit(1)
+		}
+	}
 	code := m.Run()
-	if code != 0 || testFlagSet("run") || testFlagSet("skip") ||
-		!DefaultBackend(false, nil).Capabilities(context.Background()).Supported {
+	if code != 0 || (!requireCoverage && (testFlagSet("run") || testFlagSet("skip"))) {
+		exit(code)
+		return
+	}
+	if caps := DefaultBackend(false, nil).Capabilities(context.Background()); !caps.Supported {
+		if requireCoverage {
+			fmt.Fprintf(os.Stderr, "netns integration cannot verify library coverage: %s\n", caps.Reason)
+			code = 1
+		}
 		exit(code)
 		return
 	}

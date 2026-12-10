@@ -428,6 +428,7 @@ jobs:
         run: mkdir -p coverage && go test -covermode=set -coverprofile=coverage/netns.out -tags netns_integration -count=1 -parallel 4 -skip '^TestGeneratedStressHuntPMTUBlackholeCaseReachesThePathMTUProbe$' ./internal/simulation
         env:
           NETDOC_SIM_REQUIRE_NETNS: "1"
+          NETDOC_SIM_REQUIRE_LIBRARY_COVERAGE: "1"
       # Keep one small fixed-seed stress Hunt regression separate from the
       # rotating nightly lanes. This test runs seed 20260102 case 20 and checks
       # that its known generated path-MTU fault still reaches the intended probe.

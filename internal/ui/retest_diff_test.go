@@ -1,9 +1,13 @@
 package ui
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"maps"
+	"net"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +17,12 @@ import (
 	ndoc "github.com/heymaikol/network-doctor/v2/internal/snapshot"
 )
 
-// retestTestProbes is a small graph: enough rows to show that unchanged rows
-// stay unchanged next to a moved one, and no more.
+//go:embed testdata/retest/healthy-before.json
+var healthyBeforeJSON []byte
+
+//go:embed testdata/retest/healthy-after.json
+var healthyAfterJSON []byte
+
 func retestTestProbes() []diagnostic.Probe {
 	return []diagnostic.Probe{
 		{ID: diagnostic.ProbeDNS, Name: "DNS"},
@@ -23,7 +31,6 @@ func retestTestProbes() []diagnostic.Probe {
 	}
 }
 
-// retestCompleteRun is a complete run in which every row passed and measured itself.
 func retestCompleteRun(probes []diagnostic.Probe) map[diagnostic.ProbeID]diagnostic.ProbeResult {
 	run := make(map[diagnostic.ProbeID]diagnostic.ProbeResult, len(probes))
 	for _, p := range probes {
@@ -32,7 +39,6 @@ func retestCompleteRun(probes []diagnostic.Probe) map[diagnostic.ProbeID]diagnos
 	return run
 }
 
-// acceptedOf is an accepted run over these probes and results, with no target.
 func acceptedOf(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) *acceptedRun {
 	return &acceptedRun{
 		at:    time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
@@ -41,7 +47,6 @@ func acceptedOf(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagno
 	}
 }
 
-// retestRowFor returns the row for id, failing the test when the diff has none.
 func retestRowFor(t *testing.T, rows []retestRow, id diagnostic.ProbeID) retestRow {
 	t.Helper()
 	for _, r := range rows {
@@ -53,204 +58,226 @@ func retestRowFor(t *testing.T, rows []retestRow, id diagnostic.ProbeID) retestR
 	return retestRow{}
 }
 
-// TestClassifyRetestStatusTransitions covers every status the rows can hold,
-// one move at a time, with the other rows unchanged.
-func TestClassifyRetestStatusTransitions(t *testing.T) {
-	cases := []struct {
-		name          string
-		before, after diagnostic.Status
-		want          retestKind
-	}{
-		{"fail to pass", diagnostic.StatusFail, diagnostic.StatusPass, retestImproved},
-		{"pass to fail", diagnostic.StatusPass, diagnostic.StatusFail, retestRegressed},
-		{"warn to pass", diagnostic.StatusWarn, diagnostic.StatusPass, retestImproved},
-		{"pass to warn", diagnostic.StatusPass, diagnostic.StatusWarn, retestRegressed},
-		{"fail to warn", diagnostic.StatusFail, diagnostic.StatusWarn, retestImproved},
-		{"warn to fail", diagnostic.StatusWarn, diagnostic.StatusFail, retestRegressed},
-		{"skip to pass", diagnostic.StatusSkip, diagnostic.StatusPass, retestNewlyObservable},
-		{"n/a to fail", diagnostic.StatusNA, diagnostic.StatusFail, retestNewlyObservable},
-		{"pass to skip", diagnostic.StatusPass, diagnostic.StatusSkip, retestNoLongerObservable},
-		{"warn to n/a", diagnostic.StatusWarn, diagnostic.StatusNA, retestNoLongerObservable},
-		{"skip to n/a", diagnostic.StatusSkip, diagnostic.StatusNA, retestStatusChanged},
-		{"n/a to skip", diagnostic.StatusNA, diagnostic.StatusSkip, retestStatusChanged},
+func frozenSide(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) retestSide {
+	return retestSide{
+		snap:   diagnostic.BuildSnapshotWithDiagnosis(nil, probes, results, diagnostic.Diagnosis{}),
+		reused: map[string]bool{},
+		keys:   map[string]string{},
 	}
+}
+
+func sameConfigSides(probes []diagnostic.Probe) (before, after retestSide) {
+	results := retestCompleteRun(probes)
+	before, after = frozenSide(probes, results), frozenSide(probes, results)
+	for _, s := range []*retestSide{&before, &after} {
+		s.snap.Target = &ndoc.Target{Raw: "example.com:443", Host: "example.com", Port: 443, Protocol: "https"}
+		s.snap.Options.ProbeTimeoutMs = 5000
+	}
+	return before, after
+}
+
+func observeCheck(t *testing.T, s *ndoc.Snapshot, id, status string, o ndoc.Observed) {
+	t.Helper()
+	for i := range s.Checks {
+		if s.Checks[i].ID == id {
+			s.Checks[i].Status = status
+			s.Checks[i].Observed = &o
+			return
+		}
+	}
+	t.Fatalf("no row %s in snapshot", id)
+}
+
+func rowKindOf(t *testing.T, before, after retestSide, id diagnostic.ProbeID) retestKind {
+	t.Helper()
+	rows, ok := compareRetest(before, after)
+	if !ok {
+		t.Fatal("valid pair of runs was refused")
+	}
+	return retestRowFor(t, rows, id).Kind
+}
+
+func TestClassifyRetestTransitionsCauseAndDetailKey(t *testing.T) {
 	probes := retestTestProbes()
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			before := retestCompleteRun(probes)
-			after := retestCompleteRun(probes)
+
+	t.Run("status transitions", func(t *testing.T) {
+		for _, tc := range []struct {
+			before, after diagnostic.Status
+			want          retestKind
+		}{
+			{diagnostic.StatusFail, diagnostic.StatusPass, retestImproved},
+			{diagnostic.StatusPass, diagnostic.StatusFail, retestRegressed},
+			{diagnostic.StatusWarn, diagnostic.StatusPass, retestImproved},
+			{diagnostic.StatusPass, diagnostic.StatusWarn, retestRegressed},
+			{diagnostic.StatusFail, diagnostic.StatusWarn, retestImproved},
+			{diagnostic.StatusWarn, diagnostic.StatusFail, retestRegressed},
+			{diagnostic.StatusSkip, diagnostic.StatusPass, retestNewlyObservable},
+			{diagnostic.StatusNA, diagnostic.StatusFail, retestNewlyObservable},
+			{diagnostic.StatusPass, diagnostic.StatusSkip, retestNoLongerObservable},
+			{diagnostic.StatusWarn, diagnostic.StatusNA, retestNoLongerObservable},
+			{diagnostic.StatusSkip, diagnostic.StatusNA, retestStatusChanged},
+			{diagnostic.StatusNA, diagnostic.StatusSkip, retestStatusChanged},
+		} {
+			before, after := retestCompleteRun(probes), retestCompleteRun(probes)
 			before[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: tc.before, Dur: time.Millisecond}
 			after[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: tc.after, Dur: time.Millisecond}
 			rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
 			if !ok {
-				t.Fatal("two complete runs were refused")
+				t.Fatalf("%v->%v refused", tc.before, tc.after)
 			}
 			dns := retestRowFor(t, rows, diagnostic.ProbeDNS)
-			if dns.Kind != tc.want {
-				t.Errorf("kind = %v, want %v", dns.Kind, tc.want)
-			}
-			if dns.Before != tc.before.String() || dns.After != tc.after.String() {
-				t.Errorf("statuses = %s -> %s, want %s -> %s", dns.Before, dns.After, tc.before, tc.after)
+			if dns.Kind != tc.want || dns.Before != tc.before.String() || dns.After != tc.after.String() {
+				t.Errorf("%v->%v = %+v, want %v", tc.before, tc.after, dns, tc.want)
 			}
 			if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != retestUnchanged {
-				t.Errorf("unrelated row kind = %v, want unchanged", got)
+				t.Errorf("%v->%v altered unrelated row to %v", tc.before, tc.after, got)
 			}
-		})
-	}
-}
-
-// TestClassifyRetestSameStatusCauseChange: a row that keeps its status but
-// moves to another cause, or another address family for the same cause, is a
-// change of its own, not an unchanged row.
-func TestClassifyRetestSameStatusCauseChange(t *testing.T) {
-	probes := retestTestProbes()
-
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	before[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond}
-	after[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "refused", Dur: time.Millisecond}
-	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeDNS).Kind; got != retestCauseChanged {
-		t.Errorf("cause moved: kind = %v, want cause changed", got)
-	}
-
-	fam4 := diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
-	fam4.SetFailureCause("timeout", "ipv4")
-	fam6 := diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
-	fam6.SetFailureCause("timeout", "ipv6")
-	before, after = retestCompleteRun(probes), retestCompleteRun(probes)
-	before[diagnostic.ProbeDNS], after[diagnostic.ProbeDNS] = fam4, fam6
-	rows, ok = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeDNS).Kind; got != retestCauseChanged {
-		t.Errorf("cause family moved: kind = %v, want cause changed", got)
-	}
-}
-
-// TestClassifyRetestUnchangedIgnoresVolatileTiming: the Detail sentence and the
-// duration are measurements that differ on every run of a healthy network, so
-// they must not make a row read as changed.
-func TestClassifyRetestUnchangedIgnoresVolatileTiming(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 41 * time.Millisecond, Detail: "handshake in 41ms"}
-	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 52 * time.Millisecond, Detail: "handshake in 52ms"}
-
-	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	for _, r := range rows {
-		if r.Kind != retestUnchanged {
-			t.Errorf("%s kind = %v, want unchanged", r.ID, r.Kind)
 		}
-	}
+	})
+
+	t.Run("same-status cause, cause-family, detail key, and volatile detail", func(t *testing.T) {
+		before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+		before[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond}
+		after[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "refused", Dur: time.Millisecond}
+		rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+		if !ok || retestRowFor(t, rows, diagnostic.ProbeDNS).Kind != retestCauseChanged {
+			t.Errorf("cause change = %+v", rows)
+		}
+
+		fam4 := diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+		fam4.SetFailureCause("timeout", "ipv4")
+		fam6 := diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+		fam6.SetFailureCause("timeout", "ipv6")
+		before, after = retestCompleteRun(probes), retestCompleteRun(probes)
+		before[diagnostic.ProbeDNS], after[diagnostic.ProbeDNS] = fam4, fam6
+		rows, ok = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+		if !ok || retestRowFor(t, rows, diagnostic.ProbeDNS).Kind != retestCauseChanged {
+			t.Errorf("cause family change = %+v", rows)
+		}
+
+		// DetailKey change reports detail changed; same DetailKey with different wording/duration stays unchanged; status move outranks key.
+		before, after = retestCompleteRun(probes), retestCompleteRun(probes)
+		before[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 30 * time.Millisecond, Detail: "HTTPS 503", DetailKey: "503"}
+		after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 44 * time.Millisecond, Detail: "HTTPS 200", DetailKey: "200"}
+		before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: 41 * time.Millisecond, Detail: "i/o timeout"}
+		after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: 52 * time.Millisecond, Detail: "timed out after 5s"}
+		rows, ok = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+		if !ok || retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind != retestDetailChanged || retestRowFor(t, rows, diagnostic.ProbeTLS).Kind != retestUnchanged {
+			t.Errorf("detail key / volatile text = %+v", rows)
+		}
+
+		after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 44 * time.Millisecond, Detail: "HTTPS 503 retry", DetailKey: "503"}
+		rows, _ = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+		if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestUnchanged {
+			t.Errorf("same DetailKey with different text = %v, want unchanged", got)
+		}
+
+		after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond, DetailKey: "200"}
+		rows, _ = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+		if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestRegressed {
+			t.Errorf("status+key move = %v, want regressed", got)
+		}
+	})
+
+	t.Run("kind labels are distinct and trimmed", func(t *testing.T) {
+		seen := map[string]retestKind{}
+		for k := retestUnchanged; k <= retestEvidenceChanged; k++ {
+			label := k.String()
+			if label == "" || strings.TrimSpace(label) != label {
+				t.Errorf("kind %d label = %q", k, label)
+			}
+			if prev, dup := seen[label]; dup {
+				t.Errorf("kinds %d and %d share label %q", prev, k, label)
+			}
+			seen[label] = k
+		}
+	})
 }
 
-// TestClassifyRetestRefusesUnfinishedRuns: a missing row is not a pass, so a
-// run that is absent or does not cover every probe has no comparison.
-func TestClassifyRetestRefusesUnfinishedRuns(t *testing.T) {
+func TestCompareRetestRefusalsAndIPv6Zone(t *testing.T) {
 	probes := retestTestProbes()
 	full := retestCompleteRun(probes)
 	short := maps.Clone(full)
 	delete(short, diagnostic.ProbeTLS)
 	other := retestTestProbes()[:2]
 
-	cases := []struct {
+	// classifyRetest refusals (nil, missing row, different graph, different IPv6 zone).
+	zoneA, zoneB := acceptedOf(probes, full), acceptedOf(probes, full)
+	zoneA.zone, zoneB.zone = "eth0", "eth1"
+	for _, tc := range []struct {
 		name          string
 		before, after *acceptedRun
 	}{
-		{"no baseline", nil, acceptedOf(probes, full)},
-		{"no retest", acceptedOf(probes, full), nil},
-		{"baseline missing a row", acceptedOf(probes, short), acceptedOf(probes, full)},
-		{"retest missing a row", acceptedOf(probes, full), acceptedOf(probes, short)},
-		{"different probe graphs", acceptedOf(probes, full), acceptedOf(other, retestCompleteRun(other))},
+		{"nil baseline", nil, acceptedOf(probes, full)},
+		{"nil retest", acceptedOf(probes, full), nil},
+		{"baseline missing row", acceptedOf(probes, short), acceptedOf(probes, full)},
+		{"retest missing row", acceptedOf(probes, full), acceptedOf(probes, short)},
+		{"different graphs", acceptedOf(probes, full), acceptedOf(other, retestCompleteRun(other))},
+		{"different IPv6 zones", zoneA, zoneB},
+	} {
+		if rows, ok := classifyRetest(tc.before, tc.after); ok || rows != nil {
+			t.Errorf("%s: got ok=%v rows=%v, want refused", tc.name, ok, rows)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rows, ok := classifyRetest(tc.before, tc.after)
-			if ok || rows != nil {
-				t.Errorf("got ok=%v rows=%v, want a refused comparison", ok, rows)
-			}
-		})
+	zoneB.zone = "eth0"
+	if _, ok := classifyRetest(zoneA, zoneB); !ok {
+		t.Error("same IPv6 zone was refused")
+	}
+
+	// compareRetest structural/config refusals with positive control.
+	if _, ok := compareRetest(sameConfigSides(probes)); !ok {
+		t.Fatal("valid pair refused")
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(before, after *retestSide)
+	}{
+		{"empty snapshot", func(b, _ *retestSide) { b.snap = ndoc.Snapshot{} }},
+		{"foreign schema", func(b, _ *retestSide) { b.snap.Schema = "netdoc.other.v9" }},
+		{"no rows", func(_, a *retestSide) { a.snap.Checks = nil }},
+		{"incomplete check", func(b, _ *retestSide) { b.snap.Checks[1].Status = ndoc.StatusIncomplete }},
+		{"reordered checks", func(_, a *retestSide) { a.snap.Checks[0], a.snap.Checks[1] = a.snap.Checks[1], a.snap.Checks[0] }},
+		{"different target", func(_, a *retestSide) { a.snap.Target.Host = "other.example" }},
+		{"one-sided target", func(_, a *retestSide) { a.snap.Target = nil }},
+		{"different timeout", func(_, a *retestSide) { a.snap.Options.ProbeTimeoutMs = 9000 }},
+		{"different check filter", func(_, a *retestSide) { a.snap.Options.Check = []string{"dns"} }},
+	} {
+		before, after := sameConfigSides(probes)
+		tc.mutate(&before, &after)
+		if rows, ok := compareRetest(before, after); ok || rows != nil {
+			t.Errorf("%s: got ok=%v rows=%v, want refused", tc.name, ok, rows)
+		}
+	}
+
+	// Observed IPv6 zone / interface changes are evidence changes.
+	for _, tc := range []struct {
+		name          string
+		before, after ndoc.Observed
+		want          retestKind
+	}{
+		{"same zone", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestUnchanged},
+		{"zone moved", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth1"}, retestEvidenceChanged},
+		{"zone added", ndoc.Observed{SelectedIP: "fe80::1"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestEvidenceChanged},
+		{"interface moved", ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth0"}, ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth1"}, retestEvidenceChanged},
+	} {
+		before, after := sameConfigSides(probes)
+		observeCheck(t, &before.snap, "tls", ndoc.StatusPass, tc.before)
+		observeCheck(t, &after.snap, "tls", ndoc.StatusPass, tc.after)
+		if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != tc.want {
+			t.Errorf("%s: kind = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
-// TestClassifyRetestRefusesAnotherIPv6Zone: a retest on another zone of the
-// same address is another target, so its pair is refused before any row is read.
-func TestClassifyRetestRefusesAnotherIPv6Zone(t *testing.T) {
-	probes := retestTestProbes()
-	before := acceptedOf(probes, retestCompleteRun(probes))
-	after := acceptedOf(probes, retestCompleteRun(probes))
-	before.zone, after.zone = "eth0", "eth1"
-	if rows, ok := classifyRetest(before, after); ok || rows != nil {
-		t.Errorf("zones eth0 and eth1: got ok=%v rows=%v, want a refused comparison", ok, rows)
-	}
-	after.zone = "eth0"
-	if _, ok := classifyRetest(before, after); !ok {
-		t.Error("the same zone was refused")
-	}
-}
-
-// TestClassifyRetestLeavesInputsUnchanged: the classification reads both runs
-// and writes neither. The snapshots it compares are built inside it, so the
-// check is that the artifacts a caller would save are the same before and after.
-func TestClassifyRetestLeavesInputsUnchanged(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	after[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond}
-	a, b := acceptedOf(probes, before), acceptedOf(probes, after)
-
-	beforeJSON := snapshotJSON(t, probes, before)
-	afterJSON := snapshotJSON(t, probes, after)
-
-	if _, ok := classifyRetest(a, b); !ok {
-		t.Fatal("two complete runs were refused")
-	}
-
-	if got := snapshotJSON(t, probes, before); got != beforeJSON {
-		t.Errorf("baseline snapshot changed:\nbefore %s\nafter  %s", beforeJSON, got)
-	}
-	if got := snapshotJSON(t, probes, after); got != afterJSON {
-		t.Errorf("retest snapshot changed:\nbefore %s\nafter  %s", afterJSON, got)
-	}
-	if a.snap.Checks[0].Name != "DNS" || b.snap.Checks[0].Name != "DNS" {
-		t.Error("the accepted runs were modified")
-	}
-}
-
-// snapshotJSON is the artifact a run would save, as text, for comparing runs.
-func snapshotJSON(t *testing.T, probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) string {
-	t.Helper()
-	b, err := json.Marshal(diagnostic.BuildSnapshot(nil, probes, results))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-// TestClassifyRetestIgnoresReusedBaselineRanOnly is the reuse contract, run
-// through the real Watch path: a row the baseline pass reused has no duration,
-// so the retest that measures it again shows ran no -> yes. That is not a
-// change in the network, and it must not reach the classification. Without the
-// filter the same comparison reports it, which is checked here too, so the
-// test cannot pass by never producing the difference.
-func TestClassifyRetestIgnoresReusedBaselineRanOnly(t *testing.T) {
+func TestCompareRetestReuseProvenance(t *testing.T) {
+	// Real Watch reused baseline creates raw .ran diff that classifyRetest suppresses.
 	clock := newFakeWatchClock()
 	link := &tuiLink{}
 	m := tuiWatchSetup(t, clock, link)
-
 	clock.advance(5 * time.Second)
 	m = startWatchPass(t, m)
 	if !anyReused(m) {
-		t.Fatal("stable pass reused no row, so there is no baseline to test")
+		t.Fatal("stable pass reused no row")
 	}
 	baseline := maps.Clone(m.results)
 
@@ -265,607 +292,295 @@ func TestClassifyRetestIgnoresReusedBaselineRanOnly(t *testing.T) {
 			break
 		}
 	}
-	if reused == "" {
-		t.Fatal("baseline has no reused row")
-	}
-
-	raw := compare.Snapshots(
-		diagnostic.BuildSnapshot(nil, m.probes, baseline),
-		diagnostic.BuildSnapshot(nil, m.probes, retest))
-	sawSynthetic := false
+	raw := compare.Snapshots(diagnostic.BuildSnapshot(nil, m.probes, baseline), diagnostic.BuildSnapshot(nil, m.probes, retest))
+	sawRan := false
 	for _, c := range raw.Changes {
 		if c.Path == "checks."+string(reused)+".ran" {
-			sawSynthetic = true
+			sawRan = true
 		}
 	}
-	if !sawSynthetic {
-		t.Fatalf("raw comparison shows no ran change for reused %s; the filter is not exercised", reused)
+	if !sawRan {
+		t.Fatalf("raw comparison lacked .ran diff for reused %s", reused)
 	}
-
 	rows, ok := classifyRetest(acceptedOf(m.probes, baseline), acceptedOf(m.probes, retest))
 	if !ok {
-		t.Fatal("a complete Watch baseline and a retest were refused")
+		t.Fatal("reused baseline + fresh retest refused")
 	}
 	for _, r := range rows {
 		if r.Kind != retestUnchanged {
-			t.Errorf("%s kind = %v, want unchanged: a reused baseline row is not a difference", r.ID, r.Kind)
-		}
-	}
-}
-
-// TestClassifyRetestKeepsRanChangeOnMeasuredBaseline: the filter drops only the
-// ran change that a reused baseline row causes. A baseline that measured its
-// row and a retest that did not run it is a difference the classification
-// keeps, so the filter cannot hide real evidence.
-func TestClassifyRetestKeepsRanChangeOnMeasuredBaseline(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
-
-	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got == retestUnchanged {
-		t.Error("a measured row that stopped running reads as unchanged")
-	}
-}
-
-// TestClassifyRetestDetailKeyIsAMeaningfulChange: a responding HTTPS row keeps
-// PASS for any status code, so only its key says the answer moved from 503 to
-// 200. That is a change a reader needs, and it is found without parsing Detail.
-func TestClassifyRetestDetailKeyIsAMeaningfulChange(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	before[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, Detail: "HTTPS 503 (responded)", DetailKey: "503"}
-	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
-
-	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestDetailChanged {
-		t.Errorf("HTTPS 503 to 200 kind = %v, want detail changed", got)
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != retestUnchanged {
-		t.Errorf("unrelated row kind = %v, want unchanged", got)
-	}
-}
-
-// TestClassifyRetestIncidentalDetailIsNotAChange: a sentence that differs with
-// no key behind it, and a duration that differs, are not facts a comparison
-// reads. A status move still outranks a key change on the same row.
-func TestClassifyRetestIncidentalDetailIsNotAChange(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
-	before[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 30 * time.Millisecond, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
-	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: 44 * time.Millisecond, Detail: "HTTPS 200 (responded), second request in 44ms", DetailKey: "200"}
-	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Detail: "no TLS response from 192.0.2.1: i/o timeout"}
-	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Detail: "no TLS response from 192.0.2.1: timed out after 5s"}
-
-	rows, ok := classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	for _, id := range []diagnostic.ProbeID{diagnostic.ProbeHTTPS, diagnostic.ProbeTLS} {
-		if got := retestRowFor(t, rows, id).Kind; got != retestUnchanged {
-			t.Errorf("%s kind = %v, want unchanged: only the key and the status are compared", id, got)
+			t.Errorf("%s kind = %v, want unchanged", r.ID, r.Kind)
 		}
 	}
 
-	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: "timeout", Dur: time.Millisecond, Detail: "HTTPS 503 (responded)", DetailKey: "503"}
-	rows, ok = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestRegressed {
-		t.Errorf("status moved and key moved: kind = %v, want regressed", got)
-	}
-}
-
-// frozenSide is a finished run as an accepted run holds it: its snapshot, with
-// no reused checks and no detail keys until a test says otherwise.
-func frozenSide(probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult) retestSide {
-	return retestSide{
-		snap:   diagnostic.BuildSnapshotWithDiagnosis(nil, probes, results, diagnostic.Diagnosis{}),
-		reused: map[string]bool{},
-		keys:   map[string]string{},
-	}
-}
-
-// sameConfigSides is a baseline and a retest of the same target and options.
-func sameConfigSides(probes []diagnostic.Probe) (before, after retestSide) {
-	results := retestCompleteRun(probes)
-	before, after = frozenSide(probes, results), frozenSide(probes, results)
-	for _, s := range []*retestSide{&before, &after} {
-		s.snap.Target = &ndoc.Target{Raw: "example.com:443", Host: "example.com", Port: 443, Protocol: "https"}
-		s.snap.Options.ProbeTimeoutMs = 5000
-	}
-	return before, after
-}
-
-// TestCompareRetestRefusesUnreadableRuns: an empty, foreign, incomplete or
-// mismatched run gets no comparison at all, and the same pair without the fault
-// is accepted, so the refusals are the fault and not the fixture.
-func TestCompareRetestRefusesUnreadableRuns(t *testing.T) {
+	// Unrecorded baseline/retest ran=false stays a real change unless explicitly marked reused.
 	probes := retestTestProbes()
-	if _, ok := compareRetest(sameConfigSides(probes)); !ok {
-		t.Fatal("a valid pair of runs was refused")
-	}
-	cases := []struct {
-		name   string
-		mutate func(before, after *retestSide)
-	}{
-		{"empty snapshot", func(b, _ *retestSide) { b.snap = ndoc.Snapshot{} }},
-		{"foreign schema", func(b, _ *retestSide) { b.snap.Schema = "netdoc.other.v9" }},
-		{"no rows", func(_, a *retestSide) { a.snap.Checks = nil }},
-		{"row never finished", func(b, _ *retestSide) { b.snap.Checks[1].Status = ndoc.StatusIncomplete }},
-		{"checks in another order", func(_, a *retestSide) { a.snap.Checks[0], a.snap.Checks[1] = a.snap.Checks[1], a.snap.Checks[0] }},
-		{"another target", func(_, a *retestSide) { a.snap.Target.Host = "other.example" }},
-		{"target on one side only", func(_, a *retestSide) { a.snap.Target = nil }},
-		{"another probe timeout", func(_, a *retestSide) { a.snap.Options.ProbeTimeoutMs = 9000 }},
-		{"another check selection", func(_, a *retestSide) { a.snap.Options.Check = []string{"dns"} }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			before, after := sameConfigSides(probes)
-			tc.mutate(&before, &after)
-			rows, ok := compareRetest(before, after)
-			if ok || rows != nil {
-				t.Errorf("got ok=%v rows=%v, want a refused comparison", ok, rows)
-			}
-		})
-	}
-}
-
-// TestCompareRetestZoneIdentityIsAChange: the same IPv6 address on another zone,
-// or a zone that appears or disappears, is a different observation. A bare
-// link-local address that moved to another interface is one too.
-func TestCompareRetestZoneIdentityIsAChange(t *testing.T) {
-	probes := retestTestProbes()
-	cases := []struct {
-		name          string
-		before, after ndoc.Observed
-		want          retestKind
-	}{
-		{"same zone", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestUnchanged},
-		{"zone moved", ndoc.Observed{SelectedIP: "fe80::1%eth0"}, ndoc.Observed{SelectedIP: "fe80::1%eth1"}, retestEvidenceChanged},
-		{"zone added", ndoc.Observed{SelectedIP: "fe80::1"}, ndoc.Observed{SelectedIP: "fe80::1%eth0"}, retestEvidenceChanged},
-		{"bare address on another interface", ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth0"}, ndoc.Observed{SelectedIP: "fe80::1", Interface: "eth1"}, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			before, after := sameConfigSides(probes)
-			b, a := tc.before, tc.after
-			before.snap.Checks[1].Observed = &b
-			after.snap.Checks[1].Observed = &a
-			rows, ok := compareRetest(before, after)
-			if !ok {
-				t.Fatal("a valid pair of runs was refused")
-			}
-			if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestCompareRetestDropsOnlyExplicitlyReusedRan: a baseline row with no duration
-// is not, by that alone, a reused row. The ran change stays unless the accepted
-// run recorded that the row came from an earlier pass.
-func TestCompareRetestDropsOnlyExplicitlyReusedRan(t *testing.T) {
-	probes := retestTestProbes()
-	before := retestCompleteRun(probes)
-	after := retestCompleteRun(probes)
+	before, after := retestCompleteRun(probes), retestCompleteRun(probes)
 	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
-
 	b, a := frozenSide(probes, before), frozenSide(probes, after)
-	rows, ok := compareRetest(b, a)
-	if !ok {
-		t.Fatal("two complete runs were refused")
+	if got := rowKindOf(t, b, a, diagnostic.ProbeTLS); got == retestUnchanged {
+		t.Error("unrecorded baseline ran=false treated as unchanged")
 	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got == retestUnchanged {
-		t.Error("an unrecorded baseline that did not run reads as unchanged")
-	}
-
 	b.reused["tls"] = true
-	rows, _ = compareRetest(b, a)
-	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got != retestUnchanged {
-		t.Errorf("an explicitly reused baseline row reads as %v, want unchanged", got)
+	if got := rowKindOf(t, b, a, diagnostic.ProbeTLS); got != retestUnchanged {
+		t.Errorf("explicitly reused baseline row = %v, want unchanged", got)
+	}
+
+	before, after = retestCompleteRun(probes), retestCompleteRun(probes)
+	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+	rows, _ = classifyRetest(acceptedOf(probes, before), acceptedOf(probes, after))
+	if got := retestRowFor(t, rows, diagnostic.ProbeTLS).Kind; got == retestUnchanged {
+		t.Error("measured row that stopped running treated as unchanged")
 	}
 }
 
-// TestCompareRetestDetailKeysAreCompared: the key is compared and the sentence
-// is not, so 503 to 200 is a change and a differing sentence under one key is
-// not.
-func TestCompareRetestDetailKeysAreCompared(t *testing.T) {
+func TestCompareRetestVolatileEvidenceFiltering(t *testing.T) {
 	probes := retestTestProbes()
-	results := retestCompleteRun(probes)
-	b, a := frozenSide(probes, results), frozenSide(probes, results)
-
-	b.keys["https"], a.keys["https"] = "503", "200"
-	rows, ok := compareRetest(b, a)
-	if !ok {
-		t.Fatal("two complete runs were refused")
-	}
-	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestDetailChanged {
-		t.Errorf("503 to 200 kind = %v, want detail changed", got)
-	}
-
-	b.keys["https"], a.keys["https"] = "200", "200"
-	sentenceBefore := retestCompleteRun(probes)
-	sentenceBefore[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Detail: "HTTPS 200 (responded)", DetailKey: "200"}
-	sentenceAfter := retestCompleteRun(probes)
-	sentenceAfter[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Detail: "HTTPS 200 (responded), second request in 44ms", DetailKey: "200"}
-	b, a = frozenSide(probes, sentenceBefore), frozenSide(probes, sentenceAfter)
-	b.keys["https"], a.keys["https"] = "200", "200"
-	rows, _ = compareRetest(b, a)
-	if got := retestRowFor(t, rows, diagnostic.ProbeHTTPS).Kind; got != retestUnchanged {
-		t.Errorf("same key, different sentence: kind = %v, want unchanged", got)
-	}
-}
-
-// TestCompareRetestLeavesSnapshotsUnchanged: both frozen snapshots read the same
-// after a comparison as before it, including on a row that changed.
-func TestCompareRetestLeavesSnapshotsUnchanged(t *testing.T) {
-	probes := retestTestProbes()
-	before, after := sameConfigSides(probes)
-	after.snap.Checks[0].Status = ndoc.StatusFail
-	after.snap.Checks[0].Cause = "timeout"
-	b, a := snapJSON(t, before.snap), snapJSON(t, after.snap)
-
-	if _, ok := compareRetest(before, after); !ok {
-		t.Fatal("two complete runs were refused")
-	}
-
-	if got := snapJSON(t, before.snap); got != b {
-		t.Errorf("baseline snapshot changed:\nbefore %s\nafter  %s", b, got)
-	}
-	if got := snapJSON(t, after.snap); got != a {
-		t.Errorf("retest snapshot changed:\nbefore %s\nafter  %s", a, got)
-	}
-}
-
-// snapJSON is one snapshot as text, for comparing it before and after.
-func snapJSON(t *testing.T, s ndoc.Snapshot) string {
-	t.Helper()
-	b, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-// observedPair is a baseline and a retest of the retest test probes, where the
-// DNS row resolved to answers and the TLS row carries the observations under
-// test in each run, at the status given.
-func observedPair(answers []string, before, after ndoc.Observed, status string) (ndoc.Snapshot, ndoc.Snapshot) {
-	probes := retestTestProbes()
-	b := frozenSide(probes, retestCompleteRun(probes)).snap
-	a := frozenSide(probes, retestCompleteRun(probes)).snap
-	b.Checks[0].Observed = &ndoc.Observed{Addresses: answers}
-	a.Checks[0].Observed = &ndoc.Observed{Addresses: answers}
-	b.Checks[1].Observed, a.Checks[1].Observed = &before, &after
-	b.Checks[1].Status, a.Checks[1].Status = status, status
-	return b, a
-}
-
-// tlsKind is the kind the TLS row reads as for an observed pair.
-func tlsKind(t *testing.T, b, a ndoc.Snapshot) retestKind {
-	t.Helper()
-	rows, ok := compareRetest(retestSide{snap: b, reused: map[string]bool{}, keys: map[string]string{}},
-		retestSide{snap: a, reused: map[string]bool{}, keys: map[string]string{}})
-	if !ok {
-		t.Fatal("a valid pair of runs was refused")
-	}
-	return retestRowFor(t, rows, diagnostic.ProbeTLS).Kind
-}
-
-// TestVolatileAddressSelection: a row that passed in both runs may dial another
-// address the resolver answered with, but a selection outside the answers, or any
-// selection on a row that failed, is evidence.
-func TestVolatileAddressSelection(t *testing.T) {
 	answers := []string{"192.0.2.1", "192.0.2.2"}
-	cases := []struct {
-		name          string
-		before, after ndoc.Observed
-		status        string
-		want          retestKind
-	}{
-		{"moves within the answers", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, ndoc.StatusPass, retestUnchanged},
-		{"moves outside the answers", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "198.51.100.7"}, ndoc.StatusPass, retestEvidenceChanged},
-		{"moves within the answers on a failing row", ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, ndoc.StatusFail, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			b, a := observedPair(answers, tc.before, tc.after, tc.status)
-			if got := tlsKind(t, b, a); got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
+	ms := func(v int64) *int64 { return &v }
+	clean1 := ndoc.Attempt{IP: "192.0.2.1", DurationMs: 3}
+	clean2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4}
+	outside := ndoc.Attempt{IP: "198.51.100.7", DurationMs: 4}
+	failed2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Error: "i/o timeout", Cause: "timeout"}
+	aborted2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Aborted: true}
 
-// TestVolatileAttemptMembership: a tried address that comes and goes among the
-// answers is noise on a passing row. An attempt whose outcome changed, or one
-// outside the answers, is not.
-func TestVolatileAttemptMembership(t *testing.T) {
-	answers := []string{"192.0.2.1", "192.0.2.2"}
-	one := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}}
-	two := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}, {IP: "192.0.2.2", DurationMs: 4}}
-	outside := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}, {IP: "198.51.100.7", DurationMs: 4}}
-	failed := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3, Error: "i/o timeout", Cause: "timeout"}}
-	cases := []struct {
-		name          string
-		before, after []ndoc.Attempt
-		want          retestKind
-	}{
-		{"an answered address tried on one run only", one, two, retestUnchanged},
-		{"an unanswered address tried on one run only", one, outside, retestEvidenceChanged},
-		{"the same address failed on one run", one, failed, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			b, a := observedPair(answers, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.before}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.after}, ndoc.StatusPass)
-			if got := tlsKind(t, b, a); got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// observe sets one row's status and observation on a snapshot, in place.
-func observe(t *testing.T, s *ndoc.Snapshot, id, status string, o ndoc.Observed) {
-	t.Helper()
-	for i := range s.Checks {
-		if s.Checks[i].ID == id {
-			s.Checks[i].Status = status
-			s.Checks[i].Observed = &o
-			return
-		}
-	}
-	t.Fatalf("no row %s in the snapshot", id)
-}
-
-// rowKindOf classifies one row of a baseline and a retest.
-func rowKindOf(t *testing.T, before, after retestSide, id diagnostic.ProbeID) retestKind {
-	t.Helper()
-	rows, ok := compareRetest(before, after)
-	if !ok {
-		t.Fatal("a valid pair of runs was refused")
-	}
-	return retestRowFor(t, rows, id).Kind
-}
-
-// TestRegressionDisjointDNSCutoverIsEvidence: the answers moved to other addresses
-// between the runs. A row that now dials one of the new addresses has changed, even
-// though the old answers were also addresses of the target. Only addresses both
-// runs answered with are a choice the target made.
-func TestRegressionDisjointDNSCutoverIsEvidence(t *testing.T) {
-	probes := retestTestProbes()
-	before, after := sameConfigSides(probes)
-	observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"192.0.2.1", "192.0.2.2"}})
-	observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"198.51.100.1", "198.51.100.2"}})
-	observe(t, &before.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
-	observe(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "198.51.100.1"})
-	if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestEvidenceChanged {
-		t.Errorf("cutover to other addresses: kind = %v, want evidence changed", got)
-	}
-}
-
-// TestRegressionUnrelatedCheckAddressIsEvidence: a row that does not dial the
-// target keeps its address change even when both runs answered with that address.
-// The same change on a target row is the noise the filter is for.
-func TestRegressionUnrelatedCheckAddressIsEvidence(t *testing.T) {
-	probes := []diagnostic.Probe{
-		{ID: diagnostic.ProbeDNS, Name: "DNS"},
-		{ID: diagnostic.ProbeInternet, Name: "internet"},
-		{ID: diagnostic.ProbeTLS, Name: "TLS"},
-	}
-	before, after := sameConfigSides(probes)
-	shared := []string{"192.0.2.1", "192.0.2.2"}
-	observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
-	observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
-	for _, id := range []string{"internet_tcp", "tls"} {
-		observe(t, &before.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
-		observe(t, &after.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
-	}
-	if got := rowKindOf(t, before, after, diagnostic.ProbeInternet); got != retestEvidenceChanged {
-		t.Errorf("address change on an unrelated check: kind = %v, want evidence changed", got)
-	}
-	if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestUnchanged {
-		t.Errorf("the same change on a target row: kind = %v, want unchanged", got)
-	}
-}
-
-// TestVolatileNeedsPassingDNS: the shared answers are only a basis for noise when
-// DNS passed in both runs.
-func TestVolatileNeedsPassingDNS(t *testing.T) {
-	cases := []struct {
-		name          string
-		before, after string
-		want          retestKind
-	}{
-		{"DNS passed in both runs", ndoc.StatusPass, ndoc.StatusPass, retestUnchanged},
-		{"DNS failed in the retest", ndoc.StatusPass, ndoc.StatusFail, retestEvidenceChanged},
-		{"DNS failed in the baseline", ndoc.StatusFail, ndoc.StatusPass, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			probes := retestTestProbes()
+	t.Run("selected IP, attempts, and clock offset rules", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			status        string
+			before, after ndoc.Observed
+			want          retestKind
+		}{
+			{"selected IP within answers on PASS", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, retestUnchanged},
+			{"selected IP outside answers on PASS", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "198.51.100.7"}, retestEvidenceChanged},
+			{"selected IP within answers on FAIL", ndoc.StatusFail, ndoc.Observed{SelectedIP: "192.0.2.1"}, ndoc.Observed{SelectedIP: "192.0.2.2"}, retestEvidenceChanged},
+			{"clean answered attempt appears", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, clean2}}, retestUnchanged},
+			{"unanswered attempt appears", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, outside}}, retestEvidenceChanged},
+			{"failing attempt appears", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, failed2}}, retestEvidenceChanged},
+			{"aborted attempt appears", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, aborted2}}, retestEvidenceChanged},
+			{"failing attempt recovers", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, failed2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1}}, retestEvidenceChanged},
+			{"attempt starts aborting", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, clean2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, aborted2}}, retestEvidenceChanged},
+			{"same-address attempt starts timing out", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, clean2}}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{clean1, failed2}}, retestEvidenceChanged},
+			{"clock offset under 1s", ndoc.StatusPass, ndoc.Observed{ClockOffsetMs: ms(400)}, ndoc.Observed{ClockOffsetMs: ms(600)}, retestUnchanged},
+			{"clock offset 2s apart", ndoc.StatusPass, ndoc.Observed{ClockOffsetMs: ms(0)}, ndoc.Observed{ClockOffsetMs: ms(2000)}, retestEvidenceChanged},
+		} {
 			before, after := sameConfigSides(probes)
-			shared := []string{"192.0.2.1", "192.0.2.2"}
-			observe(t, &before.snap, "dns", tc.before, ndoc.Observed{Addresses: shared})
-			observe(t, &after.snap, "dns", tc.after, ndoc.Observed{Addresses: shared})
-			observe(t, &before.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
-			observe(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
+			observeCheck(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: answers})
+			observeCheck(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: answers})
+			observeCheck(t, &before.snap, "tls", tc.status, tc.before)
+			observeCheck(t, &after.snap, "tls", tc.status, tc.after)
 			if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
+				t.Errorf("%s: kind = %v, want %v", tc.name, got, tc.want)
 			}
-		})
-	}
-}
+		}
+	})
 
-// TestRegressionAddressFamilySwitchIsEvidence: a row that moves between IPv4 and
-// IPv6 has changed how it reaches the target, in either direction, and the
-// attempts that moved with it are part of that change. None of it is noise.
-func TestRegressionAddressFamilySwitchIsEvidence(t *testing.T) {
-	probes := retestTestProbes()
-	shared := []string{"192.0.2.1", "192.0.2.2", "2001:db8::1", "2001:db8::2"}
-	v4 := []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}}
-	v6 := []ndoc.Attempt{{IP: "2001:db8::1", DurationMs: 3}}
-	cases := []struct {
-		name          string
-		before, after ndoc.Observed
-	}{
-		{"IPv4 to IPv6", ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: v4}, ndoc.Observed{SelectedIP: "2001:db8::1", Attempts: v6}},
-		{"IPv6 to IPv4", ndoc.Observed{SelectedIP: "2001:db8::1", Attempts: v6}, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: v4}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			before, after := sameConfigSides(probes)
-			observe(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
-			observe(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: shared})
-			observe(t, &before.snap, "tls", ndoc.StatusPass, tc.before)
-			observe(t, &after.snap, "tls", ndoc.StatusPass, tc.after)
-			if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestEvidenceChanged {
-				t.Errorf("kind = %v, want evidence changed", got)
+	t.Run("disjoint DNS cutover, failing DNS, unrelated check, and IPv4/IPv6 switch stay evidence", func(t *testing.T) {
+		// Disjoint DNS cutover.
+		before, after := sameConfigSides(probes)
+		observeCheck(t, &before.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"192.0.2.1", "192.0.2.2"}})
+		observeCheck(t, &after.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: []string{"198.51.100.1", "198.51.100.2"}})
+		observeCheck(t, &before.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+		observeCheck(t, &after.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "198.51.100.1"})
+		if got := rowKindOf(t, before, after, diagnostic.ProbeTLS); got != retestEvidenceChanged {
+			t.Errorf("disjoint cutover = %v, want evidence changed", got)
+		}
+
+		// Failing DNS in either run prevents suppression.
+		for _, pair := range [][2]string{{ndoc.StatusPass, ndoc.StatusFail}, {ndoc.StatusFail, ndoc.StatusPass}} {
+			b, a := sameConfigSides(probes)
+			observeCheck(t, &b.snap, "dns", pair[0], ndoc.Observed{Addresses: answers})
+			observeCheck(t, &a.snap, "dns", pair[1], ndoc.Observed{Addresses: answers})
+			observeCheck(t, &b.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+			observeCheck(t, &a.snap, "tls", ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
+			if got := rowKindOf(t, b, a, diagnostic.ProbeTLS); got != retestEvidenceChanged {
+				t.Errorf("DNS %v->%v: kind = %v, want evidence changed", pair[0], pair[1], got)
+			}
+		}
+
+		// Unrelated check (internet_tcp) is never suppressed while target row (tls) is.
+		withInet := []diagnostic.Probe{
+			{ID: diagnostic.ProbeDNS, Name: "DNS"},
+			{ID: diagnostic.ProbeInternet, Name: "internet"},
+			{ID: diagnostic.ProbeTLS, Name: "TLS"},
+		}
+		b, a := sameConfigSides(withInet)
+		observeCheck(t, &b.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: answers})
+		observeCheck(t, &a.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: answers})
+		for _, id := range []string{"internet_tcp", "tls"} {
+			observeCheck(t, &b.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.1"})
+			observeCheck(t, &a.snap, id, ndoc.StatusPass, ndoc.Observed{SelectedIP: "192.0.2.2"})
+		}
+		if rowKindOf(t, b, a, diagnostic.ProbeInternet) != retestEvidenceChanged || rowKindOf(t, b, a, diagnostic.ProbeTLS) != retestUnchanged {
+			t.Error("unrelated check suppression mismatch")
+		}
+
+		// IPv4 <-> IPv6 switch keeps both row change and attempt diffs.
+		dual := []string{"192.0.2.1", "192.0.2.2", "2001:db8::1", "2001:db8::2"}
+		v4 := ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: []ndoc.Attempt{{IP: "192.0.2.1", DurationMs: 3}}}
+		v6 := ndoc.Observed{SelectedIP: "2001:db8::1", Attempts: []ndoc.Attempt{{IP: "2001:db8::1", DurationMs: 3}}}
+		for _, pair := range [][2]ndoc.Observed{{v4, v6}, {v6, v4}} {
+			b, a := sameConfigSides(probes)
+			observeCheck(t, &b.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: dual})
+			observeCheck(t, &a.snap, "dns", ndoc.StatusPass, ndoc.Observed{Addresses: dual})
+			observeCheck(t, &b.snap, "tls", ndoc.StatusPass, pair[0])
+			observeCheck(t, &a.snap, "tls", ndoc.StatusPass, pair[1])
+			if got := rowKindOf(t, b, a, diagnostic.ProbeTLS); got != retestEvidenceChanged {
+				t.Errorf("family switch = %v, want evidence changed", got)
 			}
 			kept := 0
-			for _, c := range semanticChanges(compare.Snapshots(before.snap, after.snap).Changes, before.snap, after.snap, map[string]bool{}) {
+			for _, c := range semanticChanges(compare.Snapshots(b.snap, a.snap).Changes, b.snap, a.snap, map[string]bool{}) {
 				if strings.HasPrefix(c.Path, "checks.tls.observed.attempts.") {
 					kept++
 				}
 			}
 			if kept < 2 {
-				t.Errorf("the attempts that moved with the switch were suppressed: %d kept, want both sides", kept)
+				t.Errorf("family switch suppressed attempt diffs: kept %d, want >= 2", kept)
 			}
-		})
-	}
-}
+		}
+	})
 
-// TestRegressionAttemptFailuresAreEvidence: an attempt that appears or goes on a
-// passing row is noise only when it was clean. A failing attempt that shows up is a
-// new failure, and one that goes away is a recovery. An attempt whose outcome
-// changed, error, cause or aborted state, on the same address is kept too.
-func TestRegressionAttemptFailuresAreEvidence(t *testing.T) {
-	clean := ndoc.Attempt{IP: "192.0.2.1", DurationMs: 3}
-	clean2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4}
-	failed2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Error: "i/o timeout", Cause: "timeout"}
-	aborted2 := ndoc.Attempt{IP: "192.0.2.2", DurationMs: 4, Aborted: true}
-	cases := []struct {
-		name          string
-		before, after []ndoc.Attempt
-		want          retestKind
-	}{
-		{"a clean attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, clean2}, retestUnchanged},
-		{"a failing attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, failed2}, retestEvidenceChanged},
-		{"an aborted attempt appears", []ndoc.Attempt{clean}, []ndoc.Attempt{clean, aborted2}, retestEvidenceChanged},
-		{"a failing attempt recovers", []ndoc.Attempt{clean, failed2}, []ndoc.Attempt{clean}, retestEvidenceChanged},
-		{"an address starts aborting", []ndoc.Attempt{clean, clean2}, []ndoc.Attempt{clean, aborted2}, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			answers := []string{"192.0.2.1", "192.0.2.2"}
-			b, a := observedPair(answers, ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.before},
-				ndoc.Observed{SelectedIP: "192.0.2.1", Attempts: tc.after}, ndoc.StatusPass)
-			if got := tlsKind(t, b, a); got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
+	t.Run("embedded real healthy repeat filters load-balanced IP selection", func(t *testing.T) {
+		var before, after ndoc.Snapshot
+		if err := json.Unmarshal(healthyBeforeJSON, &before); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(healthyAfterJSON, &after); err != nil {
+			t.Fatal(err)
+		}
+		sawNoise := false
+		for _, c := range compare.Snapshots(before, after).Changes {
+			if c.Path == "checks.target_tcp.observed.selected_ip" {
+				sawNoise = true
 			}
-		})
-	}
-}
-
-// TestVolatileClockOffset: the offset comes from a Date header with one-second
-// resolution, so two offsets less than a second apart are the same reading. A
-// second or more apart is a change.
-func TestVolatileClockOffset(t *testing.T) {
-	ms := func(v int64) *int64 { return &v }
-	cases := []struct {
-		name          string
-		before, after int64
-		want          retestKind
-	}{
-		{"half a second apart", 400, 600, retestUnchanged},
-		{"two seconds apart", 0, 2000, retestEvidenceChanged},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			b, a := observedPair(nil, ndoc.Observed{ClockOffsetMs: ms(tc.before)}, ndoc.Observed{ClockOffsetMs: ms(tc.after)}, ndoc.StatusPass)
-			if got := tlsKind(t, b, a); got != tc.want {
-				t.Errorf("kind = %v, want %v", got, tc.want)
+		}
+		if !sawNoise {
+			t.Fatal("fixture no longer exhibits selected_ip change")
+		}
+		rows, ok := compareRetest(
+			retestSide{snap: before, reused: map[string]bool{}, keys: map[string]string{}},
+			retestSide{snap: after, reused: map[string]bool{}, keys: map[string]string{}},
+		)
+		if !ok {
+			t.Fatal("healthy real snapshot pair refused")
+		}
+		for _, r := range rows {
+			if r.Kind != retestUnchanged {
+				t.Errorf("%s = %v, want unchanged", r.ID, r.Kind)
 			}
-		})
-	}
+		}
+	})
 }
 
-// The two snapshots of a healthy repeat, recorded from real Watch passes and
-// sanitized. They are embedded so the test reads nothing from the disk.
-//
-//go:embed testdata/retest/healthy-before.json
-var healthyBeforeJSON []byte
-
-//go:embed testdata/retest/healthy-after.json
-var healthyAfterJSON []byte
-
-// decodeFixture reads one embedded snapshot.
-func decodeFixture(t *testing.T, data []byte) ndoc.Snapshot {
-	t.Helper()
-	var s ndoc.Snapshot
-	if err := json.Unmarshal(data, &s); err != nil {
-		t.Fatal(err)
+func TestAcceptedRunFreezesMetadataAndIsImmutable(t *testing.T) {
+	marshal := func(t *testing.T, s ndoc.Snapshot) []byte {
+		t.Helper()
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
-	return s
-}
 
-// TestHealthyRepeatOfRealSnapshotsIsUnchanged is the regression from the field:
-// two passes of example.com:443 on a healthy network, a load-balanced target
-// dialed a different one of its own answers between them. The raw comparison
-// still reports that, so the fixture is exercising the filter, and no row may
-// read as changed.
-func TestHealthyRepeatOfRealSnapshotsIsUnchanged(t *testing.T) {
-	before := decodeFixture(t, healthyBeforeJSON)
-	after := decodeFixture(t, healthyAfterJSON)
+	// Accepted run captures diagnosis, options, detailKey, and resists live mutations and replay.
+	m := newModel(mustTarget(t, "[fe80::1%eth0]:22"), false)
+	m.probes = []diagnostic.Probe{
+		{ID: diagnostic.ProbeTargetTCP, Name: "Target TCP", Deps: []diagnostic.ProbeID{diagnostic.ProbeIface}},
+		{ID: diagnostic.ProbeHTTPS, Name: "HTTPS"},
+	}
+	m.results = map[diagnostic.ProbeID]diagnostic.ProbeResult{
+		diagnostic.ProbeTargetTCP: {
+			ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail, Cause: "timeout",
+			Families:        &diagnostic.FamilyConnectivity{IPv4: "reachable", IPv6: "unreachable"},
+			Portal:          &diagnostic.Portal{RedirectURL: "http://portal.example/login"},
+			Addrs:           []net.IP{net.ParseIP("192.0.2.10")},
+			SelectedIP:      net.ParseIP("192.0.2.10"),
+			Source:          net.ParseIP("198.51.100.5"),
+			ResolverTargets: []string{"192.0.2.53:53"},
+			Routes:          []diagnostic.RouteDecision{{Destination: net.ParseIP("192.0.2.10"), Gateway: net.ParseIP("10.20.0.1")}},
+			Attempts:        []diagnostic.Attempt{{IP: net.ParseIP("192.0.2.10"), Dur: 12 * time.Millisecond, Cause: "refused"}},
+			Detail:          "connection refused",
+		},
+		diagnostic.ProbeHTTPS: {ID: diagnostic.ProbeHTTPS, Status: diagnostic.StatusPass, DetailKey: "200"},
+	}
+	m.acceptRun()
 
-	raw := compare.Snapshots(before, after)
-	sawNoise := false
-	for _, c := range raw.Changes {
-		if c.Path == "checks.target_tcp.observed.selected_ip" {
-			sawNoise = true
+	rec := m.accepted
+	if rec == nil || rec.zone != "eth0" || rec.facts[diagnostic.ProbeHTTPS].detailKey != "200" {
+		t.Fatalf("accepted metadata wrong: %+v", rec)
+	}
+	if rec.snap.Options.ProbeTimeoutMs != diagnostic.ProbeTimeoutMs(m.probeTimeout) || rec.snap.Options.PublicDNS != m.publicDNS || rec.snap.Options.PublicDNS == "" || !rec.snap.Options.PublicDNSAuto {
+		t.Errorf("accepted options = %+v", rec.snap.Options)
+	}
+	i := slices.IndexFunc(rec.snap.Checks, func(c ndoc.Check) bool { return c.ID == string(diagnostic.ProbeTargetTCP) })
+	if i < 0 || rec.snap.Checks[i].Status != ndoc.StatusFail ||
+		!slices.Equal(rec.snap.Checks[i].Deps, []string{string(diagnostic.ProbeIface)}) {
+		t.Fatalf("accepted snapshot lost failed TCP or its dependency: %+v", rec.snap.Checks)
+	}
+	wantDiag := m.diagnosis()
+	if wantDiag.Summary == "" || len(wantDiag.Findings) == 0 {
+		t.Fatal("the fixture must produce a meaningful live diagnosis")
+	}
+	if rec.snap.Diagnosis.Verdict != wantDiag.Verdict || rec.snap.Diagnosis.Blamed != string(wantDiag.Blamed) ||
+		rec.snap.Diagnosis.Summary != wantDiag.Summary || len(rec.snap.Diagnosis.Findings) != len(wantDiag.Findings) {
+		t.Errorf("accepted diagnosis %+v != live %+v", rec.snap.Diagnosis, wantDiag)
+	}
+
+	beforeBytes := marshal(t, rec.snap)
+	beforeFacts := maps.Clone(rec.facts)
+
+	// Change live evidence and accept a distinct replacement before comparing both runs.
+	live := m.results[diagnostic.ProbeTargetTCP]
+	live.Addrs[0][0] = 9
+	live.Attempts[0].IP[0] = 9
+	live.Routes[0].Gateway[0] = 9
+	live.Families.IPv4 = "unreachable"
+	live.Portal.RedirectURL = "http://elsewhere.example"
+	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusPass}
+
+	if _, err := diagnostic.ReplaySnapshot(rec.snap); err != nil {
+		t.Fatalf("ReplaySnapshot failed: %v", err)
+	}
+	m.acceptRun()
+	replacement := m.accepted
+	if replacement == nil || replacement == rec || checkStatus(replacement, diagnostic.ProbeTargetTCP) != ndoc.StatusPass {
+		t.Fatal("no distinct passing replacement accepted")
+	}
+	afterBytes, afterFacts := marshal(t, replacement.snap), maps.Clone(replacement.facts)
+	rows, ok := classifyRetest(rec, replacement)
+	if !ok || !slices.ContainsFunc(rows, func(r retestRow) bool {
+		return r.ID == diagnostic.ProbeTargetTCP && r.Before == ndoc.StatusFail && r.After == ndoc.StatusPass && r.Kind == retestImproved
+	}) {
+		t.Fatalf("comparison lost TCP recovery: %v", rows)
+	}
+	if !bytes.Equal(marshal(t, rec.snap), beforeBytes) || !reflect.DeepEqual(rec.facts, beforeFacts) ||
+		!bytes.Equal(marshal(t, replacement.snap), afterBytes) || !reflect.DeepEqual(replacement.facts, afterFacts) {
+		t.Error("live mutations, replacement, or reads changed a frozen run")
+	}
+
+	// Cross-zone retest is rejected by acceptRun.
+	otherZone := *rec
+	otherZone.zone = "eth1"
+	m.retesting = &retestIntent{gen: m.generation, base: &otherZone}
+	m.acceptRun()
+	if m.retestResult != nil {
+		t.Error("retest across IPv6 zone change produced a comparison")
+	}
+
+	// Watch pass preserves reuse provenance in acceptedRun.facts.
+	clock := newFakeWatchClock()
+	w := tuiWatchSetup(t, clock, &tuiLink{})
+	clock.advance(5 * time.Second)
+	w = startWatchPass(t, w)
+	reused := 0
+	for id, r := range w.results {
+		if at, ok := r.ReusedFrom(); ok {
+			reused++
+			if !w.accepted.facts[id].reusedFrom.Equal(at) {
+				t.Errorf("%s reuse time = %v, want %v", id, w.accepted.facts[id].reusedFrom, at)
+			}
 		}
 	}
-	if !sawNoise {
-		t.Fatal("the fixture no longer shows the address selection it exists to filter")
-	}
-
-	rows, ok := compareRetest(
-		retestSide{snap: before, reused: map[string]bool{}, keys: map[string]string{}},
-		retestSide{snap: after, reused: map[string]bool{}, keys: map[string]string{}})
-	if !ok {
-		t.Fatal("two passes of the same target were refused")
-	}
-	for _, r := range rows {
-		if r.Kind != retestUnchanged {
-			t.Errorf("%s %s -> %s kind = %v, want unchanged on a healthy repeat", r.ID, r.Before, r.After, r.Kind)
-		}
-	}
-}
-
-// TestRetestKindLabelsAreUnique keeps the words on screen distinct, so two
-// kinds can never read the same.
-func TestRetestKindLabelsAreUnique(t *testing.T) {
-	seen := map[string]retestKind{}
-	for k := retestUnchanged; k <= retestEvidenceChanged; k++ {
-		label := k.String()
-		if label == "" || strings.TrimSpace(label) != label {
-			t.Errorf("kind %d has label %q", k, label)
-		}
-		if prev, dup := seen[label]; dup {
-			t.Errorf("kinds %d and %d share the label %q", prev, k, label)
-		}
-		seen[label] = k
+	if reused == 0 {
+		t.Fatal("second Watch pass reused no rows")
 	}
 }

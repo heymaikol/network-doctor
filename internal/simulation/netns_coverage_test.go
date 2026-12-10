@@ -123,16 +123,26 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	exit := func(code int) {
+		if err := os.RemoveAll(netnsBinaryDir); err != nil {
+			fmt.Fprintln(os.Stderr, "netns test binaries:", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+		os.Exit(code)
+	}
 	code := m.Run()
 	if code != 0 || testFlagSet("run") || testFlagSet("skip") ||
 		!DefaultBackend(false, nil).Capabilities(context.Background()).Supported {
-		os.Exit(code)
+		exit(code)
+		return
 	}
 	if missing := missingNetnsScenarioExecutions(LibraryNames(), executedNetnsScenarios()); len(missing) > 0 {
 		fmt.Fprintf(os.Stderr, "netns integration did not execute library scenarios: %s\n", strings.Join(missing, ", "))
 		code = 1
 	}
-	os.Exit(code)
+	exit(code)
 }
 
 func testFlagSet(name string) bool {

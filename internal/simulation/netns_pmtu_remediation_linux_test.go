@@ -52,7 +52,7 @@ func TestPMTUBlackholeRemediatedByMSSClamp(t *testing.T) {
 	}
 	t.Parallel()
 	requireBackend(t)
-	netdoc, _ := buildBinaries(t)
+	netdoc := buildPrivateNetdoc(t)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

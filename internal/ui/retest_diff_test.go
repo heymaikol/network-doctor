@@ -510,7 +510,11 @@ func TestAcceptedRunFreezesMetadataAndIsImmutable(t *testing.T) {
 		t.Errorf("accepted options = %+v", rec.snap.Options)
 	}
 	wantDiag := m.diagnosis()
-	if rec.snap.Diagnosis.Verdict != wantDiag.Verdict || rec.snap.Diagnosis.Blamed != string(wantDiag.Blamed) {
+	if wantDiag.Summary == "" || len(wantDiag.Findings) == 0 {
+		t.Fatal("the fixture must produce a meaningful live diagnosis")
+	}
+	if rec.snap.Diagnosis.Verdict != wantDiag.Verdict || rec.snap.Diagnosis.Blamed != string(wantDiag.Blamed) ||
+		rec.snap.Diagnosis.Summary != wantDiag.Summary || len(rec.snap.Diagnosis.Findings) != len(wantDiag.Findings) {
 		t.Errorf("accepted diagnosis %+v != live %+v", rec.snap.Diagnosis, wantDiag)
 	}
 

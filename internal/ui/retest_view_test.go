@@ -654,6 +654,18 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 		if after.retestView != pairBefore || after.View() != frameBefore || after.selected != startSel {
 			t.Fatal("open comparison viewer changed frame, pair, or cursor during Watch status change")
 		}
+		if got := after.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusFail {
+			t.Fatalf("Watch target = %v, want real failure before recovery", got)
+		}
+		failedAnswer := after.answerBlockFor(false)
+		link.down.Store(false)
+		after = startWatchPass(t, after)
+		if got := after.results[diagnostic.ProbeTargetTCP].Status; got != diagnostic.StatusPass || after.answerBlockFor(false) == failedAnswer {
+			t.Fatalf("Watch recovery did not update the live answer (target %v)", got)
+		}
+		if after.retestView != pairBefore || after.View() != frameBefore || after.selected != startSel {
+			t.Fatal("Watch recovery changed the frozen comparison or its cursor")
+		}
 		// Replacing live retestResult also leaves open viewer untouched.
 		after.retestResult = &retestPair{before: pairBefore.before, after: pairBefore.after, gen: -1}
 		after.refreshRetestCompare()

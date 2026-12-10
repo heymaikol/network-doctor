@@ -2,10 +2,12 @@ package ui
 
 import (
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,14 +76,56 @@ func TestBuiltInThemesAndMonochromeContract(t *testing.T) {
 			run.active = &job{}
 		}
 		g := ansi.Strip(m.jobGlyph(&run))
-		if g == "" || seenGlyph[g] != 0 {
-			t.Errorf("job status %s glyph %q missing or collides with %s", status, g, seenGlyph[g])
+		if other, duplicate := seenGlyph[g]; g == "" || duplicate {
+			t.Errorf("job status %s glyph %q missing or collides with %s", status, g, other)
 		}
 		seenGlyph[g] = status
 		m.cur = run
 		if !strings.Contains(ansi.Strip(m.jobStatusLine()), status.String()) {
 			t.Errorf("job status line missing %s", status)
 		}
+	}
+}
+
+// Check the readable contrast, not a frozen set of hex strings. These
+// reference backgrounds do not constrain a user's terminal color settings.
+func TestContrastThemeKeepsTextReadable(t *testing.T) {
+	th := resolveTheme("contrast")
+	for name, color := range map[string]lipgloss.TerminalColor{
+		"accent": th.Accent, "border": th.Border, "pass": th.Pass, "fail": th.Fail,
+		"warn": th.Warn, "skip": th.Skip, "muted": th.Muted,
+	} {
+		c, ok := color.(lipgloss.AdaptiveColor)
+		if !ok {
+			t.Errorf("%s is not adaptive: %v", name, color)
+			continue
+		}
+		for _, v := range []struct {
+			side, hex  string
+			background float64
+		}{
+			{"light", c.Light, 1}, {"dark", c.Dark, 0},
+		} {
+			x, err := strconv.ParseUint(strings.TrimPrefix(v.hex, "#"), 16, 24)
+			if err != nil || len(v.hex) != 7 || v.hex[0] != '#' {
+				t.Errorf("%s %s has invalid sRGB color %q", name, v.side, v.hex)
+				continue
+			}
+			channel := func(shift uint) float64 {
+				s := float64((x>>shift)&255) / 255
+				if s <= 0.04045 {
+					return s / 12.92
+				}
+				return math.Pow((s+0.055)/1.055, 2.4)
+			}
+			lum := 0.2126*channel(16) + 0.7152*channel(8) + 0.0722*channel(0)
+			if ratio := (max(lum, v.background) + 0.05) / (min(lum, v.background) + 0.05); ratio < 7 {
+				t.Errorf("%s %s contrast %.2f:1, want at least 7:1", name, v.side, ratio)
+			}
+		}
+	}
+	if newStyles(th).faint.GetFaint() {
+		t.Error("high contrast mode dims secondary text")
 	}
 }
 

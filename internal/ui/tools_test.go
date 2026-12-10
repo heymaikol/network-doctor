@@ -113,6 +113,12 @@ func TestToolsProtocolCSlotTargetFormattingAndReverseDNS(t *testing.T) {
 	if !slices.Contains(wSSHArgs, "UserKnownHostsFile=NUL") {
 		t.Errorf("windows ssh missing NUL known-hosts: %q", wSSHArgs)
 	}
+	// This is a handshake check, not an attempt to authenticate.
+	for os, args := range map[string][]string{"linux": sshArgs, "windows": wSSHArgs} {
+		if !slices.Contains(args, "PreferredAuthentications=none") {
+			t.Errorf("%s SSH check does not disable authentication", os)
+		}
+	}
 
 	smtp := mustTarget(t, "mail.example.com:587")
 	cSMTP := toolByKey(t, toolsFor(smtp, "linux", toolBind{}), "c")

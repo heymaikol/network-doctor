@@ -527,8 +527,12 @@ func TestWatchCancelledPassLeavesNoEvidence(t *testing.T) {
 			if !m.allDone() || cancelled.Load()-cancelledBefore == 0 {
 				t.Fatalf("done=%v cancelled=%d", m.allDone(), cancelled.Load()-cancelledBefore)
 			}
-			if got := len(m.runHistory[diagnostic.ProbeTargetTCP]); got != histBefore+1 {
-				t.Errorf("history len = %d, want %d", got, histBefore+1)
+			history := m.runHistory[diagnostic.ProbeTargetTCP]
+			if len(history) != histBefore+1 {
+				t.Fatalf("history len = %d, want %d", len(history), histBefore+1)
+			}
+			if got := history[len(history)-1]; got != diagnostic.StatusFail {
+				t.Errorf("replacement pass recorded %v, want failed target", got)
 			}
 			if got := len(m.incidents.Incidents()); got != incBefore+1 {
 				t.Errorf("incidents = %d, want %d", got, incBefore+1)

@@ -322,14 +322,17 @@ func oneSided(onlyA, onlyB, shared []string) Localization {
 // on the other side is the expected case and not a warning.
 func caveats(a, b snapshot.Snapshot, rows []SideRow) []string {
 	out := []string{}
-	if gap := captureGap(a.CreatedAt, b.CreatedAt); gap != "" {
+	relative := captureTimeReduced(a) || captureTimeReduced(b)
+	if relative {
+		out = append(out, "The wall-clock gap is unavailable for privacy-reduced captures.")
+	} else if gap := captureGap(a.CreatedAt, b.CreatedAt); gap != "" {
 		out = append(out, "The two runs were captured "+gap+" apart, so anything that changed in between is inside the evidence.")
 	}
 	if a.Options.ProbeTimeoutMs != b.Options.ProbeTimeoutMs {
 		out = append(out, "The probe timeouts differ ("+msWord(a.Options.ProbeTimeoutMs)+" and "+msWord(b.Options.ProbeTimeoutMs)+
 			"), so a timed-out row may be a shorter budget rather than a slower path.")
 	}
-	if !sameResolverAddress(a.Options.PublicDNS, b.Options.PublicDNS) {
+	if !relative && !sameResolverAddress(a.Options.PublicDNS, b.Options.PublicDNS) {
 		out = append(out, "The second-opinion resolvers differ ("+display(a.Options.PublicDNS)+" and "+display(b.Options.PublicDNS)+
 			"), so the public DNS row asked two different questions.")
 	} else if a.Options.PublicDNSAuto != b.Options.PublicDNSAuto {

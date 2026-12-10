@@ -240,7 +240,7 @@ func evidenceAttempts(attempts []snapshot.Attempt, identities bool) evidenceValu
 			f.Address = addressKey(a.IP)
 		}
 		if a.Cause == "" {
-			if a.Error != "" || a.Aborted {
+			if !a.Connected() || a.Aborted {
 				f.Value, out.known = "unknown", false
 			} else {
 				f.Value = "succeeded"

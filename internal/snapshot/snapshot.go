@@ -149,7 +149,7 @@ type Snapshot struct {
 	Schema string `json:"schema"`
 	// CreatedAt is RFC 3339 in UTC. It is when the snapshot was written, which
 	// is the end of the run, not the start of it.
-	CreatedAt string `json:"created_at"`
+	CreatedAt string `json:"created_at,omitempty"`
 	Tool      Tool   `json:"tool"`
 	// Target is null for a generic run, the same absence --json publishes.
 	Target    *Target   `json:"target"`
@@ -173,7 +173,7 @@ type Snapshot struct {
 // original schema and meaning.
 type ProfileSnapshot struct {
 	Schema     string             `json:"schema"`
-	CreatedAt  string             `json:"created_at"`
+	CreatedAt  string             `json:"created_at,omitempty"`
 	Tool       Tool               `json:"tool"`
 	Profile    ProfileIdentity    `json:"profile"`
 	Components []ProfileComponent `json:"components"`
@@ -220,6 +220,12 @@ type Redaction struct {
 // SupportRedactionPolicy is the redaction contract used by support artifacts.
 const SupportRedactionPolicy = "support-v1"
 
+const (
+	SupportRedactionPolicyV2 = "support-v2"
+	SupportSnapshotSchemaV2  = "netdoc.snapshot.support-v2"
+	SupportProfileSchemaV2   = "netdoc.profile.support-v2"
+)
+
 // Incident is one failure a watch session observed, recorded around the run
 // that carries it: the snapshot this hangs off is the incident's onset, the
 // first pass that failed.
@@ -235,7 +241,7 @@ const SupportRedactionPolicy = "support-v1"
 type Incident struct {
 	// StartedAt is when the onset run was observed, RFC 3339 in UTC, and the
 	// same instant as this snapshot's created_at.
-	StartedAt string `json:"started_at"`
+	StartedAt string `json:"started_at,omitempty"`
 	// EndedAt is when the first non-failing run after it was observed. Absent
 	// means the incident was still open when the file was written, which is
 	// not the same as an incident that never recovered.
@@ -253,6 +259,16 @@ type Incident struct {
 	// Recovered is the first run after the incident that was not failing.
 	// Absent alongside an absent ended_at, and never present without one.
 	Recovered *Snapshot `json:"recovered,omitempty"`
+	// Relative is only present in support-v2. Its origin is the onset.
+	Relative *IncidentOffsets `json:"relative_to_onset,omitempty"`
+}
+
+// IncidentOffsets uses signed milliseconds relative to onset. A missing offset
+// is unknown, not zero, and does not imply a missing observation.
+type IncidentOffsets struct {
+	BeforeMs    *int64 `json:"before_ms,omitempty"`
+	DuringMs    *int64 `json:"during_ms,omitempty"`
+	RecoveredMs *int64 `json:"recovered_ms,omitempty"`
 }
 
 // Tool is the build that produced the snapshot. GOOS and GOARCH are here
@@ -515,6 +531,7 @@ type Portal struct {
 
 // Attempt is one connection attempt against a single address.
 type Attempt struct {
+	Outcome    string `json:"outcome,omitempty"`
 	IP         string `json:"ip"`
 	DurationMs int64  `json:"duration_ms"`
 	Error      string `json:"error,omitempty"`
@@ -645,6 +662,9 @@ func checkArtifactSize(data []byte) error {
 // refuses to write more than MaxArtifactBytes, so nothing this netdoc saves
 // is larger than what the format's readers accept.
 func Encode(s Snapshot) ([]byte, error) {
+	if err := legacyWritable(s); err != nil {
+		return nil, err
+	}
 	s = stamped(s)
 	if err := validate(s); err != nil {
 		return nil, err
@@ -666,6 +686,14 @@ func Encode(s Snapshot) ([]byte, error) {
 // EncodeProfile renders a multi-run profile artifact without changing the
 // single-run snapshot contract.
 func EncodeProfile(profile ProfileSnapshot) ([]byte, error) {
+	if profile.Schema == SupportProfileSchemaV2 || usesSupportV2(profile.Redaction) {
+		return nil, errSupportV2Write
+	}
+	for _, component := range profile.Components {
+		if err := legacyWritable(component.Snapshot); err != nil {
+			return nil, err
+		}
+	}
 	profile.Schema = ProfileSchema
 	for i := range profile.Components {
 		profile.Components[i].Snapshot = stamped(profile.Components[i].Snapshot)
@@ -749,10 +777,11 @@ func validAggregateStatus(status string) bool {
 }
 
 func validateProfile(profile ProfileSnapshot) error {
-	if profile.Schema != ProfileSchema {
+	if profile.Schema != ProfileSchema && profile.Schema != SupportProfileSchemaV2 {
 		return fmt.Errorf("profile snapshot has schema %q, want %q", profile.Schema, ProfileSchema)
 	}
-	if err := validateProvenance(profile.CreatedAt, profile.Tool); err != nil {
+	v2 := profile.Schema == SupportProfileSchemaV2
+	if err := validateArtifactProvenance(v2, profile.CreatedAt, profile.Tool, profile.Redaction); err != nil {
 		return err
 	}
 	if !validProfileName(profile.Profile.Name) || profile.Profile.Version < 1 || profile.Profile.Title == "" {
@@ -764,9 +793,6 @@ func validateProfile(profile ProfileSnapshot) error {
 	if !validAggregateStatus(profile.Aggregate.Status) || profile.Aggregate.Summary == "" || profile.OK == (profile.Aggregate.Status == StatusFail) {
 		return fmt.Errorf("profile snapshot has invalid aggregate result")
 	}
-	if profile.Redaction != nil && (!profile.Redaction.Sanitized || profile.Redaction.Policy != SupportRedactionPolicy) {
-		return fmt.Errorf("profile snapshot has invalid redaction metadata")
-	}
 	ids := make(map[string]bool, len(profile.Components))
 	outcomes := make([]ProfileComponentOutcome, len(profile.Components))
 	for i, component := range profile.Components {
@@ -774,8 +800,15 @@ func validateProfile(profile ProfileSnapshot) error {
 			return fmt.Errorf("profile snapshot has invalid component %q", component.ID)
 		}
 		ids[component.ID] = true
-		if component.Snapshot.Schema != Schema {
-			return fmt.Errorf("profile component %q has schema %q, want %q", component.ID, component.Snapshot.Schema, Schema)
+		wantSchema := Schema
+		if v2 {
+			wantSchema = SupportSnapshotSchemaV2
+		}
+		if component.Snapshot.Schema != wantSchema {
+			return fmt.Errorf("profile component %q has schema %q, want %q", component.ID, component.Snapshot.Schema, wantSchema)
+		}
+		if v2 && component.Snapshot.Incident != nil {
+			return fmt.Errorf("support-v2 profile component %q must be an ordinary snapshot", component.ID)
 		}
 		if err := validate(component.Snapshot); err != nil {
 			return fmt.Errorf("profile component %q: %w", component.ID, err)
@@ -883,7 +916,7 @@ func stamped(s Snapshot) Snapshot {
 // repair the one discrepancy most worth catching and then pronounce the
 // repaired copy valid.
 func Validate(s Snapshot) error {
-	if s.Schema != Schema {
+	if s.Schema != Schema && s.Schema != SupportSnapshotSchemaV2 {
 		return UnsupportedSchemaError{Found: s.Schema}
 	}
 	return validate(s)
@@ -896,14 +929,12 @@ func Validate(s Snapshot) error {
 // as one where a row simply had nothing to say. A reader that accepted what the
 // writer refuses is a reader whose invariants are only true by luck.
 func validate(s Snapshot) error {
-	if err := validateProvenance(s.CreatedAt, s.Tool); err != nil {
+	v2 := s.Schema == SupportSnapshotSchemaV2
+	if err := validateArtifactProvenance(v2, s.CreatedAt, s.Tool, s.Redaction); err != nil {
 		return err
 	}
 	if err := validateInvocation(s.Target, s.Options); err != nil {
 		return err
-	}
-	if s.Redaction != nil && (!s.Redaction.Sanitized || s.Redaction.Policy != SupportRedactionPolicy) {
-		return fmt.Errorf("snapshot has invalid redaction metadata")
 	}
 	checks := make(map[string]Check, len(s.Checks))
 	impaired, firstFailed := "", ""
@@ -935,7 +966,7 @@ func validate(s Snapshot) error {
 		case c.Status == StatusFail && s.OK:
 			return fmt.Errorf("snapshot check %q is %s, so the run cannot be reported ok", c.ID, StatusFail)
 		}
-		if err := validateObservation(c, s.Redaction != nil); err != nil {
+		if err := validateObservation(c, s.Redaction != nil, v2); err != nil {
 			return fmt.Errorf("snapshot check %q: %w", c.ID, err)
 		}
 		checks[c.ID] = c
@@ -1143,34 +1174,45 @@ func validateIncident(s Snapshot) error {
 	}
 	i := *s.Incident
 	switch {
-	case i.StartedAt == "":
+	case s.Schema != SupportSnapshotSchemaV2 && i.StartedAt == "":
 		return fmt.Errorf("snapshot incident has no start time")
 	case i.Passes < 1:
 		return fmt.Errorf("snapshot incident was observed %d times: an incident is at least the pass that opened it", i.Passes)
 	case s.OK:
 		return fmt.Errorf("snapshot incident hangs off a run that reported ok: the onset of an incident is a run that failed")
-	case (i.EndedAt == "") != (i.Recovered == nil):
+	case s.Schema != SupportSnapshotSchemaV2 && (i.EndedAt == "") != (i.Recovered == nil):
 		return fmt.Errorf("snapshot incident records an end time without the run that ended it, or the reverse")
 	}
-	started, err := parseIncidentTime("start", i.StartedAt)
-	if err != nil {
-		return err
-	}
-	onset, err := parseIncidentTime("onset run", s.CreatedAt)
-	if err != nil {
-		return err
-	}
-	if !started.Equal(onset) {
-		return fmt.Errorf("snapshot incident start time %q does not match its onset run %q", i.StartedAt, s.CreatedAt)
-	}
-	var ended time.Time
-	if i.EndedAt != "" {
-		ended, err = parseIncidentTime("end", i.EndedAt)
+	v2 := s.Schema == SupportSnapshotSchemaV2
+	var started, ended time.Time
+	if v2 {
+		if err := validateIncidentOffsets(i); err != nil {
+			return err
+		}
+	} else {
+		if i.Relative != nil {
+			return fmt.Errorf("legacy incident cannot contain relative chronology")
+		}
+		var err error
+		started, err = parseIncidentTime("start", i.StartedAt)
 		if err != nil {
 			return err
 		}
-		if ended.Before(started) {
-			return fmt.Errorf("snapshot incident ended before it started")
+		onset, err := parseIncidentTime("onset run", s.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if !started.Equal(onset) {
+			return fmt.Errorf("snapshot incident start time %q does not match its onset run %q", i.StartedAt, s.CreatedAt)
+		}
+		if i.EndedAt != "" {
+			ended, err = parseIncidentTime("end", i.EndedAt)
+			if err != nil {
+				return err
+			}
+			if ended.Before(started) {
+				return fmt.Errorf("snapshot incident ended before it started")
+			}
 		}
 	}
 	for _, state := range []struct {
@@ -1188,8 +1230,8 @@ func validateIncident(s Snapshot) error {
 		if state.record.Incident != nil {
 			return fmt.Errorf("snapshot incident %s state carries an incident of its own: a run record is one run", state.name)
 		}
-		if state.record.Schema != Schema {
-			return fmt.Errorf("snapshot incident %s state has schema %q, want %q", state.name, state.record.Schema, Schema)
+		if state.record.Schema != s.Schema {
+			return fmt.Errorf("snapshot incident %s state has schema %q, want %q", state.name, state.record.Schema, s.Schema)
 		}
 		if (s.Redaction == nil) != (state.record.Redaction == nil) ||
 			s.Redaction != nil && *s.Redaction != *state.record.Redaction {
@@ -1203,6 +1245,9 @@ func validateIncident(s Snapshot) error {
 		}
 		if err := validate(*state.record); err != nil {
 			return fmt.Errorf("snapshot incident %s state: %w", state.name, err)
+		}
+		if v2 {
+			continue
 		}
 		at, err := parseIncidentTime(state.name+" state", state.record.CreatedAt)
 		if err != nil {
@@ -1486,12 +1531,12 @@ var causalObservations = map[string]causalObservation{
 	// The address that was tried.
 	ObservationAddressSucceeded: {EvidenceValueRequired, func(e CausalEvidence, check Check) bool {
 		return check.Observed != nil && slices.ContainsFunc(check.Observed.Attempts, func(a Attempt) bool {
-			return sameRecordedAddress(a.IP, e.Value) && a.Error == ""
+			return sameRecordedAddress(a.IP, e.Value) && a.Connected()
 		})
 	}},
 	ObservationAddressFailed: {EvidenceValueRequired, func(e CausalEvidence, check Check) bool {
 		return check.Observed != nil && slices.ContainsFunc(check.Observed.Attempts, func(a Attempt) bool {
-			return sameRecordedAddress(a.IP, e.Value) && a.Error != "" && !a.Aborted && a.Cause != "" && a.Cause != "canceled"
+			return sameRecordedAddress(a.IP, e.Value) && a.Failed() && !a.Aborted && a.Cause != "" && a.Cause != "canceled"
 		})
 	}},
 	// The interface this row's traffic left by. A path with no interface was
@@ -1792,7 +1837,7 @@ func Decode(data []byte) (Snapshot, error) {
 	if err := json.Unmarshal(data, &head); err != nil {
 		return Snapshot{}, fmt.Errorf("not a Network Doctor snapshot: %w", err)
 	}
-	if head.Schema != Schema {
+	if head.Schema != Schema && head.Schema != SupportSnapshotSchemaV2 {
 		return Snapshot{}, UnsupportedSchemaError{Found: head.Schema}
 	}
 	var s Snapshot
@@ -1814,7 +1859,7 @@ func DecodeProfile(data []byte) (ProfileSnapshot, error) {
 	if err := json.Unmarshal(data, &head); err != nil {
 		return ProfileSnapshot{}, fmt.Errorf("not a Network Doctor profile snapshot: %w", err)
 	}
-	if head.Schema != ProfileSchema {
+	if head.Schema != ProfileSchema && head.Schema != SupportProfileSchemaV2 {
 		return ProfileSnapshot{}, UnsupportedProfileSchemaError{Found: head.Schema}
 	}
 	var profile ProfileSnapshot

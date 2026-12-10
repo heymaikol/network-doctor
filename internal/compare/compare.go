@@ -17,6 +17,7 @@ package compare
 
 import (
 	"encoding/json"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -188,15 +189,23 @@ func Snapshots(before, after snapshot.Snapshot) Comparison {
 		Caveats:  redactionCaveats(before, after),
 	}
 	c.SameTarget = c.relation == targetsSame
-	d := &diff{changes: []Change{}}
+	relative := captureTimeReduced(before) || captureTimeReduced(after)
+	d := &diff{changes: []Change{}, relative: relative}
 	diffTarget(d, before.Target, after.Target)
 	diffTool(d, before.Tool, after.Tool)
-	diffOptions(d, before.Options, after.Options)
+	if relative {
+		c.Caveats = append(c.Caveats, "The wall-clock gap is unavailable for privacy-reduced captures.")
+	}
+	diffOptions(d, before.Options, after.Options, relative)
 	diffDiagnosis(d, before, after)
 	diffPaths(d, before, after)
 	c.Checks = diffChecks(d, before.Checks, after.Checks)
 	c.Changes = d.changes
 	return c
+}
+
+func captureTimeReduced(s snapshot.Snapshot) bool {
+	return s.Schema == snapshot.SupportSnapshotSchemaV2
 }
 
 func sideOf(s snapshot.Snapshot) Side {
@@ -443,7 +452,10 @@ func redactionCaveats(before, after snapshot.Snapshot) []string {
 // encodes as an empty array. "No differences" is the answer this command exists
 // to give as often as any other, and a consumer must not have to read it out of
 // a null.
-type diff struct{ changes []Change }
+type diff struct {
+	changes  []Change
+	relative bool
+}
 
 // field records one scalar difference, or nothing when the two readings agree.
 // An empty string on either side is absence, which is why the kind is decided
@@ -559,16 +571,18 @@ func diffTarget(d *diff, before, after *snapshot.Target) {
 func diffTool(d *diff, before, after snapshot.Tool) {
 	d.field(SectionTool, "", "tool.version", "netdoc version", before.Version, after.Version)
 	d.field(SectionTool, "", "tool.os", "operating system", before.OS, after.OS)
-	d.field(SectionTool, "", "tool.arch", "architecture", before.Arch, after.Arch)
+	if !d.relative || before.Arch != "" && after.Arch != "" {
+		d.field(SectionTool, "", "tool.arch", "architecture", before.Arch, after.Arch)
+	}
 }
 
-func diffOptions(d *diff, before, after snapshot.Options) {
+func diffOptions(d *diff, before, after snapshot.Options, resolverIdentityHidden bool) {
 	d.field(SectionOptions, "", "options.probe_timeout_ms", "probe timeout",
 		strconv.FormatInt(before.ProbeTimeoutMs, 10)+"ms", strconv.FormatInt(after.ProbeTimeoutMs, 10)+"ms")
 	// Read as an address, not as text: one resolver spelled two ways is one
 	// resolver. The recorded spellings still go into the change when the
 	// resolvers really do differ.
-	if !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
+	if !resolverIdentityHidden && !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
 		d.field(SectionOptions, "", "options.public_dns", "second-opinion resolver", before.PublicDNS, after.PublicDNS)
 	}
 	// Beside the address rather than folded into it: the same resolver reached
@@ -1048,6 +1062,11 @@ func recordedByIdentity(values []string, key func(string) string) map[string]str
 // that: they are grouped, not merged, so a canceled attempt and the retry that
 // verified it stay two recorded outcomes under one address.
 func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
+	if d.relative {
+		d.field(SectionCheck, id, path+"attempts.outcomes", id+" connection outcomes by address family",
+			relativeAttemptTypes(before), relativeAttemptTypes(after))
+		return
+	}
 	beforeByIP := attemptsByIP(before)
 	afterByIP := attemptsByIP(after)
 	for _, ip := range mergedOrder(attemptIPs(before), attemptIPs(after)) {
@@ -1074,6 +1093,41 @@ func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
 			d.field(SectionCheck, id, attemptPath+".outcomes", id+" connection outcomes for "+spelling, attemptOutcomes(b), attemptOutcomes(a))
 		}
 	}
+}
+
+// Alias identity is local to an artifact. Compare the multiset of observable
+// attempt categories rather than grouping two incompatible alias vocabularies.
+func relativeAttemptTypes(attempts []snapshot.Attempt) string {
+	values := make([]string, 0, len(attempts))
+	for _, a := range attempts {
+		family := "unknown family"
+		if ip := net.ParseIP(a.IP); ip != nil {
+			family = "IPv6"
+			if ip.To4() != nil {
+				family = "IPv4"
+			}
+		}
+		kind := a.Outcome
+		if kind == "" {
+			switch {
+			case a.Cause != "":
+				kind = snapshot.AttemptFailed
+			case a.Error != "" || a.Aborted:
+				kind = snapshot.AttemptUnknown
+			default:
+				kind = snapshot.AttemptConnected
+			}
+		}
+		if a.Cause != "" {
+			kind += " (" + a.Cause + ")"
+		}
+		if a.Aborted {
+			kind += " (aborted)"
+		}
+		values = append(values, family+": "+kind)
+	}
+	slices.Sort(values)
+	return strings.Join(values, "; ")
 }
 
 func attemptIPs(attempts []snapshot.Attempt) []string {

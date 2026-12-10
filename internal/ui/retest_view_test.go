@@ -680,10 +680,13 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 			t.Fatal("Watch recovery changed the frozen comparison or its cursor")
 		}
 		// Replacing live retestResult also leaves open viewer untouched.
-		after.retestResult = &retestPair{before: pairBefore.before, after: pairBefore.after, gen: -1}
+		after.retestResult = viewerFlipPair(t)
 		after.refreshRetestCompare()
 		if after.retestView != pairBefore {
 			t.Error("refreshRetestCompare replaced open viewer's frozen pair")
+		}
+		if got := after.View(); got != frameBefore {
+			t.Errorf("refreshRetestCompare changed the frozen comparison frame:\n%s", got)
 		}
 		closed := sendKey(t, after, "esc")
 		if closed.retestView != nil || closed.selected != startSel {

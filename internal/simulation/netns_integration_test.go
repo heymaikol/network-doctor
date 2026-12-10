@@ -34,6 +34,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -42,6 +43,19 @@ import (
 )
 
 const proxyProbeName = diagnostic.ConnectivityProbeHost
+
+const (
+	netdocPackage = "github.com/heymaikol/network-doctor/v2"
+	simPackage    = "github.com/heymaikol/network-doctor/v2/cmd/netdoc-sim"
+)
+
+var (
+	// Capture the process root, not a test's temporary TMPDIR.
+	netnsBinaryRoot = os.TempDir()
+	netnsBuildOnce  sync.Once
+	netnsBinaryDir  string
+	netnsBuildErr   error
+)
 
 // buildBinaries produces the two binaries an end-to-end run needs, from the
 // tree under test rather than whatever is installed.
@@ -54,20 +68,38 @@ const proxyProbeName = diagnostic.ConnectivityProbeHost
 // deadline expires. Either way the run measures the host, not the simulation.
 func buildBinaries(t *testing.T) (netdoc, sim string) {
 	t.Helper()
-	dir := t.TempDir()
-	netdoc = filepath.Join(dir, "netdoc")
-	sim = filepath.Join(dir, "netdoc-sim")
-	for out, pkg := range map[string]string{
-		netdoc: "github.com/heymaikol/network-doctor/v2",
-		sim:    "github.com/heymaikol/network-doctor/v2/cmd/netdoc-sim",
-	} {
-		cmd := exec.Command("go", "build", "-o", out, pkg)
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if msg, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", pkg, err, msg)
+	netnsBuildOnce.Do(func() {
+		netnsBinaryDir, netnsBuildErr = os.MkdirTemp(netnsBinaryRoot, "netdoc-netns-test-")
+		if netnsBuildErr == nil {
+			netnsBuildErr = buildBinary(filepath.Join(netnsBinaryDir, "netdoc"), netdocPackage)
 		}
+		if netnsBuildErr == nil {
+			netnsBuildErr = buildBinary(filepath.Join(netnsBinaryDir, "netdoc-sim"), simPackage)
+		}
+	})
+	if netnsBuildErr != nil {
+		t.Fatal(netnsBuildErr)
 	}
-	return netdoc, sim
+	return filepath.Join(netnsBinaryDir, "netdoc"), filepath.Join(netnsBinaryDir, "netdoc-sim")
+}
+
+func buildBinary(out, pkg string) error {
+	cmd := exec.Command("go", "build", "-o", out, pkg)
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build %s: %w\n%s", pkg, err, msg)
+	}
+	return nil
+}
+
+// The PMTU re-exec writes its report next to netdoc; keep that path private.
+func buildPrivateNetdoc(t *testing.T) string {
+	t.Helper()
+	netdoc := filepath.Join(t.TempDir(), "netdoc")
+	if err := buildBinary(netdoc, netdocPackage); err != nil {
+		t.Fatal(err)
+	}
+	return netdoc
 }
 
 // RequireNetnsEnv turns "this host cannot simulate" from a skip into a failure.

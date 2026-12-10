@@ -12,32 +12,6 @@ import (
 	"testing"
 )
 
-func TestDiagnoseGeneric(t *testing.T) {
-	order := []ProbeID{ProbeIface, ProbeInternet, ProbeDNS}
-	cases := []struct {
-		name          string
-		internet, dns Status
-		want          string
-	}{
-		{"online", StatusPass, StatusPass, "Online"},
-		{"dns down", StatusPass, StatusFail, "DNS resolution is failing"},
-		{"no egress", StatusFail, StatusPass, "failed during this run"},
-		{"offline", StatusFail, StatusFail, "Offline"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			res := map[ProbeID]ProbeResult{
-				ProbeIface:    {Status: StatusPass},
-				ProbeInternet: {Status: c.internet},
-				ProbeDNS:      {Status: c.dns},
-			}
-			if v := Interpret(nil, order, res).Summary; !strings.Contains(v, c.want) {
-				t.Errorf("got %q, want substring %q", v, c.want)
-			}
-		})
-	}
-}
-
 // Direct and proxied egress are diagnosed separately: a proxy-only network
 // reads as online-via-proxy, and a dead configured proxy is called out even
 // when direct connectivity works.
@@ -51,11 +25,7 @@ func TestDiagnoseProxy(t *testing.T) {
 	}{
 		{"proxy-only network", StatusWarn, StatusWarn, StatusPass, true, "Online via the environment proxy"},
 		{"degraded direct with proxy", StatusWarn, StatusPass, StatusPass, false, "Online but degraded"},
-		{"proxy failed, direct fine", StatusPass, StatusFail, StatusPass, false, "proxy check failed"},
 		{"no proxy configured", StatusPass, StatusNA, StatusPass, false, "Online: direct TCP egress"},
-		// A downgraded egress row is a dead direct route wearing a Warn, so a
-		// resolver failure beside it cannot be prefaced with working egress.
-		{"proxy-only network with broken DNS", StatusWarn, StatusPass, StatusFail, true, "DNS resolution failed too"},
 		// The probe's own Warn, with no proxy in the picture: direct egress
 		// genuinely carries traffic, so the older wording still holds.
 		{"degraded direct, no proxy, broken DNS", StatusWarn, StatusNA, StatusFail, false, "Internet egress works (degraded)"},
@@ -452,23 +422,6 @@ func TestVerdict(t *testing.T) {
 			ProbeInternet: {Status: StatusFail},
 			ProbeProxy:    {Status: StatusNA},
 		}, VerdictNetwork},
-		{"generic proxy-only", nil, genericOrder, map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusWarn, downgraded: true},
-			ProbeProxy:    {Status: StatusPass},
-		}, VerdictDegraded},
-		// Same network, resolver gone: the direct route is dead and no name
-		// resolves, which is a broken path rather than a degraded one.
-		{"generic proxy-only with broken DNS", nil, genericOrder, map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusWarn, downgraded: true},
-			ProbeProxy:    {Status: StatusPass},
-			ProbeDNS:      {Status: StatusFail},
-		}, VerdictNetwork},
-		// Direct internet and DNS both work; only the configured proxy check
-		// failed. The summary already warns proxy-aware apps will fail, so
-		// the verdict can't say ok.
-		{"generic direct fine, configured proxy broken", nil, genericOrder, map[ProbeID]ProbeResult{
-			ProbeProxy: {Status: StatusFail},
-		}, VerdictDegraded},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,5 +1,6 @@
 ---
 layout: default
+home: true
 title: Network Doctor
 description: >-
   Troubleshoot Wi-Fi, DNS, and connections to sites or servers. Network Doctor
@@ -8,184 +9,105 @@ description: >-
 permalink: /
 ---
 
-<div class="hero" markdown="1">
+<section class="home-hero" aria-labelledby="home-title">
+  <div class="hero-copy">
+    <p class="eyebrow">Free, open-source network diagnostics</p>
+    <h1 id="home-title">Find where your connection breaks</h1>
+    <p class="hero-lead">Network Doctor checks DNS, network paths, and services from your terminal. See what failed and what to try next.</p>
+    <div class="home-actions">
+      <a class="home-button primary" href="#install-and-try" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install</a>
+      <a class="home-button" href="#see-a-diagnosis">{% include icon.html name="circle-play" %} See a diagnosis</a>
+    </div>
+    <p class="home-platforms">Linux, macOS, and Windows. No account or root access needed for ordinary checks.</p>
+    <nav class="home-shortcuts" aria-label="On this page">
+      <a href="#common-symptoms">{% include icon.html name="activity" %} Common symptoms</a>
+      <a href="#can-you-beat-network-doctor">{% include icon.html name="target" %} Challenge Mode</a>
+      <a href="#still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</a>
+    </nav>
+  </div>
 
-# Network Doctor
+  <figure class="home-demo" id="see-a-diagnosis">
+    <video controls loop playsinline preload="none" width="1100" height="640"
+      poster="{{ '/assets/hero-poster.png' | relative_url }}"
+      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption">
+      <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
+    </video>
+    <figcaption id="demo-caption">
+      <p><strong>Example: a printer name won’t resolve.</strong> DNS fails, checks that depend on it are skipped, so the first step is to verify the hostname and its DNS record.</p>
+      <a href="{{ '/assets/hero.mp4' | relative_url }}">Download the demo video</a>
+    </figcaption>
+  </figure>
+</section>
 
-**Find out where a connection is failing and what to try next.**
+<section class="home-section" aria-labelledby="install-and-try">
+  <h2 id="install-and-try">{% include icon.html name="terminal" %} Install and try</h2>
+  <div class="install-grid">
+    <div>
+      <h3>macOS or Linux <span>· Homebrew</span></h3>
+      <pre><code dir="ltr">brew install network-doctor</code></pre>
+    </div>
+    <div>
+      <h3>Windows <span>· Scoop</span></h3>
+      <pre><code dir="ltr">scoop bucket add heymaikol <wbr>https://github.com/heymaikol/scoop-bucket
+scoop install network-doctor</code></pre>
+    </div>
+  </div>
+  <p>Then run <code>netdoc</code>. On Linux without Homebrew, use a <a href="https://github.com/heymaikol/network-doctor/releases/latest">.deb, .rpm, or .apk from the latest release</a>. See <a href="{{ '/docs/installation/' | relative_url }}">all install and verification options</a>.</p>
+  <details class="home-details">
+    <summary>Commands for specific problems</summary>
+    <ul>
+      <li>One website won’t load: <code>netdoc github.com</code>, using the website’s hostname.</li>
+      <li>An SSH service won’t connect: <code>netdoc ssh://server.example.com</code>. For a different port, append <code>:2222</code> or the actual port.</li>
+      <li>The problem comes and goes: <code>netdoc --watch github.com</code>. Watch Mode samples the connection and can miss interruptions between checks.</li>
+    </ul>
+    <p>Open a failed row for evidence and next steps. A passing run only means these checks did not find an obvious problem. <a href="{{ '/wiki/Getting-Started/' | relative_url }}">Follow the first-run guide</a>.</p>
+  </details>
+</section>
 
-A site will not load, a server will not connect, or the internet keeps dropping?
-Network Doctor runs checks in your terminal and explains what they found,
-including when it cannot pin down the cause.
+<section class="home-section" aria-labelledby="common-symptoms">
+  <h2 id="common-symptoms">What’s not working?</h2>
+  <ul class="symptom-grid" role="list">
+    <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}">{% include icon.html name="wifi-off" %} Wi-Fi connected, no internet</a></li>
+    <li><a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}">{% include icon.html name="globe" %} DNS server not responding</a></li>
+    <li><a href="{{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}">{% include icon.html name="activity" %} Internet keeps disconnecting</a></li>
+    <li><a href="{{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }}">{% include icon.html name="shield" %} VPN connected, sites won’t load</a></li>
+    <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}">{% include icon.html name="route" %} Ping works, sites won’t load</a></li>
+  </ul>
+  <p class="section-links"><a href="{{ '/wiki/Understanding-Your-Diagnosis/' | relative_url }}">Understand your diagnosis</a> <a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">Troubleshooting and FAQ</a></p>
+</section>
 
-**[Install Network Doctor](#install-and-try), then run `netdoc`.**
-[Follow the first-run guide]({{ '/wiki/Getting-Started/' | relative_url }})
-
-**Example: A printer name did not resolve.** Check that the name is right and
-that DNS can resolve it. [See the diagnosis](#see-a-diagnosis).
-
+<div class="home-section home-next">
+  <section aria-labelledby="can-you-beat-network-doctor">
+    <h2 id="can-you-beat-network-doctor">{% include icon.html name="target" %} Challenge Mode</h2>
+    <p>Find a hidden fault in a simulated network and compare your diagnosis with Network Doctor’s.</p>
+    <p><a class="home-button" href="{{ '/wiki/Challenge-Mode/' | relative_url }}">Try Challenge Mode</a></p>
+    <p class="home-fine"><a href="https://youtu.be/dD_5fma-eNI">Watch the Challenge Mode demo on YouTube</a></p>
+  </section>
+  <section aria-labelledby="still-stuck">
+    <h2 id="still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</h2>
+    <p>Get a written assessment of one network problem and specific next steps. <strong>Introductory price: $25 USD one time, for the first five cases.</strong></p>
+    <p><a class="home-button" href="https://tally.so/r/KYK7Y7">Request a personal diagnosis</a></p>
+    <p class="home-fine"><a href="{{ '/docs/reference/' | relative_url }}#support-snapshots">Support reports redact some details but are not anonymous.</a> Review yours before sharing. Network Doctor does not upload it.</p>
+    <details class="home-details">
+      <summary>What’s included and how to share safely</summary>
+      <p>The form explains how to save a report with fewer external checks and which connections the diagnostic still makes. Share only information you’re allowed to disclose.</p>
+      <p>Normally within two business days after we have the information we need. One follow-up reply is included. This is not a repair guarantee or priority access to GitHub support.</p>
+    </details>
+  </section>
 </div>
 
-## Install and try
-
-On **macOS or Linux with Homebrew**:
-
-```sh
-brew install network-doctor
-```
-
-On **Windows with Scoop**:
-
-```powershell
-scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
-scoop install network-doctor
-```
-
-On Linux without Homebrew, download a `.deb`, `.rpm`, or `.apk` from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest).
-See [installation details]({{ '/docs/installation/' | relative_url }}) for other
-options and download verification.
-
-Choose the command that matches your problem:
-
-- **Several things will not connect:** `netdoc`
-- **One website will not load:** `netdoc github.com`, using the website hostname.
-- **An SSH service will not connect:** `netdoc ssh://server.example.com`. For a different port, use `netdoc ssh://server.example.com:2222`.
-- **The problem comes and goes:** Add `--watch` to the command, for example `netdoc --watch github.com`. Watch Mode samples the connection and can miss interruptions between checks.
-
-No account is required, and ordinary diagnostics do not need root access.
-Choose a failed row to read the evidence and what to try next. A passing run
-means no obvious problem was found by those checks, not that every application
-is guaranteed to work.
-
-## See a diagnosis
-
-<figure class="demo">
-  <video controls loop playsinline preload="none" width="1100" height="640"
-    poster="{{ '/assets/hero-poster.png' | relative_url }}"
-    tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption">
-    <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
-  </video>
-  <p><a href="{{ '/assets/hero.mp4' | relative_url }}">Download the demo video</a>.</p>
-  <figcaption id="demo-caption">Demo: diagnosing a printer hostname that will not resolve.
-    DNS fails, dependent checks are skipped, and the diagnosis suggests checking name resolution.</figcaption>
-</figure>
-
-## Common symptoms
-
-- [Wi-Fi connected but no internet]({{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }})
-- [DNS server not responding]({{ '/wiki/DNS-Server-Not-Responding/' | relative_url }})
-- [Internet keeps disconnecting]({{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }})
-- [VPN connected but websites won't load]({{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }})
-- [Ping works but websites won't load]({{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }})
-
-<details markdown="1">
-<summary>More about individual checks and results</summary>
-
-- [DNS resolves but nothing loads: the path is unavailable]({{ '/wiki/Understanding-Your-Diagnosis/#network-the-path-is-unavailable' | relative_url }})
-- [The path works but the far end does not answer]({{ '/wiki/Understanding-Your-Diagnosis/#service-the-path-works-the-far-end-does-not' | relative_url }})
-- [A name did not resolve at all]({{ '/wiki/Understanding-Your-Diagnosis/#dns-the-name-did-not-resolve' | relative_url }})
-- [Telling "my network" and "their service" apart, worked through]({{ '/wiki/Understanding-Your-Diagnosis/#worked-example-telling-the-two-important-cases-apart' | relative_url }})
-- [The Path MTU row warned: what to actually do]({{ '/wiki/Troubleshooting-and-FAQ/#the-path-mtu-row-warned-what-do-i-actually-do' | relative_url }})
-- [How path MTU is measured without root]({{ '/wiki/How-Network-Doctor-Works/#path-mtu-without-root' | relative_url }})
-- [`ping` works but Network Doctor says the network is broken, or the reverse]({{ '/wiki/Troubleshooting-and-FAQ/#why-does-ping-work-but-netdoc-says-the-network-is-broken-or-vice-versa' | relative_url }})
-- [A row says WARN: is that a failure?]({{ '/wiki/Troubleshooting-and-FAQ/#a-row-says-warn-is-that-a-failure' | relative_url }})
-- [A row says N/A instead of failing]({{ '/wiki/Troubleshooting-and-FAQ/#why-is-a-row-na-instead-of-failing' | relative_url }})
-- [The QUIC row fails but everything else works]({{ '/wiki/Troubleshooting-and-FAQ/#the-quic-row-fails-but-everything-else-works' | relative_url }})
-- [Encrypted DNS fails but `dig` works fine]({{ '/wiki/Troubleshooting-and-FAQ/#encrypted-dns-fails-but-dig-works-fine' | relative_url }})
-- [TLS failure causes, from expired certificates to hostname mismatch]({{ '/docs/reference/#how-it-diagnoses' | relative_url }})
-- [A port that refuses versus one that is filtered]({{ '/wiki/How-Network-Doctor-Works/#why-each-branch-is-separate' | relative_url }})
-
-</details>
-
-## Start here
-
-<div class="cards" markdown="1">
-
-- ### [I have a network problem]({{ '/wiki/Getting-Started/' | relative_url }})
-
-  [Getting Started]({{ '/wiki/Getting-Started/' | relative_url }}) installs it
-  and explains the screen.
-  [Understanding Your Diagnosis]({{ '/wiki/Understanding-Your-Diagnosis/' | relative_url }})
-  turns a verdict into a next action.
-  [Troubleshooting and FAQ]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }})
-  covers the rows that behave surprisingly.
-
-- ### [I want to know how it decides]({{ '/wiki/How-Network-Doctor-Works/' | relative_url }})
-
-  [How Network Doctor Works]({{ '/wiki/How-Network-Doctor-Works/' | relative_url }})
-  explains why the probe branches are independent and why no verdict depends on
-  ICMP. The exact probe table, flags, JSON schema, and exit codes are in the
-  [reference]({{ '/docs/reference/' | relative_url }}).
-
-- ### [I want to play Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }})
-
-  [Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }}) hides a real
-  fault in a throwaway virtual network and scores you against Network Doctor on
-  the same one. [Simulator Overview]({{ '/wiki/Simulator-Overview/' | relative_url }})
-  explains what `netdoc-sim` builds.
-
-- ### [I want to contribute]({{ '/wiki/Development-and-Contributing/' | relative_url }})
-
-  [Architecture]({{ '/wiki/Architecture/' | relative_url }}) covers the package
-  boundaries and the probes → evidence → diagnosis flow.
-  [Development and Contributing]({{ '/wiki/Development-and-Contributing/' | relative_url }})
-  covers the clone, the build, and the validation gate.
-
-</div>
-
-## Can you beat Network Doctor?
-
-Investigate a simulated network, submit your diagnosis, and compare it with Network Doctor's.
-
-[Watch the Challenge Mode demonstration](https://youtu.be/dD_5fma-eNI).
-
-<script src="{{ '/assets/watch-video.js' | relative_url }}" defer></script>
-
-Try it yourself in [Challenge Mode]({{ '/wiki/Challenge-Mode/' | relative_url }}).
-
-## Did Network Doctor help?
-
-If Network Doctor saved you time, you can [sponsor its development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
-Your support helps fund cross-platform testing, packaging, releases, and ongoing
-maintenance. Sponsorship is optional and does not affect access to the software
-or how issues are prioritized.
-
-## Still stuck?
-
-If Network Doctor found a problem but you are still unsure what it means or
-what to try next, I offer **Personal Network Diagnosis**. I personally review
-your sanitized Network Doctor support report, investigate the evidence for one
-networking problem, and send a written explanation of the likely cause with
-specific troubleshooting steps to try next. One follow-up reply about the
-diagnosis is included.
-
-Open the request form first. It shows how to save a support report locally
-with fewer external checks and explains which connections the diagnostic
-still makes. Network Doctor does not upload the file.
-
-The introductory price is **$25 USD as a one-time payment, limited to the first
-5 cases**. I normally send the written diagnosis within 2 business days after
-receiving the information needed to investigate the problem.
-
-Before sharing, review the saved report and any error messages you paste. A
-[support snapshot]({{ '/docs/reference/' | relative_url }}#support-snapshots)
-redacts some details, but it is not anonymous. Share only what you are allowed
-to disclose.
-
-**[Request a personal diagnosis](https://tally.so/r/KYK7Y7)**
-
-This is diagnostic assistance, not a guarantee of repair. It is separate from
-ordinary project support and does not provide priority for GitHub issues,
-feature requests, or development.
-
-## Where the documentation lives
-
-This site publishes both halves of Network Doctor's documentation. The
-explanatory half is written in the
-[GitHub wiki](https://github.com/heymaikol/network-doctor/wiki) and the exact
-reference half lives in
-[`docs/`](https://github.com/heymaikol/network-doctor/tree/main/docs) beside the
-code, so each page changes in the same place it always did; see
-[Documentation Map]({{ '/wiki/Documentation-Map/' | relative_url }}) for what is
-authoritative where.
+<section class="home-section home-resources" aria-labelledby="where-the-documentation-lives">
+  <div>
+    <h2 id="where-the-documentation-lives">{% include icon.html name="book-open" %} Documentation</h2>
+    <ul class="section-links" id="start-here" role="list">
+      <li><a href="{{ '/wiki/Getting-Started/' | relative_url }}">Getting started</a></li>
+      <li><a href="{{ '/docs/reference/' | relative_url }}">Command reference</a></li>
+      <li><a href="{{ '/wiki/Documentation-Map/' | relative_url }}">All documentation</a></li>
+      <li><a href="{{ '/wiki/Development-and-Contributing/' | relative_url }}">Contribute</a></li>
+    </ul>
+  </div>
+  <div>
+    <h2 id="did-network-doctor-help">Did Network Doctor help?</h2>
+    <p><a href="https://github.com/sponsors/heymaikol">Sponsor the project</a> to support testing and maintenance. Sponsorship is optional.</p>
+  </div>
+</section>

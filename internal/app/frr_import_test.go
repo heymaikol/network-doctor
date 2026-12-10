@@ -24,7 +24,12 @@ const frrBcastDir = "../../testdata/frr/10.7.0/bcast"
 // path. Each test edits its own copy, never the committed fixtures.
 func stageFRRBcast(t *testing.T) (dir, manifest string) {
 	t.Helper()
-	return stageFRR(t, frrBcastDir, []frrStage{
+	return stageFRROSPFPair(t, frrBcastDir)
+}
+
+func stageFRROSPFPair(t *testing.T, src string) (dir, manifest string) {
+	t.Helper()
+	return stageFRR(t, src, []frrStage{
 		{"r1-show_ip_ospf_interface_json", "r1-interface.json", "r1 interface", "r1", "show ip ospf interface json"},
 		{"r1-show_ip_ospf_neighbor_detail_json", "r1-neighbor.json", "r1 neighbor detail", "r1", "show ip ospf neighbor detail json"},
 		{"r2-show_ip_ospf_interface_json", "r2-interface.json", "r2 interface", "r2", "show ip ospf interface json"},

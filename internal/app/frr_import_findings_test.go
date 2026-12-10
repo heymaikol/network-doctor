@@ -2,42 +2,12 @@ package app
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/heymaikol/network-doctor/v2/internal/ospf"
 )
-
-// stageFRRLab stages the broadcast manifest, then replaces each of its four
-// captures with the same capture from another recorded lab, unframed the same
-// way. The declared collection times stay the broadcast lab's.
-func stageFRRLab(t *testing.T, lab string) (dir, manifest string) {
-	t.Helper()
-	dir, manifest = stageFRRBcast(t)
-	for _, s := range []struct{ stem, file, command string }{
-		{"r1-show_ip_ospf_interface_json", "r1-interface.json", "show ip ospf interface json"},
-		{"r1-show_ip_ospf_neighbor_detail_json", "r1-neighbor.json", "show ip ospf neighbor detail json"},
-		{"r2-show_ip_ospf_interface_json", "r2-interface.json", "show ip ospf interface json"},
-		{"r2-show_ip_ospf_neighbor_detail_json", "r2-neighbor.json", "show ip ospf neighbor detail json"},
-	} {
-		// #nosec G304 -- the path is a committed lab fixture named from this table.
-		raw, err := os.ReadFile(filepath.Join(frrBcastDir, "..", lab, s.stem+".raw"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines := strings.Split(strings.TrimRight(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n"), "\n")
-		if len(lines) < 3 || lines[0] != s.command {
-			t.Fatalf("%s %s: echoed command is not %q", lab, s.stem, s.command)
-		}
-		// #nosec G703 -- s.file is a literal name from this test's own table.
-		if err := os.WriteFile(filepath.Join(dir, s.file), []byte(strings.Join(lines[1:len(lines)-1], "\n")+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return dir, manifest
-}
 
 // importOSPFFindings runs a JSON import and returns its exit code and the
 // findings under its ospf key, or nil when the key is absent.
@@ -59,7 +29,7 @@ func importOSPFFindings(t *testing.T, manifest string) (int, []ospf.Finding) {
 // a state before FULL, with the limit that it names no cause and does not show
 // the far side down.
 func TestFRRImportReportsOSPFFindingsForTheMTULab(t *testing.T) {
-	_, manifest := stageFRRLab(t, "mtu")
+	_, manifest := stageFRROSPFPair(t, filepath.Join(frrBcastDir, "..", "mtu"))
 	code, findings := importOSPFFindings(t, manifest)
 	if code != 0 {
 		t.Fatalf("exit %d, want 0", code)

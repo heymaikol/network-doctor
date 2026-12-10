@@ -104,27 +104,7 @@ func checkEvidence(a, b snapshot.Check, redacted bool) []EvidenceComparison {
 	// pretending that it identifies which address had each outcome.
 	add("attempt_outcomes", evidenceAttempts(x.Attempts, false), evidenceAttempts(y.Attempts, false), false)
 	add("attempts", evidenceAttempts(x.Attempts, true), evidenceAttempts(y.Attempts, true), true)
-	for _, field := range []struct {
-		name  string
-		value func(snapshot.Route) string
-	}{
-		{"tunnel", func(r snapshot.Route) string { return r.Tunnel }},
-		{"selection", func(r snapshot.Route) string {
-			if r.Unreachable {
-				return "unreachable"
-			}
-			if r.Interface != "" {
-				return "selected"
-			}
-			return ""
-		}},
-		{"link_mtu", func(r snapshot.Route) string {
-			if r.InterfaceMTU > 0 {
-				return strconv.Itoa(r.InterfaceMTU)
-			}
-			return ""
-		}},
-	} {
+	for _, field := range routeEvidenceFields {
 		add("route_"+field.name+"_states", evidenceRoutes(x.Routes, false, field.value), evidenceRoutes(y.Routes, false, field.value), false)
 		add("route_"+field.name, evidenceRoutes(x.Routes, true, field.value), evidenceRoutes(y.Routes, true, field.value), true)
 	}
@@ -136,6 +116,28 @@ func checkEvidence(a, b snapshot.Check, redacted bool) []EvidenceComparison {
 	add("derived.status_downgraded", evidencePositive(xd.StatusDowngraded), evidencePositive(yd.StatusDowngraded), false)
 	add("derived.answer_comparison", evidenceScalar(string(xd.AnswerComparison)), evidenceScalar(string(yd.AnswerComparison)), false)
 	return out
+}
+
+var routeEvidenceFields = []struct {
+	name  string
+	value func(snapshot.Route) string
+}{
+	{"tunnel", func(r snapshot.Route) string { return r.Tunnel }},
+	{"selection", func(r snapshot.Route) string {
+		if r.Unreachable {
+			return "unreachable"
+		}
+		if r.Interface != "" {
+			return "selected"
+		}
+		return ""
+	}},
+	{"link_mtu", func(r snapshot.Route) string {
+		if r.InterfaceMTU > 0 {
+			return strconv.Itoa(r.InterfaceMTU)
+		}
+		return ""
+	}},
 }
 
 func nonempty(value string) []string {
@@ -256,15 +258,20 @@ func evidenceRoutes(routes []snapshot.Route, identities bool, value func(snapsho
 	out := evidenceValues{known: len(routes) > 0}
 	anyKnown := false
 	for _, r := range routes {
-		ip, err := netip.ParseAddr(r.Destination)
-		if err != nil {
+		// A validated support route may withhold its destination while
+		// retaining the recorded family. That is enough for state evidence,
+		// not enough for destination identity.
+		family := r.Family
+		if ip, err := netip.ParseAddr(r.Destination); err == nil {
+			family = "ipv6"
+			if ip.Unmap().Is4() {
+				family = "ipv4"
+			}
+		} else if identities || (family != "ipv4" && family != "ipv6") {
 			out.known = false
 			continue
 		}
-		f := EvidenceFact{Family: "ipv6", Value: value(r)}
-		if ip.Unmap().Is4() {
-			f.Family = "ipv4"
-		}
+		f := EvidenceFact{Family: family, Value: value(r)}
 		if identities {
 			f.Address = addressKey(r.Destination)
 		}

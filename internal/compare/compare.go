@@ -194,7 +194,8 @@ func Snapshots(before, after snapshot.Snapshot) Comparison {
 	diffTarget(d, before.Target, after.Target)
 	diffTool(d, before.Tool, after.Tool)
 	if relative {
-		c.Caveats = append(c.Caveats, "The wall-clock gap is unavailable for privacy-reduced captures.")
+		c.Caveats = append(c.Caveats, "The wall-clock gap is unavailable for privacy-reduced captures.",
+			"Resolver identities are not compared in privacy-reduced captures; resolver-route evidence omits resolver and interface identities.")
 	}
 	diffOptions(d, before.Options, after.Options, relative)
 	diffDiagnosis(d, before, after)
@@ -937,10 +938,16 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 	d.identityField(addressKey, SectionCheck, id, path+"selected_ip", id+" selected address", before.SelectedIP, after.SelectedIP)
 	d.field(SectionCheck, id, path+"dns_not_found", id+" resolver answered with no records",
 		yesNo(before.DNSNotFound), yesNo(after.DNSNotFound))
-	d.identityField(addressKey, SectionCheck, id, path+"resolver", id+" resolver", before.Resolver, after.Resolver)
-	// A resolver target carries its port, so it reads by the endpoint rule
-	// rather than the bare-address one: one resolver on two ports is two.
-	diffSet(d, id, path+"resolver_targets", id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
+	if !d.relative {
+		d.identityField(addressKey, SectionCheck, id, path+"resolver", id+" resolver", before.Resolver, after.Resolver)
+		// One legacy resolver on two ports is two distinct sockets.
+		diffSet(d, id, path+"resolver_targets", id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
+	} else {
+		// A missing field never means no socket was dialed. Compare only
+		// whether the artifact recorded target evidence, not its identities.
+		d.field(SectionCheck, id, path+"resolver_targets_recorded", id+" resolver target evidence",
+			recordedWord(len(before.ResolverTargets) > 0), recordedWord(len(after.ResolverTargets) > 0))
+	}
 	d.identityField(addressKey, SectionCheck, id, path+"source_ip", id+" source address", before.SourceIP, after.SourceIP)
 	d.field(SectionCheck, id, path+"interface", id+" interface", before.Interface, after.Interface)
 	d.field(SectionCheck, id, path+"interface_ambiguous", id+" interface is ambiguous",
@@ -960,7 +967,16 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 	d.field(SectionCheck, id, path+"connect_cleartext", id+" plaintext HTTP CONNECT observation",
 		recordedWord(before.ConnectCleartext), recordedWord(after.ConnectCleartext))
 	diffAttempts(d, id, path, before.Attempts, after.Attempts)
-	diffRoutes(d, id, path, before.Routes, after.Routes)
+	if d.relative && id == "dns" {
+		for _, field := range routeEvidenceFields {
+			b := evidenceRoutes(before.Routes, false, field.value)
+			a := evidenceRoutes(after.Routes, false, field.value)
+			d.field(SectionCheck, id, path+"resolver_route_"+field.name+"_states",
+				"resolver route "+field.name+" states", evidenceWord(b.facts), evidenceWord(a.facts))
+		}
+	} else {
+		diffRoutes(d, id, path, before.Routes, after.Routes)
+	}
 	// A clock reading is a measurement, and its milliseconds drift between two
 	// runs of a correct clock. Compared at whole-second resolution: that keeps
 	// the sign and the magnitude the diagnosis reasons about, and drops the
@@ -1287,7 +1303,9 @@ func diffPaths(d *diff, before, after snapshot.Snapshot) {
 	d.field(SectionPaths, "", "paths.target.reason", "target route selection", b.targetReason, a.targetReason)
 	d.field(SectionPaths, "", "paths.target.tunnel", "target tunnel state", b.targetTunnel, a.targetTunnel)
 	d.field(SectionPaths, "", "paths.reference.interface", "general Internet interface", b.referenceIface, a.referenceIface)
-	d.field(SectionPaths, "", "paths.resolver.interface", "resolver target interface", b.resolverIface, a.resolverIface)
+	if !d.relative {
+		d.field(SectionPaths, "", "paths.resolver.interface", "resolver target interface", b.resolverIface, a.resolverIface)
+	}
 	d.field(SectionPaths, "", "paths.resolver.agreement", "DNS and application traffic",
 		b.resolverAgreement, a.resolverAgreement)
 }

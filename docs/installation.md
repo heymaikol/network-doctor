@@ -28,9 +28,14 @@ A release reaches the bucket as soon as it publishes, so
 brew install network-doctor
 ```
 
-This is the Homebrew Core formula, bottled for both platforms, so `brew upgrade`
-picks up releases like any other formula. It installs `netdoc` alone. For
-`netdoc-sim` as well, take a Linux package below, or run the simulator from
+The [Homebrew Core formula](https://formulae.brew.sh/formula/network-doctor)
+installs `netdoc` alone. Check the formula page for prebuilt packages (bottles).
+On an Intel Mac, you can use the `darwin_amd64` binary from the
+[latest release](https://github.com/heymaikol/network-doctor/releases/latest)
+instead of building from source. To update a Homebrew installation, run
+`brew upgrade network-doctor`.
+
+For `netdoc-sim` as well, take a Linux package below or use
 [a container](simulation.md#running-it-in-a-container).
 
 ## Linux

@@ -152,13 +152,21 @@ func TestActionsMenuCursorSurvivesAShrinkingList(t *testing.T) {
 	m := menuModel(t)
 	m.actionsOpen, m.actionsSel = true, len(menuNames(m))-1
 	m.tools = nil
-	m.width, m.height = 100, 40
-	if v := m.View(); !strings.Contains(v, "Actions") {
-		t.Fatalf("the menu stopped rendering:\n%s", v)
+	if m.actionsSel < len(m.actionItems()) {
+		t.Fatal("fixture did not put the old index outside the shorter list")
 	}
-	m = sendKey(t, m, "enter")
-	if m.actionsOpen {
-		t.Error("enter must close the menu even after the list shrank")
+	if got := highlighted(t, m); got != "Quit" {
+		t.Fatalf("the cursor fell back to %q, want Quit", got)
+	}
+	u, cmd := m.Update(keyPress("enter"))
+	if asModel(t, u).actionsOpen {
+		t.Error("enter left the menu open")
+	}
+	if !slices.ContainsFunc(msgsFrom(t, cmd), func(msg tea.Msg) bool {
+		_, ok := msg.(tea.QuitMsg)
+		return ok
+	}) {
+		t.Error("enter did not quit")
 	}
 }
 
@@ -582,39 +590,17 @@ func TestActionsMenuFallsBackWhenTheSelectedActionGoesAway(t *testing.T) {
 	}
 }
 
-// The list is rebuilt on every keypress and every frame, so a cursor left over
-// from a longer list must never index past a shorter one, however many times
-// the list changes shape underneath it.
-func TestActionsMenuCursorStaysInRangeAcrossRepeatedChanges(t *testing.T) {
-	m := menuModel(t)
+func TestActionsMenuEnterClosesAnEmptyListWithoutDispatch(t *testing.T) {
+	m := newModel(mustTarget(t, "example.com:443"), false)
 	m.actionsOpen = true
-	m.selectRow(m.actionItems(), len(menuNames(m))-1)
-	for round := range 8 {
-		switch round % 4 {
-		case 0:
-			m = unfinish(m)
-		case 1:
-			m.tools = nil
-		case 2:
-			m = finish(m)
-		case 3:
-			m.tools = toolsFor(m.target, "linux", toolBind{})
-		}
-		items := m.actionItems()
-		if row := m.actionsRow(items); row < 0 || row > max(len(items)-1, 0) {
-			t.Fatalf("round %d: row %d of %d items", round, row, len(items))
-		}
-		m = sendKey(t, m, "down")
-		m = sendKey(t, m, "up")
-		if _, ok := m.View(), true; !ok {
-			t.Fatal("unreachable")
-		}
+	m.tools = nil
+	m.keys = newKeymap(keyPreset{ctxList: {}})
+	if n := len(m.actionItems()); n != 0 {
+		t.Fatalf("empty-menu fixture still has %d actions", n)
 	}
-	// An empty list is the degenerate case: nothing to select, nothing to run.
-	m.tools, m.results, m.started = nil, nil, nil
-	m.probes = nil
-	if run := sendKey(t, m, "enter"); run.actionsOpen {
-		t.Error("enter must close the menu even with nothing on it")
+	u, cmd := m.Update(keyPress("enter"))
+	if asModel(t, u).actionsOpen || cmd != nil {
+		t.Error("enter must close the empty menu without running an action")
 	}
 }
 

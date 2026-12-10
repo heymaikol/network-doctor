@@ -3633,66 +3633,6 @@ func TestHTTPSProbeDistinguishesFailuresBeforeAResponse(t *testing.T) {
 	}
 }
 
-// The HTTP/2 transport reports a clean close before response headers as
-// io.ErrUnexpectedEOF, not io.EOF; it is still a close, not silence.
-func TestHTTP2ProbeCloseBeforeHeadersIsAClose(t *testing.T) {
-	const host = "h2.example"
-	cert, roots := selfSignedCert(t, host)
-	negotiated := make(chan string, 1)
-	ops := &netops{tlsRootCAs: roots, dialContext: func(context.Context, string, string) (net.Conn, error) {
-		client, server := net.Pipe()
-		go func() {
-			conn := tls.Server(server, &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2"}})
-			defer func() { _ = conn.Close() }()
-			if conn.Handshake() != nil {
-				return
-			}
-			negotiated <- conn.ConnectionState().NegotiatedProtocol
-			// Read the client preface, then frames until the request's
-			// HEADERS, and close without sending a frame back.
-			if _, err := io.ReadFull(conn, make([]byte, len("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))); err != nil {
-				return
-			}
-			for {
-				var hdr [9]byte
-				if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-					return
-				}
-				n := int(hdr[0])<<16 | int(hdr[1])<<8 | int(hdr[2])
-				if _, err := io.ReadFull(conn, make([]byte, n)); err != nil || hdr[3] == 0x1 {
-					return
-				}
-			}
-		}()
-		return client, nil
-	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	r := ops.httpProbe(host, 443, "https", ProbeTLS, nil)(ctx, map[ProbeID]ProbeResult{ProbeTLS: {SelectedIP: net.ParseIP("192.0.2.10")}})
-	if proto := <-negotiated; proto != "h2" {
-		t.Fatalf("negotiated %q, want h2", proto)
-	}
-	// connection_closed ranks below the answered branch, so it also proves
-	// no response byte was seen.
-	if r.Status != StatusFail || r.Cause != ConnectionCauseClosed || r.timedOut {
-		t.Fatalf("result = %+v (timedOut %v), want FAIL with %q", r, r.timedOut, ConnectionCauseClosed)
-	}
-	target := &Target{Raw: host, Host: host, Port: 443, Proto: ProtoTLSHTTP}
-	order := []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP, ProbeTLS, ProbeHTTPS}
-	res := map[ProbeID]ProbeResult{ProbeIface: {Status: StatusPass}, ProbeInternet: {Status: StatusPass},
-		ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass}, ProbeTLS: {Status: StatusPass}, ProbeHTTPS: r}
-	d := Interpret(target, order, res)
-	rem, _ := Remediate(d, res, "linux")
-	if d.Findings[0].ID != DiagnosisHTTPConnectionClosed || !strings.Contains(d.Summary, "closed the connection") {
-		t.Errorf("finding %s %q, want %s describing a close", d.Findings[0].ID, d.Summary, DiagnosisHTTPConnectionClosed)
-	}
-	for _, s := range []string{d.Summary, rem.Why} {
-		if s = strings.ToLower(s); strings.Contains(s, "no http response") || strings.Contains(s, "holding") {
-			t.Errorf("%q describes silence, want a close", s)
-		}
-	}
-}
-
 // h2Frame encodes one HTTP/2 frame for a test server to write raw.
 func h2Frame(typ, flags byte, stream uint32, payload ...byte) []byte {
 	//nolint:gosec // G115: test payloads are a few bytes, far under the 24-bit length field.
@@ -3706,6 +3646,7 @@ func h2Frame(typ, flags byte, stream uint32, payload ...byte) []byte {
 // connection, or that touch the stream without carrying a response, are not.
 func TestHTTP2ProbeSeparatesResponseFramesFromSilence(t *testing.T) {
 	const host = "h2.example"
+	const closeBeforeFrames = "clean close before any response frame"
 	cert, roots := selfSignedCert(t, host)
 	settings := h2Frame(0x4, 0, 0)
 	ping := h2Frame(0x6, 0, 0, make([]byte, 8)...)
@@ -3722,6 +3663,9 @@ func TestHTTP2ProbeSeparatesResponseFramesFromSilence(t *testing.T) {
 		cause    string
 		timedOut bool
 	}{
+		// A clean close with no response frame is not silence, even when
+		// the transport returns io.ErrUnexpectedEOF rather than io.EOF.
+		{closeBeforeFrames, nil, "close", StatusFail, ConnectionCauseClosed, false},
 		{"silence", nil, "stall", StatusFail, "", true},
 		{"connection frames then silence", [][]byte{settings, ping, window}, "stall", StatusFail, "", true},
 		{"connection frames then close", [][]byte{settings, ping, window}, "close", StatusFail, ConnectionCauseClosed, false},
@@ -3808,12 +3752,35 @@ func TestHTTP2ProbeSeparatesResponseFramesFromSilence(t *testing.T) {
 			ctx, cancel := context.WithTimeout(httptrace.WithClientTrace(context.Background(), trace), timeout)
 			defer cancel()
 			r := ops.httpProbe(host, 443, "https", ProbeTLS, nil)(ctx, map[ProbeID]ProbeResult{ProbeTLS: {SelectedIP: net.ParseIP("192.0.2.10")}})
-			if proto := <-negotiated; proto != "h2" {
-				t.Fatalf("negotiated %q, want h2", proto)
+			// A stalled probe can hit its deadline before the server reports
+			// ALPN. Bound this wait independently of the probe context.
+			select {
+			case proto := <-negotiated:
+				if proto != "h2" {
+					t.Fatalf("negotiated %q, want h2", proto)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("server did not report HTTP/2 negotiation")
 			}
 			if r.Status != tc.status || r.Cause != tc.cause || r.timedOut != tc.timedOut {
 				t.Fatalf("result = %+v (timedOut %v, GotFirstResponseByte %v), want status %v cause %q timedOut %v",
 					r, r.timedOut, firstByte.Load(), tc.status, tc.cause, tc.timedOut)
+			}
+			if tc.name == closeBeforeFrames {
+				target := &Target{Raw: host, Host: host, Port: 443, Proto: ProtoTLSHTTP}
+				order := []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP, ProbeTLS, ProbeHTTPS}
+				res := map[ProbeID]ProbeResult{ProbeIface: {Status: StatusPass}, ProbeInternet: {Status: StatusPass},
+					ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass}, ProbeTLS: {Status: StatusPass}, ProbeHTTPS: r}
+				d := Interpret(target, order, res)
+				rem, _ := Remediate(d, res, "linux")
+				if d.Findings[0].ID != DiagnosisHTTPConnectionClosed || !strings.Contains(d.Summary, "closed the connection") {
+					t.Errorf("finding %s %q, want %s describing a close", d.Findings[0].ID, d.Summary, DiagnosisHTTPConnectionClosed)
+				}
+				for _, s := range []string{d.Summary, rem.Why} {
+					if s = strings.ToLower(s); strings.Contains(s, "no http response") || strings.Contains(s, "holding") {
+						t.Errorf("%q describes silence, want a close", s)
+					}
+				}
 			}
 		})
 	}

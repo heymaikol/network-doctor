@@ -1498,24 +1498,33 @@ func fixedNow(t *testing.T, stamp string) {
 	timeNow = func() time.Time { return when }
 }
 
-func TestRunSaveWritesSnapshot(t *testing.T) {
+func runSaveSnapshot(t *testing.T, args ...string) []byte {
+	t.Helper()
 	stubPassingRun(t)
-	fixedNow(t, "2026-03-04T05:06:07Z")
 	path := filepath.Join(t.TempDir(), "incident.ndoc")
 
 	var stdout, stderr bytes.Buffer
-	if got := run([]string{"--save", path, "--timeout", "3s", "example.com:8443"}, &stdout, &stderr); got != 0 {
+	if got := run(append([]string{"--save", path}, args...), &stdout, &stderr); got != 0 {
 		t.Fatalf("exit = %d, want 0; stderr: %s", got, stderr.String())
 	}
 	// Without -json the run says nothing on stdout: the artifact is the output.
 	if stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want empty", stdout.String())
 	}
-
 	// #nosec G304 -- path is this test's temporary snapshot file.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read snapshot: %v", err)
+	}
+	return data
+}
+
+func TestRunSaveWritesSnapshot(t *testing.T) {
+	fixedNow(t, "2026-03-04T05:06:07Z")
+	data := runSaveSnapshot(t, "--timeout", "3s", "example.com:8443")
+	// An unbound run records no source at all, rather than an empty object.
+	if bytes.Contains(data, []byte(`"source"`)) {
+		t.Errorf("an unbound run recorded a source binding:\n%s", data)
 	}
 	s, err := snapshot.Decode(data)
 	if err != nil {

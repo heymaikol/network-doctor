@@ -52,7 +52,7 @@ permalink: /
 scoop install network-doctor</code></pre>
     </div>
   </div>
-  <p>Then run <code>netdoc</code>. On Linux without Homebrew, use a <a href="https://github.com/heymaikol/network-doctor/releases/latest">.deb, .rpm, or .apk from the latest release</a>. See <a href="{{ '/docs/installation/' | relative_url }}">all install and verification options</a>.</p>
+  <p>Then run <code>netdoc</code>. More Linux options: <a href="https://github.com/heymaikol/network-doctor/releases/latest">release packages</a> or the <a href="https://aur.archlinux.org/packages/network-doctor">community AUR package for Arch</a>. See <a href="{{ '/docs/installation/' | relative_url }}">all install and verification options</a>.</p>
   <details class="home-details">
     <summary>Commands for specific problems</summary>
     <ul>

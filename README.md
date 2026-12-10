@@ -37,10 +37,12 @@ and install it with your package manager.
 Linux packages include both `netdoc` and `netdoc-sim`. For commands by
 platform, see the [Linux installation guide](docs/installation.md#linux).
 
+On Arch Linux, use the community AUR package [`network-doctor`](https://aur.archlinux.org/packages/network-doctor). See the [Arch installation guide](docs/installation.md#arch-linux-community-aur) for the binary-package option and build steps.
+
 ### Everywhere else
 
 Download a [prebuilt binary](https://github.com/heymaikol/network-doctor/releases/latest)
-or install with Go 1.27.4 or newer:
+or install with a current patched Go release (minimum: 1.27.4):
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

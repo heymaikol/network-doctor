@@ -13,7 +13,7 @@
   <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon.ico' | relative_url }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ '/assets/network-doctor-logo-32.png' | relative_url }}">
 </head>
-<body>
+<body{% if page.home %} class="home-page"{% endif %}>
   <a class="skip" href="#content">Skip to content</a>
 
   <header class="topbar">
@@ -22,39 +22,38 @@
       Network&nbsp;Doctor
     </a>
     <nav class="topnav" aria-label="Project">
-      <a href="{{ '/wiki/Getting-Started/' | relative_url }}">Getting started</a>
-      <a href="{{ '/docs/reference/' | relative_url }}">Reference</a>
-      <a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">Troubleshooting</a>
       <a href="{{ '/' | relative_url }}#install-and-try">Install</a>
+      <a href="{{ '/wiki/Documentation-Map/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
   </header>
 
+  {% if page.home %}
+  <main id="content" tabindex="-1" class="home">
+    {{ content }}
+  </main>
+  {% else %}
   <div class="page">
     <nav class="sidebar" aria-label="Documentation">
+      <h2>Documentation</h2>
       {%- for group in site.data.nav %}
-      {%- if page.url == '/' and group.collapse_on_home %}
-      <h2 class="sidebar-group-heading">{{ group.title }}</h2>
-      <details>
+      {%- assign urls = group.items | map: 'url' %}
+      <details{% if urls contains page.url %} open{% endif %}>
         <summary>{{ group.title }}</summary>
-      {%- else %}
-      <h2>{{ group.title }}</h2>
-      {%- endif %}
-      <ul>
-        {%- for item in group.items %}
-        <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
-        {%- endfor %}
-      </ul>
-      {%- if page.url == '/' and group.collapse_on_home %}
+        <ul>
+          {%- for item in group.items %}
+          <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+          {%- endfor %}
+        </ul>
       </details>
-      {%- endif %}
       {%- endfor %}
     </nav>
 
-    <main id="content">
+    <main id="content" tabindex="-1">
       {{ content }}
     </main>
   </div>
+  {% endif %}
 
   <footer class="sitefoot">
     <p>

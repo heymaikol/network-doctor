@@ -295,7 +295,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 	}
 	// The last operation of each destination completed by the instant, whether
 	// one queued by then had not completed, and whether one completed before
-	// an operation queued ahead of it.
+	// an operation queued ahead of it, on either clock.
 	type opState struct {
 		last                 *frrbgp.CorrelationOperation
 		inFlight, disordered bool
@@ -314,7 +314,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		switch {
 		case o.CompletedUTCNS == nil || *o.CompletedUTCNS > t:
 			st.inFlight = true
-		case st.last != nil && *o.CompletedUTCNS < *st.last.CompletedUTCNS:
+		case st.last != nil && (*o.CompletedUTCNS < *st.last.CompletedUTCNS || *o.CompletedMonotonicNS < *st.last.CompletedMonotonicNS):
 			st.disordered = true
 		default:
 			st.last = o

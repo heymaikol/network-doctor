@@ -416,6 +416,20 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 			edit: injectOperation("10.10.9.0/24", "ROUTE_DELETE", true)},
 		{name: "operation in flight", args: w9, row: "10.10.9.0/24", reason: "had not completed",
 			edit: injectOperation("10.10.9.0/24", "ROUTE_UPDATE", false)},
+		{name: "installation finishing first on the monotonic clock only", args: w9, row: "10.10.9.0/24", reason: "completing before one queued ahead of it",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				// A delete queued just ahead of the installation finishes before
+				// it on the wall clock and after it on the monotonic clock.
+				ins := installOps(b, bgp9(b))
+				last := ins[len(ins)-1]
+				d := clone(last)
+				d["operation_id"], d["operation"] = "injected/operation/1", "ROUTE_DELETE"
+				d["queued_utc_ns"], d["queued_monotonic_ns"] = last["queued_utc_ns"].(float64)-2e3, last["queued_monotonic_ns"].(float64)-2e3
+				d["completed_utc_ns"], d["completed_monotonic_ns"] = last["completed_utc_ns"].(float64)-1e3, last["completed_monotonic_ns"].(float64)+1e3
+				ops := list(b, "operations")
+				i := slices.IndexFunc(ops, func(o map[string]any) bool { return o["operation_id"] == last["operation_id"] })
+				setList(b, "operations", slices.Insert(ops, i, d))
+			}},
 		{name: "delete completing before the installation queued ahead of it", args: w9, row: "10.10.9.0/24", reason: "completing before one queued ahead of it",
 			edit: func(t *testing.T, b map[string]any, at uint64) {
 				injectOperation("10.10.9.0/24", "ROUTE_DELETE", true)(t, b, at)

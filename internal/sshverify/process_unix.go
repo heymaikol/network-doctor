@@ -73,6 +73,8 @@ func terminateProcessGroup(pid int) {
 // SIGKILL is delivered asynchronously, so a process the kill has reached can still be running when
 // the kill returns. A member that is a zombie stays in the group until it is reaped, so the wait ends
 // at the bound in a sandbox whose PID 1 never reaps; the caller then treats the zombie as exited.
+// XNU's group signalling skips zombies and processes partway through their exit, so on macOS the
+// wait can end while members are still exiting, before they are zombies.
 func waitGroupGone(pid int, bound time.Duration) {
 	deadline := time.Now().Add(bound)
 	for syscall.Kill(-pid, 0) == nil && time.Now().Before(deadline) {

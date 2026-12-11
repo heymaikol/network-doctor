@@ -4,8 +4,12 @@ Choose your operating system: [Windows](#windows),
 [macOS](#macos-and-linux-homebrew), or [Linux](#linux).
 
 After installing, run `netdoc --version` to confirm the command is available.
-[Getting Started](https://github.com/heymaikol/network-doctor/wiki/Getting-Started)
-walks you through your first diagnosis.
+If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
+run `.\netdoc.exe --version` in the folder you extracted. If the command still
+isn’t found, check the install steps for your operating system below.
+
+[Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). If you used
+the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in the examples.
 
 ## Windows
 
@@ -187,3 +191,4 @@ and `netdoc-sim_VERSION_linux_ARCH.sbom.json`. Use the attestation command above
 with the SBOM filename to verify the sidecar itself. For Windows and macOS,
 use the matching `netdoc` binary SBOM; those downloads do not include
 `netdoc-sim`.
+

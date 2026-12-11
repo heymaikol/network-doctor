@@ -32,7 +32,8 @@ both collections removed is byte for byte the version 1 bundle of the same run.
 | `fresh-installation/verified-build.json` | That installation's build manifest |
 | `fresh-build.json` | The fresh build's identity and artifact hashes |
 | `fresh-builder-aux-rpms.sha256` | The 25 locked RPMs that current Fedora mirrors no longer serve |
-| `fresh-builder-unsigned-rpms.json` | Koji payload hashes of the 6 of them with no signed copy |
+| `fresh-builder-unsigned-rpms.json` | Koji payload hashes of the 6 of them with no signed RPM published |
+| `fresh-builder-rpm-signatures.sha256` | Fedora signature headers for those 6, and the RPMs with them spliced in |
 
 The three preserved runs are of the certified build
 `89f0152ef221c716119b8b739a6464a96eaf3ff526d54e5e6e0822bea0dc179d` on kernel
@@ -59,15 +60,28 @@ installation reproduces the bundle byte for byte.
 The builder came from the unchanged `Containerfile` and RPM lock. Current Fedora
 44 mirrors no longer serve 25 of the locked versions. 19 were fetched from Koji
 as Fedora-signed packages (key `6d9f90a6`), and signature checking stayed on. 6
-have no signed copy on Koji: `7zip-26.04-1`, `kernel-headers-7.2.4-200`, and
+have no signed RPM published on Koji: `7zip-26.04-1`, `kernel-headers-7.2.4-200`, and
 `python3`, `python3-libs`, `python3-devel`, and `python-unversioned-command`
 `3.14.8-1`. For each of them, the RPM's `SIGMD5` header equals the payload hash
 Koji records for that build output (`fresh-builder-unsigned-rpms.json`). Both
-sets were served as read-only local repositories during `podman build`. This
-is a provenance gap: the 6 packages are checked against Koji's build record, not
-against a Fedora signature. The compensating check is the result. The fresh
-build produced build ID `9a522b45` and all eight artifact hashes identical to
-the candidate's certified manifest (`fresh-build.json`).
+sets were served as read-only local repositories during `podman build`, so at
+build time the 6 packages were checked against Koji's build record, not against
+a Fedora signature.
+
+Acceptance review closed that gap afterwards. Koji's signature cache holds a
+Fedora 44 signature header (key `6d9f90a6`) for each of the 6, at
+`data/sigcache/6d9f90a6/ARCH/NVRA.rpm.sig` under each build's Koji path. Each
+header, spliced onto the exact unsigned RPM the build used in place of its
+empty signature header, passes `rpmkeys --checksig` with the Fedora 44 primary
+key (`36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6`): header signature, header
+digest, and payload digest. So the installed bytes are the bytes Fedora signed.
+`fresh-builder-rpm-signatures.sha256` lists the headers as downloaded and the
+spliced RPMs.
+
+The fresh build produced build ID `9a522b45` and all eight artifact hashes
+identical to the candidate's certified manifest (`fresh-build.json`). That
+shows the candidate build reproduces. It does not authenticate the candidate
+beyond its own certificate, and it activates nothing.
 
 The builder image is `localhost/netdoc390-builder:v1`, image ID
 `e0c3fc1ffc2e3d22f3bcd9746336c8c7f0555be3a5f6b5a93d4958e2c8927522`, on base

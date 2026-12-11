@@ -589,6 +589,12 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 				s := list(b, "selections")
 				s[len(s)-1]["monotonic_ns"] = s[len(s)-1]["monotonic_ns"].(float64) - 2e9
 			}},
+		{name: "no route event", args: w9, reason: "records no route event",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				for _, k := range []string{"selections", "operations", "routes", "bgp_paths", "resolutions"} {
+					b[k] = []any{}
+				}
+			}},
 		{name: "local AS mismatch", args: w9, reason: "name local AS 65099",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				for _, p := range list(b, "bgp_paths") {

@@ -43,7 +43,6 @@ type Correlation struct {
 type CorrelationSource struct {
 	Daemon           string `json:"daemon"`
 	Epoch            string `json:"epoch"`
-	SHA256           string `json:"sha256"`
 	StartMonotonicNS uint64 `json:"start_monotonic_ns"`
 	EndMonotonicNS   uint64 `json:"end_monotonic_ns"`
 }

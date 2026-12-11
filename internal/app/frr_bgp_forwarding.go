@@ -186,23 +186,13 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 	}
 	// DecodeCorrelation holds every monotonic time at or below its wall time,
 	// so each offset is the wall time at boot and cannot wrap.
-	var lo, hi, near uint64
-	first, outside := true, ""
+	lo, hi, near, outside := uint64(math.MaxUint64), uint64(0), fwdQuiet, ""
 	clock := func(daemon string, utc, mono uint64) {
 		if s := hist[daemon]; mono < s.StartMonotonicNS || mono > s.EndMonotonicNS {
 			outside = daemon
 		}
-		off := utc - mono
-		if first || off < lo {
-			lo = off
-		}
-		if first || off > hi {
-			hi = off
-		}
-		first = false
-		if d := max(utc, t) - min(utc, t); d < fwdQuiet && (near == 0 || d < near) {
-			near = d + 1
-		}
+		lo, hi = min(lo, utc-mono), max(hi, utc-mono)
+		near = min(near, max(utc, t)-min(utc, t))
 	}
 	for _, s := range b.Selections {
 		clock("zebra", s.UTCNS, s.MonotonicNS)
@@ -222,7 +212,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 	for _, r := range b.Resolutions {
 		clock("zebra", r.UTCNS, r.MonotonicNS)
 	}
-	if first {
+	if lo > hi {
 		return nil, "the bundle records no route event, so nothing places it in time"
 	}
 	if outside != "" {
@@ -237,8 +227,8 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 			return nil, fmt.Sprintf("the %s history in the bundle does not cover the route table's collection time with a second to spare", d)
 		}
 	}
-	if near > 0 {
-		return nil, fmt.Sprintf("the bundle records a route event %s from the route table's collection time, so which route was selected then is not settled", seconds(near-1))
+	if near < fwdQuiet {
+		return nil, fmt.Sprintf("the bundle records a route event %s from the route table's collection time, so which route was selected then is not settled", seconds(near))
 	}
 	for _, p := range b.Paths {
 		if localAS != 0 && p.LocalAS != localAS {

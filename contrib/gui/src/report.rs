@@ -532,11 +532,7 @@ pub fn verdict_text(v: &str) -> (&'static str, &'static str, Tone) {
             "The path is unavailable: the link is down, there's no way off the network, or the target can't be reached and nothing else proves the network works.",
             Tone::Bad,
         ),
-        "service" => (
-            "Your connection is fine, the other end isn't",
-            "The internet is reachable from here, but the site or service itself refused or failed.",
-            Tone::Bad,
-        ),
+        "service" => ("Problem reaching the service", "", Tone::Bad),
         "incomplete" => (
             "The checks didn't finish",
             "At least one check never got a result, so there's no conclusion yet.",

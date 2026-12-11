@@ -25,7 +25,7 @@ permalink: /
     </video>
     <figcaption id="demo-caption">
       <p><strong>Printer won’t resolve?</strong> DNS failed. Check the printer’s hostname and DNS record first.</p>
-      <a href="{{ '/assets/hero.mp4' | relative_url }}">Download the demo video</a>
+      <a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read or download the demo</a>
     </figcaption>
   </figure>
 </section>

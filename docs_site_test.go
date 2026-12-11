@@ -75,7 +75,7 @@ func TestSiteIsConfiguredForItsCanonicalAddress(t *testing.T) {
 }
 
 // Browsers hide video fallback children even when a source fails to load.
-func TestHomepageVideoDownloadIsOutsidePlayer(t *testing.T) {
+func TestHomepageDemoCompanionIsOutsidePlayer(t *testing.T) {
 	data, err := os.ReadFile("site/index.md")
 	if err != nil {
 		t.Fatal(err)
@@ -84,34 +84,34 @@ func TestHomepageVideoDownloadIsOutsidePlayer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	found := 0
 	for node := range page.Descendants() {
-		if node.Type != html.ElementNode || node.Data != "a" || node.FirstChild == nil || node.FirstChild.Data != "Download the demo video" {
+		if node.Type != html.ElementNode || node.Data != "a" || node.FirstChild == nil || node.FirstChild.Data != "Read or download the demo" {
 			continue
 		}
-		found = true
+		found++
 		href := ""
 		for _, attr := range node.Attr {
 			if attr.Key == "href" {
 				href = attr.Val
 			}
 		}
-		if want := "{{ '/assets/hero.mp4' | relative_url }}"; href != want {
-			t.Errorf("download URL = %q, want %q", href, want)
+		if want := "{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo"; href != want {
+			t.Errorf("demo companion URL = %q, want %q", href, want)
 		}
 		for parent := node; parent != nil; parent = parent.Parent {
 			if parent.Type == html.ElementNode && parent.Data == "video" {
-				t.Fatal("the download link is hidden inside the video when MP4 loading fails")
+				t.Fatal("the demo companion link is hidden inside the video when MP4 loading fails")
 			}
 			for _, attr := range parent.Attr {
 				if attr.Key == "hidden" {
-					t.Fatal("the download link or one of its ancestors is hidden")
+					t.Fatal("the demo companion link or one of its ancestors is hidden")
 				}
 			}
 		}
 	}
-	if !found {
-		t.Fatal("the homepage has no demo download link")
+	if found != 1 {
+		t.Fatalf("found %d homepage demo companion links, want one", found)
 	}
 }
 

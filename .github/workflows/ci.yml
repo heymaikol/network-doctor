@@ -442,8 +442,8 @@ jobs:
       # here rather than skip. The link-local source test builds a veth pair
       # between two namespaces the same way.
       - if: matrix.shard == 'supervisor-netns'
-        name: Run route-event, DNS-search and link-local source namespace tests
-        run: go test -count=1 -tags netns_integration -run '^Test(RouteEvents|PublicDNSSearchIsolation|LinkLocalSourceBindsThroughItsInterface)' ./internal/diagnostic
+        name: Run route-event, route-netlink, DNS-search and link-local source namespace tests
+        run: go test -count=1 -v -tags netns_integration -run '^Test(RouteEvents|RouteNetlinkInNamespace|PublicDNSSearchIsolation|LinkLocalSourceBindsThroughItsInterface)' ./internal/diagnostic
         env:
           NETDOC_SIM_REQUIRE_NETNS: "1"
       # The supervisor and capture namespace tests need rootless user namespaces and
@@ -535,6 +535,8 @@ jobs:
         run: go test -run='^$' -fuzz=FuzzEncryptedDNSResponseVerifier -fuzztime=10s ./internal/diagnostic
       - if: matrix.shard == 'fuzz'
         run: go test -run='^$' -fuzz=FuzzParseTarget -fuzztime=10s ./internal/diagnostic
+      - if: matrix.shard == 'fuzz'
+        run: go test -run='^$' -fuzz=FuzzParseNetlinkReply -fuzztime=10s ./internal/diagnostic
       - if: matrix.shard == 'fuzz'
         run: go test -run='^$' -fuzz=FuzzCredentialValue -fuzztime=10s ./internal/snapshot
       - if: matrix.shard == 'fuzz'

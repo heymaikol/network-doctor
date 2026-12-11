@@ -4,13 +4,19 @@ package diagnostic
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // Kernel-backed route benchmarks in a fresh namespace. The harness makes that
@@ -99,7 +105,7 @@ func routeBenchIPQuiet(args ...string) {
 // policy rules are removed by name first. So every call starts from one state.
 func prepareRouteNetns(b *testing.B, extra int) {
 	b.Helper()
-	for _, dev := range []string{"d2", "d1", "d0"} {
+	for _, dev := range []string{"d0.100", "br0", "v0", "d2", "d1", "d0"} {
 		routeBenchIPQuiet("link", "del", dev)
 	}
 	routeBenchIPQuiet("rule", "del", "from", "198.51.100.20", "lookup", "100")
@@ -260,4 +266,235 @@ func BenchmarkRouteNetnsDefaults(b *testing.B) {
 			})
 		})
 	}
+}
+
+// prepareRouteNetnsExtraLinks adds veth, bridge, and vlan devices inside the
+// benchmark namespace so RTM_GETLINK measurements cover multi-attribute kinds.
+func prepareRouteNetnsExtraLinks(b *testing.B) map[string]int {
+	b.Helper()
+	for _, dev := range []string{"d0.100", "br0", "v0"} {
+		routeBenchIPQuiet("link", "del", dev)
+	}
+	var batch strings.Builder
+	batch.WriteString("link add v0 type veth peer name v1\nlink set v0 up\nlink set v1 up\n")
+	batch.WriteString("link add br0 type bridge\nlink set br0 up\n")
+	batch.WriteString("link add link d0 name d0.100 type vlan id 100\nlink set d0.100 up\n")
+	routeBenchIP(b, batch.String(), "-batch", "-")
+	b.Cleanup(func() {
+		for _, dev := range []string{"d0.100", "br0", "v0"} {
+			routeBenchIPQuiet("link", "del", dev)
+		}
+	})
+
+	indices := make(map[string]int, 6)
+	for _, name := range []string{"lo", "d0", "d1", "v0", "br0", "d0.100"} {
+		ifi, err := net.InterfaceByName(name)
+		if err != nil {
+			b.Fatalf("interface %s: %v", name, err)
+		}
+		indices[name] = ifi.Index
+	}
+	return indices
+}
+
+// BenchmarkRouteNetnsGetRoute isolates non-dump RTM_GETROUTE lookups using a
+// pre-warmed linkCache so RTM_GETLINK and net.InterfaceByName are excluded.
+func BenchmarkRouteNetnsGetRoute(b *testing.B) {
+	requireFreshRouteNetns(b)
+	prepareRouteNetns(b, 100)
+	indices := prepareRouteNetnsExtraLinks(b)
+
+	links := newLinkCache()
+	for _, idx := range []int{indices["d0"], indices["d1"]} {
+		if name, mtu, _ := links.get(idx); name == "" || mtu <= 0 {
+			b.Fatalf("pre-warm link %d failed: %q mtu=%d", idx, name, mtu)
+		}
+	}
+
+	cases := []struct {
+		name  string
+		dst   netip.Addr
+		src   netip.Addr
+		oif   int
+		iface string
+		table string
+	}{
+		{"v4-unbound", netip.MustParseAddr("203.0.113.7"), netip.Addr{}, 0, "d0", ""},
+		{"v4-bound", netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("198.51.100.20"), 0, "d1", "table 100"},
+		{"v6-unbound", netip.MustParseAddr("2001:db8:ffff::7"), netip.Addr{}, 0, "d0", ""},
+		{"v6-bound", netip.MustParseAddr("2001:db8:ffff::7"), netip.MustParseAddr("2001:db8:2::20"), 0, "d1", "table 100"},
+		{"v6-linklocal-scoped", netip.MustParseAddr("fe80::1"), netip.Addr{}, indices["d0"], "d0", ""},
+	}
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			got, ok := routeLookup(c.dst, c.src, c.oif, links)
+			if !ok || got.Unreachable || got.Iface != c.iface || got.Table != c.table {
+				b.Fatalf("%s: got %+v (ok=%v), want iface=%s table=%q", c.name, got, ok, c.iface, c.table)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if d, ok := routeLookup(c.dst, c.src, c.oif, links); !ok || d.Iface != c.iface {
+					b.Fatalf("%s: unexpected decision %+v (ok=%v)", c.name, d, ok)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkRouteNetnsGetLink isolates non-dump RTM_GETLINK exchanges through
+// linkFacts across several Linux device kinds.
+func BenchmarkRouteNetnsGetLink(b *testing.B) {
+	requireFreshRouteNetns(b)
+	prepareRouteNetns(b, 10)
+	indices := prepareRouteNetnsExtraLinks(b)
+
+	for _, c := range []struct {
+		name string
+		kind string
+	}{
+		{"lo", ""},
+		{"d0", "dummy"},
+		{"v0", "veth"},
+		{"br0", "bridge"},
+		{"d0.100", "vlan"},
+	} {
+		idx := indices[c.name]
+		b.Run(c.name, func(b *testing.B) {
+			if name, mtu, kind := linkFacts(idx); name != c.name || mtu <= 0 || kind != c.kind {
+				b.Fatalf("linkFacts(%d) = (%q, %d, %q), want (%q, >0, %q)", idx, name, mtu, kind, c.name, c.kind)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if name, mtu, kind := linkFacts(idx); name != c.name || mtu <= 0 || kind != c.kind {
+					b.Fatalf("linkFacts(%d) = (%q, %d, %q)", idx, name, mtu, kind)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkRouteNetnsWatch measures repeated WatchSession passes inside the
+// isolated namespace with real local TCP dials and real Linux netlink lookups.
+func BenchmarkRouteNetnsWatch(b *testing.B) {
+	requireFreshRouteNetns(b)
+	prepareRouteNetns(b, 100)
+	routeBenchIP(b, "", "link", "set", "lo", "up")
+
+	ln, err := net.Listen("tcp4", "192.0.2.20:0")
+	if err != nil {
+		b.Fatalf("listen on d0: %v", err)
+	}
+	b.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	_, portStr, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		b.Fatal(err)
+	}
+	target, err := ParseTarget(fmt.Sprintf("192.0.2.20:%s", portStr))
+	if err != nil {
+		b.Fatalf("ParseTarget: %v", err)
+	}
+
+	buildProbes := func() []Probe {
+		o := opsFromSources(nil)
+		o.lookupIP = func(context.Context, string) ([]net.IP, []string, error) {
+			return []net.IP{net.ParseIP("192.0.2.20")}, []string{"127.0.0.1:53"}, nil
+		}
+		o.lookupPublicIP = func(context.Context, string, string) ([]net.IP, []string, error) {
+			return nil, nil, errors.New("offline netns")
+		}
+		o.ssid = func(context.Context, string) string { return "" }
+		o.proxyFromEnv = func(*http.Request) (*url.URL, error) { return nil, nil }
+		o.portalCheck = nil
+		o = probeOps(target, o)
+		sel := ProbeSelection{
+			NoReferenceEgress: true,
+			Check:             map[ProbeID]struct{}{ProbeTargetTCP: {}},
+		}
+		return sel.Apply(o.timedProbes(target, "", false))
+	}
+	verify := func(tb testing.TB, res map[ProbeID]ProbeResult) {
+		tb.Helper()
+		for _, id := range []ProbeID{ProbeIface, ProbeTargetTCP} {
+			if r, ok := res[id]; !ok || r.Status != StatusPass || len(r.Routes) == 0 {
+				tb.Fatalf("probe %s = %+v (ok=%v), want Pass with route decisions", id, r, ok)
+			}
+		}
+	}
+
+	for _, mode := range []string{"incremental", "fresh"} {
+		b.Run(mode, func(b *testing.B) {
+			now := time.Unix(1_700_000_000, 0)
+			sess := NewWatchSession(func() time.Time { return now })
+			sess.unbiased = nil
+			p0 := sess.Begin(buildProbes(), 5*time.Second)
+			r0 := RunAll(context.Background(), p0.Probes(), 5*time.Second)
+			verify(b, r0)
+			if !p0.Publish(r0) {
+				b.Fatal("initial pass did not publish")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				now = now.Add(5 * time.Second)
+				if mode == "fresh" {
+					sess.Force()
+				}
+				p := sess.Begin(buildProbes(), 5*time.Second)
+				r := RunAll(context.Background(), p.Probes(), 5*time.Second)
+				verify(b, r)
+				if !p.Publish(r) {
+					b.Fatal("pass did not publish")
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkRouteNetnsConcurrent measures concurrent diagnostic passes exercising
+// route lookups, scoped lookups, link resolution, and IPv6 dumps in parallel.
+func BenchmarkRouteNetnsConcurrent(b *testing.B) {
+	requireFreshRouteNetns(b)
+	prepareRouteNetns(b, 100)
+	v4src, v6src := net.ParseIP("198.51.100.20"), net.ParseIP("2001:db8:2::20")
+	dstV4, dstV6, dstLL := net.ParseIP("203.0.113.7"), net.ParseIP("2001:db8:ffff::7"), net.ParseIP("fe80::1")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			routeFor, routeForZone := newPassRouteLookups()
+			if d, ok := routeFor(dstV4, nil); !ok || d.Iface != "d0" || d.Table != "" {
+				b.Errorf("v4-unbound: %+v ok=%v", d, ok)
+				return
+			}
+			if d, ok := routeFor(dstV4, v4src); !ok || d.Iface != "d1" || d.Table != "table 100" {
+				b.Errorf("v4-bound: %+v ok=%v", d, ok)
+				return
+			}
+			if d, ok := routeFor(dstV6, nil); !ok || d.Iface != "d0" || d.Table != "" {
+				b.Errorf("v6-unbound: %+v ok=%v", d, ok)
+				return
+			}
+			if d, ok := routeFor(dstV6, v6src); !ok || d.Iface != "d1" || d.Table != "table 100" {
+				b.Errorf("v6-bound: %+v ok=%v", d, ok)
+				return
+			}
+			if d, ok := routeForZone(dstLL, nil, "d0"); !ok || d.Iface != "d0" {
+				b.Errorf("v6-linklocal: %+v ok=%v", d, ok)
+				return
+			}
+			if defs := defaultRoutesFor(counterfactualIPv6); len(defs) != 1 || defs[0].iface != "d0" {
+				b.Errorf("ipv6 defaults: %+v", defs)
+				return
+			}
+		}
+	})
 }

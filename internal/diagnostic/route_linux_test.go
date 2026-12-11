@@ -768,3 +768,526 @@ func TestMainIPv6DefaultsExcludeOtherTables(t *testing.T) {
 		t.Fatalf("partial inventory = %+v", routes)
 	}
 }
+
+func nlFrame(msgType, flags uint16, seq uint32, payload []byte) []byte {
+	length := nlMsgHdrLen + len(payload)
+	out := make([]byte, nlAlign(length))
+	binary.NativeEndian.PutUint32(out[0:4], uint32(length)) // #nosec G115 -- fixed test buffer
+	binary.NativeEndian.PutUint16(out[4:6], msgType)
+	binary.NativeEndian.PutUint16(out[6:8], flags)
+	binary.NativeEndian.PutUint32(out[8:12], seq)
+	copy(out[nlMsgHdrLen:], payload)
+	return out
+}
+
+func TestNetlinkMessagesRefusesTruncatedAndMismatchedReplies(t *testing.T) {
+	validRoute := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_GATEWAY, net.ParseIP("192.168.1.1").To4()))
+	goodFrame := nlFrame(unix.RTM_NEWROUTE, 0, 7, validRoute.Data)
+
+	// Short header (< nlMsgHdrLen).
+	if msgs, err := netlinkMessages([]byte{1, 2, 3}); err == nil || len(msgs) != 0 {
+		t.Fatalf("short buffer = %+v, %v; want error", msgs, err)
+	}
+	// Declared length smaller than nlmsghdr.
+	badSmall := make([]byte, nlMsgHdrLen)
+	binary.NativeEndian.PutUint32(badSmall[0:4], 8)
+	if _, err := netlinkMessages(badSmall); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("length<hdr error = %v, want errNetlinkTruncated", err)
+	}
+	// Declared length exceeds buffer.
+	truncated := append([]byte(nil), goodFrame...)
+	binary.NativeEndian.PutUint32(truncated[0:4], uint32(len(truncated)+16)) // #nosec G115 -- fixed test buffer
+	if msgs, err := netlinkMessages(truncated); !errors.Is(err, errNetlinkTruncated) || len(msgs) != 0 {
+		t.Fatalf("truncated message = %+v, %v; want errNetlinkTruncated", msgs, err)
+	}
+	// Valid first message followed by truncated second message must fail as a whole.
+	partialTail := append(append([]byte(nil), goodFrame...), truncated[:len(goodFrame)-4]...)
+	if msgs, err := netlinkMessages(partialTail); !errors.Is(err, errNetlinkTruncated) || len(msgs) != 0 {
+		t.Fatalf("valid+truncated = %+v, %v; want errNetlinkTruncated and no messages", msgs, err)
+	}
+	// Valid message followed by trailing incomplete header bytes.
+	trailing := append(append([]byte(nil), goodFrame...), 0x01, 0x02, 0x03)
+	if msgs, err := netlinkMessages(trailing); !errors.Is(err, errNetlinkTruncated) || len(msgs) != 0 {
+		t.Fatalf("trailing header bytes = %+v, %v; want errNetlinkTruncated", msgs, err)
+	}
+	// Truncated NLMSG_ERROR payload (< 4 bytes).
+	shortErr := nlFrame(unix.NLMSG_ERROR, 0, 7, []byte{1, 2})
+	if _, err := netlinkMessages(shortErr); err == nil {
+		t.Fatal("truncated NLMSG_ERROR succeeded, want error")
+	}
+	// Unaligned message whose aligned step exceeds buffer length.
+	unalignedMsg := make([]byte, nlMsgHdrLen+1)
+	binary.NativeEndian.PutUint32(unalignedMsg[0:4], nlMsgHdrLen+1)
+	binary.NativeEndian.PutUint16(unalignedMsg[4:6], unix.RTM_NEWROUTE)
+	binary.NativeEndian.PutUint32(unalignedMsg[8:12], 7)
+	if _, err := netlinkMessages(unalignedMsg); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("unaligned message error = %v, want errNetlinkTruncated", err)
+	}
+	// NLMSG_DONE with truncated 1-3 byte payload or non-zero status must fail.
+	shortDone := nlFrame(unix.NLMSG_DONE, 0, 7, []byte{1, 2})
+	if _, err := netlinkMessages(shortDone); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("short NLMSG_DONE error = %v, want errNetlinkTruncated", err)
+	}
+	failDone := nlFrame(unix.NLMSG_DONE, 0, 7, u32(1))
+	if _, err := netlinkMessages(failDone); err == nil {
+		t.Fatal("non-zero NLMSG_DONE was accepted in netlinkMessages")
+	}
+	// Sequence mismatch rejected.
+	if _, err := netlinkMessagesSeq(goodFrame, 8); err == nil {
+		t.Fatal("wrong sequence was accepted, want error")
+	}
+	// Valid route followed by NLMSG_ERROR must fail parseRouteReplyRaw.
+	code := -int32(unix.EINVAL)
+	errFrame := nlFrame(unix.NLMSG_ERROR, 0, 7, u32(uint32(code))) // #nosec G115 -- kernel negated errno
+	combined := append(append([]byte(nil), goodFrame...), errFrame...)
+	if _, ok, err := parseRouteReplyRaw(combined, 7, nil); !errors.Is(err, unix.EINVAL) || ok {
+		t.Fatalf("route+error = ok:%v err:%v, want EINVAL and !ok", ok, err)
+	}
+}
+
+func TestValidateDumpChunkCases(t *testing.T) {
+	route := rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST, rtAttr(unix.RTA_OIF, u32(2)))
+	f1 := nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_MULTI, 1, route.Data)
+	f2 := nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_MULTI, 1, route.Data)
+	doneOK := nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI, 1, u32(0))
+
+	// Two valid route messages in one chunk.
+	two := append(append([]byte(nil), f1...), f2...)
+	if end, done, err := validateDumpChunk(two, 1); err != nil || done || end != len(two) {
+		t.Fatalf("two valid routes = (%d, %v, %v), want (%d, false, nil)", end, done, err, len(two))
+	}
+	// Route message followed by NLMSG_DONE(0) in the same chunk.
+	withDone := append(append([]byte(nil), f1...), doneOK...)
+	if end, done, err := validateDumpChunk(withDone, 1); err != nil || !done || end != len(f1) {
+		t.Fatalf("route+done = (%d, %v, %v), want (%d, true, nil)", end, done, err, len(f1))
+	}
+	// Interrupted dump flag on route message or NLMSG_DONE.
+	intrRoute := nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_MULTI|unix.NLM_F_DUMP_INTR, 1, route.Data)
+	if _, _, err := validateDumpChunk(intrRoute, 1); err == nil {
+		t.Fatal("NLM_F_DUMP_INTR on route was accepted")
+	}
+	intrDone := nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI|unix.NLM_F_DUMP_INTR, 1, u32(0))
+	if _, _, err := validateDumpChunk(intrDone, 1); err == nil {
+		t.Fatal("NLM_F_DUMP_INTR on NLMSG_DONE was accepted")
+	}
+	// Non-zero or truncated NLMSG_DONE status.
+	doneFail := nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI, 1, u32(1))
+	if _, _, err := validateDumpChunk(doneFail, 1); err == nil {
+		t.Fatal("non-zero NLMSG_DONE was accepted")
+	}
+	doneShort := nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI, 1, []byte{1, 2})
+	if _, _, err := validateDumpChunk(doneShort, 1); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("short NLMSG_DONE = %v, want errNetlinkTruncated", err)
+	}
+	// NLMSG_ERROR mid-dump (both error errno and unexpected ack).
+	negENOMEM := -int32(unix.ENOMEM)
+	midErr := append(append([]byte(nil), f1...), nlFrame(unix.NLMSG_ERROR, 0, 1, u32(uint32(negENOMEM)))...) // #nosec G115 -- negated errno
+	if _, _, err := validateDumpChunk(midErr, 1); !errors.Is(err, unix.ENOMEM) {
+		t.Fatalf("mid-dump NLMSG_ERROR = %v, want ENOMEM", err)
+	}
+	midAck := append(append([]byte(nil), f1...), nlFrame(unix.NLMSG_ERROR, 0, 1, u32(0))...)
+	if _, _, err := validateDumpChunk(midAck, 1); err == nil {
+		t.Fatal("mid-dump NLMSG_ERROR(0) ack was accepted")
+	}
+	// Wrong sequence number.
+	if _, _, err := validateDumpChunk(f1, 2); err == nil {
+		t.Fatal("wrong dump sequence was accepted")
+	}
+	// Truncated body and trailing partial header.
+	if _, _, err := validateDumpChunk(f1[:len(f1)-4], 1); err == nil {
+		t.Fatal("truncated dump message was accepted")
+	}
+	if _, _, err := validateDumpChunk(append(append([]byte(nil), f1...), 1, 2, 3), 1); err == nil {
+		t.Fatal("trailing dump header bytes were accepted")
+	}
+	// Unaligned message whose aligned step exceeds remaining bytes.
+	unaligned := make([]byte, nlMsgHdrLen+1)
+	binary.NativeEndian.PutUint32(unaligned[0:4], nlMsgHdrLen+1)
+	binary.NativeEndian.PutUint16(unaligned[4:6], unix.RTM_NEWROUTE)
+	binary.NativeEndian.PutUint32(unaligned[8:12], 1)
+	if _, _, err := validateDumpChunk(unaligned, 1); err == nil {
+		t.Fatal("unaligned truncated dump message was accepted")
+	}
+	// Empty chunk, unaligned NLMSG_DONE, and trailing bytes after NLMSG_DONE must fail.
+	if _, _, err := validateDumpChunk(nil, 1); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("empty chunk = %v, want errNetlinkTruncated", err)
+	}
+	unalignedDone := make([]byte, nlMsgHdrLen+5)
+	binary.NativeEndian.PutUint32(unalignedDone[0:4], nlMsgHdrLen+5)
+	binary.NativeEndian.PutUint16(unalignedDone[4:6], unix.NLMSG_DONE)
+	binary.NativeEndian.PutUint32(unalignedDone[8:12], 1)
+	if _, _, err := validateDumpChunk(unalignedDone, 1); err == nil {
+		t.Fatal("unaligned NLMSG_DONE was accepted in validateDumpChunk")
+	}
+	trailingDone := append(append([]byte(nil), doneOK...), f1...)
+	if _, _, err := validateDumpChunk(trailingDone, 1); err == nil {
+		t.Fatal("trailing bytes after NLMSG_DONE were accepted in validateDumpChunk")
+	}
+}
+
+func TestRouteAndLinkParsedFieldsDoNotAliasScratchBuffer(t *testing.T) {
+	saved := linkAcquire
+	linkAcquire = func(int) (string, int, ifaceFacts) {
+		return "wg0", 1420, ifaceFacts{Name: "wg0", Kind: "wireguard", PointToPoint: true}
+	}
+	t.Cleanup(func() { linkAcquire = saved })
+
+	routeMsg := rtMsg(unix.AF_INET, 32, 253, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_GATEWAY, net.ParseIP("192.168.1.1").To4()),
+		rtAttr(unix.RTA_PREFSRC, net.ParseIP("192.168.1.20").To4()),
+		rtAttr(unix.RTA_TABLE, u32(51820)),
+		rtAttr(unix.RTA_OIF, u32(5)),
+	)
+	scratch := nlFrame(unix.RTM_NEWROUTE, 0, 1, routeMsg.Data)
+	got, ok, err := parseRouteReplyRaw(scratch, 1, newLinkCache())
+	if err != nil || !ok {
+		t.Fatalf("parseRouteReplyRaw failed: ok=%v err=%v", ok, err)
+	}
+	// Poison the scratch buffer completely; owned fields must remain intact.
+	for i := range scratch {
+		scratch[i] = 0xff
+	}
+	if got.Gateway.String() != "192.168.1.1" || got.Source.String() != "192.168.1.20" ||
+		got.Iface != "wg0" || got.Table != "table 51820" || got.TunnelKind != "wireguard" {
+		t.Fatalf("parsed route aliased scratch buffer: %+v", got)
+	}
+
+	// Same ownership proof for RTA_VIA.
+	viaPayload := append(u16(unix.AF_INET6), net.ParseIP("fe80::1").To16()...)
+	viaMsg := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST, rtAttr(unix.RTA_VIA, viaPayload))
+	viaScratch := nlFrame(unix.RTM_NEWROUTE, 0, 2, viaMsg.Data)
+	gotVia, ok, err := parseRouteReplyRaw(viaScratch, 2, nil)
+	if err != nil || !ok {
+		t.Fatalf("parseRouteReplyRaw(via) failed: ok=%v err=%v", ok, err)
+	}
+	for i := range viaScratch {
+		viaScratch[i] = 0xaa
+	}
+	if gotVia.Gateway.String() != "fe80::1" {
+		t.Fatalf("parsed RTA_VIA aliased scratch buffer: %v", gotVia.Gateway)
+	}
+
+	// Same ownership proof for RTM_NEWLINK name and nested IFLA_INFO_KIND.
+	linkBody := make([]byte, ifInfoMsgLen)
+	linkBody = append(linkBody, rtAttr(iflaIfName, []byte("wg0\x00"))...)
+	linkBody = append(linkBody, rtAttr(iflaMTU, u32(1420))...)
+	linkBody = append(linkBody, rtAttr(iflaLinkInfo|0x8000, rtAttr(iflaInfoKind, []byte("wireguard\x00")))...)
+	linkScratch := nlFrame(unix.RTM_NEWLINK, 0, 3, linkBody)
+	name, mtu, kind, err := parseLinkReplyRaw(linkScratch, 3)
+	if err != nil {
+		t.Fatalf("parseLinkReplyRaw failed: %v", err)
+	}
+	for i := range linkScratch {
+		linkScratch[i] = 0x55
+	}
+	if name != "wg0" || mtu != 1420 || kind != "wireguard" {
+		t.Fatalf("parsed link aliased scratch buffer: (%q, %d, %q)", name, mtu, kind)
+	}
+}
+
+func rawAttr(length, attrType uint16, value []byte) []byte {
+	out := make([]byte, rtAttrHdrLen+len(value))
+	binary.NativeEndian.PutUint16(out[0:2], length)
+	binary.NativeEndian.PutUint16(out[2:4], attrType)
+	copy(out[rtAttrHdrLen:], value)
+	return out
+}
+
+func TestParseRouteReplyRefusesMalformedAndPartialAttributes(t *testing.T) {
+	var linkCalls int
+	saved := linkAcquire
+	linkAcquire = func(int) (string, int, ifaceFacts) {
+		linkCalls++
+		return "eth0", 1500, ifaceFacts{Name: "eth0"}
+	}
+	t.Cleanup(func() { linkAcquire = saved })
+
+	goodOIF := rtAttr(unix.RTA_OIF, u32(5))
+	goodGW := rtAttr(unix.RTA_GATEWAY, net.ParseIP("192.168.1.1").To4())
+
+	badAttrCases := []struct {
+		name  string
+		attrs []byte
+	}{
+		{"trailing 2 bytes after valid attrs", append(append([]byte(nil), goodOIF...), 0x01, 0x02)},
+		{"zero attr length", append(append([]byte(nil), goodOIF...), rawAttr(0, unix.RTA_TABLE, nil)...)},
+		{"length smaller than header", append(append([]byte(nil), goodOIF...), rawAttr(3, unix.RTA_TABLE, nil)...)},
+		{"length past end of message", append(append([]byte(nil), goodOIF...), rawAttr(20, unix.RTA_GATEWAY, []byte{1, 2, 3, 4})...)},
+		{"unpadded unaligned final attr", append(append([]byte(nil), goodOIF...), rawAttr(5, unix.RTA_GATEWAY, []byte{1})...)},
+		{"partial alignment padding", append(append([]byte(nil), goodOIF...), rawAttr(5, unix.RTA_GATEWAY, []byte{1, 0})...)},
+		{"short RTA_OIF", rtAttr(unix.RTA_OIF, []byte{1, 2})},
+		{"oversized RTA_OIF", rtAttr(unix.RTA_OIF, make([]byte, 8))},
+		{"short RTA_TABLE", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_TABLE, []byte{1, 2})...)},
+		{"short RTA_PRIORITY", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_PRIORITY, []byte{1, 2, 3})...)},
+		{"truncated RTA_GATEWAY", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_GATEWAY, []byte{192, 168})...)},
+		{"truncated RTA_PREFSRC", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_PREFSRC, []byte{10, 0, 1})...)},
+		{"short RTA_VIA header", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_VIA, []byte{1})...)},
+		{"truncated IPv4 RTA_VIA", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_VIA, append(u16(unix.AF_INET), 1, 2, 3))...)},
+		{"truncated IPv6 RTA_VIA", append(append([]byte(nil), goodOIF...), rtAttr(unix.RTA_VIA, append(u16(unix.AF_INET6), 1, 2, 3, 4))...)},
+	}
+	for _, tc := range badAttrCases {
+		t.Run(tc.name, func(t *testing.T) {
+			linkCalls = 0
+			msg := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST, tc.attrs)
+			frame := nlFrame(unix.RTM_NEWROUTE, 0, 1, msg.Data)
+			if d, ok, err := parseRouteReplyRaw(frame, 1, newLinkCache()); err == nil || ok {
+				t.Fatalf("parseRouteReplyRaw accepted malformed attrs: d=%+v ok=%v err=%v", d, ok, err)
+			}
+			if linkCalls != 0 {
+				t.Errorf("malformed route called linkAcquire %d times, want 0", linkCalls)
+			}
+			if d, ok := parseRouteReply([]netlinkMessage{msg}, netip.MustParseAddr("198.51.100.7"), newLinkCache()); ok {
+				t.Fatalf("parseRouteReply accepted malformed attrs: %+v", d)
+			}
+		})
+	}
+
+	// Even RTN_UNREACHABLE must refuse truncated or malformed known attributes.
+	badUnreach := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNREACHABLE, rawAttr(12, unix.RTA_TABLE, []byte{1, 2}))
+	if d, ok, err := parseRouteReplyRaw(nlFrame(unix.RTM_NEWROUTE, 0, 1, badUnreach.Data), 1, nil); err == nil || ok {
+		t.Fatalf("RTN_UNREACHABLE with truncated attr accepted: d=%+v ok=%v err=%v", d, ok, err)
+	}
+	badUnreachWidth := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNREACHABLE, rtAttr(unix.RTA_TABLE, []byte{1, 2}))
+	if d, ok, err := parseRouteReplyRaw(nlFrame(unix.RTM_NEWROUTE, 0, 1, badUnreachWidth.Data), 1, nil); err == nil || ok {
+		t.Fatalf("RTN_UNREACHABLE with 2-byte RTA_TABLE accepted: d=%+v ok=%v err=%v", d, ok, err)
+	}
+
+	// A valid first RTM_NEWROUTE followed by a second malformed RTM_NEWROUTE
+	// must be refused as a whole without resolving interface facts.
+	valid := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST, goodOIF, goodGW)
+	badSecond := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST, rtAttr(unix.RTA_TABLE, []byte{1, 2}))
+	linkCalls = 0
+	twoRoutes := append(nlFrame(unix.RTM_NEWROUTE, 0, 1, valid.Data), nlFrame(unix.RTM_NEWROUTE, 0, 1, badSecond.Data)...)
+	if d, ok, err := parseRouteReplyRaw(twoRoutes, 1, newLinkCache()); !errors.Is(err, errNetlinkTruncated) || ok {
+		t.Fatalf("valid+malformed routes = d:%+v ok:%v err:%v, want errNetlinkTruncated", d, ok, err)
+	}
+	if linkCalls != 0 {
+		t.Errorf("valid+malformed routes called linkAcquire %d times, want 0", linkCalls)
+	}
+	if d, ok := parseRouteReply([]netlinkMessage{valid, badSecond}, netip.MustParseAddr("198.51.100.7"), newLinkCache()); ok {
+		t.Fatalf("parseRouteReply accepted valid+malformed routes: %+v", d)
+	}
+	if linkCalls != 0 {
+		t.Errorf("parseRouteReply(valid+malformed) called linkAcquire %d times, want 0", linkCalls)
+	}
+
+	// Valid route with NLM_F_MULTI must be rejected unless terminated by NLMSG_DONE.
+	multiNoDone := nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_MULTI, 1, valid.Data)
+	linkCalls = 0
+	if _, ok, err := parseRouteReplyRaw(multiNoDone, 1, newLinkCache()); !errors.Is(err, errNetlinkTruncated) || ok {
+		t.Fatalf("unterminated NLM_F_MULTI = ok:%v err:%v, want errNetlinkTruncated", ok, err)
+	}
+	if linkCalls != 0 {
+		t.Errorf("unterminated multipart route called linkAcquire %d times, want 0", linkCalls)
+	}
+	multiWithAck := append(append([]byte(nil), multiNoDone...), nlFrame(unix.NLMSG_ERROR, 0, 1, u32(0))...)
+	if _, ok, err := parseRouteReplyRaw(multiWithAck, 1, nil); !errors.Is(err, errNetlinkTruncated) || ok {
+		t.Fatalf("NLM_F_MULTI terminated by NLMSG_ERROR(0) = ok:%v err:%v, want errNetlinkTruncated", ok, err)
+	}
+	multiWithDone := append(append([]byte(nil), multiNoDone...), nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI, 1, u32(0))...)
+	if d, ok, err := parseRouteReplyRaw(multiWithDone, 1, nil); err != nil || !ok || d.Iface != "eth0" {
+		t.Fatalf("properly terminated NLM_F_MULTI = d:%+v ok:%v err:%v", d, ok, err)
+	}
+
+	// NLM_F_DUMP_INTR, trailing bytes after NLMSG_DONE/NLMSG_ERROR(0), and
+	// route+error must refuse without querying linkAcquire.
+	intrFrame := nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_DUMP_INTR, 1, valid.Data)
+	if _, ok, err := parseRouteReplyRaw(intrFrame, 1, nil); err == nil || ok {
+		t.Fatalf("NLM_F_DUMP_INTR route accepted: ok=%v err=%v", ok, err)
+	}
+	trailingAfterDone := append(append([]byte(nil), multiWithDone...), 0x01, 0x02, 0x03, 0x04)
+	if _, ok, err := parseRouteReplyRaw(trailingAfterDone, 1, nil); !errors.Is(err, errNetlinkTruncated) || ok {
+		t.Fatalf("trailing bytes after NLMSG_DONE = ok:%v err:%v, want errNetlinkTruncated", ok, err)
+	}
+	ackThenJunk := append(nlFrame(unix.NLMSG_ERROR, 0, 1, u32(0)), 0x01, 0x02, 0x03, 0x04)
+	if _, err := netlinkMessagesSeq(ackThenJunk, 1); !errors.Is(err, errNetlinkTruncated) {
+		t.Fatalf("trailing bytes after NLMSG_ERROR(0) = %v, want errNetlinkTruncated", err)
+	}
+	linkCalls = 0
+	negEINVAL := -int32(unix.EINVAL)
+	routeThenErr := append(nlFrame(unix.RTM_NEWROUTE, 0, 1, valid.Data), nlFrame(unix.NLMSG_ERROR, 0, 1, u32(uint32(negEINVAL)))...) // #nosec G115 -- negated errno
+	if _, ok, err := parseRouteReplyRaw(routeThenErr, 1, newLinkCache()); !errors.Is(err, unix.EINVAL) || ok {
+		t.Fatalf("route+error = ok:%v err:%v, want EINVAL", ok, err)
+	}
+	if linkCalls != 0 {
+		t.Errorf("route followed by NLMSG_ERROR called linkAcquire %d times, want 0", linkCalls)
+	}
+}
+
+func TestParseLinkReplyRawRefusesMalformedAndPartialAttributes(t *testing.T) {
+	mkLink := func(attrs ...[]byte) []byte {
+		body := make([]byte, ifInfoMsgLen)
+		for _, a := range attrs {
+			body = append(body, a...)
+		}
+		return nlFrame(unix.RTM_NEWLINK, 0, 1, body)
+	}
+	goodName := rtAttr(iflaIfName, []byte("wg0\x00"))
+	goodMTU := rtAttr(iflaMTU, u32(1420))
+
+	negENODEV := -int32(unix.ENODEV)
+	cases := []struct {
+		name  string
+		frame []byte
+	}{
+		{"empty reply", nil},
+		{"no RTM_NEWLINK", nlFrame(unix.NLMSG_DONE, 0, 1, u32(0))},
+		{"truncated ifinfomsg", nlFrame(unix.RTM_NEWLINK, 0, 1, []byte{1, 2, 3, 4})},
+		{"missing IFLA_IFNAME", mkLink(goodMTU)},
+		{"empty IFLA_IFNAME", mkLink(rtAttr(iflaIfName, nil), goodMTU)},
+		{"short IFLA_MTU", mkLink(goodName, rtAttr(iflaMTU, []byte{1, 2}))},
+		{"oversized IFLA_MTU", mkLink(goodName, rtAttr(iflaMTU, make([]byte, 8)))},
+		{"trailing bytes after attrs", mkLink(goodName, goodMTU, []byte{1, 2})},
+		{"bad attr length", mkLink(goodName, rawAttr(2, iflaMTU, nil))},
+		{"partial attr padding", mkLink(goodName, rawAttr(5, iflaMTU, []byte{1, 0}))},
+		{"truncated nested IFLA_LINKINFO", mkLink(goodName, goodMTU, rtAttr(iflaLinkInfo|0x8000, rawAttr(16, iflaInfoKind, []byte("wg"))))},
+		{"trailing bytes inside IFLA_LINKINFO", mkLink(goodName, goodMTU, rtAttr(iflaLinkInfo|0x8000, append(rtAttr(iflaInfoKind, []byte("wireguard\x00")), 0x01, 0x02)))},
+		{"unterminated NLM_F_MULTI", nlFrame(unix.RTM_NEWLINK, unix.NLM_F_MULTI, 1, append(make([]byte, ifInfoMsgLen), goodName...))},
+		{"valid link then malformed link", append(append(mkLink(goodName, goodMTU), mkLink(goodName, rtAttr(iflaMTU, []byte{1, 2}))...), nlFrame(unix.NLMSG_DONE, 0, 1, u32(0))...)},
+		{"valid link then NLMSG_ERROR", append(mkLink(goodName, goodMTU), nlFrame(unix.NLMSG_ERROR, 0, 1, u32(uint32(negENODEV)))...)}, // #nosec G115 -- negated errno
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if name, mtu, kind, err := parseLinkReplyRaw(tc.frame, 1); err == nil {
+				t.Fatalf("parseLinkReplyRaw accepted %s: (%q, %d, %q)", tc.name, name, mtu, kind)
+			}
+		})
+	}
+}
+
+func TestMainIPv6DefaultsRefusesMalformedAttributes(t *testing.T) {
+	var lookups int
+	name := func(index int) string {
+		lookups++
+		return fmt.Sprintf("eth%d", index)
+	}
+	validMain := rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_OIF, u32(2)), rtAttr(unix.RTA_PRIORITY, u32(100)))
+
+	// Foreign table route must not even call interfaceName(oif).
+	foreign := rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_OIF, u32(9)), rtAttr(unix.RTA_TABLE, u32(100)))
+	lookups = 0
+	if defs := mainIPv6Defaults([]netlinkMessage{foreign}, name); len(defs) != 0 || lookups != 0 {
+		t.Fatalf("foreign table = %+v lookups=%d, want empty and 0 lookups", defs, lookups)
+	}
+
+	badMessages := []struct {
+		name string
+		msg  netlinkMessage
+	}{
+		{"truncated rtmsg", netlinkMessage{Type: unix.RTM_NEWROUTE, Data: []byte{1, 2}}},
+		{"truncated RTA_TABLE hiding foreign table", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			rtAttr(unix.RTA_OIF, u32(2)), rawAttr(12, unix.RTA_TABLE, []byte{100, 0}))},
+		{"short RTA_TABLE", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			rtAttr(unix.RTA_OIF, u32(2)), rtAttr(unix.RTA_TABLE, []byte{1, 2}))},
+		{"short RTA_OIF", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			rtAttr(unix.RTA_OIF, []byte{2}))},
+		{"short RTA_PRIORITY", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			rtAttr(unix.RTA_OIF, u32(2)), rtAttr(unix.RTA_PRIORITY, []byte{1, 2}))},
+		{"truncated RTA_GATEWAY", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			rtAttr(unix.RTA_OIF, u32(2)), rtAttr(unix.RTA_GATEWAY, []byte{0x20, 0x01}))},
+		{"trailing bytes in attrs", rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+			append(rtAttr(unix.RTA_OIF, u32(2)), 0xaa, 0xbb))},
+	}
+	for _, tc := range badMessages {
+		t.Run(tc.name, func(t *testing.T) {
+			if defs := mainIPv6Defaults([]netlinkMessage{validMain, tc.msg}, name); defs != nil {
+				t.Fatalf("mainIPv6Defaults accepted %s: %+v", tc.name, defs)
+			}
+		})
+	}
+}
+
+func FuzzParseNetlinkReply(f *testing.F) {
+	saved := linkAcquire
+	linkAcquire = func(int) (string, int, ifaceFacts) {
+		return "fuzz0", 1500, ifaceFacts{Name: "fuzz0"}
+	}
+	defer func() { linkAcquire = saved }()
+
+	routeBody := rtMsg(unix.AF_INET, 32, 253, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_GATEWAY, net.ParseIP("192.168.1.1").To4()),
+		rtAttr(unix.RTA_PREFSRC, net.ParseIP("192.168.1.20").To4()),
+		rtAttr(unix.RTA_PRIORITY, u32(100)),
+		rtAttr(unix.RTA_TABLE, u32(51820)),
+		rtAttr(unix.RTA_OIF, u32(5)),
+	).Data
+	v6RouteBody := rtMsg(unix.AF_INET6, 0, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_GATEWAY, net.ParseIP("2001:db8::1").To16()),
+		rtAttr(unix.RTA_PRIORITY, u32(50)),
+		rtAttr(unix.RTA_OIF, u32(2)),
+	).Data
+	viaBody := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNICAST,
+		rtAttr(unix.RTA_VIA, append(u16(unix.AF_INET6), net.ParseIP("fe80::1").To16()...)),
+	).Data
+	unreachBody := rtMsg(unix.AF_INET, 32, unix.RT_TABLE_MAIN, unix.RTN_UNREACHABLE).Data
+	linkBody := make([]byte, ifInfoMsgLen)
+	linkBody = append(linkBody, rtAttr(iflaIfName, []byte("wg0\x00"))...)
+	linkBody = append(linkBody, rtAttr(iflaMTU, u32(1420))...)
+	linkBody = append(linkBody, rtAttr(iflaLinkInfo|0x8000, rtAttr(iflaInfoKind, []byte("wireguard\x00")))...)
+
+	routeFrame := nlFrame(unix.RTM_NEWROUTE, 0, 1, routeBody)
+	v6DumpFrame := append(nlFrame(unix.RTM_NEWROUTE, unix.NLM_F_MULTI, 1, v6RouteBody), nlFrame(unix.NLMSG_DONE, unix.NLM_F_MULTI, 1, u32(0))...)
+	linkFrame := nlFrame(unix.RTM_NEWLINK, 0, 1, linkBody)
+	negENETUNREACH := -int32(unix.ENETUNREACH)
+	errFrame := nlFrame(unix.NLMSG_ERROR, 0, 1, u32(uint32(negENETUNREACH))) // #nosec G115 -- negated errno
+
+	f.Add(routeFrame, uint32(1))
+	f.Add(v6DumpFrame, uint32(1))
+	f.Add(nlFrame(unix.RTM_NEWROUTE, 0, 1, viaBody), uint32(1))
+	f.Add(nlFrame(unix.RTM_NEWROUTE, 0, 1, unreachBody), uint32(1))
+	f.Add(linkFrame, uint32(1))
+	f.Add(errFrame, uint32(1))
+	f.Add(routeFrame[:len(routeFrame)-3], uint32(1))
+	f.Add(linkFrame[:len(linkFrame)-2], uint32(1))
+	f.Add([]byte{}, uint32(0))
+
+	f.Fuzz(func(t *testing.T, data []byte, seq uint32) {
+		msgs, msgErr := netlinkMessagesSeq(data, seq)
+
+		routeBuf := append([]byte(nil), data...)
+		dec, ok, routeErr := parseRouteReplyRaw(routeBuf, seq, nil)
+		if msgErr != nil && routeErr == nil {
+			t.Fatalf("netlinkMessagesSeq failed (%v) but parseRouteReplyRaw succeeded (ok=%v)", msgErr, ok)
+		}
+		if routeErr == nil && ok {
+			wantGW, wantSrc := dec.Gateway.String(), dec.Source.String()
+			for i := range routeBuf {
+				routeBuf[i] = 0xff
+			}
+			if dec.Gateway.String() != wantGW || dec.Source.String() != wantSrc {
+				t.Fatalf("route decision aliased input buffer: gw=%q/%q src=%q/%q", dec.Gateway, wantGW, dec.Source, wantSrc)
+			}
+		}
+
+		linkBuf := append([]byte(nil), data...)
+		name, mtu, kind, linkErr := parseLinkReplyRaw(linkBuf, seq)
+		if msgErr != nil && linkErr == nil {
+			t.Fatalf("netlinkMessagesSeq failed (%v) but parseLinkReplyRaw succeeded (%q, %d, %q)", msgErr, name, mtu, kind)
+		}
+		if linkErr == nil {
+			wantName, wantKind := string([]byte(name)), string([]byte(kind))
+			for i := range linkBuf {
+				linkBuf[i] = 0xaa
+			}
+			if name != wantName || kind != wantKind {
+				t.Fatalf("link facts aliased input buffer")
+			}
+		}
+
+		if validEnd, _, chunkErr := validateDumpChunk(data, seq); chunkErr == nil {
+			if validEnd < 0 || validEnd > len(data) {
+				t.Fatalf("validateDumpChunk validEnd=%d out of bounds for len=%d", validEnd, len(data))
+			}
+			if _, err := netlinkMessagesSeq(data[:validEnd], seq); err != nil {
+				t.Fatalf("validateDumpChunk succeeded (validEnd=%d) but netlinkMessagesSeq failed: %v", validEnd, err)
+			}
+		}
+
+		if msgErr == nil {
+			_ = mainIPv6Defaults(msgs, func(int) string { return "eth0" })
+		}
+	})
+}

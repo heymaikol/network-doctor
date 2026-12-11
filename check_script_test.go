@@ -308,6 +308,7 @@ go|| <test> <./...>
 	}{
 		{name: "default", trace: fast},
 		{name: "race is opt-in and last", args: []string{"--race"}, trace: fast + "go|| <test> <-race> <./...>\n"},
+		{name: "git listing failure stops", fail: "git", code: 128},
 		{name: "unformatted stops", fail: "format", trace: format, code: 1},
 		{name: "vet failure stops", fail: "vet", trace: vet, code: 17},
 	} {
@@ -315,9 +316,19 @@ go|| <test> <./...>
 			trace := filepath.Join(t.TempDir(), "steps")
 			env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"TRACE=" + trace, "GOOS=", "CGO_ENABLED=", "FAIL_STEP=" + tc.fail}
+			if tc.fail == "git" {
+				env = append(env, "GIT_DIR="+filepath.Join(t.TempDir(), "missing.git"), "LC_ALL=C")
+			}
 			out, code := runSh(t, t.TempDir(), filepath.Join(scripts, "check.sh"), env, tc.args...)
 			// #nosec G304 -- trace is a fixed filename inside t.TempDir.
 			got, err := os.ReadFile(trace)
+			if tc.fail == "git" {
+				// Neither gofmt nor go should start after Git fails.
+				if code != tc.code || !errors.Is(err, os.ErrNotExist) || !strings.Contains(out, "not a git repository") {
+					t.Fatalf("Git failure: exit %d, want %d; trace read: %v\n%s\nscript output:\n%s", code, tc.code, err, got, out)
+				}
+				return
+			}
 			if err != nil || code != tc.code || string(got) != tc.trace {
 				t.Fatalf("exit %d, want %d; trace read: %v\ngot:\n%s\nwant:\n%s\nscript output:\n%s", code, tc.code, err, got, tc.trace, out)
 			}

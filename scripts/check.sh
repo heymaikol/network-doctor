@@ -68,13 +68,19 @@ step() {
 # (see the before-hooks in .goreleaser.yaml). Reporting those fails the gate on
 # code no contributor can fix. -z and xargs -0 so the list survives a path with
 # a space in it.
-check_gofmt() {
-    unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+check_gofmt() (
+    files=$(mktemp "${TMPDIR:-/tmp}/netdoc-check.XXXXXX") || exit "$?"
+    trap 'rm -f "$files"' 0
+    trap 'exit 1' HUP INT TERM
+
+    # Check git separately: a POSIX pipeline only reports the last command.
+    git ls-files -z '*.go' > "$files" || exit "$?"
+    unformatted=$(xargs -0 gofmt -l < "$files") || exit "$?"
     if [ -n "$unformatted" ]; then
         printf 'These files are not gofmt-clean:\n%s\n' "$unformatted" >&2
-        return 1
+        exit 1
     fi
-}
+)
 
 step "gofmt" check_gofmt
 step "go vet" go vet ./...

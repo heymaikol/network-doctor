@@ -175,74 +175,61 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 .home-page .topbar {
   justify-content: space-between;
-  padding: 0.6rem max(1rem, calc((100% - 75rem) / 2));
+  padding: 0.45rem max(1rem, calc((100% - 70rem) / 2));
   background: var(--bg);
 }
 
+.home-page .brand { min-height: 2.75rem; }
 .home-page .topnav { gap: 0.35rem 1.1rem; }
-.home-page .topnav a { padding: 0.3rem 0; }
-.home-page .sitefoot p { max-width: 75rem; }
+.home-page .topnav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+.home-page .sitefoot p { max-width: 55rem; }
 
 .home {
-  max-width: 78rem;
+  max-width: 74rem;
   margin: auto;
-  padding: 0 clamp(1rem, 4vw, 2.5rem) 3rem;
+  padding: 0 clamp(1rem, 4vw, 2.5rem) clamp(2rem, 6vw, 5rem);
   line-height: 1.55;
 }
 
 .home-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: clamp(1.5rem, 5vw, 4.5rem);
-  align-items: center;
-  padding: clamp(2rem, 6vw, 5rem) 0 clamp(1.7rem, 4vw, 3.25rem);
+  padding-top: clamp(2.5rem, 4vw, 3.5rem);
 }
 
-.eyebrow {
-  color: var(--home-accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  margin: 0 0 0.75rem;
+.hero-copy {
+  max-width: 51rem;
+  margin: 0 auto clamp(1.5rem, 3vw, 2rem);
+  text-align: center;
 }
 
 .home h1 {
-  font-size: clamp(2.3rem, 5vw, 4.1rem);
-  line-height: 1.04;
-  letter-spacing: -0.045em;
+  max-width: 18ch;
+  margin: 0 auto;
+  font-size: clamp(2.6rem, 6vw, 4.65rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
   text-wrap: balance;
-  margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.hero-lead { font-size: clamp(1.05rem, 2vw, 1.25rem); margin: 1rem 0 1.25rem; }
-.home-platforms, .home-fine, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
-
-.home-actions, .home-shortcuts, .section-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem 1rem;
+.hero-lead {
+  max-width: 40ch;
+  margin: 1rem auto 1.25rem;
+  font-size: clamp(1.05rem, 2vw, 1.25rem);
 }
+.home-platforms, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
+.hero-copy .home-platforms { margin: 0.6rem 0 0; }
 
-.home-shortcuts {
-  border-top: 1px solid var(--rule);
-  margin-top: 1rem;
-  padding-top: 0.6rem;
-}
-.home-shortcuts a { display: inline-flex; gap: 0.35rem; align-items: center; min-height: 2rem; font-size: 0.88rem; }
-.home-shortcuts .site-icon { width: 1rem; height: 1rem; }
-
-.site-icon { flex: none; width: 1.3rem; height: 1.3rem; }
+.site-icon { flex: none; width: 1.25rem; height: 1.25rem; }
 
 .home-button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.45rem;
   min-height: 2.75rem;
-  padding: 0.5rem 0.85rem;
+  padding: 0.58rem 0.95rem;
   border: 1px solid var(--home-accent);
-  border-radius: 0.55rem;
+  border-radius: 0.6rem;
   color: var(--home-accent);
   font-weight: 650;
   text-decoration: none;
@@ -251,63 +238,66 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-button.primary { background: var(--home-accent); color: var(--home-on-accent); }
 .home-button:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 
-.home-demo { margin: 0; }
-.home-demo video { display: block; width: 100%; border-radius: 0.75rem; background: #0b1620; box-shadow: 0 10px 35px #0d263224; }
-.home-demo figcaption p { margin: 0.6rem 0 0.15rem; }
-
-.home-section { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
-.home-section h2 {
+.home-demo { max-width: 48rem; margin: 0 auto; }
+.home-demo video {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 0.85rem;
+  background: #0b1620;
+}
+.home-demo figcaption {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: baseline;
-  gap: 0.55rem;
-  border: 0;
-  padding: 0;
-  margin: 0 0 0.9rem;
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  gap: 0.3rem 1rem;
+  margin-top: 0.6rem;
 }
-.home-section h2 .site-icon { align-self: center; color: var(--home-accent); }
+.home-demo figcaption p { margin: 0; }
 
-.install-grid, .home-next, .home-resources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1.25rem; }
-.install-grid > div { min-width: 0; }
-.install-grid h3 { margin: 0 0 0.4rem; font-size: 1rem; }
-.install-grid h3 span { color: var(--muted); font-weight: 400; }
-.install-grid pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.home-details summary { cursor: pointer; width: fit-content; padding-block: 0.25rem; color: var(--link); font-weight: 600; }
-.home-details li { margin-bottom: 0.35rem; }
-.home-details code { overflow-wrap: anywhere; }
-
-.symptom-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 0.65rem;
-  list-style: none;
-  padding: 0;
+.home-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.75rem;
+  max-width: 55rem;
+  margin: clamp(1.25rem, 4vw, 2.8rem) auto 0;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
 }
-.symptom-grid a {
+.home-resources a { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+.home-resources .site-icon, .home-help .site-icon { color: var(--home-accent); }
+
+.home-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem 1.25rem;
+  max-width: 55rem;
+  margin: 1rem auto 0;
+  padding: clamp(1rem, 3vw, 1.55rem);
+  border: 1px solid var(--rule);
+  border-radius: 0.85rem;
+  background: var(--home-wash);
+}
+.home-help h2 {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  min-height: 3rem;
-  height: 100%;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--rule);
-  border-radius: 0.6rem;
-  color: var(--fg);
-  font-weight: 600;
-  text-decoration: none;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: clamp(1.15rem, 2.5vw, 1.45rem);
+  line-height: 1.2;
 }
-.symptom-grid a:hover { background: var(--home-wash); text-decoration: underline; }
-.symptom-grid .site-icon { color: var(--home-accent); }
+.home-help p { margin: 0.42rem 0 0; }
+.home-help .home-platforms { max-width: 52ch; }
 
-.home-next > section { padding: clamp(1rem, 3vw, 1.75rem); background: var(--home-wash); border: 1px solid var(--rule); border-radius: 0.85rem; }
-.home-next p:last-child, .home-resources p:last-child { margin-bottom: 0; }
-.home-resources .section-links { list-style: none; padding: 0; }
-
-@media (max-width: 46rem) {
-  .home-hero, .install-grid, .home-next, .home-resources { grid-template-columns: minmax(0, 1fr); }
-  .home-hero { padding-top: 1.8rem; }
+@media (max-width: 40rem) {
+  .hero-copy { text-align: left; }
+  .home h1, .hero-lead { margin-inline: 0; }
+  .home-demo figcaption { gap: 0.45rem; }
 }
 
 /* The demonstration contacts YouTube only after activation. */

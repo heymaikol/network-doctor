@@ -148,12 +148,13 @@ Windows ships as a `.zip`, the rest as bare binaries.
 
 Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
 file ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
-[Verify your download](#verify-your-download).
-If you saved it in Downloads, run these commands in Terminal, replacing
-`netdoc_VERSION_darwin_ARCH` with the actual filename:
+If it’s in Downloads, run `cd ~/Downloads` in Terminal.
+[Verify your download](#verify-your-download), using `./` followed by your Mac
+filename in place of the Linux example path.
+
+After verification, replace `netdoc_VERSION_darwin_ARCH` with your actual filename:
 
 ```sh
-cd ~/Downloads
 chmod +x ./netdoc_VERSION_darwin_ARCH
 ./netdoc_VERSION_darwin_ARCH --version
 ```

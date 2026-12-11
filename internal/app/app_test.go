@@ -287,6 +287,12 @@ func TestRunBadArgsAreInert(t *testing.T) {
 func TestPrintUsageTargetForms(t *testing.T) {
 	var buf bytes.Buffer
 	printUsage(&buf, flag.NewFlagSet("netdoc", flag.ContinueOnError))
+	first, _, ok := strings.Cut(buf.String(), "Other modes:")
+	if !ok || !strings.Contains(first, "Start here:") ||
+		!strings.Contains(first, "netdoc example.com") ||
+		!strings.Contains(first, "send diagnostic network traffic") {
+		t.Error("help should show first-run examples and the network traffic notice before specialized modes")
+	}
 	want := "Target forms:\n" + diagnostic.TargetForms + "\n\nFlags:"
 	if !strings.Contains(buf.String(), want) {
 		t.Errorf("usage output missing the target-forms section:\n%s", buf.String())

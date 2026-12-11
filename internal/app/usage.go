@@ -13,6 +13,14 @@ import (
 // ParseTarget accepts, and the flags.
 func printUsage(w io.Writer, fs *flag.FlagSet) {
 	_, _ = io.WriteString(w, `Usage: netdoc [flags] [target]
+
+Start here:
+  netdoc                Check this device's network connection.
+  netdoc example.com    Also check a site (replace example.com).
+
+Both commands send diagnostic network traffic.
+
+Other modes:
        netdoc --profile github
        netdoc --profile ssh target
        netdoc --via ssh-destination [flags] [target]

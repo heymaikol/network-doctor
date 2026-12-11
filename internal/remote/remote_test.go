@@ -1675,8 +1675,12 @@ func TestRunBoundsAStalledRemoteOperation(t *testing.T) {
 			if err == nil {
 				t.Fatal("want an error, got none")
 			}
-			if !strings.Contains(err.Error(), "timed out") {
-				t.Errorf("error = %q, want it to say the remote run timed out", err)
+			if !strings.Contains(err.Error(), "the remote run timed out after ") {
+				t.Errorf("error = %q, want it to say the started remote run timed out", err)
+			}
+			// Interactive deadlines include time spent answering prompts.
+			if errors.Is(err, ErrRunTimedOut) {
+				t.Errorf("an interactive run's deadline is marked as a batch run timeout: %v", err)
 			}
 			// The same failure must not read as the user having stopped the
 			// run: nobody interrupted anything here, and --via spends a

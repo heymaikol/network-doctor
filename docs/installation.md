@@ -141,9 +141,11 @@ go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
 
 That entrypoint exists so the installed command is named `netdoc`. A plain
 `go install github.com/heymaikol/network-doctor/v2@latest` would name it
-`network-doctor` instead, which is the same program under a different name.
+`network-doctor` instead. If you installed the bare module, run
+`network-doctor` (or `network-doctor.exe` on Windows), or install the
+`cmd/netdoc` entrypoint above to follow the examples as written.
 
-If `go install` succeeded but your terminal can’t find `netdoc`, run
+If the `go install` command above succeeded but your terminal can’t find `netdoc`, run
 `go env GOBIN`. If it prints nothing, run `go env GOPATH` and use the `bin`
 folder inside the first path it prints. Run `netdoc` (or `netdoc.exe` on
 Windows) by its full path, or add that directory to your `PATH`.

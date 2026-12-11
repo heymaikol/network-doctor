@@ -40,15 +40,17 @@ To update, run `scoop update network-doctor`.
 
 ## macOS and Linux (Homebrew)
 
+On a Mac, open Spotlight, search for **Terminal**, and open it.
+If you don’t have Homebrew (`brew: command not found`), use the
+[prebuilt Mac download](#prebuilt-binaries-go-install-and-building-from-a-clone).
+
 ```sh
 brew install network-doctor
 ```
 
 The [Homebrew Core formula](https://formulae.brew.sh/formula/network-doctor)
 installs `netdoc` alone. Check the formula page for prebuilt packages (bottles).
-On an Intel Mac, you can use the `darwin_amd64` binary from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest)
-instead of building from source. To update a Homebrew installation, run
+To update a Homebrew installation, run
 `brew upgrade network-doctor`.
 
 For `netdoc-sim` as well, take a Linux package below or use
@@ -141,8 +143,24 @@ dpkg-query -W network-doctor
 
 Prebuilt binaries are on the
 [latest release](https://github.com/heymaikol/network-doctor/releases/latest);
-Windows ships as a `.zip`, the rest as bare binaries. For source installs,
-use a current patched Go release. The minimum supported version is 1.27.4.
+Windows ships as a `.zip`, the rest as bare binaries.
+
+Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
+file ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
+[Verify your download](#verify-your-download).
+If you saved it in Downloads, run these commands in Terminal, replacing
+`netdoc_VERSION_darwin_ARCH` with the actual filename:
+
+```sh
+cd ~/Downloads
+chmod +x ./netdoc_VERSION_darwin_ARCH
+./netdoc_VERSION_darwin_ARCH --version
+```
+
+For your first diagnosis, run the last command without `--version`.
+
+For source installs, use a current patched Go release. The minimum supported
+version is 1.27.4.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

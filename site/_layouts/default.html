@@ -19,11 +19,11 @@
   <header class="topbar">
     <a class="brand" href="{{ '/' | relative_url }}">
       <img src="{{ '/assets/network-doctor-logo-128.png' | relative_url }}" alt="" width="28" height="28">
-      Network&nbsp;Doctor
+      <span>Network Doctor</span>
     </a>
     <nav class="topnav" aria-label="Project">
-      <a href="{{ '/' | relative_url }}#install-and-try">Install</a>
-      <a href="{{ '/wiki/Documentation-Map/' | relative_url }}">Docs</a>
+      {% unless page.home %}<a href="{{ '/docs/installation/' | relative_url }}">Install</a>{% endunless %}
+      <a{% if page.home %} id="where-the-documentation-lives"{% endif %} href="{{ '/wiki/Documentation-Map/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
   </header>
@@ -56,6 +56,13 @@
   {% endif %}
 
   <footer class="sitefoot">
+    {% if page.home %}
+    <p>
+      <a id="did-network-doctor-help" href="https://github.com/sponsors/heymaikol">Sponsor</a> ·
+      <a href="https://github.com/heymaikol/network-doctor/blob/main/SECURITY.md">Security</a> ·
+      <a href="https://github.com/heymaikol/network-doctor/blob/main/LICENSE">Apache 2.0</a>
+    </p>
+    {% else %}
     <p>
       <a href="https://github.com/heymaikol/network-doctor">Repository</a> ·
       <a href="https://github.com/heymaikol/network-doctor/releases/latest">Download the latest release</a> ·
@@ -70,6 +77,7 @@
       Licensed under the
       <a href="https://github.com/heymaikol/network-doctor/blob/main/LICENSE">Apache License 2.0</a>.
     </p>
+    {% endif %}
   </footer>
 </body>
 </html>

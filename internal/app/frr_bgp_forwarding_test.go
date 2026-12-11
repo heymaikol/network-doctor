@@ -382,6 +382,14 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 					}
 				}
 			}},
+		{name: "source path recorded for another prefix", args: w9, row: "10.10.9.0/24", reason: "recorded for another prefix",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				for _, p := range list(b, "bgp_paths") {
+					if p["prefix"] == "10.10.9.0/24" {
+						p["prefix"] = "10.10.2.0/24"
+					}
+				}
+			}},
 		{name: "selection names another generation", args: w9, row: "10.10.9.0/24", reason: "does not hold exactly once",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				for _, s := range list(b, "selections") {

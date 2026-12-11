@@ -433,6 +433,9 @@ func (v *fwdView) sources(r *fwdRow) ([]fwdSource, string) {
 		if p.UTCNS > r.route.UTCNS {
 			return nil, "a path it records as a source is recorded after this route generation, so the bundle's records are not in causal order"
 		}
+		if p.Prefix != r.route.Prefix {
+			return nil, "a path it records as a source is recorded for another prefix than this route generation"
+		}
 		peer, err := netip.ParseAddr(p.PeerAddress)
 		if err != nil || !peer.Is4() {
 			return nil, "a path it records as a source names no IPv4 peer address"

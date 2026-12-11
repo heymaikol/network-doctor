@@ -4133,9 +4133,10 @@ func TestChallengeLeavesNothingBehind(t *testing.T) {
 	requireBackend(t)
 	netdoc, sim := buildBinaries(t)
 	before := stateEntries(t)
-	result := runChallenge(t, sim, netdoc, "-give-up")
-	if result.ChallengeID == "" {
-		t.Fatalf("challenge did not run: %+v", result)
+	// Use a known healthy challenge so a no-result cannot masquerade as cleanup.
+	result := runChallenge(t, sim, netdoc, "-id", "V3-022CCE", "-give-up")
+	if result.Error != "" || !result.Truth.Scoreable || result.Human.Score != ChallengeGaveUp {
+		t.Fatalf("challenge did not complete: result=%s, error=%q, truth=%q", result.Result, result.Error, result.Truth.Reason)
 	}
 	if after := stateEntries(t); len(after) != len(before) {
 		t.Fatalf("challenge left %d state records behind, was %d", len(after), len(before))

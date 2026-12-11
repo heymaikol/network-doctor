@@ -894,3 +894,21 @@ func TestReplayRejectsErasedSupportAddress(t *testing.T) {
 		t.Fatal("replayed erased successful target connection")
 	}
 }
+
+func TestSupportV2UnknownTCPDoesNotReplayAsSuccess(t *testing.T) {
+	s := snapshot.Snapshot{
+		Schema: snapshot.SupportSnapshotSchemaV2, Tool: snapshot.Tool{Version: "dev", OS: "linux"},
+		Redaction: &snapshot.Redaction{Sanitized: true, Policy: snapshot.SupportRedactionPolicyV2}, OK: true,
+		Checks: []snapshot.Check{{ID: string(ProbeTargetTCP), Name: "TCP", Status: snapshot.StatusPass,
+			Ran: true, DurationMs: 1, Observed: &snapshot.Observed{Attempts: []snapshot.Attempt{
+				{IP: "192.0.2.22", Outcome: snapshot.AttemptUnknown},
+			}}}},
+	}
+	if _, err := ReplaySnapshot(s); err == nil || !strings.Contains(err.Error(), "attempt outcome is unknown") {
+		t.Fatalf("ReplaySnapshot unknown attempt = %v", err)
+	}
+	s.Checks[0].Observed.Attempts[0].Outcome = snapshot.AttemptConnected
+	if _, err := ReplaySnapshot(s); err != nil {
+		t.Fatalf("ReplaySnapshot explicit successful attempt = %v", err)
+	}
+}

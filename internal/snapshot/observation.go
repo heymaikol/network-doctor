@@ -10,7 +10,7 @@ import (
 // validateObservation checks the portable meanings of measurements, not which
 // probe may collect them or which diagnosis should follow. Optional values stay
 // optional, and causes, route reasons and device kinds remain extensible.
-func validateObservation(c Check, sanitized bool) error {
+func validateObservation(c Check, sanitized, v2 bool) error {
 	if c.DurationMs < 0 {
 		return fmt.Errorf("duration_ms must not be negative")
 	}
@@ -43,6 +43,9 @@ func validateObservation(c Check, sanitized bool) error {
 		}
 	}
 	for i, a := range o.Attempts {
+		if err := validateAttemptOutcome(a, v2); err != nil {
+			return fmt.Errorf("attempts[%d]: %w", i, err)
+		}
 		if a.DurationMs < 0 {
 			return fmt.Errorf("attempts[%d].duration_ms must not be negative", i)
 		}

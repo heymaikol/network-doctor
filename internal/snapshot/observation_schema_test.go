@@ -45,6 +45,7 @@ var observationValidationPolicy = map[string]string{
 	"Families.IPv4":               "structural: absent, reachable or unreachable",
 	"Families.IPv6":               "structural: absent, reachable or unreachable",
 	"Portal.RedirectURL":          "opaque: optional display link; support policy may replace it with a non-URL marker",
+	"Attempt.Outcome":             "structural: support-v2 typed outcome, exclusive of legacy error prose",
 	"Attempt.IP":                  "structural: required IP address",
 	"Attempt.DurationMs":          "structural: nonnegative milliseconds; zero remains compatible",
 	"Attempt.Error":               "human: external error sentence, not proof of a typed cause",

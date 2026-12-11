@@ -17,6 +17,7 @@ package compare
 
 import (
 	"encoding/json"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -188,15 +189,24 @@ func Snapshots(before, after snapshot.Snapshot) Comparison {
 		Caveats:  redactionCaveats(before, after),
 	}
 	c.SameTarget = c.relation == targetsSame
-	d := &diff{changes: []Change{}}
+	relative := captureTimeReduced(before) || captureTimeReduced(after)
+	d := &diff{changes: []Change{}, relative: relative}
 	diffTarget(d, before.Target, after.Target)
 	diffTool(d, before.Tool, after.Tool)
-	diffOptions(d, before.Options, after.Options)
+	if relative {
+		c.Caveats = append(c.Caveats, "The wall-clock gap is unavailable for privacy-reduced captures.",
+			"Resolver identities are not compared in privacy-reduced captures; resolver-route evidence omits resolver and interface identities.")
+	}
+	diffOptions(d, before.Options, after.Options, relative)
 	diffDiagnosis(d, before, after)
 	diffPaths(d, before, after)
 	c.Checks = diffChecks(d, before.Checks, after.Checks)
 	c.Changes = d.changes
 	return c
+}
+
+func captureTimeReduced(s snapshot.Snapshot) bool {
+	return s.Schema == snapshot.SupportSnapshotSchemaV2
 }
 
 func sideOf(s snapshot.Snapshot) Side {
@@ -443,7 +453,10 @@ func redactionCaveats(before, after snapshot.Snapshot) []string {
 // encodes as an empty array. "No differences" is the answer this command exists
 // to give as often as any other, and a consumer must not have to read it out of
 // a null.
-type diff struct{ changes []Change }
+type diff struct {
+	changes  []Change
+	relative bool
+}
 
 // field records one scalar difference, or nothing when the two readings agree.
 // An empty string on either side is absence, which is why the kind is decided
@@ -559,16 +572,21 @@ func diffTarget(d *diff, before, after *snapshot.Target) {
 func diffTool(d *diff, before, after snapshot.Tool) {
 	d.field(SectionTool, "", "tool.version", "netdoc version", before.Version, after.Version)
 	d.field(SectionTool, "", "tool.os", "operating system", before.OS, after.OS)
-	d.field(SectionTool, "", "tool.arch", "architecture", before.Arch, after.Arch)
+	if !d.relative || before.Arch != "" && after.Arch != "" {
+		d.field(SectionTool, "", "tool.arch", "architecture", before.Arch, after.Arch)
+	}
 }
 
-func diffOptions(d *diff, before, after snapshot.Options) {
+func diffOptions(d *diff, before, after snapshot.Options, resolverIdentityHidden bool) {
 	d.field(SectionOptions, "", "options.probe_timeout_ms", "probe timeout",
 		strconv.FormatInt(before.ProbeTimeoutMs, 10)+"ms", strconv.FormatInt(after.ProbeTimeoutMs, 10)+"ms")
 	// Read as an address, not as text: one resolver spelled two ways is one
 	// resolver. The recorded spellings still go into the change when the
 	// resolvers really do differ.
-	if !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
+	if resolverIdentityHidden {
+		d.field(SectionOptions, "", "options.public_dns", "second-opinion resolver enabled",
+			yesNo(before.PublicDNS != ""), yesNo(after.PublicDNS != ""))
+	} else if !sameResolverAddress(before.PublicDNS, after.PublicDNS) {
 		d.field(SectionOptions, "", "options.public_dns", "second-opinion resolver", before.PublicDNS, after.PublicDNS)
 	}
 	// Beside the address rather than folded into it: the same resolver reached
@@ -920,10 +938,16 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 	d.identityField(addressKey, SectionCheck, id, path+"selected_ip", id+" selected address", before.SelectedIP, after.SelectedIP)
 	d.field(SectionCheck, id, path+"dns_not_found", id+" resolver answered with no records",
 		yesNo(before.DNSNotFound), yesNo(after.DNSNotFound))
-	d.identityField(addressKey, SectionCheck, id, path+"resolver", id+" resolver", before.Resolver, after.Resolver)
-	// A resolver target carries its port, so it reads by the endpoint rule
-	// rather than the bare-address one: one resolver on two ports is two.
-	diffSet(d, id, path+"resolver_targets", id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
+	if !d.relative {
+		d.identityField(addressKey, SectionCheck, id, path+"resolver", id+" resolver", before.Resolver, after.Resolver)
+		// One legacy resolver on two ports is two distinct sockets.
+		diffSet(d, id, path+"resolver_targets", id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
+	} else {
+		// A missing field never means no socket was dialed. Compare only
+		// whether the artifact recorded target evidence, not its identities.
+		d.field(SectionCheck, id, path+"resolver_targets_recorded", id+" resolver target evidence",
+			recordedWord(len(before.ResolverTargets) > 0), recordedWord(len(after.ResolverTargets) > 0))
+	}
 	d.identityField(addressKey, SectionCheck, id, path+"source_ip", id+" source address", before.SourceIP, after.SourceIP)
 	d.field(SectionCheck, id, path+"interface", id+" interface", before.Interface, after.Interface)
 	d.field(SectionCheck, id, path+"interface_ambiguous", id+" interface is ambiguous",
@@ -943,7 +967,20 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 	d.field(SectionCheck, id, path+"connect_cleartext", id+" plaintext HTTP CONNECT observation",
 		recordedWord(before.ConnectCleartext), recordedWord(after.ConnectCleartext))
 	diffAttempts(d, id, path, before.Attempts, after.Attempts)
-	diffRoutes(d, id, path, before.Routes, after.Routes)
+	if d.relative && id == "dns" {
+		for _, field := range routeEvidenceFields {
+			b := evidenceRoutes(before.Routes, false, field.value)
+			a := evidenceRoutes(after.Routes, false, field.value)
+			d.field(SectionCheck, id, path+"resolver_route_"+field.name+"_states",
+				"resolver route "+field.name+" states", evidenceWord(b.facts), evidenceWord(a.facts))
+		}
+		b := evidenceRoutes(before.Routes, false, resolverRouteReason)
+		a := evidenceRoutes(after.Routes, false, resolverRouteReason)
+		d.field(SectionCheck, id, path+"resolver_route_reason_states",
+			"resolver route selection reasons", evidenceWord(b.facts), evidenceWord(a.facts))
+	} else {
+		diffRoutes(d, id, path, before.Routes, after.Routes)
+	}
 	// A clock reading is a measurement, and its milliseconds drift between two
 	// runs of a correct clock. Compared at whole-second resolution: that keeps
 	// the sign and the magnitude the diagnosis reasons about, and drops the
@@ -1048,6 +1085,11 @@ func recordedByIdentity(values []string, key func(string) string) map[string]str
 // that: they are grouped, not merged, so a canceled attempt and the retry that
 // verified it stay two recorded outcomes under one address.
 func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
+	if d.relative {
+		d.field(SectionCheck, id, path+"attempts.outcomes", id+" connection outcomes by address family",
+			relativeAttemptTypes(before), relativeAttemptTypes(after))
+		return
+	}
 	beforeByIP := attemptsByIP(before)
 	afterByIP := attemptsByIP(after)
 	for _, ip := range mergedOrder(attemptIPs(before), attemptIPs(after)) {
@@ -1074,6 +1116,41 @@ func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
 			d.field(SectionCheck, id, attemptPath+".outcomes", id+" connection outcomes for "+spelling, attemptOutcomes(b), attemptOutcomes(a))
 		}
 	}
+}
+
+// Alias identity is local to an artifact. Compare the multiset of observable
+// attempt categories rather than grouping two incompatible alias vocabularies.
+func relativeAttemptTypes(attempts []snapshot.Attempt) string {
+	values := make([]string, 0, len(attempts))
+	for _, a := range attempts {
+		family := "unknown family"
+		if ip := net.ParseIP(a.IP); ip != nil {
+			family = "IPv6"
+			if ip.To4() != nil {
+				family = "IPv4"
+			}
+		}
+		kind := a.Outcome
+		if kind == "" {
+			switch {
+			case a.Cause != "":
+				kind = snapshot.AttemptFailed
+			case a.Error != "" || a.Aborted:
+				kind = snapshot.AttemptUnknown
+			default:
+				kind = snapshot.AttemptConnected
+			}
+		}
+		if a.Cause != "" {
+			kind += " (" + a.Cause + ")"
+		}
+		if a.Aborted {
+			kind += " (aborted)"
+		}
+		values = append(values, family+": "+kind)
+	}
+	slices.Sort(values)
+	return strings.Join(values, "; ")
 }
 
 func attemptIPs(attempts []snapshot.Attempt) []string {
@@ -1174,6 +1251,17 @@ func routeDestinations(routes []snapshot.Route) []string {
 	return out
 }
 
+// resolverRouteReason admits only the diagnostic route-reason vocabulary.
+func resolverRouteReason(r snapshot.Route) string {
+	switch r.Reason {
+	case "no_route", "default_route", "more_specific_than_default", "same_path_as_default",
+		"differs_from_default_path", "on_link", "host_route", "lower_metric":
+		return r.Reason
+	default:
+		return ""
+	}
+}
+
 func routesByDestination(routes []snapshot.Route) map[string]snapshot.Route {
 	byDst := make(map[string]snapshot.Route, len(routes))
 	for _, r := range routes {
@@ -1230,7 +1318,9 @@ func diffPaths(d *diff, before, after snapshot.Snapshot) {
 	d.field(SectionPaths, "", "paths.target.reason", "target route selection", b.targetReason, a.targetReason)
 	d.field(SectionPaths, "", "paths.target.tunnel", "target tunnel state", b.targetTunnel, a.targetTunnel)
 	d.field(SectionPaths, "", "paths.reference.interface", "general Internet interface", b.referenceIface, a.referenceIface)
-	d.field(SectionPaths, "", "paths.resolver.interface", "resolver target interface", b.resolverIface, a.resolverIface)
+	if !d.relative {
+		d.field(SectionPaths, "", "paths.resolver.interface", "resolver target interface", b.resolverIface, a.resolverIface)
+	}
 	d.field(SectionPaths, "", "paths.resolver.agreement", "DNS and application traffic",
 		b.resolverAgreement, a.resolverAgreement)
 }

@@ -41,6 +41,8 @@ const (
 	// redundant is a field whose authoritative value is another field. It is
 	// rebuilt from that one, or left behind.
 	redundant = "redundant"
+	// readerOnly models support-v2 input while BuildSnapshot remains legacy.
+	readerOnly = "reader only"
 )
 
 // decision is one field's place at the boundary. why is required for every
@@ -197,6 +199,7 @@ var evidenceProjection = map[string]decision{
 	"snapshot.Families.IPv6":            {category: replayed},
 	"snapshot.Portal.RedirectURL":       {category: replayed},
 
+	"snapshot.Attempt.Outcome":    {category: readerOnly, why: "explicit support-v2 attempt outcome is consumed on replay, not emitted by the legacy writer"},
 	"snapshot.Attempt.IP":         {category: replayed},
 	"snapshot.Attempt.Cause":      {category: replayed},
 	"snapshot.Attempt.Aborted":    {category: replayed},
@@ -279,7 +282,7 @@ func TestEveryEvidenceFieldIsClassifiedAtTheSnapshotBoundary(t *testing.T) {
 			}
 			switch d.category {
 			case replayed:
-			case persisted, prose, transient, redundant:
+			case persisted, prose, transient, redundant, readerOnly:
 				if d.why == "" {
 					t.Errorf("%s is classified %q with no reason. A field that stops at the boundary has to say why",
 						key, d.category)
@@ -520,6 +523,12 @@ func assertEveryFieldCarriesAValue(t *testing.T, key string, v reflect.Value) {
 		}
 		for i := range v.NumField() {
 			field, name := v.Field(i), fieldKey(v.Type(), i)
+			if evidenceProjection[name].category == readerOnly {
+				if !field.IsZero() {
+					t.Errorf("legacy BuildSnapshot unexpectedly wrote support-v2-only %s", name)
+				}
+				continue
+			}
 			if field.IsZero() {
 				t.Errorf("%s reached the artifact at its zero value. Either BuildSnapshot does not write it, "+
 					"or maximalResult does not exercise it: both hide whether it survives the boundary", name)

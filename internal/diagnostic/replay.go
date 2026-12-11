@@ -17,8 +17,13 @@ var errReplayedAttempt = errors.New("recorded connection attempt failed")
 // constructing or running probes. The diagnosis stored in s is historical and
 // is deliberately ignored.
 func ReplaySnapshot(s snapshot.Snapshot) (Diagnosis, error) {
-	if s.Schema != snapshot.Schema {
+	if s.Schema != snapshot.Schema && s.Schema != snapshot.SupportSnapshotSchemaV2 {
 		return Diagnosis{}, fmt.Errorf("replay snapshot schema %q, want %q", s.Schema, snapshot.Schema)
+	}
+	if s.Schema == snapshot.SupportSnapshotSchemaV2 {
+		if err := snapshot.Validate(s); err != nil {
+			return Diagnosis{}, fmt.Errorf("replay snapshot schema %q: %w", s.Schema, err)
+		}
 	}
 	if s.Incident != nil {
 		return Diagnosis{}, errors.New("replay requires an ordinary snapshot, not a watch incident")
@@ -227,6 +232,9 @@ func replayResult(id ProbeID, status Status, check snapshot.Check) (ProbeResult,
 		result.clockOffset = time.Duration(*observed.ClockOffsetMs) * time.Millisecond
 	}
 	for _, attempt := range observed.Attempts {
+		if attempt.Outcome == snapshot.AttemptUnknown {
+			return ProbeResult{}, errors.New("support-v2 attempt outcome is unknown; replay is incomplete")
+		}
 		item := Attempt{Cause: attempt.Cause, Aborted: attempt.Aborted}
 		if item.IP, err = replayRequiredIP("attempt IP", attempt.IP); err != nil {
 			return ProbeResult{}, err

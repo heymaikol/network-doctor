@@ -31,9 +31,20 @@ import (
 // microseconds; this exists so a wedged one cannot spend a probe's budget.
 const netlinkTimeout = 500 * time.Millisecond
 
-// netlinkReplyMax bounds one reply. A route answer is a few hundred bytes and
-// a link answer with all its statistics is a few thousand.
-const netlinkReplyMax = 64 << 10
+// netlinkReplyMax bounds one reply or route dump. A route answer is a few
+// hundred bytes and a link answer with all its statistics is a few thousand.
+// Non-dump exchanges start with netlinkInitialReply and retry once at
+// netlinkReplyMax if MSG_TRUNC reports a larger reply.
+const (
+	netlinkInitialReply = 4 << 10
+	netlinkDumpChunk    = 32 << 10
+	netlinkReplyMax     = 64 << 10
+)
+
+var (
+	errNetlinkTruncated   = errors.New("netlink reply is truncated")
+	errDumpChunkTruncated = errors.New("route dump chunk is truncated")
+)
 
 const (
 	nlMsgHdrLen    = unix.SizeofNlMsghdr
@@ -187,14 +198,18 @@ func routeLookupRequest(dst, src netip.Addr, oif int) []byte {
 // routeLookup performs one RTM_GETROUTE exchange, optionally constrained to a
 // source address and an output interface.
 func routeLookup(dst, src netip.Addr, oif int, links *linkCache) (RouteDecision, bool) {
-	replies, err := netlinkExchange(unix.RTM_GETROUTE, routeLookupRequest(dst, src, oif))
+	var scratch [netlinkInitialReply]byte
+	raw, seq, err := netlinkExchangeRaw(unix.RTM_GETROUTE, routeLookupRequest(dst, src, oif), scratch[:], netlinkReplyMax)
+	if err != nil {
+		return RouteDecision{}, false
+	}
+	decision, ok, err := parseRouteReplyRaw(raw, seq, links)
 	if err != nil {
 		if unreachableNetlinkError(err) {
 			return RouteDecision{Unreachable: true}, true
 		}
 		return RouteDecision{}, false
 	}
-	decision, ok := parseRouteReply(replies, dst, links)
 	// A lookup that supplied the source is answered without RTA_PREFSRC,
 	// since the kernel has no selection left to report. The address the flow
 	// leaves from is still known: it is the one the question carried.
@@ -205,71 +220,176 @@ func routeLookup(dst, src netip.Addr, oif int, links *linkCache) (RouteDecision,
 }
 
 // parseRouteReply reads the kernel's answer into a decision. It takes the
-// first RTM_NEWROUTE in the reply: a lookup for one destination is answered
-// with one route, and a multipath route reports its chosen next hop there.
+// first RTM_NEWROUTE in the reply after validating every route message in it:
+// a lookup for one destination is answered with one route, and a multipath
+// route reports its chosen next hop there.
 func parseRouteReply(replies []netlinkMessage, dst netip.Addr, links *linkCache) (RouteDecision, bool) {
+	var first RouteDecision
+	var firstOIF int
+	var firstHasOIF bool
+	var hasFirst bool
 	for _, msg := range replies {
-		if msg.Type != unix.RTM_NEWROUTE || len(msg.Data) < rtMsgLen {
-			continue
+		dec, oif, hasOIF, ok, err := parseRouteMessageFields(msg)
+		if err != nil {
+			return RouteDecision{}, false
 		}
-		out := RouteDecision{}
-		var facts ifaceFacts
-		// The three route types that answer "nothing leads there". RTN_THROW
-		// is deliberately not among them: it tells the kernel to abandon this
-		// table and carry on with the next rule, so a later table may well
-		// route the destination, and reporting it as no route would be netdoc
-		// answering a question the lookup had not finished asking. An
-		// unresolved throw comes back as ENETUNREACH instead, which is caught
-		// where the exchange fails.
-		switch msg.Data[7] { // rtm_type
-		case unix.RTN_UNREACHABLE, unix.RTN_BLACKHOLE, unix.RTN_PROHIBIT:
-			out.Unreachable = true
-			return out, true
+		if ok && !hasFirst {
+			first, firstOIF, firstHasOIF, hasFirst = dec, oif, hasOIF, true
 		}
-		// The matched prefix is deliberately not read here. A route lookup
-		// reply carries rtm_dst_len, but the kernel echoes the length the
-		// request asked about rather than the length of the entry it matched:
-		// every answer to a host lookup comes back as /32 or /128, whatever
-		// the table holds. Reconstructing a prefix from it would report every
-		// destination as a host route, so Prefix stays unset on this platform
-		// and routeReason answers from the path instead.
-		// rtm_table is a byte and saturates at 253 for a table id that needs
-		// RTA_TABLE to be expressed, so the attribute wins where both exist.
-		table := uint32(msg.Data[4])
-		for _, attr := range netlinkAttrs(msg.Data[rtMsgLen:]) {
-			switch attr.Type {
-			case unix.RTA_OIF:
-				if len(attr.Value) >= 4 {
-					out.Iface, out.MTU, facts = links.get(int(binary.NativeEndian.Uint32(attr.Value)))
-				}
-			case unix.RTA_GATEWAY:
-				out.Gateway = netlinkIP(attr.Value)
-			// A next hop in the other address family, which is how an IPv4
-			// route reached through an IPv6 neighbour is expressed. It is a
-			// next hop like any other, and reading only RTA_GATEWAY would
-			// leave the decision looking gatewayless and be reported as
-			// on-link when the kernel named a router.
-			case unix.RTA_VIA:
-				if out.Gateway == nil {
-					out.Gateway = netlinkVia(attr.Value)
-				}
-			case unix.RTA_PREFSRC:
-				out.Source = netlinkIP(attr.Value)
-			case unix.RTA_PRIORITY:
-				if len(attr.Value) >= 4 {
-					out.Metric, out.MetricKnown = int(binary.NativeEndian.Uint32(attr.Value)), true
-				}
-			case unix.RTA_TABLE:
-				if len(attr.Value) >= 4 {
-					table = binary.NativeEndian.Uint32(attr.Value)
-				}
+	}
+	if !hasFirst {
+		return RouteDecision{}, false
+	}
+	return finishRouteDecision(first, firstOIF, firstHasOIF, links), true
+}
+
+func parseRouteReplyRaw(raw []byte, seq uint32, links *linkCache) (RouteDecision, bool, error) {
+	var first RouteDecision
+	var firstOIF int
+	var firstHasOIF bool
+	var hasFirst bool
+	var multi bool
+	var terminated bool
+	for len(raw) > 0 {
+		msg, rest, done, err := nextNetlinkMessage(raw, seq)
+		if err != nil {
+			return RouteDecision{}, false, err
+		}
+		if done {
+			terminated = msg.Type == unix.NLMSG_DONE
+			break
+		}
+		if msg.Flags&unix.NLM_F_MULTI != 0 {
+			multi = true
+		}
+		if msg.Type == unix.RTM_NEWROUTE {
+			dec, oif, hasOIF, ok, err := parseRouteMessageFields(msg)
+			if err != nil {
+				return RouteDecision{}, false, err
+			}
+			if ok && !hasFirst {
+				first, firstOIF, firstHasOIF, hasFirst = dec, oif, hasOIF, true
 			}
 		}
-		out.Table, out.TableKnown = routeTableName(table)
-		out.Tunnel, out.TunnelKind = classifyTunnel(facts)
-		return out, true
+		raw = rest
 	}
-	return RouteDecision{}, false
+	if multi && !terminated {
+		return RouteDecision{}, false, errNetlinkTruncated
+	}
+	if !hasFirst {
+		return RouteDecision{}, false, nil
+	}
+	return finishRouteDecision(first, firstOIF, firstHasOIF, links), true, nil
+}
+
+func finishRouteDecision(out RouteDecision, oif int, hasOIF bool, links *linkCache) RouteDecision {
+	if out.Unreachable {
+		return out
+	}
+	var facts ifaceFacts
+	if hasOIF {
+		out.Iface, out.MTU, facts = links.get(oif)
+	}
+	out.Tunnel, out.TunnelKind = classifyTunnel(facts)
+	return out
+}
+
+func parseRouteMessageFields(msg netlinkMessage) (out RouteDecision, oif int, hasOIF bool, ok bool, err error) {
+	if msg.Type != unix.RTM_NEWROUTE {
+		return RouteDecision{}, 0, false, false, nil
+	}
+	if len(msg.Data) < rtMsgLen {
+		return RouteDecision{}, 0, false, false, errNetlinkTruncated
+	}
+	// The three route types that answer "nothing leads there". RTN_THROW
+	// is deliberately not among them: it tells the kernel to abandon this
+	// table and carry on with the next rule, so a later table may well
+	// route the destination, and reporting it as no route would be netdoc
+	// answering a question the lookup had not finished asking. An
+	// unresolved throw comes back as ENETUNREACH instead, which is caught
+	// where the exchange fails.
+	unreachable := false
+	switch msg.Data[7] { // rtm_type
+	case unix.RTN_UNREACHABLE, unix.RTN_BLACKHOLE, unix.RTN_PROHIBIT:
+		unreachable = true
+	}
+	// The matched prefix is deliberately not read here. A route lookup
+	// reply carries rtm_dst_len, but the kernel echoes the length the
+	// request asked about rather than the length of the entry it matched:
+	// every answer to a host lookup comes back as /32 or /128, whatever
+	// the table holds. Reconstructing a prefix from it would report every
+	// destination as a host route, so Prefix stays unset on this platform
+	// and routeReason answers from the path instead.
+	// rtm_table is a byte and saturates at 253 for a table id that needs
+	// RTA_TABLE to be expressed, so the attribute wins where both exist.
+	table := uint32(msg.Data[4])
+	for attrs := msg.Data[rtMsgLen:]; len(attrs) > 0; {
+		attr, rest, attrErr := nextNetlinkAttr(attrs)
+		if attrErr != nil {
+			return RouteDecision{}, 0, false, false, attrErr
+		}
+		attrs = rest
+		switch attr.Type {
+		case unix.RTA_OIF:
+			if len(attr.Value) != 4 {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable {
+				oif = int(binary.NativeEndian.Uint32(attr.Value))
+				hasOIF = true
+			}
+		case unix.RTA_GATEWAY:
+			if len(attr.Value) != net.IPv4len && len(attr.Value) != net.IPv6len {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable {
+				out.Gateway = netlinkIP(attr.Value)
+			}
+		// A next hop in the other address family, which is how an IPv4
+		// route reached through an IPv6 neighbour is expressed. It is a
+		// next hop like any other, and reading only RTA_GATEWAY would
+		// leave the decision looking gatewayless and be reported as
+		// on-link when the kernel named a router.
+		case unix.RTA_VIA:
+			if len(attr.Value) < 2 {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			fam := binary.NativeEndian.Uint16(attr.Value)
+			if (fam == unix.AF_INET && len(attr.Value)-2 != net.IPv4len) ||
+				(fam == unix.AF_INET6 && len(attr.Value)-2 != net.IPv6len) {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable && out.Gateway == nil {
+				out.Gateway = netlinkVia(attr.Value)
+			}
+		case unix.RTA_PREFSRC:
+			if len(attr.Value) != net.IPv4len && len(attr.Value) != net.IPv6len {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable {
+				out.Source = netlinkIP(attr.Value)
+			}
+		case unix.RTA_PRIORITY:
+			if len(attr.Value) != 4 {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable {
+				out.Metric, out.MetricKnown = int(binary.NativeEndian.Uint32(attr.Value)), true
+			}
+		case unix.RTA_TABLE:
+			if len(attr.Value) != 4 {
+				return RouteDecision{}, 0, false, false, errNetlinkTruncated
+			}
+			if !unreachable {
+				table = binary.NativeEndian.Uint32(attr.Value)
+			}
+		}
+	}
+	if unreachable {
+		return RouteDecision{Unreachable: true}, 0, false, true, nil
+	}
+	out.Table, out.TableKnown = routeTableName(table)
+	return out, oif, hasOIF, true, nil
 }
 
 // linkAcquire is one acquisition of an interface: its name and MTU, and the
@@ -384,42 +504,96 @@ func linkFacts(index int) (name string, mtu int, kind string) {
 	body[0] = unix.AF_UNSPEC
 	// #nosec G115 -- guarded above: a positive interface index is a uint32 in the kernel
 	binary.NativeEndian.PutUint32(body[4:], uint32(index)) // ifi_index
-	replies, err := netlinkExchange(unix.RTM_GETLINK, body)
-	if err != nil {
-		// The kernel knows this index; a failed query is a broken socket, not
-		// a missing interface, so fall back to the portable interface list
-		// rather than reporting an unnamed path.
-		if ifi, err := net.InterfaceByIndex(index); err == nil {
-			return ifi.Name, ifi.MTU, ""
+	var scratch [netlinkInitialReply]byte
+	raw, seq, err := netlinkExchangeRaw(unix.RTM_GETLINK, body, scratch[:], netlinkReplyMax)
+	if err == nil {
+		if name, mtu, kind, err = parseLinkReplyRaw(raw, seq); err == nil {
+			return name, mtu, kind
 		}
-		return "", 0, ""
 	}
-	for _, msg := range replies {
-		if msg.Type != unix.RTM_NEWLINK || len(msg.Data) < ifInfoMsgLen {
-			continue
+	// The kernel knows this index; a failed query or unusable reply is not a
+	// missing interface, so fall back to the portable interface list rather
+	// than reporting an unnamed path.
+	if ifi, ifErr := net.InterfaceByIndex(index); ifErr == nil {
+		return ifi.Name, ifi.MTU, ""
+	}
+	return "", 0, ""
+}
+
+func parseLinkReplyRaw(raw []byte, seq uint32) (name string, mtu int, kind string, err error) {
+	var hasFirst bool
+	var multi bool
+	var terminated bool
+	for len(raw) > 0 {
+		msg, rest, done, msgErr := nextNetlinkMessage(raw, seq)
+		if msgErr != nil {
+			return "", 0, "", msgErr
 		}
-		for _, attr := range netlinkAttrs(msg.Data[ifInfoMsgLen:]) {
-			switch attr.Type {
-			case iflaIfName:
-				name = nullTerminated(attr.Value)
-			case iflaMTU:
-				if len(attr.Value) >= 4 {
-					mtu = int(binary.NativeEndian.Uint32(attr.Value))
+		if done {
+			terminated = msg.Type == unix.NLMSG_DONE
+			break
+		}
+		if msg.Flags&unix.NLM_F_MULTI != 0 {
+			multi = true
+		}
+		if msg.Type == unix.RTM_NEWLINK {
+			n, m, k, linkErr := parseLinkMessage(msg.Data)
+			if linkErr != nil {
+				return "", 0, "", linkErr
+			}
+			if !hasFirst {
+				name, mtu, kind, hasFirst = n, m, k, true
+			}
+		}
+		raw = rest
+	}
+	if multi && !terminated {
+		return "", 0, "", errNetlinkTruncated
+	}
+	if !hasFirst {
+		return "", 0, "", errNetlinkTruncated
+	}
+	return name, mtu, kind, nil
+}
+
+func parseLinkMessage(data []byte) (name string, mtu int, kind string, err error) {
+	if len(data) < ifInfoMsgLen {
+		return "", 0, "", errNetlinkTruncated
+	}
+	for attrs := data[ifInfoMsgLen:]; len(attrs) > 0; {
+		attr, rest, attrErr := nextNetlinkAttr(attrs)
+		if attrErr != nil {
+			return "", 0, "", attrErr
+		}
+		attrs = rest
+		switch attr.Type {
+		case iflaIfName:
+			name = nullTerminated(attr.Value)
+		case iflaMTU:
+			if len(attr.Value) != 4 {
+				return "", 0, "", errNetlinkTruncated
+			}
+			mtu = int(binary.NativeEndian.Uint32(attr.Value))
+		case iflaLinkInfo:
+			// IFLA_INFO_KIND is the kernel's own name for the device type
+			// ("wireguard", "tun", "gre", "bridge"). It is the structural
+			// answer that keeps tunnel detection off interface names.
+			for nested := attr.Value; len(nested) > 0; {
+				na, nRest, nErr := nextNetlinkAttr(nested)
+				if nErr != nil {
+					return "", 0, "", nErr
 				}
-			case iflaLinkInfo:
-				// IFLA_INFO_KIND is the kernel's own name for the device type
-				// ("wireguard", "tun", "gre", "bridge"). It is the structural
-				// answer that keeps tunnel detection off interface names.
-				for _, nested := range netlinkAttrs(attr.Value) {
-					if nested.Type == iflaInfoKind {
-						kind = nullTerminated(nested.Value)
-					}
+				nested = nRest
+				if na.Type == iflaInfoKind {
+					kind = nullTerminated(na.Value)
 				}
 			}
 		}
-		return name, mtu, kind
 	}
-	return "", 0, ""
+	if name == "" {
+		return "", 0, "", errNetlinkTruncated
+	}
+	return name, mtu, kind, nil
 }
 
 // linkClassificationFacts assembles what classifyTunnel reads. The kernel kind
@@ -468,29 +642,48 @@ func defaultRoutesFor(family string) []defaultRouteState {
 func mainIPv6Defaults(replies []netlinkMessage, interfaceName func(int) string) []defaultRouteState {
 	var out []defaultRouteState
 	for _, msg := range replies {
-		if msg.Type != unix.RTM_NEWROUTE || len(msg.Data) < rtMsgLen ||
-			msg.Data[0] != unix.AF_INET6 || msg.Data[1] != 0 || msg.Data[2] != 0 || msg.Data[7] != unix.RTN_UNICAST {
+		if msg.Type != unix.RTM_NEWROUTE {
+			continue
+		}
+		if len(msg.Data) < rtMsgLen {
+			return nil
+		}
+		if msg.Data[0] != unix.AF_INET6 || msg.Data[1] != 0 || msg.Data[2] != 0 || msg.Data[7] != unix.RTN_UNICAST {
 			continue
 		}
 		table := uint32(msg.Data[4])
 		var route defaultRouteState
+		var oif int
+		var hasOIF bool
 		multipath := false
-		for _, attr := range netlinkAttrs(msg.Data[rtMsgLen:]) {
+		for attrs := msg.Data[rtMsgLen:]; len(attrs) > 0; {
+			attr, attrRest, err := nextNetlinkAttr(attrs)
+			if err != nil {
+				return nil
+			}
+			attrs = attrRest
 			switch attr.Type {
 			case unix.RTA_TABLE:
-				if len(attr.Value) >= 4 {
-					table = binary.NativeEndian.Uint32(attr.Value)
+				if len(attr.Value) != 4 {
+					return nil
 				}
+				table = binary.NativeEndian.Uint32(attr.Value)
 			case unix.RTA_OIF:
-				if len(attr.Value) >= 4 {
-					route.iface = interfaceName(int(binary.NativeEndian.Uint32(attr.Value)))
+				if len(attr.Value) != 4 {
+					return nil
 				}
+				oif = int(binary.NativeEndian.Uint32(attr.Value))
+				hasOIF = true
 			case unix.RTA_GATEWAY:
+				if len(attr.Value) != net.IPv4len && len(attr.Value) != net.IPv6len {
+					return nil
+				}
 				route.gateway = netlinkIP(attr.Value)
 			case unix.RTA_PRIORITY:
-				if len(attr.Value) >= 4 {
-					route.metric = uint64(binary.NativeEndian.Uint32(attr.Value))
+				if len(attr.Value) != 4 {
+					return nil
 				}
+				route.metric = uint64(binary.NativeEndian.Uint32(attr.Value))
 			case unix.RTA_MULTIPATH, rtaNHID:
 				multipath = true
 			}
@@ -499,7 +692,11 @@ func mainIPv6Defaults(replies []netlinkMessage, interfaceName func(int) string) 
 			continue
 		}
 		// An unrepresented competitor could win. Do not rank a partial set.
-		if multipath || route.iface == "" {
+		if multipath || !hasOIF {
+			return nil
+		}
+		route.iface = interfaceName(oif)
+		if route.iface == "" {
 			return nil
 		}
 		out = append(out, route)
@@ -511,8 +708,9 @@ func mainIPv6Defaults(replies []netlinkMessage, interfaceName func(int) string) 
 // here rather than borrowed from a helper so the same walker serves route
 // messages, link messages, and the nested attributes inside them.
 type netlinkMessage struct {
-	Type uint16
-	Data []byte
+	Type  uint16
+	Flags uint16
+	Data  []byte
 }
 
 type netlinkAttr struct {
@@ -520,157 +718,413 @@ type netlinkAttr struct {
 	Value []byte
 }
 
+// nextNetlinkAttr decodes the next rtattr from b without allocating a slice.
+// Any truncated header, invalid length, or incomplete alignment padding fails
+// with errNetlinkTruncated so callers never accept partial evidence.
+func nextNetlinkAttr(b []byte) (attr netlinkAttr, rest []byte, err error) {
+	if len(b) < rtAttrHdrLen {
+		return netlinkAttr{}, nil, errNetlinkTruncated
+	}
+	length := int(binary.NativeEndian.Uint16(b[0:2]))
+	if length < rtAttrHdrLen || length > len(b) {
+		return netlinkAttr{}, nil, errNetlinkTruncated
+	}
+	aligned := nlAlign(length)
+	if aligned > len(b) {
+		return netlinkAttr{}, nil, errNetlinkTruncated
+	}
+	attr = netlinkAttr{
+		Type:  binary.NativeEndian.Uint16(b[2:4]) & 0x3fff, // strip NESTED/BYTEORDER
+		Value: b[rtAttrHdrLen:length],
+	}
+	if aligned < len(b) {
+		rest = b[aligned:]
+	}
+	return attr, rest, nil
+}
+
 // netlinkAttrs walks a run of rtattr structures. A length that does not fit
 // what is left ends the walk rather than panicking: this parses bytes from the
 // kernel, and a parser for kernel bytes still has to be a parser.
 func netlinkAttrs(b []byte) []netlinkAttr {
 	var out []netlinkAttr
-	for len(b) >= rtAttrHdrLen {
-		length := int(binary.NativeEndian.Uint16(b[0:2]))
-		if length < rtAttrHdrLen || length > len(b) {
+	for len(b) > 0 {
+		attr, rest, err := nextNetlinkAttr(b)
+		if err != nil {
 			return out
 		}
-		out = append(out, netlinkAttr{
-			Type:  binary.NativeEndian.Uint16(b[2:4]) & 0x3fff, // strip NESTED/BYTEORDER
-			Value: b[rtAttrHdrLen:length],
-		})
-		aligned := nlAlign(length)
-		if aligned >= len(b) {
-			return out
-		}
-		b = b[aligned:]
+		out = append(out, attr)
+		b = rest
 	}
 	return out
 }
 
+// nextNetlinkMessage decodes one message from b, validating framing, sequence
+// numbers, and kernel error payloads without allocating a message slice.
+func nextNetlinkMessage(b []byte, wantSeq uint32) (msg netlinkMessage, rest []byte, done bool, err error) {
+	if len(b) < nlMsgHdrLen {
+		return netlinkMessage{}, nil, false, errNetlinkTruncated
+	}
+	rawLen := binary.NativeEndian.Uint32(b[0:4])
+	if rawLen < nlMsgHdrLen || uint64(rawLen) > uint64(len(b)) {
+		return netlinkMessage{}, nil, false, errNetlinkTruncated
+	}
+	length := int(rawLen)
+	aligned := nlAlign(length)
+	if aligned > len(b) {
+		return netlinkMessage{}, nil, false, errNetlinkTruncated
+	}
+	msgType := binary.NativeEndian.Uint16(b[4:6])
+	flags := binary.NativeEndian.Uint16(b[6:8])
+	seq := binary.NativeEndian.Uint32(b[8:12])
+	if wantSeq != 0 && seq != wantSeq {
+		return netlinkMessage{}, nil, false, errors.New("unexpected netlink reply sequence")
+	}
+	if flags&unix.NLM_F_DUMP_INTR != 0 {
+		return netlinkMessage{}, nil, false, errors.New("interrupted netlink dump")
+	}
+	if aligned < len(b) {
+		rest = b[aligned:]
+	}
+	data := b[nlMsgHdrLen:length]
+	switch msgType {
+	case unix.NLMSG_DONE:
+		if len(data) > 0 && len(data) < 4 {
+			return netlinkMessage{}, nil, false, errNetlinkTruncated
+		}
+		if len(data) >= 4 && binary.NativeEndian.Uint32(data[0:4]) != 0 {
+			return netlinkMessage{}, nil, false, errors.New("netlink dump failed")
+		}
+		if len(rest) != 0 {
+			return netlinkMessage{}, nil, false, errNetlinkTruncated
+		}
+		return netlinkMessage{Type: msgType, Flags: flags}, nil, true, nil
+	case unix.NLMSG_ERROR:
+		if err := netlinkErrorPayload(data); err != nil {
+			return netlinkMessage{}, nil, false, err
+		}
+		if len(rest) != 0 {
+			return netlinkMessage{}, nil, false, errNetlinkTruncated
+		}
+		return netlinkMessage{Type: msgType, Flags: flags}, nil, true, nil
+	}
+	return netlinkMessage{Type: msgType, Flags: flags, Data: data}, rest, false, nil
+}
+
 // netlinkMessages splits a reply buffer into messages, and reports the kernel's
-// own error when the reply is one.
+// own error when the reply is one. Any truncated framing is rejected.
 func netlinkMessages(b []byte) ([]netlinkMessage, error) {
+	return netlinkMessagesSeq(b, 0)
+}
+
+func netlinkMessagesSeq(b []byte, wantSeq uint32) ([]netlinkMessage, error) {
 	var out []netlinkMessage
-	for len(b) >= nlMsgHdrLen {
-		length := int(binary.NativeEndian.Uint32(b[0:4]))
-		msgType := binary.NativeEndian.Uint16(b[4:6])
-		if length < nlMsgHdrLen || length > len(b) {
+	for len(b) > 0 {
+		msg, rest, done, err := nextNetlinkMessage(b, wantSeq)
+		if err != nil {
+			return nil, err
+		}
+		if done {
 			return out, nil
 		}
-		data := b[nlMsgHdrLen:length]
-		switch msgType {
-		case unix.NLMSG_DONE:
-			return out, nil
-		case unix.NLMSG_ERROR:
-			if len(data) < 4 {
-				return out, errors.New("netlink error message is truncated")
-			}
-			// The kernel reports errno negated. Zero is the acknowledgement
-			// that a request with no reply body succeeded.
-			// #nosec G115 -- the kernel writes a negated errno here, so the
-			// round trip through int32 is the documented encoding rather than
-			// a narrowing conversion.
-			code := int32(binary.NativeEndian.Uint32(data[0:4]))
-			if code != 0 {
-				return out, unix.Errno(-code) // #nosec G115 -- a negated errno is small and positive once flipped
-			}
-			return out, nil
-		default:
-			out = append(out, netlinkMessage{Type: msgType, Data: data})
-		}
-		aligned := nlAlign(length)
-		if aligned >= len(b) {
-			return out, nil
-		}
-		b = b[aligned:]
+		out = append(out, msg)
+		b = rest
 	}
 	return out, nil
 }
 
-// netlinkExchange sends one request and reads one reply. The socket is opened
-// and closed per exchange: the run's route cache means a pass makes a handful
-// of these, and a short-lived socket cannot outlive the namespace it was
-// opened in.
-func netlinkExchange(msgType uint16, body []byte) ([]netlinkMessage, error) {
-	return netlinkExchangeFlags(msgType, body, 0)
+// netlinkErrorPayload decodes an NLMSG_ERROR payload: negated errno, or zero
+// for a success acknowledgement.
+func netlinkErrorPayload(data []byte) error {
+	if len(data) < 4 {
+		return errors.New("netlink error message is truncated")
+	}
+	// The kernel reports errno negated. Zero is the acknowledgement
+	// that a request with no reply body succeeded.
+	// #nosec G115 -- the kernel writes a negated errno here, so the
+	// round trip through int32 is the documented encoding rather than
+	// a narrowing conversion.
+	code := int32(binary.NativeEndian.Uint32(data[0:4]))
+	if code != 0 {
+		return unix.Errno(-code) // #nosec G115 -- a negated errno is small and positive once flipped
+	}
+	return nil
 }
 
+// netlinkExchangeFlags sends one request and reads its reply. The socket is
+// opened and closed per exchange: the run's route cache means a pass makes a
+// handful of these, and a short-lived socket cannot outlive the namespace it
+// was opened in.
 func netlinkExchangeFlags(msgType uint16, body []byte, flags uint16) ([]netlinkMessage, error) {
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
+	if flags&unix.NLM_F_DUMP != 0 {
+		return netlinkExchangeDump(msgType, body, flags, min(netlinkDumpChunk, netlinkReplyMax), netlinkReplyMax)
+	}
+	raw, seq, err := netlinkExchangeRaw(msgType, body, make([]byte, netlinkInitialReply), netlinkReplyMax)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = unix.Close(fd) }()
-	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return nil, err
-	}
-	timeout := unix.NsecToTimeval(int64(netlinkTimeout))
-	// A missing timeout option is not worth abandoning the query over; the
-	// only cost is that a wedged kernel socket would block, which the option
-	// exists to prevent and which does not happen on a working one.
-	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &timeout)
+	return netlinkMessagesSeq(raw, seq)
+}
 
+func openNetlinkSocket(timeout time.Duration) (int, error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
+	if err != nil {
+		return -1, err
+	}
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	if err := setNetlinkRecvTimeout(fd, timeout); err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	return fd, nil
+}
+
+func sendNetlinkRequest(fd int, msgType, flags uint16, seq uint32, body []byte) error {
 	request := make([]byte, nlMsgHdrLen+len(body))
 	// #nosec G115 -- the request is a header plus a body this file builds, tens of bytes
 	binary.NativeEndian.PutUint32(request[0:4], uint32(len(request)))
 	binary.NativeEndian.PutUint16(request[4:6], msgType)
 	binary.NativeEndian.PutUint16(request[6:8], unix.NLM_F_REQUEST|flags)
-	binary.NativeEndian.PutUint32(request[8:12], 1)
+	binary.NativeEndian.PutUint32(request[8:12], seq)
 	copy(request[nlMsgHdrLen:], body)
-	if err := unix.Sendto(fd, request, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return nil, err
+	return unix.Sendto(fd, request, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+}
+
+func setNetlinkRecvTimeout(fd int, rem time.Duration) error {
+	if rem <= 0 {
+		return unix.EAGAIN
 	}
-	buf := make([]byte, netlinkReplyMax)
-	if flags&unix.NLM_F_DUMP != 0 {
-		return readRouteDump(fd, buf)
+	// SO_RCVTIMEO of 0 means no timeout on Linux; clamp tiny remainders up.
+	if rem < time.Microsecond {
+		rem = time.Microsecond
 	}
-	n, _, err := unix.Recvfrom(fd, buf, 0)
+	timeout := unix.NsecToTimeval(int64(rem))
+	return unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &timeout)
+}
+
+// netlinkExchangeRaw sends one bounded non-dump request and reads the raw
+// kernel reply into scratch, retrying once with a maxBuf allocation if
+// MSG_TRUNC reports that the reply exceeded scratch.
+func netlinkExchangeRaw(msgType uint16, body, scratch []byte, maxBuf int) ([]byte, uint32, error) {
+	if maxBuf < nlMsgHdrLen {
+		return nil, 0, errNetlinkTruncated
+	}
+	deadline := time.Now().Add(netlinkTimeout)
+	fd, err := openNetlinkSocket(netlinkTimeout)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = unix.Close(fd) }()
+
+	seq := uint32(1)
+	if err := sendNetlinkRequest(fd, msgType, 0, seq, body); err != nil {
+		return nil, 0, err
+	}
+
+	buf := scratch
+	if len(buf) < nlMsgHdrLen {
+		buf = make([]byte, min(netlinkInitialReply, maxBuf))
+	} else if len(buf) > maxBuf {
+		buf = buf[:maxBuf]
+	}
+	for attempt := range 2 {
+		n, truncated, err := recvNetlinkReply(fd, buf, seq, deadline)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !truncated {
+			return buf[:n], seq, nil
+		}
+		if attempt == 1 || n > maxBuf || len(buf) >= maxBuf {
+			return nil, 0, errNetlinkTruncated
+		}
+		buf = make([]byte, maxBuf)
+		seq++
+		if err := setNetlinkRecvTimeout(fd, time.Until(deadline)); err != nil {
+			return nil, 0, err
+		}
+		if err := sendNetlinkRequest(fd, msgType, 0, seq, body); err != nil {
+			return nil, 0, err
+		}
+	}
+	return nil, 0, errNetlinkTruncated
+}
+
+// netlinkExchangeDump runs a multipart dump using chunkSize per recvmsg and
+// retries once at maxBuf if a single kernel chunk exceeds chunkSize.
+func netlinkExchangeDump(msgType uint16, body []byte, flags uint16, chunkSize, maxBuf int) ([]netlinkMessage, error) {
+	if maxBuf < nlMsgHdrLen {
+		return nil, errNetlinkTruncated
+	}
+	if chunkSize < nlMsgHdrLen || chunkSize > maxBuf {
+		chunkSize = maxBuf
+	}
+	deadline := time.Now().Add(netlinkTimeout)
+	for attempt := range 2 {
+		msgs, err := runRouteDumpOnce(msgType, body, flags, chunkSize, maxBuf, deadline)
+		if !errors.Is(err, errDumpChunkTruncated) || attempt == 1 || chunkSize >= maxBuf {
+			return msgs, err
+		}
+		chunkSize = maxBuf
+	}
+	return nil, errNetlinkTruncated
+}
+
+func runRouteDumpOnce(msgType uint16, body []byte, flags uint16, chunkSize, maxBuf int, deadline time.Time) ([]netlinkMessage, error) {
+	rem := time.Until(deadline)
+	if rem <= 0 {
+		return nil, errors.New("route dump timed out")
+	}
+	fd, err := openNetlinkSocket(rem)
 	if err != nil {
 		return nil, err
 	}
-	return netlinkMessages(buf[:n])
+	defer func() { _ = unix.Close(fd) }()
+	const seq = uint32(1)
+	if err := sendNetlinkRequest(fd, msgType, flags, seq, body); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, chunkSize)
+	return readRouteDump(fd, buf, seq, maxBuf, deadline)
+}
+
+// recvNetlinkReply reads one kernel datagram matching seq. MSG_TRUNC makes
+// Linux report the full datagram length even when it exceeds len(buf), so a
+// short buffer is detected rather than silently truncated.
+func recvNetlinkReply(fd int, buf []byte, seq uint32, deadline time.Time) (int, bool, error) {
+	first := true
+	for {
+		if !first {
+			if err := setNetlinkRecvTimeout(fd, time.Until(deadline)); err != nil {
+				return 0, false, err
+			}
+		} else if !time.Now().Before(deadline) {
+			return 0, false, unix.EAGAIN
+		}
+		first = false
+		n, _, recvFlags, from, err := unix.Recvmsg(fd, buf, nil, unix.MSG_TRUNC)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) && time.Now().Before(deadline) {
+				continue
+			}
+			return 0, false, err
+		}
+		sa, ok := from.(*unix.SockaddrNetlink)
+		if !ok || sa.Pid != 0 {
+			if time.Now().Before(deadline) {
+				continue
+			}
+			return 0, false, errors.New("netlink reply timed out")
+		}
+		if n == 0 {
+			return 0, false, errNetlinkTruncated
+		}
+		if min(n, len(buf)) >= nlMsgHdrLen && seq != 0 && binary.NativeEndian.Uint32(buf[8:12]) != seq {
+			if time.Now().Before(deadline) {
+				continue
+			}
+			return 0, false, errors.New("netlink reply timed out")
+		}
+		return n, recvFlags&unix.MSG_TRUNC != 0 || n > len(buf), nil
+	}
+}
+
+// validateDumpChunk checks framing, sequence numbers, interruption flags, and
+// error messages in one received dump datagram, returning the byte offset of
+// the last validated message and whether NLMSG_DONE ended the dump.
+func validateDumpChunk(chunk []byte, seq uint32) (validEnd int, done bool, err error) {
+	if len(chunk) == 0 {
+		return 0, false, errNetlinkTruncated
+	}
+	for offset := 0; offset+nlMsgHdrLen <= len(chunk); {
+		rem := chunk[offset:]
+		rawLen := binary.NativeEndian.Uint32(rem[:4])
+		if rawLen < nlMsgHdrLen || uint64(rawLen) > uint64(len(rem)) {
+			return 0, false, errors.New("truncated route dump")
+		}
+		length := int(rawLen)
+		step := nlAlign(length)
+		if step > len(rem) {
+			return 0, false, errors.New("truncated route dump alignment")
+		}
+		if seq != 0 && binary.NativeEndian.Uint32(rem[8:12]) != seq {
+			return 0, false, errors.New("unexpected route dump sequence")
+		}
+		if binary.NativeEndian.Uint16(rem[6:8])&unix.NLM_F_DUMP_INTR != 0 {
+			return 0, false, errors.New("interrupted route dump")
+		}
+		msgType := binary.NativeEndian.Uint16(rem[4:6])
+		if msgType == unix.NLMSG_DONE {
+			if length > nlMsgHdrLen && length < nlMsgHdrLen+4 {
+				return 0, false, errNetlinkTruncated
+			}
+			if length >= nlMsgHdrLen+4 && binary.NativeEndian.Uint32(rem[nlMsgHdrLen:]) != 0 {
+				return 0, false, errors.New("route dump failed")
+			}
+			if offset+step != len(chunk) {
+				return 0, false, errors.New("trailing bytes after route dump terminator")
+			}
+			return validEnd, true, nil
+		}
+		if msgType == unix.NLMSG_ERROR {
+			if err := netlinkErrorPayload(rem[nlMsgHdrLen:length]); err != nil {
+				return 0, false, err
+			}
+			return 0, false, errors.New("unexpected netlink acknowledgement in route dump")
+		}
+		offset += step
+		validEnd = offset
+	}
+	if validEnd != len(chunk) {
+		return 0, false, errors.New("truncated route dump header")
+	}
+	return validEnd, false, nil
 }
 
 // A dump must finish within one exchange's time and byte budgets. Partial or
 // interrupted inventories cannot establish which default is preferred.
-func readRouteDump(fd int, buf []byte) ([]netlinkMessage, error) {
-	deadline := time.Now().Add(netlinkTimeout)
+func readRouteDump(fd int, buf []byte, seq uint32, maxBuf int, deadline time.Time) ([]netlinkMessage, error) {
 	var raw []byte
+	first := true
 	for time.Now().Before(deadline) {
-		timeout := unix.NsecToTimeval(int64(time.Until(deadline)))
-		if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &timeout); err != nil {
+		if !first {
+			if err := setNetlinkRecvTimeout(fd, time.Until(deadline)); err != nil {
+				return nil, err
+			}
+		}
+		first = false
+		n, _, recvFlags, from, err := unix.Recvmsg(fd, buf, nil, unix.MSG_TRUNC)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
 			return nil, err
 		}
-		n, _, err := unix.Recvfrom(fd, buf, 0)
+		sa, ok := from.(*unix.SockaddrNetlink)
+		if !ok || sa.Pid != 0 {
+			continue
+		}
+		if recvFlags&unix.MSG_TRUNC != 0 || n > len(buf) {
+			if len(raw)+n < maxBuf && len(buf) < maxBuf {
+				return nil, errDumpChunkTruncated
+			}
+			return nil, errNetlinkTruncated
+		}
+		if n == 0 || len(raw)+n >= maxBuf {
+			return nil, errors.New("route dump exceeds reply budget")
+		}
+		validEnd, done, err := validateDumpChunk(buf[:n], seq)
 		if err != nil {
 			return nil, err
 		}
-		if n == 0 || len(raw)+n >= netlinkReplyMax {
-			return nil, errors.New("route dump exceeds reply budget")
+		if validEnd > 0 {
+			raw = append(raw, buf[:validEnd]...)
 		}
-		chunk := buf[:n]
-		for len(chunk) >= nlMsgHdrLen {
-			length := int(binary.NativeEndian.Uint32(chunk[:4]))
-			if length < nlMsgHdrLen || length > len(chunk) {
-				return nil, errors.New("truncated route dump")
-			}
-			if binary.NativeEndian.Uint16(chunk[6:8])&unix.NLM_F_DUMP_INTR != 0 {
-				return nil, errors.New("interrupted route dump")
-			}
-			if binary.NativeEndian.Uint16(chunk[4:6]) == unix.NLMSG_DONE {
-				if length >= nlMsgHdrLen+4 && binary.NativeEndian.Uint32(chunk[nlMsgHdrLen:]) != 0 {
-					return nil, errors.New("route dump failed")
-				}
-				return netlinkMessages(raw)
-			}
-			if _, err := netlinkMessages(chunk[:length]); err != nil {
-				return nil, err
-			}
-			step := nlAlign(length)
-			if step > len(chunk) {
-				return nil, errors.New("truncated route dump alignment")
-			}
-			raw = append(raw, chunk[:step]...)
-			chunk = chunk[step:]
-		}
-		if len(chunk) != 0 {
-			return nil, errors.New("truncated route dump header")
+		if done {
+			return netlinkMessagesSeq(raw, seq)
 		}
 	}
 	return nil, errors.New("route dump timed out")

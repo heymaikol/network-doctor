@@ -1,23 +1,25 @@
 # Installation details
 
-[README.md](../README.md) gives the one command per platform that installs
-`netdoc`. This page covers what comes after that: how each install method
-upgrades, which trust root signs it, what a Linux package contains, and how to
-verify a downloaded artifact. The wiki's
-[Getting Started](https://github.com/heymaikol/network-doctor/wiki/Getting-Started)
-page walks through the first run instead.
+Choose your operating system: [Windows](#windows),
+[macOS](#macos-and-linux-homebrew), or [Linux](#linux).
 
-The project is `network-doctor`; the installed binary is `netdoc`. Check what
-you are running with `netdoc --version`.
+After installing, run `netdoc --version` to confirm the command is available.
+[Getting Started](https://github.com/heymaikol/network-doctor/wiki/Getting-Started)
+walks you through your first diagnosis.
 
 ## Windows
 
-Scoop installs from the project's own bucket:
+If you use Scoop, run these commands in PowerShell to install from the project's own bucket:
 
 ```powershell
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
+
+If you don't use Scoop, download the Windows ZIP for your architecture from the
+[latest release](https://github.com/heymaikol/network-doctor/releases/latest).
+Extract it, open PowerShell in that folder, and run `.\netdoc.exe --version`.
+Run `.\netdoc.exe` from that folder to start your first diagnosis.
 
 A release reaches the bucket as soon as it publishes, so
 `scoop update network-doctor` picks it up like any other app.
@@ -39,6 +41,10 @@ For `netdoc-sim` as well, take a Linux package below or use
 [a container](simulation.md#running-it-in-a-container).
 
 ## Linux
+
+Select [Fedora](#fedora-stable-and-rawhide-prebuilt-release-rpm),
+[Arch Linux (community AUR)](#arch-linux-community-aur), or
+[another distribution](#other-linux-distributions).
 
 Every prebuilt Linux package (`.deb`, `.rpm`, `.apk`) installs two commands at the
 same version: `netdoc`, and `netdoc-sim`, the simulator behind Challenge Mode.
@@ -146,6 +152,8 @@ go build -o netdoc .
 
 A local build reports its version as `dev` unless the version is injected with
 `-ldflags "-X main.version=..."`, which is what release builds do.
+
+The [README](../README.md) summarizes the supported install methods.
 
 ## Verify your download
 

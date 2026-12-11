@@ -154,6 +154,7 @@ pre {
   overflow-x: auto;
 }
 pre code { background: none; padding: 0; }
+pre.wrap-command { white-space: pre-wrap; }
 
 blockquote {
   margin: 1rem 0;

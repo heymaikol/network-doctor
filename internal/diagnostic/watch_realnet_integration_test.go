@@ -430,7 +430,7 @@ func (n *realNet) checkEquivalent(step int, now time.Time, inc, oracle passRun) 
 		}
 		when, reused := got.ReusedFrom()
 		if !reused || now.Sub(when) >= watchMaxAge {
-			n.t.Errorf("step %d: %s differs from the fresh pass and is not a masked reuse:\n got  %s\n want %s\n got detail:  %s\n want detail: %s", step, id, fingerprint(got), fingerprint(want), got.Detail, want.Detail)
+			n.t.Errorf("step %d: %s differs from the fresh pass and is not a masked reuse:\n got  %q\n want %q\n got detail:  %s\n want detail: %s", step, id, fingerprint(got), fingerprint(want), got.Detail, want.Detail)
 			continue
 		}
 		masked = append(masked, id)

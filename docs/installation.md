@@ -14,20 +14,29 @@ the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
 
 ## Windows
 
-If you use Scoop, run these commands in PowerShell to install from the project's own bucket:
+### Windows ZIP (no package manager needed)
+
+1. Open **Settings → System → About** and find **System type** under Device specifications.
+2. In the [latest release](https://github.com/heymaikol/network-doctor/releases/latest),
+   choose the ZIP ending in `_windows_amd64.zip` for an **x64-based processor**
+   (Intel or AMD), or `_windows_arm64.zip` for an **ARM-based processor**.
+   Neither ZIP runs on 32-bit Windows.
+3. Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`,
+   type `powershell` in the address bar, and press Enter. Then run:
+
+   ```powershell
+   .\netdoc.exe --version
+   .\netdoc.exe
+   ```
+
+### Already use Scoop?
 
 ```powershell
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
 
-If you don't use Scoop, download the Windows ZIP for your architecture from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest).
-Extract it, open PowerShell in that folder, and run `.\netdoc.exe --version`.
-Run `.\netdoc.exe` from that folder to start your first diagnosis.
-
-A release reaches the bucket as soon as it publishes, so
-`scoop update network-doctor` picks it up like any other app.
+To update, run `scoop update network-doctor`.
 
 ## macOS and Linux (Homebrew)
 

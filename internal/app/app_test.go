@@ -314,6 +314,24 @@ func TestRunBadArgsAreInert(t *testing.T) {
 	}
 }
 
+func TestInvalidTargetExplainsHowToCorrectItWithoutEchoingSecrets(t *testing.T) {
+	const marker = "synthetic-private-593"
+	for _, tc := range []struct{ target, hint string }{
+		{"https://", "example.com"},
+		{marker + "://example.invalid", "http, https, ssh, or smtp"},
+		{"example.com:99999", "1 to 65535"},
+		{"ssh://user:" + marker + "@example.invalid", "remove any username or password"},
+		{"https://example.invalid:letters/path?token=" + marker, "example.com"},
+		{"https://[fe80::1]/path?token=" + marker, "fe80::1%eth0"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if exit := run([]string{tc.target}, &stdout, &stderr); exit != 2 || stdout.Len() != 0 ||
+			!strings.Contains(stderr.String(), tc.hint) || strings.Contains(stderr.String(), marker) {
+			t.Fatalf("invalid target should exit 2 with safe recovery guidance; exit=%d output=%q / %q", exit, stdout.String(), stderr.String())
+		}
+	}
+}
+
 // Pins the seams around the shared TargetForms const: the "Target forms:"
 // header, the blank line before "Flags:", and no trailing newline in the
 // const itself, without freezing stdlib flag formatting.

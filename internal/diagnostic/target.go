@@ -2,7 +2,6 @@ package diagnostic
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"net/url"
 	"regexp"
@@ -108,11 +107,10 @@ func canonicalHostname(host string) (string, bool) {
 // HTTPS, SSH, or SMTP. Returns a typed Target
 // or an error (caller exits 2 on error).
 //
-// The error is sanitized here rather than at each caller: every one of them
-// prints it straight at a terminal (stderr, the restart prompt),
-// and not every error we wrap quotes what it echoes: net.AddrError embeds the
-// host verbatim, so a target carrying U+202E would reorder the line it lands
-// in. Replaced, not wrapped: nothing unwraps a parse error, it only gets shown.
+// Callers display the error directly (stderr or the restart prompt).
+// Do not echo a rejected target: it may include credentials or URL text
+// the caller did not intend to share. Clean the resulting terminal message
+// here rather than trusting each caller.
 func ParseTarget(raw string) (*Target, error) {
 	t, err := parseTarget(raw)
 	if err != nil {
@@ -120,6 +118,8 @@ func ParseTarget(raw string) (*Target, error) {
 	}
 	return t, nil
 }
+
+const targetFormatHelp = "invalid target: enter a hostname or IP address, such as example.com or [2001:db8::1]:443"
 
 func parseTarget(raw string) (*Target, error) {
 	s := strings.TrimSpace(raw)
@@ -150,19 +150,19 @@ func parseTarget(raw string) (*Target, error) {
 	parseable = escapeZone(parseable, isURL)
 	u, err := url.Parse(parseable)
 	if err != nil {
-		return nil, fmt.Errorf("invalid target %q: %w", s, err)
+		return nil, errors.New(targetFormatHelp)
 	}
 	scheme := strings.ToLower(u.Scheme)
 	switch scheme {
 	case "", "http", "https", "ssh", "smtp":
 	default:
-		return nil, fmt.Errorf("unsupported scheme %q (only http/https/ssh/smtp)", scheme)
+		return nil, errors.New("unsupported target URL scheme: use http, https, ssh, or smtp")
 	}
 	if u.User != nil {
-		return nil, errors.New("userinfo is not allowed in target")
+		return nil, errors.New("remove any username or password from the target URL, for example ssh://example.com")
 	}
 	if u.Host == "" {
-		return nil, errors.New("missing host")
+		return nil, errors.New("missing host: enter a hostname or IP address, such as example.com")
 	}
 
 	host, rawHost := u.Host, u.Host
@@ -175,7 +175,7 @@ func parseTarget(raw string) (*Target, error) {
 	// "[hostname]:80". Check it here so the rule doesn't depend on toolchain.
 	if strings.HasPrefix(host, "[") {
 		if h, _, _ := strings.Cut(u.Hostname(), "%"); !strings.Contains(h, ":") || net.ParseIP(h) == nil {
-			return nil, fmt.Errorf("invalid target %q: brackets are only for IPv6 literals", s)
+			return nil, errors.New("invalid target: brackets are only for IPv6 addresses, for example [2001:db8::1]:443")
 		}
 	}
 	if net.ParseIP(host) == nil {
@@ -185,7 +185,7 @@ func parseTarget(raw string) (*Target, error) {
 			var port string
 			host, port, err = net.SplitHostPort(host)
 			if err != nil {
-				return nil, fmt.Errorf("invalid target %q: %w", s, err)
+				return nil, errors.New(targetFormatHelp)
 			}
 			t.Port, err = parsePort(port)
 			if err != nil {
@@ -198,7 +198,7 @@ func parseTarget(raw string) (*Target, error) {
 	// address, so it cannot be canonicalized as DNS text or reach SNI.
 	host, zone, scoped := strings.Cut(host, "%")
 	if host == "" {
-		return nil, errors.New("missing host")
+		return nil, errors.New("missing host: enter a hostname or IP address, such as example.com")
 	}
 	// The one canonicalization. DNS, SNI, certificate verification, the HTTP
 	// and proxy destination, the durable snapshot identity, a comparison's
@@ -210,7 +210,7 @@ func parseTarget(raw string) (*Target, error) {
 	// as a hostname would leave Host and IP disagreeing.
 	canonical, ok := canonicalHostname(host)
 	if !ok {
-		return nil, fmt.Errorf("invalid hostname %q", host)
+		return nil, errors.New("invalid hostname: enter a hostname such as example.com")
 	}
 	if canonical != host {
 		// Raw is not the verbatim input and never was: it is already the
@@ -231,18 +231,18 @@ func parseTarget(raw string) (*Target, error) {
 		// to it reaches, which on Linux is this machine, while every row and
 		// report would still call 0.0.0.0 or :: the target.
 		if ip.IsUnspecified() {
-			return nil, fmt.Errorf("invalid target %q: %s is the unspecified address, not a destination", s, host)
+			return nil, errors.New("invalid target: an unspecified address is not a destination; enter the address of the device to check")
 		}
 		// A link-local address is configured on every IPv6 link at once, so
 		// only its zone says which link the target is on.
 		linkLocal := ip.To4() == nil && ip.IsLinkLocalUnicast()
 		switch {
 		case scoped && !linkLocal:
-			return nil, fmt.Errorf("invalid target %q: a zone only scopes an IPv6 link-local address", s)
+			return nil, errors.New("invalid target: use an interface zone only with an IPv6 link-local address")
 		case linkLocal && !scoped:
-			return nil, fmt.Errorf("invalid target %q: %s is IPv6 link-local and needs a zone naming its interface, as in %s%%eth0", s, host, host)
+			return nil, errors.New("invalid target: IPv6 link-local addresses need an interface zone, for example fe80::1%eth0")
 		case scoped && !ValidZone(zone):
-			return nil, fmt.Errorf("invalid target %q: zone %q is not an interface name or index", s, zone)
+			return nil, errors.New("invalid target: use an interface name or index in the IPv6 zone, for example fe80::1%eth0")
 		}
 		t.IP, t.Zone = ip, zone
 		if v4 := ip.To4(); v4 != nil {
@@ -250,11 +250,11 @@ func parseTarget(raw string) (*Target, error) {
 		}
 		t.Host = host
 	} else if scoped {
-		return nil, fmt.Errorf("invalid target %q: a zone only scopes an IPv6 link-local address", s)
+		return nil, errors.New("invalid target: use an interface zone only with an IPv6 link-local address")
 	} else {
 		name := strings.TrimSuffix(host, ".")
 		if len(name) > 253 || !hostnameRe.MatchString(name) {
-			return nil, fmt.Errorf("invalid hostname %q", host)
+			return nil, errors.New("invalid hostname: enter a hostname such as example.com")
 		}
 		t.Host = host
 	}
@@ -355,7 +355,7 @@ func (t *Target) Endpoint(scheme string, port int) (*Target, error) {
 func parsePort(s string) (int, error) {
 	port, err := strconv.Atoi(s)
 	if err != nil || port < 1 || port > 65535 {
-		return 0, fmt.Errorf("invalid port %q", s)
+		return 0, errors.New("invalid port: enter a port number from 1 to 65535")
 	}
 	return port, nil
 }

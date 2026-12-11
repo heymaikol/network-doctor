@@ -213,7 +213,7 @@ func TestRunViaStillRejectsATargetNoNetdocWouldProbe(t *testing.T) {
 	if got := run([]string{"--via", "server", "http://user:pw@example.com"}, &stdout, &stderr); got != 2 {
 		t.Fatalf("exit = %d, want 2; stderr: %s", got, stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "userinfo") {
+	if !strings.Contains(stderr.String(), "remove any username or password") {
 		t.Errorf("stderr = %q", stderr.String())
 	}
 }
@@ -385,7 +385,7 @@ func TestRunRemoteWorkerRefusesABadRequestWithoutRunningProbes(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, request, want string }{
 		{"no timeout", `{"protocol":1}`, "-timeout must be positive"},
-		{"a target netdoc rejects", `{"protocol":1,"timeout_ms":1000,"target":"http://user:pw@h"}`, "userinfo"},
+		{"a target netdoc rejects", `{"protocol":1,"timeout_ms":1000,"target":"http://user:pw@h"}`, "remove any username or password"},
 		{"a resolver that is not an IP", `{"protocol":1,"timeout_ms":1000,"public_dns":"not-an-ip"}`, "is not an IP address"},
 		{"an unknown probe", `{"protocol":1,"timeout_ms":1000,"check":["nope"]}`, "nope"},
 		{"an empty probe id", `{"protocol":1,"timeout_ms":1000,"check":[""]}`, "empty probe ID"},

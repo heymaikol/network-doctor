@@ -27,7 +27,7 @@ func verify(dir, baseurl string) error {
 	if err != nil {
 		return err
 	}
-	for _, required := range []string{"/index.html", "/sitemap.xml", "/robots.txt"} {
+	for _, required := range []string{"/index.html", "/404.html", "/sitemap.xml", "/robots.txt"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(required))); err != nil {
 			return fmt.Errorf("%s: the build produced no %s", dir, required)
 		}

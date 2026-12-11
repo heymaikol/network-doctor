@@ -35,7 +35,15 @@
   {% else %}
   <div class="page">
     <details class="docs-navigation" open>
-      <summary>Browse documentation</summary>
+      {%- assign current_group = '' %}
+      {%- for group in site.data.nav %}
+        {%- assign urls = group.items | map: 'url' %}
+        {%- if urls contains page.url %}
+          {%- assign current_group = group.title %}
+          {%- break %}
+        {%- endif %}
+      {%- endfor %}
+      <summary>{% if current_group == '' %}Browse documentation{% else %}Browse docs: {{ current_group | escape }}{% endif %}</summary>
       <script>
         (() => {
           const disclosure = document.currentScript.parentElement;

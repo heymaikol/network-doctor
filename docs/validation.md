@@ -41,13 +41,14 @@ go test ./...
 go test -tags integration ./internal/app ./internal/diagnostic ./internal/peer ./internal/simulation
 go test -tags acceptance -count=1 -run '^TestNative' . ./internal/ui
 go test -tags netns_integration -count=1 -v ./internal/simulation
-go test -tags netns_integration -count=1 -run '^Test(RouteEvents|PublicDNSSearchIsolation|LinkLocalSourceBindsThroughItsInterface)' ./internal/diagnostic
+go test -tags netns_integration -count=1 -v -run '^Test(RouteEvents|RouteNetlinkInNamespace|PublicDNSSearchIsolation|LinkLocalSourceBindsThroughItsInterface)' ./internal/diagnostic
 go test -race -tags netns_integration -count=1 -v ./contrib/frr-correlation/supervisor ./contrib/frr-correlation/capture
 go test -race ./...
 go test -race -tags integration ./internal/app ./internal/diagnostic ./internal/peer ./internal/simulation
 go test -run='^$' -fuzz=FuzzSanitize -fuzztime=10s ./internal/textsafe
 go test -run='^$' -fuzz=FuzzEncryptedDNSResponseVerifier -fuzztime=10s ./internal/diagnostic
 go test -run='^$' -fuzz=FuzzParseTarget -fuzztime=10s ./internal/diagnostic
+go test -run='^$' -fuzz=FuzzParseNetlinkReply -fuzztime=10s ./internal/diagnostic
 go test -run='^$' -fuzz=FuzzCredentialValue -fuzztime=10s ./internal/snapshot
 go test -run='^$' -fuzz=FuzzDecodeMessage -fuzztime=10s ./internal/peer
 go test -run='^$' -fuzz=FuzzDecodeManifest -fuzztime=10s ./internal/frrospf

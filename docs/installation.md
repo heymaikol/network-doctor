@@ -143,7 +143,8 @@ dpkg-query -W network-doctor
 ## Prebuilt binaries, `go install`, and building from a clone
 
 To run on Linux without installing a package, choose the standalone file from
-the [latest release](https://github.com/heymaikol/network-doctor/releases/latest):
+the [latest release](https://github.com/heymaikol/network-doctor/releases/latest).
+Pick a filename starting with `netdoc_`, not `netdoc-sim_`. Choose
 `_linux_amd64` for `x86_64` or `_linux_arm64` for `aarch64` (check with `uname -m`).
 [Verify your download](#verify-your-download). In the download folder, replace
 `netdoc_VERSION_linux_ARCH` with the filename you downloaded:

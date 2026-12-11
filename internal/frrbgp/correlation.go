@@ -139,6 +139,8 @@ type CorrelationOperation struct {
 	Generation           uint64  `json:"generation"`
 	Operation            string  `json:"operation"`
 	Result               *string `json:"result"`
+	AcceptedGeneration   *bool   `json:"accepted_generation"`
+	KernelAckError       *int64  `json:"kernel_ack_error"`
 	Prefix               string  `json:"prefix"`
 	VRF                  uint64  `json:"vrf"`
 	Table                uint64  `json:"table"`

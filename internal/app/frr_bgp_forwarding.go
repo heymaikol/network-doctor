@@ -266,10 +266,16 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 			installs[c.OperationID] = c
 		}
 	}
-	gateways := map[string]netip.Addr{}
+	// A resolution counts only when recorded by the time the installation
+	// that used it was queued.
+	type gateway struct {
+		addr netip.Addr
+		utc  uint64
+	}
+	gateways := map[string]gateway{}
 	for _, r := range b.Resolutions {
 		if gw, err := netip.ParseAddr(r.Gateway); err == nil {
-			gateways[r.ResolutionID] = gw
+			gateways[r.ResolutionID] = gateway{gw, r.UTCNS}
 		}
 	}
 
@@ -334,6 +340,9 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		case held[0].Prefix != s.Prefix || held[0].VRF != s.VRF || held[0].Table != s.Table || held[0].SAFI != s.SAFI:
 			row.problem = "the selected route generation names another destination"
 			continue
+		case held[0].UTCNS > s.UTCNS:
+			row.problem = "the selected route generation is recorded after its selection, so the bundle's records are not in causal order"
+			continue
 		case !slices.Contains(fwdOrigins, held[0].Origin):
 			row.problem = fmt.Sprintf("its origin label %q is outside the producer's mapping (%s), so it is read as no protocol's, never as static", textsafe.Clean(held[0].Origin), strings.Join(fwdOrigins, ", "))
 			continue
@@ -350,7 +359,9 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		// a successful install or update of the selected generation.
 		if st != nil && st.last != nil {
 			if last := st.last; (last.Operation == "ROUTE_INSTALL" || last.Operation == "ROUTE_UPDATE") &&
-				last.Result != nil && *last.Result == "SUCCESS" && rkey(last.RouteID, last.Generation) == k {
+				last.Result != nil && *last.Result == "SUCCESS" && last.AcceptedGeneration != nil && *last.AcceptedGeneration &&
+				last.KernelAckError != nil && *last.KernelAckError == 0 &&
+				rkey(last.RouteID, last.Generation) == k && row.route.UTCNS <= last.QueuedUTCNS {
 				install = installs[last.OperationID]
 			}
 		}
@@ -363,13 +374,13 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 			continue
 		}
 		for _, id := range install.ResolutionIDs {
-			gw, ok := gateways[id]
+			g, ok := gateways[id]
 			res := resolvedBy[id]
-			if !ok {
+			if !ok || g.utc > st.last.QueuedUTCNS {
 				row.legs = nil
 				break
 			}
-			leg := fwdLeg{gateway: gw}
+			leg := fwdLeg{gateway: g.addr}
 			if res.ResolutionID != "" && rkey(res.RouteID, res.Generation) == k {
 				leg.resolver = rkey(res.ResolverID, res.ResolverGeneration)
 			}
@@ -416,6 +427,9 @@ func (v *fwdView) sources(r *fwdRow) ([]fwdSource, string) {
 		if p == nil || p.PathID == "" || p.PeerID != c.PeerID || p.SessionID != c.SessionID ||
 			!v.edges[strings.Join([]string{k, rkey(c.PathID, c.Revision), c.PeerID, c.SessionID}, "|")] {
 			return nil, "a path it records as a source has no recorded submission edge to this route generation, or names another peer or session"
+		}
+		if p.UTCNS > r.route.UTCNS {
+			return nil, "a path it records as a source is recorded after this route generation, so the bundle's records are not in causal order"
 		}
 		peer, err := netip.ParseAddr(p.PeerAddress)
 		if err != nil || !peer.Is4() {
@@ -558,13 +572,13 @@ func rateDirect(v *fwdView, r *fwdRow, paths []frrbgp.RoutePath, peer netip.Addr
 		return row, true
 	}
 	removed := 0
-	survivors := map[netip.Addr]bool{}
+	survivors := map[netip.Addr]string{} // a surviving source's peer to its recorded next hop
 	for _, s := range srcs {
 		s.Removed = s.peer == peer
 		if s.Removed {
 			removed++
 		} else {
-			survivors[s.peer] = true
+			survivors[s.peer] = s.NextHop
 		}
 		row.Paths = append(row.Paths, s.frrBGPForwardingPath)
 	}
@@ -578,7 +592,7 @@ func rateDirect(v *fwdView, r *fwdRow, paths []frrbgp.RoutePath, peer netip.Addr
 // rateSources rates a proven BGP row from its recorded sources, removed of
 // them gone, and the route table's paths: listed names each peer the table
 // lists a path from, and remaining are its paths that stay.
-func rateSources(v *fwdView, r *fwdRow, srcs []fwdSource, removed int, survivors, listed map[netip.Addr]bool, remaining []frrbgp.RoutePath) (string, string) {
+func rateSources(v *fwdView, r *fwdRow, srcs []fwdSource, removed int, survivors map[netip.Addr]string, listed map[netip.Addr]bool, remaining []frrbgp.RoutePath) (string, string) {
 	p := r.prefix
 	for _, s := range srcs {
 		if !listed[s.peer] {
@@ -595,8 +609,12 @@ func rateSources(v *fwdView, r *fwdRow, srcs []fwdSource, removed int, survivors
 	// selects, even when it was not a source, so a rating needs the paths that
 	// stay to be exactly the surviving sources.
 	for _, path := range remaining {
-		if path.Source != frrbgp.RouteSourceLearned || path.Stale == frrbgp.StaleTrue || !survivors[path.Peer] {
+		nh, survives := survivors[path.Peer]
+		if path.Source != frrbgp.RouteSourceLearned || path.Stale == frrbgp.StaleTrue || !survives {
 			return withdrawUnknown, fmt.Sprintf("the route table lists a path for %s besides the surviving recorded sources, so which paths FRR would select is not computed", p)
+		}
+		if a, err := netip.ParseAddr(nh); err != nil || !slices.Equal(path.NextHops, []netip.Addr{a}) {
+			return withdrawUnknown, fmt.Sprintf("the route table's path for %s from peer %s does not use the next hop the bundle records for that source, so the two do not describe one path", p, path.Peer)
 		}
 	}
 	if len(remaining) != len(survivors) {

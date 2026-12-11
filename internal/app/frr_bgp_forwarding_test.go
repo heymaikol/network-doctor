@@ -307,6 +307,24 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 			}
 		}
 	}
+	// installOps returns the operations the installation claims of routes name.
+	installOps := func(b map[string]any, routes []string) []map[string]any {
+		var ids []any
+		for _, c := range list(b, "claims") {
+			if c["type"] == frrbgp.ClaimInstalled && slices.Contains(routes, c["route_id"].(string)) {
+				ids = append(ids, c["operation_id"])
+			}
+		}
+		return slices.DeleteFunc(list(b, "operations"), func(o map[string]any) bool { return !slices.Contains(ids, o["operation_id"]) })
+	}
+	// later moves records to three seconds after at, wall and monotonic time
+	// together, which keeps them inside their histories and outside the fence.
+	later := func(at uint64, recs ...map[string]any) {
+		for _, r := range recs {
+			d := float64(at) + 3e9 - r["utc_ns"].(float64)
+			r["utc_ns"], r["monotonic_ns"] = r["utc_ns"].(float64)+d, r["monotonic_ns"].(float64)+d
+		}
+	}
 	cases := []struct {
 		name       string
 		edit       bundleEdit
@@ -409,7 +427,7 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 					return slices.Contains(static, r["route_id"].(string))
 				}))
 			}},
-		{name: "redundant paths with different next hops", args: w2, row: "10.10.2.0/24", reason: "do not all name one next hop",
+		{name: "redundant paths with different next hops", args: w2, row: "10.10.2.0/24", reason: "does not use the next hop the bundle records",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				for _, p := range list(b, "bgp_paths") {
 					if p["prefix"] == "10.10.2.0/24" && p["peer_address"] == "10.0.3.3" {
@@ -467,6 +485,49 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 					}
 				}
 			}},
+		{name: "kernel ACK error on the installation", args: w9, row: "10.10.9.0/24", reason: "not an accepted, kernel-acknowledged installation",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				for _, o := range installOps(b, bgp9(b)) {
+					o["kernel_ack_error"] = 1
+				}
+			}},
+		{name: "installation of a generation zebra did not accept", args: w9, row: "10.10.9.0/24", reason: "not an accepted, kernel-acknowledged installation",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				for _, o := range installOps(b, bgp9(b)) {
+					o["accepted_generation"] = false
+				}
+			}},
+		{name: "selected route recorded after the read instant", args: w9, row: "10.10.9.0/24", reason: "recorded after its selection",
+			edit: func(t *testing.T, b map[string]any, at uint64) {
+				var id, gen any
+				for _, s := range list(b, "selections") {
+					if s["prefix"] == "10.10.9.0/24" && s["route_id"] != nil && uint64(s["utc_ns"].(float64)) <= at {
+						id, gen = s["route_id"], s["generation"]
+					}
+				}
+				for _, r := range list(b, "routes") {
+					if r["route_id"] == id && r["generation"] == gen {
+						later(at, r)
+					}
+				}
+			}},
+		{name: "source path recorded after its route", args: w9, row: "10.10.9.0/24", reason: "recorded after this route generation",
+			edit: func(t *testing.T, b map[string]any, at uint64) {
+				for _, p := range list(b, "bgp_paths") {
+					if p["prefix"] == "10.10.9.0/24" && p["peer_address"] == "10.0.1.2" {
+						later(at, p)
+					}
+				}
+			}},
+		{name: "resolution recorded after its installation", args: w9, row: "198.51.100.0/24", reason: "resolution its installation used is not recorded",
+			edit: func(t *testing.T, b map[string]any, at uint64) {
+				static := routeIDs(b, "198.51.100.0/24", "static")
+				for _, r := range list(b, "resolutions") {
+					if slices.Contains(static, r["route_id"].(string)) {
+						later(at, r)
+					}
+				}
+			}},
 		{name: "installation operation did not succeed", args: w9, row: "10.10.9.0/24", reason: "not an accepted, kernel-acknowledged installation",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				var ops []any
@@ -482,6 +543,15 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 				}
 			}},
 		{name: "best path among remaining paths", args: w2, row: "10.10.2.0/24", reason: "which one FRR would select", edit: dropR3},
+		{name: "surviving path uses another next hop than its source", args: w2r3, row: "10.10.2.0/24", reason: "does not use the next hop the bundle records",
+			edit: func(t *testing.T, b map[string]any, at uint64) {
+				dropR3(t, b, at)
+				for _, p := range list(b, "bgp_paths") {
+					if p["prefix"] == "10.10.2.0/24" && p["peer_address"] == "10.0.1.2" {
+						p["nexthop"] = "10.0.1.9"
+					}
+				}
+			}},
 		{name: "producer refused the capture", args: w9, reason: "the producer refused this capture",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				b["capture"].(map[string]any)["complete"] = false

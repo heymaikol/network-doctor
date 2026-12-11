@@ -41,7 +41,8 @@ To update, run `scoop update network-doctor`.
 ## macOS and Linux (Homebrew)
 
 On a Mac, open Spotlight, search for **Terminal**, and open it.
-If you don’t have Homebrew (`brew: command not found`), use the
+If you don’t have Homebrew (`brew: command not found`),
+[install Homebrew](https://brew.sh/) or use the
 [prebuilt Mac download](#prebuilt-binaries-go-install-and-building-from-a-clone).
 
 ```sh
@@ -158,6 +159,11 @@ chmod +x ./netdoc_VERSION_darwin_ARCH
 ```
 
 For your first diagnosis, run the last command without `--version`.
+
+If macOS blocks the downloaded binary, keep its protections enabled.
+A verified release download is not the same as Apple notarization.
+Use [Homebrew](#macos-and-linux-homebrew) where supported or read
+[Apple’s guidance for the warning you saw](https://support.apple.com/en-us/102445).
 
 For source installs, use a current patched Go release. The minimum supported
 version is 1.27.4.

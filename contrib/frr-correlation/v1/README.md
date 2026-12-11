@@ -109,6 +109,13 @@ never create a reference.
 | `fib_entries` | Historical accepted dataplane installation/update results. |
 | `claims` | Explicit `path_submitted_as_route`, `route_leg_resolved_by_route`, and `route_installed_as_fib` edges, with source-record references. |
 | `refusals` | Unsupported contexts, missing acknowledgments/results, stale results and unmapped origins. |
+| `selections` | Each change of the route Zebra selected for a destination, in recorded order, with the route generation and the route it replaces. |
+| `operations` | Each dataplane operation with its kernel ACK and main-thread result, `null` where none was recorded. |
+
+The bundle is version 2 (`netdoc-frr-correlation/v2`): version 1 plus
+`selections` and `operations`, which show which route was selected and
+installed at a given moment. Removing both gives the version 1 bundle byte for
+byte. The producer streams keep version 1.
 
 UTC and monotonic timestamps are unsigned integer nanoseconds. Consumers must
 preserve integers exactly, rather than round them through IEEE double precision.

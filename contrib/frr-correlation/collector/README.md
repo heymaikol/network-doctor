@@ -152,7 +152,10 @@ complete kernel dump/change handling, and same-route/generation/operation linkag
 to BGP and recursive provenance. Stale observations, missing ACKs, withdrawals,
 concurrent replacement and contradictory generations must refuse the join.
 This contract carries no kernel snapshot and cannot satisfy that checkpoint.
-Forwarding impact remains unknown until those separate acceptance gates pass.
+Authenticated forwarding impact remains unknown until those separate acceptance
+gates pass. The BGP import can rate forwarding from a declared version 2
+correlation bundle, as evidence-relative and never authenticated; that reading
+neither meets nor relaxes these gates.
 
 ## Validation
 

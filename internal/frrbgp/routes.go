@@ -109,7 +109,7 @@ func DecodeRouteTable(data []byte) (RouteTable, error) {
 	if !utf8.Valid(data) {
 		return RouteTable{}, errors.New("route table is not valid UTF-8")
 	}
-	if err := routeCheckJSON(data); err != nil {
+	if err := routeCheckJSON(data, "route table"); err != nil {
 		return RouteTable{}, err
 	}
 	var top map[string]json.RawMessage
@@ -186,19 +186,20 @@ func DecodeRouteCapture(data []byte, node string) (RouteTable, error) {
 
 // routeCheckJSON walks the whole document once. It refuses what encoding/json
 // would take silently, then confirms that nothing follows the single object.
-func routeCheckJSON(data []byte) error {
+// what names the document in errors.
+func routeCheckJSON(data []byte, what string) error {
 	if len(bytes.TrimSpace(data)) == 0 {
-		return errors.New("route table is empty")
+		return errors.New(what + " is empty")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := routeWalk(dec, 1); err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return errors.New("route table is truncated")
+			return errors.New(what + " is truncated")
 		}
 		return err
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("data follows the route table")
+		return errors.New("data follows the " + what)
 	}
 	return nil
 }

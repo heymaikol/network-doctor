@@ -44,6 +44,10 @@ var frrBGPNotRead = []string{
 	"session state after its collection time: not observed",
 }
 
+// frrBGPNotReadInstallation is replaced when a correlation bundle rates a
+// counterfactual; see correlatedLines.
+const frrBGPNotReadInstallation = "kernel routing table, FIB, and installation: not read; a learned route is FRR's BGP table, not an installed route"
+
 // frrBGPNotReadRoutes says what the BGP import does not read when the report
 // carries route tables. It replaces frrBGPNotRead for such a report only.
 var frrBGPNotReadRoutes = []string{
@@ -51,7 +55,7 @@ var frrBGPNotReadRoutes = []string{
 	"summary prefix counters (pfxRcd): not read; they identify no route",
 	"paths with no peer recorded (peerId absent, \"(unspec)\", or an unspecified address): counted, never reported as learned",
 	"best path, multipath, and the valid, bestpath, used, and selectionReason fields: not read; a learned route is one FRR listed, not the path it selected",
-	"kernel routing table, FIB, and installation: not read; a learned route is FRR's BGP table, not an installed route",
+	frrBGPNotReadInstallation,
 	"nodes and peers that no capture names: unknown, not down",
 	"session state after its collection time: not observed",
 }
@@ -154,14 +158,25 @@ func runFRRBGPImport(setFlags map[string]bool, manifestPath, withdraw, session s
 			fmt.Fprintf(stderr, "netdoc: -withdraw-bgp: %s\n", textsafe.Clean(err.Error()))
 			return 2
 		}
-		report.Limitations = slices.Concat(report.Limitations, frrBGPWithdrawLimitations)
+		limits := frrBGPWithdrawLimitations
+		if report.Withdrawal.Forwarding != nil {
+			limits = correlatedLimits(limits)
+		}
+		report.Limitations = slices.Concat(report.Limitations, limits)
 	}
 	if sl != nil {
 		if report.SessionLoss, err = sessionLossFromReport(*sl, manifest, captures); err != nil {
 			fmt.Fprintf(stderr, "netdoc: -fail-bgp-session: %s\n", textsafe.Clean(err.Error()))
 			return 2
 		}
-		report.Limitations = slices.Concat(report.Limitations, frrBGPSessionLossLimitations)
+		limits := frrBGPSessionLossLimitations
+		if report.SessionLoss.Forwarding != nil {
+			limits = correlatedLimits(limits)
+		}
+		report.Limitations = slices.Concat(report.Limitations, limits)
+	}
+	if (report.Withdrawal != nil && report.Withdrawal.Forwarding != nil) || (report.SessionLoss != nil && report.SessionLoss.Forwarding != nil) {
+		report.NotRead = correlatedLimits(report.NotRead)
 	}
 
 	if jsonOut {
@@ -283,16 +298,20 @@ func buildFRRBGPReport(manifestPath string, m frrospf.Manifest, captures []frros
 	}
 	nodes := map[string]bool{}
 	summaries := map[string]frrbgp.Summary{}
-	var tables []int
+	var tables, bundles []int
 	for i, c := range captures {
 		mc := m.Captures[i]
-		if c.Command == frrbgp.CommandRoute {
+		switch c.Command {
+		case frrbgp.CommandRoute:
 			tables = append(tables, i)
+			continue
+		case frrbgp.CommandCorrelation:
+			bundles = append(bundles, i)
 			continue
 		}
 		switch {
 		case c.Command != frrbgp.CommandSummary:
-			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: command %q is not read by -import-frr-bgp; only %q and %q are", i, mc.File, c.Command, frrbgp.CommandSummary, frrbgp.CommandRoute)
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: command %q is not read by -import-frr-bgp; only %q, %q, and %q are", i, mc.File, c.Command, frrbgp.CommandSummary, frrbgp.CommandRoute, frrbgp.CommandCorrelation)
 		case c.FRRVersion != frrbgp.Version:
 			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: FRR version %q is not %q", i, mc.File, c.FRRVersion, frrbgp.Version)
 		case c.VRF != "default":
@@ -363,6 +382,28 @@ func buildFRRBGPReport(manifestPath string, m frrospf.Manifest, captures []frros
 			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: the route table of node %q names router ID %q and local AS %d, but its summary names %q and %d", i, mc.File, c.Node, table.RouterID, table.LocalAS, s.RouterID, s.LocalAS)
 		}
 		r.RouteTables = append(r.RouteTables, frrBGPRouteTableOf(mc, table))
+	}
+
+	// A correlation bundle is read against its node's route table, at the
+	// table's collection time, so a node needs one. It changes nothing in the
+	// report until a counterfactual reads it.
+	bundleNodes := map[string]bool{}
+	for _, i := range bundles {
+		c, mc := captures[i], m.Captures[i]
+		switch {
+		case c.FRRVersion != frrbgp.Version:
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: FRR version %q is not %q", i, mc.File, c.FRRVersion, frrbgp.Version)
+		case c.VRF != "default":
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: VRF %q is not \"default\"", i, mc.File, c.VRF)
+		case bundleNodes[c.Node]:
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: node %q has more than one correlation bundle", i, mc.File, c.Node)
+		case !routeNodes[c.Node]:
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: node %q has a correlation bundle and no %q capture to read it against", i, mc.File, c.Node, frrbgp.CommandRoute)
+		}
+		bundleNodes[c.Node] = true
+		if _, err := frrbgp.DecodeCorrelation(c.Data); err != nil {
+			return frrBGPReport{}, fmt.Errorf("captures[%d] %s: %w", i, mc.File, err)
+		}
 	}
 	if len(r.RouteTables) > 0 {
 		r.NotRead = frrBGPNotReadRoutes

@@ -215,9 +215,11 @@ still does not emit a consuming-route-to-originating-BGP-peer identity chain.
 The captures record separate collection times. Neither convergence polling nor
 equal bracket endpoints makes cross-daemon state atomic. Installation is
 asynchronous, and no forwarding rating follows merely from observed route loss.
-Until the maintainer selects and validates a producer for the explicit links,
-`forwarding_impact` remains unknown. Do not start a broad Zebra RIB import solely
-for this decision.
+The maintainer selected the instrumented producer, packaged as a version 2
+bundle with Zebra's selection timeline, for the explicit links:
+[correlation-v2-timeline](correlation-v2-timeline/README.md). Without such a
+bundle in the manifest, `forwarding_impact` remains unknown. No broad Zebra RIB
+import was started.
 
 Previous Phase 1 hardening and its build evidence: [correlation-v1-hardened](correlation-v1-hardened/README.md). The original correlation-v1 evidence remains unchanged and proves only its original build.
 

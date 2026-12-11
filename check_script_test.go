@@ -9,21 +9,9 @@ import (
 	"testing"
 )
 
-// The fast contributor gate is a shell script, so nothing the Go build does
-// would notice it rotting. These tests pin the parts that would rot silently:
-// its committed executable mode, the checks it is documented to run, the ones
-// it is documented to leave to CI, that --race stays opt-in, that --help still
-// describes the options the parser accepts, and that CI runs the script.
-//
-// They assert on the script's content rather than running it, with one
-// exception: --help and unknown options are checked by executing it, which is
-// safe because the parser prints and exits before the first check step.
-// Running the script bare from a test would recurse, because its own
-// `go test ./...` step runs this file.
-//
-// scripts/check is the compatibility wrapper older callers still invoke. Its
-// forwarding is tested against a stub check.sh, for the same reason.
-
+// Exercise the contributor script in a scratch layout with stubbed tools, so
+// observing its ordinary go test step cannot recurse into this package. Keep
+// source guards for CI-only tools and privileges, which must not be invoked.
 const (
 	checkScript  = "scripts/check.sh"
 	checkWrapper = "scripts/check"
@@ -91,76 +79,6 @@ func TestCheckScriptIsCommittedExecutable(t *testing.T) {
 				"directly executable for a contributor who just cloned",
 				path, fields[0], path)
 		}
-	}
-}
-
-func TestCheckScriptRunsTheFastChecksItDocuments(t *testing.T) {
-	script := readCheckScriptCode(t)
-	for _, want := range []string{
-		"gofmt -l",
-		"go vet ./...",
-		"CGO_ENABLED=0 go build ./...",
-		"GOOS=darwin go build ./...",
-		"GOOS=windows go build ./...",
-		"GOOS=freebsd go build ./...",
-		"go test ./...",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("%s no longer runs %q", checkScript, want)
-		}
-	}
-}
-
-func TestCheckScriptTakesTheGofmtFileListFromGit(t *testing.T) {
-	// gofmt walks every directory that does not start with "." or "_", so a
-	// bare `gofmt -l .` also reports node_modules and the vendor/ tree a local
-	// goreleaser run leaves behind: untracked third-party sources that
-	// `go build ./...` and golangci-lint both skip. That failed the gate on
-	// code no contributor can fix, so the file list comes from git.
-	script := readCheckScriptCode(t)
-	if !strings.Contains(script, "git ls-files") {
-		t.Errorf("%s no longer takes the gofmt file list from git, so it can "+
-			"fail on untracked vendor/ or node_modules/ sources", checkScript)
-	}
-}
-
-func TestCheckScriptRunsTheOptionalModesItDocuments(t *testing.T) {
-	// --race and the help aliases are part of the documented command, and the
-	// test above would stay green if any of them were dropped: they are not
-	// among the checks it runs by default.
-	script := readCheckScriptCode(t)
-	for _, want := range []string{
-		"--race) race=1",
-		"go test -race ./...",
-		"-h | --help)",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("%s no longer handles %q", checkScript, want)
-		}
-	}
-}
-
-func TestCheckScriptKeepsTheRaceDetectorOptIn(t *testing.T) {
-	// The point of the fast check is that it is fast, and -race roughly
-	// doubles it. Asserting only that `go test -race ./...` appears somewhere
-	// stays green if it is promoted into the default path, so pin that it
-	// sits inside the `if [ "$race" -eq 1 ]` guard and nowhere else.
-	script := readCheckScriptCode(t)
-	const guard = `if [ "$race" -eq 1 ]; then`
-	beforeGuard, afterGuard, ok := strings.Cut(script, guard)
-	if !ok {
-		t.Fatalf("%s no longer guards the race step with %q", checkScript, guard)
-	}
-	guarded, _, ok := strings.Cut(afterGuard, "\nfi")
-	if !ok {
-		t.Fatalf("%s: the %q block is never closed", checkScript, guard)
-	}
-	if !strings.Contains(guarded, "go test -race ./...") {
-		t.Errorf("%s no longer runs the race detector inside the --race guard", checkScript)
-	}
-	if strings.Contains(beforeGuard, "go test -race") {
-		t.Errorf("%s runs the race detector before the --race guard, so it is "+
-			"no longer opt-in and the fast check is no longer fast", checkScript)
 	}
 }
 
@@ -302,8 +220,8 @@ func runSh(t *testing.T, dir, script string, env []string, args ...string) (out 
 // this test through the real gate's `go test ./...`.
 func copyScripts(t *testing.T, names ...string) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "scripts")
-	if err := os.Mkdir(dir, 0o750); err != nil {
+	dir := filepath.Join(t.TempDir(), "project with spaces", "scripts")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range names {
@@ -318,6 +236,60 @@ func copyScripts(t *testing.T, names ...string) string {
 		}
 	}
 	return dir
+}
+
+func TestCheckScriptRunsOrderedChecks(t *testing.T) {
+	scripts := copyScripts(t, "check.sh")
+	bin := filepath.Dir(scripts)
+	const stub = `#!/bin/sh
+test -d scripts || exit 91
+tool=${0##*/}
+{
+    printf '%s|%s|%s' "$tool" "$GOOS" "$CGO_ENABLED"
+    printf ' <%s>' "$@"
+    printf '\n'
+} >> "$TRACE"
+case "$tool" in
+    git) printf 'with space.go\000literal$.go\000' ;;
+    gofmt) if [ "$FAIL_STEP" = format ]; then printf 'with space.go\n'; fi ;;
+    go) if [ "$FAIL_STEP" = vet ] && [ "$1" = vet ]; then exit 17; fi ;;
+esac
+`
+	for _, name := range []string{"git", "gofmt", "go"} {
+		// #nosec G703 -- bin is inside t.TempDir and the names are literals.
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const format = "git|| <ls-files> <-z> <*.go>\ngofmt|| <-l> <with space.go> <literal$.go>\n"
+	const vet = format + "go|| <vet> <./...>\n"
+	const fast = vet + `go||0 <build> <./...>
+go|darwin| <build> <./...>
+go|windows| <build> <./...>
+go|freebsd| <build> <./...>
+go|| <test> <./...>
+`
+	for _, tc := range []struct {
+		name, fail, trace string
+		args              []string
+		code              int
+	}{
+		{name: "default", trace: fast},
+		{name: "race is opt-in and last", args: []string{"--race"}, trace: fast + "go|| <test> <-race> <./...>\n"},
+		{name: "unformatted stops", fail: "format", trace: format, code: 1},
+		{name: "vet failure stops", fail: "vet", trace: vet, code: 17},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trace := filepath.Join(t.TempDir(), "steps")
+			env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"TRACE=" + trace, "GOOS=", "CGO_ENABLED=", "FAIL_STEP=" + tc.fail}
+			out, code := runSh(t, t.TempDir(), filepath.Join(scripts, "check.sh"), env, tc.args...)
+			got, err := os.ReadFile(trace)
+			if err != nil || code != tc.code || string(got) != tc.trace {
+				t.Fatalf("exit %d, want %d; trace read: %v\ngot:\n%s\nwant:\n%s\nscript output:\n%s", code, tc.code, err, got, tc.trace, out)
+			}
+		})
+	}
 }
 
 func TestCheckScriptAndWrapperAgreeFromAnotherDirectory(t *testing.T) {
@@ -382,14 +354,5 @@ func TestCheckWrapperForwardsArgumentsAndExitStatus(t *testing.T) {
 				t.Errorf("got exit %d and %q, want exit %d and %q", code, out, tc.code, tc.want)
 			}
 		})
-	}
-}
-
-func TestCheckScriptChangesIntoTheRepositoryRoot(t *testing.T) {
-	// The checks run against the repository, not the caller's directory. That
-	// is what lets ./scripts/check.sh work from anywhere, and it cannot be
-	// proved by running the script, so pin the line that does it.
-	if !strings.Contains(readCheckScriptCode(t), `cd "$(dirname "$0")/.."`) {
-		t.Errorf("%s no longer changes into the repository root before its checks", checkScript)
 	}
 }

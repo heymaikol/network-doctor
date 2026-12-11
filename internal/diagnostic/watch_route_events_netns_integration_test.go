@@ -307,7 +307,7 @@ func assertSameRowsAndDiagnosis(t *testing.T, order []ProbeID, watch, oracle map
 	t.Helper()
 	for _, id := range order {
 		if got, want := fingerprint(watch[id]), fingerprint(oracle[id]); got != want {
-			t.Errorf("row %s: Watch %s, fresh oracle %s", id, got, want)
+			t.Errorf("row %s: Watch %q, fresh oracle %q", id, got, want)
 		}
 	}
 	got, want := Interpret(watchTarget(), order, watch), Interpret(watchTarget(), order, oracle)

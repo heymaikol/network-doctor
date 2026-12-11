@@ -2,9 +2,12 @@ package diagnostic
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"math"
+	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -628,21 +631,210 @@ func (p *WatchPass) pathOf(results map[ProbeID]ProbeResult) string {
 // outcome, and the addresses, interface, routes, and family state it was
 // measured through. Duration, detail text, and attempt timing are left out, so a
 // row that measures the same thing again compares equal.
+//
+// The encoding is a canonical, length-prefixed binary representation so equality
+// is exact without hash collisions or fmt reflection overhead. Compared with
+// the earlier fmt-based formatting, this encoding intentionally improves three
+// edge cases: every net.IP (including unexported alternateDefaults gateways)
+// normalizes 4-byte and 16-byte IPv4 through ip.To4, Attempt.Err distinguishes
+// nil from errors.New("<nil>"), and length-prefixed strings prevent field
+// boundary collisions in RouteDecision and FamilyConnectivity. Supported Watch
+// paths build probes through BuildProbesFromSources (wrapRun -> cleanResult),
+// which replaces non-nil Attempt.Err with errors.New before fingerprint runs.
 func fingerprint(r ProbeResult) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "status=%d cause=%q causeFamily=%q iface=%q ambiguous=%t network=%q",
-		r.Status, r.Cause, r.causeFamily, r.Iface, r.ifaceAmbiguous, r.Network)
-	fmt.Fprintf(&b, " selected=%v source=%v addrs=%v dnsNotFound=%t", r.SelectedIP, r.Source, r.Addrs, r.DNSNotFound)
-	fmt.Fprintf(&b, " resolvers=%q resolver=%q routes=%+v", r.ResolverTargets, r.resolver, r.Routes)
-	fmt.Fprintf(&b, " alternates=%v downgraded=%t timedOut=%t cleartext=%t", r.alternateDefaults, r.downgraded, r.timedOut, r.ConnectCleartext)
+	var scratch [512]byte
+	return string(appendFingerprint(scratch[:0], &r))
+}
+
+func appendFingerprint(b []byte, r *ProbeResult) []byte {
+	var flags byte
+	if r.ifaceAmbiguous {
+		flags |= 1 << 0
+	}
+	if r.DNSNotFound {
+		flags |= 1 << 1
+	}
+	if r.downgraded {
+		flags |= 1 << 2
+	}
+	if r.timedOut {
+		flags |= 1 << 3
+	}
+	if r.ConnectCleartext {
+		flags |= 1 << 4
+	}
 	if r.Families != nil {
-		fmt.Fprintf(&b, " families=%+v", *r.Families)
+		flags |= 1 << 5
 	}
 	if r.Portal != nil {
-		fmt.Fprintf(&b, " portal=%q", r.Portal.RedirectURL)
+		flags |= 1 << 6
 	}
+	b = append(b, flags)
+	b = binary.AppendVarint(b, int64(r.Status))
+	b = appendFingerprintString(b, r.Cause)
+	b = appendFingerprintString(b, r.causeFamily)
+	b = appendFingerprintString(b, r.Iface)
+	b = appendFingerprintString(b, r.Network)
+	b = appendFingerprintIP(b, r.SelectedIP)
+	b = appendFingerprintIP(b, r.Source)
+	b = binary.AppendUvarint(b, uint64(len(r.Addrs)))
+	for _, ip := range r.Addrs {
+		b = appendFingerprintIP(b, ip)
+	}
+	b = binary.AppendUvarint(b, uint64(len(r.ResolverTargets)))
+	for _, target := range r.ResolverTargets {
+		b = appendFingerprintString(b, target)
+	}
+	b = appendFingerprintString(b, r.resolver)
+	b = binary.AppendUvarint(b, uint64(len(r.Routes)))
+	for i := range r.Routes {
+		b = appendFingerprintRoute(b, &r.Routes[i])
+	}
+	b = appendFingerprintAlternates(b, r.alternateDefaults)
+	if r.Families != nil {
+		b = appendFingerprintString(b, r.Families.IPv4)
+		b = appendFingerprintString(b, r.Families.IPv6)
+	}
+	if r.Portal != nil {
+		b = appendFingerprintString(b, r.Portal.RedirectURL)
+	}
+	b = binary.AppendUvarint(b, uint64(len(r.Attempts)))
 	for _, a := range r.Attempts {
-		fmt.Fprintf(&b, " attempt=%v/%t/%q/%v", a.IP, a.Aborted, a.Cause, a.Err)
+		var aflags byte
+		if a.Aborted {
+			aflags |= 1 << 0
+		}
+		if a.Err != nil {
+			aflags |= 1 << 1
+		}
+		b = append(b, aflags)
+		b = appendFingerprintIP(b, a.IP)
+		b = appendFingerprintString(b, a.Cause)
+		if a.Err != nil {
+			b = appendFingerprintString(b, a.Err.Error())
+		}
 	}
-	return b.String()
+	return b
+}
+
+func appendFingerprintString(b []byte, s string) []byte {
+	b = binary.AppendUvarint(b, uint64(len(s)))
+	return append(b, s...)
+}
+
+// appendFingerprintIP matches net.IP.String equivalence: empty/nil compare equal,
+// and 4-byte IPv4 and 16-byte IPv4-mapped IPv6 normalize through ip.To4.
+func appendFingerprintIP(b []byte, ip net.IP) []byte {
+	if len(ip) == 0 {
+		return append(b, 0)
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		b = append(b, 4)
+		return append(b, ip4...)
+	}
+	if len(ip) == net.IPv6len {
+		b = append(b, 6)
+		return append(b, ip...)
+	}
+	b = append(b, 9)
+	b = binary.AppendUvarint(b, uint64(len(ip)))
+	return append(b, ip...)
+}
+
+func appendFingerprintPrefix(b []byte, p netip.Prefix) []byte {
+	if !p.IsValid() {
+		return append(b, 0)
+	}
+	addr := p.Addr()
+	if addr.Is4() {
+		a4 := addr.As4()
+		b = append(b, 4)
+		b = binary.AppendVarint(b, int64(p.Bits()))
+		return append(b, a4[:]...)
+	}
+	a16 := addr.As16()
+	b = append(b, 6)
+	b = binary.AppendVarint(b, int64(p.Bits()))
+	return append(b, a16[:]...)
+}
+
+func appendFingerprintRoute(b []byte, d *RouteDecision) []byte {
+	var rflags byte
+	if d.MetricKnown {
+		rflags |= 1 << 0
+	}
+	if d.TableKnown {
+		rflags |= 1 << 1
+	}
+	if d.Unreachable {
+		rflags |= 1 << 2
+	}
+	b = append(b, rflags)
+	b = appendFingerprintIP(b, d.Destination)
+	b = appendFingerprintString(b, d.Family)
+	b = appendFingerprintString(b, d.Iface)
+	b = appendFingerprintIP(b, d.Gateway)
+	b = appendFingerprintIP(b, d.Source)
+	b = appendFingerprintPrefix(b, d.Prefix)
+	b = binary.AppendVarint(b, int64(d.Metric))
+	b = appendFingerprintString(b, d.Table)
+	b = binary.AppendVarint(b, int64(d.MTU))
+	b = appendFingerprintString(b, string(d.Tunnel))
+	b = appendFingerprintString(b, d.TunnelKind)
+	b = appendFingerprintString(b, string(d.Reason))
+	b = binary.AppendUvarint(b, uint64(len(d.Competing)))
+	for _, c := range d.Competing {
+		b = appendFingerprintString(b, c.Iface)
+		b = binary.AppendVarint(b, int64(c.Metric))
+	}
+	return b
+}
+
+func appendFingerprintAlternates(b []byte, m map[string][]defaultRouteState) []byte {
+	b = binary.AppendUvarint(b, uint64(len(m)))
+	switch len(m) {
+	case 0:
+		return b
+	case 1:
+		for k, v := range m {
+			b = appendFingerprintAlternateEntry(b, k, v)
+		}
+		return b
+	case 2:
+		var k0, k1 string
+		first := true
+		for k := range m {
+			if first {
+				k0, first = k, false
+			} else {
+				k1 = k
+			}
+		}
+		if k0 > k1 {
+			k0, k1 = k1, k0
+		}
+		b = appendFingerprintAlternateEntry(b, k0, m[k0])
+		return appendFingerprintAlternateEntry(b, k1, m[k1])
+	default:
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			b = appendFingerprintAlternateEntry(b, k, m[k])
+		}
+		return b
+	}
+}
+
+func appendFingerprintAlternateEntry(b []byte, family string, routes []defaultRouteState) []byte {
+	b = appendFingerprintString(b, family)
+	b = binary.AppendUvarint(b, uint64(len(routes)))
+	for _, rt := range routes {
+		b = appendFingerprintString(b, rt.iface)
+		b = appendFingerprintIP(b, rt.gateway)
+		b = binary.AppendUvarint(b, rt.metric)
+	}
+	return b
 }

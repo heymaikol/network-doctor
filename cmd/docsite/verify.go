@@ -28,8 +28,12 @@ func verify(dir, baseurl string) error {
 		return err
 	}
 	for _, required := range []string{"/index.html", "/404.html", "/sitemap.xml", "/robots.txt"} {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(required))); err != nil {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(required)))
+		if err != nil {
 			return fmt.Errorf("%s: the build produced no %s", dir, required)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s: %s is not a regular file", dir, required)
 		}
 	}
 	// robots.txt and the sitemap are read by crawlers, not browsers. Both are

@@ -74,6 +74,17 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 .topnav { display: flex; flex-wrap: wrap; gap: 1rem; }
 .topnav a { font-size: 0.92rem; }
 
+/* Larger touch targets without adding a navigation row. */
+@media (max-width: 52rem) {
+  body:not(.home-page) .topbar { padding-block: 0.45rem; }
+  body:not(.home-page) .brand,
+  body:not(.home-page) .topnav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 .page {
   display: grid;
   grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr);
@@ -81,6 +92,21 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
   max-width: 68rem;
   margin: 0 auto;
   padding: 1.75rem 1.25rem 3rem;
+}
+
+@media (width > 52rem) {
+  .docs-navigation[open] > summary:not(:focus) { display: none; }
+}
+
+@media (max-width: 52rem) {
+  .docs-navigation > summary {
+    display: list-item;
+    min-height: 2.75rem;
+    padding: 0.55rem 0;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .docs-navigation .sidebar h2 { display: none; }
 }
 
 .sidebar { font-size: 0.92rem; }

@@ -23,7 +23,7 @@
     </a>
     <nav class="topnav" aria-label="Project">
       {% unless page.home %}<a href="{{ '/docs/installation/' | relative_url }}">Install</a>{% endunless %}
-      <a{% if page.home %} id="where-the-documentation-lives"{% endif %} href="{{ '/wiki/Documentation-Map/' | relative_url }}">Docs</a>
+      <a{% if page.home %} id="where-the-documentation-lives"{% endif %} href="{{ '/wiki/Getting-Started/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
   </header>
@@ -34,20 +34,37 @@
   </main>
   {% else %}
   <div class="page">
-    <nav class="sidebar" aria-label="Documentation">
-      <h2>Documentation</h2>
-      {%- for group in site.data.nav %}
-      {%- assign urls = group.items | map: 'url' %}
-      <details{% if urls contains page.url %} open{% endif %}>
-        <summary>{{ group.title }}</summary>
-        <ul>
-          {%- for item in group.items %}
-          <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
-          {%- endfor %}
-        </ul>
-      </details>
-      {%- endfor %}
-    </nav>
+    <details class="docs-navigation" open>
+      <summary>Browse documentation</summary>
+      <script>
+        (() => {
+          const disclosure = document.currentScript.parentElement;
+          const small = matchMedia("(max-width: 52rem)");
+          if (!small.addEventListener) return;
+          const sync = () => {
+            if (!small.matches || !disclosure.contains(document.activeElement)) {
+              disclosure.open = !small.matches;
+            }
+          };
+          sync();
+          small.addEventListener("change", sync);
+        })();
+      </script>
+      <nav class="sidebar" aria-label="Documentation">
+        <h2>Documentation</h2>
+        {%- for group in site.data.nav %}
+        {%- assign urls = group.items | map: 'url' %}
+        <details{% if urls contains page.url %} open{% endif %}>
+          <summary>{{ group.title }}</summary>
+          <ul>
+            {%- for item in group.items %}
+            <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+            {%- endfor %}
+          </ul>
+        </details>
+        {%- endfor %}
+      </nav>
+    </details>
 
     <main id="content" tabindex="-1">
       {{ content }}

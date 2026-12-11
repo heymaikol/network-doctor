@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/heymaikol/network-doctor/contrib/frr-correlation/v1/schema.json",
-  "title": "Closed instrumented FRR identity histories, version 1",
+  "title": "Closed instrumented FRR identity histories and their selection timeline, bundle version 2",
   "$defs": {
     "event": {
       "type": "object",
@@ -319,7 +319,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "netdoc-frr-correlation/v1"
+          "const": "netdoc-frr-correlation/v2"
         },
         "producer": {
           "type": "object",
@@ -779,6 +779,241 @@
             "additionalProperties": false
           },
           "maxItems": 1000000
+        },
+        "selections": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "destination_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[a-z]+/[1-9][0-9]*$"
+              },
+              "selection_generation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 18446744073709551615
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "vrf": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "table": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "safi": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "route_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[a-z]+/[1-9][0-9]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "replaces_route_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[a-z]+/[1-9][0-9]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "utc_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "monotonic_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "source_ref": {
+                "type": "string",
+                "pattern": "^[0-9a-f-]+:[1-9][0-9]*$"
+              }
+            },
+            "required": [
+              "destination_id",
+              "selection_generation",
+              "prefix",
+              "vrf",
+              "table",
+              "safi",
+              "route_id",
+              "generation",
+              "replaces_route_id",
+              "utc_ns",
+              "monotonic_ns",
+              "source_ref"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "operations": {
+          "type": "array",
+          "maxItems": 1000000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[a-z]+/[1-9][0-9]*$"
+              },
+              "route_id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[a-z]+/[1-9][0-9]*$"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 18446744073709551615
+              },
+              "operation": {
+                "type": "string"
+              },
+              "prefix": {
+                "type": "string"
+              },
+              "vrf": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "table": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "safi": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "nhg": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "queued_utc_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "queued_monotonic_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              },
+              "kernel_ack_error": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "result": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "accepted_generation": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "completed_utc_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "completed_monotonic_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 18446744073709551615
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f-]+:[1-9][0-9]*$"
+                },
+                "minItems": 1,
+                "maxItems": 4
+              }
+            },
+            "required": [
+              "operation_id",
+              "route_id",
+              "generation",
+              "operation",
+              "prefix",
+              "vrf",
+              "table",
+              "safi",
+              "nhg",
+              "queued_utc_ns",
+              "queued_monotonic_ns",
+              "kernel_ack_error",
+              "result",
+              "accepted_generation",
+              "completed_utc_ns",
+              "completed_monotonic_ns",
+              "source_refs"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -791,7 +1026,9 @@
         "fib_entries",
         "resolutions",
         "claims",
-        "refusals"
+        "refusals",
+        "selections",
+        "operations"
       ],
       "additionalProperties": false
     },
@@ -799,7 +1036,7 @@
       "type": "object",
       "properties": {
         "schema": {
-          "const": "netdoc-frr-correlation/v1"
+          "const": "netdoc-frr-correlation/v2"
         },
         "capture": {
           "type": "object",

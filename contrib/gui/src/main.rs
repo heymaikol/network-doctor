@@ -1148,7 +1148,7 @@ impl App {
             let (head, explain, tone) = report::headline(r);
             ui.label(RichText::new(head).size(17.0).color(tone_color(tone)));
             ui.add(egui::Label::new(&r.summary).wrap());
-            if !r.healthy() {
+            if !r.healthy() && !explain.is_empty() {
                 ui.add(egui::Label::new(weak(explain)).wrap());
             }
 
@@ -2065,6 +2065,40 @@ mod access {
         h.run();
         h.get_by_label("Large data gets through: Warning");
         h.get_by_label("Reaches the internet: OK");
+    }
+
+    #[test]
+    fn a_service_failure_does_not_assume_internet_egress() {
+        let summary = "The printer refused the connection. The service may not be listening, or a firewall may be rejecting it.";
+        for (egress, step) in [
+            ("FAIL", "Reaches the internet: Failed"),
+            ("PASS", "Reaches the internet: OK"),
+        ] {
+            let mut h = window();
+            let json = serde_json::json!({
+                "version": "test",
+                "target": {"host": "192.168.1.23", "port": 631, "protocol": "tcp"},
+                "verdict": "service",
+                "summary": summary,
+                "ok": false,
+                "checks": [
+                    {"id": "internet_tcp", "name": "Internet (TCP egress)", "status": egress, "ms": 20, "detail": "Reference egress checked."},
+                    {"id": "target_tcp", "name": "TCP to the printer", "status": "FAIL", "ms": 1, "detail": "Connection refused.", "cause": "connection_refused"}
+                ]
+            });
+            let outcome = report::parse(&json.to_string()).unwrap();
+            h.state_mut()
+                .history
+                .push((Instant::now(), Rc::new(outcome)));
+            h.run();
+            h.get_by_label(summary);
+            h.get_by_label("Problem reaching the service");
+            h.get_by_label(step);
+            assert!(
+                h.query_by_label_contains("The internet is reachable from here")
+                    .is_none()
+            );
+        }
     }
 
     #[test]

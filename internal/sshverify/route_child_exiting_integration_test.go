@@ -42,6 +42,7 @@ func lingeringSocket(t *testing.T) (*os.File, net.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = sock.Close() }) // Runs after the peer's close, which ends any linger.
 	peer, err := ln.Accept()
 	if err != nil {
 		t.Fatal(err)

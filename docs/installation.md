@@ -5,11 +5,12 @@ Choose your operating system: [Windows](#windows),
 
 After installing, run `netdoc --version` to confirm the command is available.
 If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
-run `.\netdoc.exe --version` in the folder you extracted. If the command still
-isn’t found, check the install steps for your operating system below.
+open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
+If you installed with Go, [find the installed binary](#prebuilt-binaries-go-install-and-building-from-a-clone).
+Otherwise, check the install steps for your operating system below.
 
 [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). If you used
-the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in the examples.
+the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
 
 ## Windows
 
@@ -141,6 +142,11 @@ go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
 That entrypoint exists so the installed command is named `netdoc`. A plain
 `go install github.com/heymaikol/network-doctor/v2@latest` would name it
 `network-doctor` instead, which is the same program under a different name.
+
+If `go install` succeeded but your terminal can’t find `netdoc`, run
+`go env GOBIN`. If it prints nothing, run `go env GOPATH` and use the `bin`
+folder inside the first path it prints. Run `netdoc` (or `netdoc.exe` on
+Windows) by its full path, or add that directory to your `PATH`.
 
 The path without `/v2` only serves v1 releases, so the old
 `github.com/heymaikol/network-doctor/cmd/netdoc@latest` command keeps installing

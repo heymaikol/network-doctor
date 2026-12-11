@@ -23,6 +23,9 @@ To start with fewer external checks, run:
 netdoc --no-reference-egress --public-dns= --support support.ndoc
 ```
 
+Using the Windows ZIP? Open PowerShell in the extracted folder and replace
+`netdoc` with `.\netdoc.exe` in that command.
+
 With no target, this restricted run mostly checks the local interface and link.
 It cannot show whether you can reach the internet.
 

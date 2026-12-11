@@ -1,16 +1,16 @@
 # Network Doctor reference
 
+Find [commands and flags](#usage-details) or [support reports](#support-snapshots).
+You can also [compare saved snapshots](#comparing-two-snapshots),
+[explain a route](#route-path-explanation), or
+[run a diagnosis over SSH](#remote-diagnosis-over-ssh).
+
 This file is the authoritative reference for `netdoc`'s probes, flags, and
 output contracts, the detail that changes in the same commit as the code
 beside it. [README.md](../README.md) is the landing page; the wiki's
 [How Network Doctor Works](https://github.com/heymaikol/network-doctor/wiki/How-Network-Doctor-Works)
 and [Understanding Your Diagnosis](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis)
 explain why these probes are built this way and what a result means for you.
-
-Find [commands and flags](#usage-details) or [support reports](#support-snapshots).
-You can also [compare saved snapshots](#comparing-two-snapshots),
-[explain a route](#route-path-explanation), or
-[run a diagnosis over SSH](#remote-diagnosis-over-ssh).
 
 ## How it diagnoses
 

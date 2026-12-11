@@ -15,6 +15,6 @@ You’ll normally receive the assessment within two business days after we have 
 
 [Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.
 
-The intake form explains how to save a report with fewer external checks and which connections the diagnostic still makes.
+Running diagnostics can still make network requests. The intake form shows how to limit external checks and explains which connections remain.
 
 [Request a personal diagnosis](https://tally.so/r/KYK7Y7)

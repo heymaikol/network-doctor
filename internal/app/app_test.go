@@ -56,14 +56,11 @@ func TestRun(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{"version", []string{"-version"}, 0, "netdoc dev", ""},
 		{"bad flag", []string{"-nope"}, 2, "", "flag provided but not defined"},
 		{"extra args", []string{"example.com", "extra"}, 2, "", "unexpected arguments"},
 		{"bad target", []string{"bad_host!"}, 2, "", "netdoc:"},
 		{"json+toolbox", []string{"-json", "-toolbox"}, 2, "", "cannot be combined"},
 		{"bad iface", []string{"-iface", "netdoc-no-such-interface"}, 2, "", "-iface:"},
-		{"version ignores bad timeout", []string{"-timeout", "-1s", "-version"}, 0, "netdoc dev", ""},
-		{"version overrides list checks", []string{"-list-checks", "-version"}, 0, "netdoc dev", ""},
 		{"help overrides list checks", []string{"-list-checks", "-help"}, 0, "-list-checks", ""},
 		{"bad timeout", []string{"-timeout", "-1s"}, 2, "", "-timeout must be positive"},
 		{"help lists check", []string{"-help"}, 0, "-check", ""},
@@ -88,10 +85,46 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunVersion(t *testing.T) {
+	const conflict = "netdoc: -version cannot be combined with a target or other flags; run 'netdoc --version' by itself\n"
+	tests := []struct {
+		name string
+		args []string
+		want int
+		out  string
+		err  string
+	}{
+		{"alone", []string{"--version"}, 0, "netdoc dev\n", ""},
+		{"explicit true", []string{"--version=true"}, 0, "netdoc dev\n", ""},
+		{"empty end of options", []string{"--version", "--"}, 0, "netdoc dev\n", ""},
+		{"with compare", []string{"--version", "--compare", "a.ndoc", "b.ndoc"}, 2, "", conflict},
+		{"with list checks", []string{"--list-checks", "--version"}, 2, "", conflict},
+		{"with timeout", []string{"--timeout", "-1s", "--version"}, 2, "", conflict},
+		{"with explicitly false flag", []string{"--version", "--json=false"}, 2, "", conflict},
+		{"with explicit help", []string{"--version", "--help"}, 0, "Usage", ""},
+		{"version explicitly false", []string{"--version=false", "bad_host!"}, 2, "", "netdoc:"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run(tt.args, &stdout, &stderr); got != tt.want {
+				t.Fatalf("run(%q) = %d, want %d; stderr: %s", tt.args, got, tt.want, stderr.String())
+			}
+			if got := stdout.String(); tt.out == "" && got != "" || !strings.Contains(got, tt.out) {
+				t.Errorf("stdout = %q, want %q", got, tt.out)
+			}
+			if got := stderr.String(); tt.err == "" && got != "" || !strings.Contains(got, tt.err) {
+				t.Errorf("stderr = %q, want %q", got, tt.err)
+			}
+		})
+	}
+}
+
 // "--" ends option parsing, so a flag after it is a positional. A "--" that is
 // the value of an option is not the marker, and the flags after it still parse.
 // runAll fails the test if any row reaches a probe run.
 func TestRunEndOfOptionsMarker(t *testing.T) {
+	const versionConflict = "netdoc: -version cannot be combined"
 	orig := runAll
 	t.Cleanup(func() { runAll = orig })
 	runAll = func(context.Context, []diagnostic.Probe, time.Duration) map[diagnostic.ProbeID]diagnostic.ProbeResult {
@@ -109,10 +142,10 @@ func TestRunEndOfOptionsMarker(t *testing.T) {
 		{"help after leading marker", []string{"--", "example.com", "-help"}, 2, "", `unexpected arguments: ["-help"]`},
 		{"version after leading marker", []string{"--", "example.com", "-version"}, 2, "", `unexpected arguments: ["-version"]`},
 		{"help after target marker", []string{"example.com", "--", "extra", "-help"}, 2, "", `unexpected arguments: ["extra" "-help"]`},
-		{"version after target", []string{"example.com", "-version"}, 0, "netdoc dev\n", ""},
-		{"version after target before marker", []string{"example.com", "-version", "--"}, 0, "netdoc dev\n", ""},
-		{"version before marker", []string{"-version", "--", "example.com"}, 0, "netdoc dev\n", ""},
-		{"marker as option value", []string{"-public-dns", "--", "example.com", "-version"}, 0, "netdoc dev\n", ""},
+		{"version after target", []string{"example.com", "-version"}, 2, "", versionConflict},
+		{"version after target before marker", []string{"example.com", "-version", "--"}, 2, "", versionConflict},
+		{"version before marker", []string{"-version", "--", "example.com"}, 2, "", versionConflict},
+		{"marker as option value", []string{"-public-dns", "--", "example.com", "-version"}, 2, "", versionConflict},
 		{"marker after dash-valued option", []string{"-iface", "-check", "--", "example.com", "-version"}, 2, "", `unexpected arguments: ["-version"]`},
 	}
 	for _, tt := range tests {

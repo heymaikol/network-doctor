@@ -265,6 +265,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runFRRImport(setFlagNames(fs), *importFRR, *writeTopology, *jsonOut, stdout, stderr)
 	}
 	if *showVersion {
+		if len(positional) != 0 || fs.NFlag() != 1 {
+			fmt.Fprintln(stderr, "netdoc: -version cannot be combined with a target or other flags; run 'netdoc --version' by itself")
+			return 2
+		}
 		fmt.Fprintln(stdout, "netdoc", version)
 		return 0
 	}

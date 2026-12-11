@@ -178,14 +178,18 @@ func TestREADMEKeepsDownloadLinksOnTheReleasesPage(t *testing.T) {
 }
 
 func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
+	const personalDiagnosis = "/personal-network-diagnosis/"
 	for _, surface := range []struct {
 		file, url string
 		count     int
 	}{
 		{"README.md", "https://tally.so/r/KYK7Y7", 1},
-		{"site/index.md", "https://tally.so/r/KYK7Y7", 1},
+		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
+		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 1},
 		{"README.md", "https://github.com/sponsors/heymaikol", 1},
-		{"site/index.md", "https://github.com/sponsors/heymaikol", 1},
+		// The shared layout has separate homepage and documentation footers.
+		{"site/_layouts/default.html", "https://github.com/sponsors/heymaikol", 2},
 		{".goreleaser.yaml", "https://github.com/sponsors/heymaikol", 1},
 	} {
 		// #nosec G304 -- file comes from this fixed list of public surfaces.

@@ -19,9 +19,7 @@ You’ll normally receive the assessment within two business days after we have 
 
 To start with fewer external checks, run:
 
-```sh
-netdoc --no-reference-egress --public-dns= --support support.ndoc
-```
+<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
 
 Using the Windows ZIP? Open PowerShell in the extracted folder and replace
 `netdoc` with `.\netdoc.exe` in that command.

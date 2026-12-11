@@ -155,6 +155,9 @@ func verify(ctx context.Context, t Target, a Attempt, opts Options, bound bool) 
 	if a.User != "" && a.User != t.User {
 		return Result{Outcome: LocalFailure, Detail: "the login for the credential is not the one whose SSH configuration and host key were checked; nothing was sent"}
 	}
+	if ctx.Err() != nil {
+		return transport(ctx, "")
+	}
 	cred, r := prepare(ctx, t, a, opts)
 	if cred == nil {
 		return r

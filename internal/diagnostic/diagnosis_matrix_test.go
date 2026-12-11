@@ -110,7 +110,7 @@ func diagnosisMatrix() []matrixCase {
 			summary: "No checks selected.", verdict: VerdictOK,
 		},
 		{
-			name: "still running", order: []ProbeID{ProbeIface, ProbeInternet}, res: map[ProbeID]ProbeResult{ProbeIface: ok(StatusPass)},
+			name: "still running", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS}, res: map[ProbeID]ProbeResult{ProbeIface: ok(StatusPass)},
 			summary: "Running diagnostics…", verdict: VerdictIncomplete,
 		},
 		{

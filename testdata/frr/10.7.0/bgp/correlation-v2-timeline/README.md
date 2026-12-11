@@ -123,6 +123,31 @@ kernel dump agrees with each rating and with every row left unlisted
 - The fresh run validates the corrected candidate, not the certified build,
   and its packaging names a kernel the installed packager would refuse.
 
+## Follow-up technical debt
+
+The historical verification scripts are records of earlier certifications. They
+are left unchanged, they do not pass on `main`, and CI does not run them. Version
+2 adds failures only behind checks that already fail, so each script still stops
+at the same first failure:
+
+| Script | First failure on `main` | Added behind it by version 2 |
+| --- | --- | --- |
+| `correlation-v1-authorized/verify.py` | eight input pins and the implementation hash | the `schema.json` pin and the version 1 replay |
+| `correlation-v1-nonroot/verify.py` | six input pins, the implementation hash, and the `bundle.py` pin | the `schema.json` pin and both version 1 replays |
+| `correlation-v1-authorized/verify-inputs.py` | does not run: it reads a removed worktree path | the `schema.json` input |
+| `correlation-investigation/verify.py` | passes | nothing |
+
+The candidate certification in `contrib/frr-correlation/v1/candidates/` and the
+version 1 provenance records also pin the version 1 schema hash. Activating that
+candidate needs a new validation against version 2.
+
+Paying this down needs a decision. Re-pinning the scripts to current inputs would
+certify files their original runs never saw. The alternative is one current
+verifier that replays the preserved runs through the version 2 packager, as
+`test_version_2_is_version_1_plus_the_timeline` already does for every preserved
+bundle. Until then, the packager tests and the checksum manifests are the checks
+that hold.
+
 ## Reproduction
 
 In this directory:

@@ -36,6 +36,13 @@ const (
 	sessionNotCaptured    = "not_captured"    // the manifest names no summary for the node
 )
 
+// The lines a correlation bundle replaces when it rates the counterfactual;
+// see correlatedLines.
+const (
+	frrBGPSessionForwardingLimit = "the forwarding impact of a session loss is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry"
+	frrBGPSessionScopeLimit      = "only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, next hops that resolve through removed prefixes, aggregates, and conditional advertisement are not rated"
+)
+
 // frrBGPSessionLossLimitations adds to the report's limitations when it carries
 // a session loss.
 var frrBGPSessionLossLimitations = []string{
@@ -45,8 +52,8 @@ var frrBGPSessionLossLimitations = []string{
 	"a stale flag is reported as FRR printed it; what set it is not read, and a path recorded stale is not counted as remaining",
 	"a remaining path is a candidate FRR listed; whether it is valid, selected, or installed is not read, and no alternate path is invented",
 	"no_recorded_path is not a route loss: another peer may send a path once the loss propagates; an empty result means the table attributes no path to the peer, not that the peer advertised nothing",
-	"the forwarding impact of a session loss is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry",
-	"only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, next hops that resolve through removed prefixes, aggregates, and conditional advertisement are not rated",
+	frrBGPSessionForwardingLimit,
+	frrBGPSessionScopeLimit,
 }
 
 // bgpSession is the --fail-bgp-session selector: node loses its session with peer.

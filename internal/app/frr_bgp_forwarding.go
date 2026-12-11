@@ -809,13 +809,14 @@ func renderFRRBGPForwarding(b *strings.Builder, f *frrBGPForwarding) {
 	}
 }
 
-// correlatedLines replace, by prefix, the lines of a counterfactual's
-// limitations and of the report's not-read list that a correlation bundle
-// supersedes. The forwarding line becomes frrBGPForwardingLimitations.
-var correlatedLines = map[string]string{
-	"other prefixes are not rated:":                 "other prefixes are rated only at this node, through the next-hop resolutions the correlation bundle records; aggregation, conditional advertisement, and policy are not in the evidence",
-	"only IPv4 unicast in the default VRF is read,": "only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, aggregates, and conditional advertisement are not rated, and a next hop that resolves through a removed prefix is rated only at this node, through the correlation bundle's recorded resolutions",
-	"kernel routing table, FIB, and installation:":  "kernel routing table and FIB: not read; installation is read only from the correlation bundle's declared records, for forwarding ratings, and a learned route is FRR's BGP table, not an installed route",
+// correlatedLines replace the lines of a counterfactual's limitations and of
+// the report's not-read list that a correlation bundle supersedes.
+var correlatedLines = map[string][]string{
+	frrBGPWithdrawForwardingLimit:    frrBGPForwardingLimitations,
+	frrBGPSessionForwardingLimit:     frrBGPForwardingLimitations,
+	frrBGPWithdrawOtherPrefixesLimit: {"other prefixes are rated only at this node, through the next-hop resolutions the correlation bundle records; aggregation, conditional advertisement, and policy are not in the evidence"},
+	frrBGPSessionScopeLimit:          {"only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, aggregates, and conditional advertisement are not rated, and a next hop that resolves through a removed prefix is rated only at this node, through the correlation bundle's recorded resolutions"},
+	frrBGPNotReadInstallation:        {"kernel routing table and FIB: not read; installation is read only from the correlation bundle's declared records, for forwarding ratings, and a learned route is FRR's BGP table, not an installed route"},
 }
 
 // correlatedLimits returns base with the lines a correlation bundle
@@ -823,16 +824,11 @@ var correlatedLines = map[string]string{
 func correlatedLimits(base []string) []string {
 	var out []string
 	for _, l := range base {
-		if strings.HasPrefix(l, "the forwarding impact of ") {
-			out = append(out, frrBGPForwardingLimitations...)
-			continue
+		if r, ok := correlatedLines[l]; ok {
+			out = append(out, r...)
+		} else {
+			out = append(out, l)
 		}
-		for prefix, line := range correlatedLines {
-			if strings.HasPrefix(l, prefix) {
-				l = line
-			}
-		}
-		out = append(out, l)
 	}
 	return out
 }

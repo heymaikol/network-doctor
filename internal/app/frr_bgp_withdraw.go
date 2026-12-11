@@ -35,6 +35,13 @@ const (
 	pathUnattributed = "unattributed" // no peer ID names a peer, so it may come from the withdrawing peer
 )
 
+// The lines a correlation bundle replaces when it rates the counterfactual;
+// see correlatedLines.
+const (
+	frrBGPWithdrawForwardingLimit    = "the forwarding impact of a withdrawal is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry"
+	frrBGPWithdrawOtherPrefixesLimit = "other prefixes are not rated: aggregation, conditional advertisement, policy, and next-hop resolution through the withdrawn prefix are not in the evidence"
+)
+
 // frrBGPWithdrawLimitations adds to the report's limitations when it carries a
 // withdrawal.
 var frrBGPWithdrawLimitations = []string{
@@ -42,8 +49,8 @@ var frrBGPWithdrawLimitations = []string{
 	"a remaining path is a candidate FRR listed; whether it is valid, selected, or installed is not read, and no alternate path is invented",
 	"a stale flag is reported as FRR printed it; what set it is not read, and a path recorded stale is still listed as remaining but not counted toward paths_remain",
 	"no_recorded_path means the recorded table lists no other path; a path can still arrive from another peer once the withdrawal propagates, which no capture shows, so no route loss is claimed",
-	"the forwarding impact of a withdrawal is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry",
-	"other prefixes are not rated: aggregation, conditional advertisement, policy, and next-hop resolution through the withdrawn prefix are not in the evidence",
+	frrBGPWithdrawForwardingLimit,
+	frrBGPWithdrawOtherPrefixesLimit,
 }
 
 // bgpWithdraw is the --withdraw-bgp selector: peer withdraws prefix from node.

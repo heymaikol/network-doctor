@@ -44,6 +44,10 @@ var frrBGPNotRead = []string{
 	"session state after its collection time: not observed",
 }
 
+// frrBGPNotReadInstallation is replaced when a correlation bundle rates a
+// counterfactual; see correlatedLines.
+const frrBGPNotReadInstallation = "kernel routing table, FIB, and installation: not read; a learned route is FRR's BGP table, not an installed route"
+
 // frrBGPNotReadRoutes says what the BGP import does not read when the report
 // carries route tables. It replaces frrBGPNotRead for such a report only.
 var frrBGPNotReadRoutes = []string{
@@ -51,7 +55,7 @@ var frrBGPNotReadRoutes = []string{
 	"summary prefix counters (pfxRcd): not read; they identify no route",
 	"paths with no peer recorded (peerId absent, \"(unspec)\", or an unspecified address): counted, never reported as learned",
 	"best path, multipath, and the valid, bestpath, used, and selectionReason fields: not read; a learned route is one FRR listed, not the path it selected",
-	"kernel routing table, FIB, and installation: not read; a learned route is FRR's BGP table, not an installed route",
+	frrBGPNotReadInstallation,
 	"nodes and peers that no capture names: unknown, not down",
 	"session state after its collection time: not observed",
 }

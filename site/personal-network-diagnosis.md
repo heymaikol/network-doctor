@@ -15,6 +15,21 @@ You’ll normally receive the assessment within two business days after we have 
 
 [Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.
 
-Running diagnostics can still make network requests. The intake form shows how to limit external checks and explains which connections remain.
+### Prepare the report
+
+To start with fewer external checks, run:
+
+```sh
+netdoc --no-reference-egress --public-dns= --support support.ndoc
+```
+
+Using the Windows ZIP? Open PowerShell in the extracted folder and replace
+`netdoc` with `.\netdoc.exe` in that command.
+
+With no target, this restricted run mostly checks the local interface and link.
+It cannot show whether you can reach the internet.
+
+For a particular service, add the hostname you’re authorized to test and share. This skips built-in reference checks and the public second-opinion DNS check. It can still use your configured resolver and contact the target you choose. Open `support.ndoc` in a text editor and review it before you decide whether to upload it.
 
 [Request a personal diagnosis](https://tally.so/r/KYK7Y7)
+

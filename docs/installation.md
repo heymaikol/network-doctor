@@ -4,8 +4,13 @@ Choose your operating system: [Windows](#windows),
 [macOS](#macos-and-linux-homebrew), or [Linux](#linux).
 
 After installing, run `netdoc --version` to confirm the command is available.
-[Getting Started](https://github.com/heymaikol/network-doctor/wiki/Getting-Started)
-walks you through your first diagnosis.
+If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
+open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
+If you installed with Go, [find the installed binary](#prebuilt-binaries-go-install-and-building-from-a-clone).
+Otherwise, check the install steps for your operating system below.
+
+[Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). If you used
+the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
 
 ## Windows
 
@@ -136,7 +141,14 @@ go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
 
 That entrypoint exists so the installed command is named `netdoc`. A plain
 `go install github.com/heymaikol/network-doctor/v2@latest` would name it
-`network-doctor` instead, which is the same program under a different name.
+`network-doctor` instead. If you installed the bare module, run
+`network-doctor` (or `network-doctor.exe` on Windows), or install the
+`cmd/netdoc` entrypoint above to follow the examples as written.
+
+If the `go install` command above succeeded but your terminal can’t find `netdoc`, run
+`go env GOBIN`. If it prints nothing, run `go env GOPATH` and use the `bin`
+folder inside the first path it prints. Run `netdoc` (or `netdoc.exe` on
+Windows) by its full path, or add that directory to your `PATH`.
 
 The path without `/v2` only serves v1 releases, so the old
 `github.com/heymaikol/network-doctor/cmd/netdoc@latest` command keeps installing
@@ -187,3 +199,4 @@ and `netdoc-sim_VERSION_linux_ARCH.sbom.json`. Use the attestation command above
 with the SBOM filename to verify the sidecar itself. For Windows and macOS,
 use the matching `netdoc` binary SBOM; those downloads do not include
 `netdoc-sim`.
+

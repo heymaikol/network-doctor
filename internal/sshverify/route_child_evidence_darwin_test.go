@@ -55,12 +55,12 @@ func darwinState(p *unix.KinfoProc, pid int) string {
 		return "UNKNOWN"
 	case p.Proc.P_stat == 5: // XNU: SZOMB.
 		return "ZOMBIE"
+	case p.Proc.P_stat < 1 || p.Proc.P_stat > 4: // Not SIDL, SRUN, SSLEEP or SSTOP.
+		return "UNKNOWN"
 	case p.Proc.P_flag&pWEXIT != 0:
 		return "EXITING"
-	case p.Proc.P_stat >= 1 && p.Proc.P_stat <= 4: // XNU: SIDL, SRUN, SSLEEP, SSTOP.
-		return "LIVE"
 	}
-	return "UNKNOWN"
+	return "LIVE"
 }
 
 // TestDarwinChildStateTable pins the records hosted macOS runners reported for a live and an
@@ -79,6 +79,8 @@ func TestDarwinChildStateTable(t *testing.T) {
 		{pid, 0x6004, 5, "ZOMBIE"},
 		{pid, 0x4004, 0, "UNKNOWN"},
 		{pid, 0x4004, 6, "UNKNOWN"},
+		{pid, 0x6004, 0, "UNKNOWN"},
+		{pid, 0x6004, 6, "UNKNOWN"},
 		{pid + 1, 0x6004, 5, "UNKNOWN"},
 	} {
 		var p unix.KinfoProc

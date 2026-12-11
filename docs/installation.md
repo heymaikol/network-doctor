@@ -6,7 +6,7 @@ Choose your operating system: [Windows](#windows),
 After installing, run `netdoc --version` to confirm the command is available.
 If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
 open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
-If you installed with Go, [find the installed binary](#prebuilt-binaries-go-install-and-building-from-a-clone).
+If you installed with Go, [find the installed binary](#install-from-source).
 Otherwise, check the install steps for your operating system below.
 
 [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). If you used
@@ -42,8 +42,8 @@ To update, run `scoop update network-doctor`.
 
 On a Mac, open Spotlight, search for **Terminal**, and open it.
 If you don’t have Homebrew (`brew: command not found`),
-[install Homebrew](https://brew.sh/) or use the
-[prebuilt Mac download](#prebuilt-binaries-go-install-and-building-from-a-clone).
+[install Homebrew](https://brew.sh/) or
+[use the standalone Mac download](#run-the-standalone-mac-download).
 
 ```sh
 brew install network-doctor
@@ -142,29 +142,43 @@ dpkg-query -W network-doctor
 
 ## Prebuilt binaries, `go install`, and building from a clone
 
-Prebuilt binaries are on the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest);
-Windows ships as a `.zip`, the rest as bare binaries.
-
-Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
-file ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
-If it’s in Downloads, run `cd ~/Downloads` in Terminal.
-[Verify your download](#verify-your-download), using `./` followed by your Mac
-filename in place of the Linux example path.
-
-After verification, replace `netdoc_VERSION_darwin_ARCH` with your actual filename:
+To run on Linux without installing a package, choose the standalone file from
+the [latest release](https://github.com/heymaikol/network-doctor/releases/latest):
+`_linux_amd64` for `x86_64` or `_linux_arm64` for `aarch64` (check with `uname -m`).
+[Verify your download](#verify-your-download). In the download folder, replace
+`netdoc_VERSION_linux_ARCH` with the filename you downloaded:
 
 ```sh
-chmod +x ./netdoc_VERSION_darwin_ARCH
-./netdoc_VERSION_darwin_ARCH --version
+chmod +x ./netdoc_VERSION_linux_ARCH
+./netdoc_VERSION_linux_ARCH --version
 ```
 
-For your first diagnosis, run the last command without `--version`.
+Use the same `./` path in place of `netdoc` when you run your first diagnosis.
+
+### Run the standalone Mac download
+
+1. Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
+   file on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest)
+   ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
+   This is a standalone file; there’s nothing to extract.
+2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
+   [Verify your download](#verify-your-download), using `./` followed by the
+   filename in place of the Linux example path.
+3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
+   executable, check its version, then run your first diagnosis:
+
+   ```sh
+   chmod +x ./netdoc_VERSION_darwin_ARCH
+   ./netdoc_VERSION_darwin_ARCH --version
+   ./netdoc_VERSION_darwin_ARCH
+   ```
 
 If macOS blocks the downloaded binary, keep its protections enabled.
 A verified release download is not the same as Apple notarization.
 Use [Homebrew](#macos-and-linux-homebrew) where supported or read
 [Apple’s guidance for the warning you saw](https://support.apple.com/en-us/102445).
+
+### Install from source
 
 For source installs, use a current patched Go release. The minimum supported
 version is 1.27.4.

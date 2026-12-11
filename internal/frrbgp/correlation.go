@@ -220,7 +220,7 @@ func DecodeCorrelation(data []byte) (Correlation, error) {
 	operations := map[string]bool{}
 	for i, o := range c.Operations {
 		need(once(operations, o.OperationID) && o.RouteID != "" && o.Generation > 0 && clock(o.QueuedUTCNS, o.QueuedMonotonicNS) && prefix(o.Prefix) &&
-			(o.CompletedUTCNS == nil) == (o.CompletedMonotonicNS == nil) && (o.CompletedUTCNS == nil || clock(*o.CompletedUTCNS, *o.CompletedMonotonicNS)) &&
+			(o.CompletedUTCNS == nil) == (o.CompletedMonotonicNS == nil) && (o.CompletedUTCNS == nil || clock(*o.CompletedUTCNS, *o.CompletedMonotonicNS) && *o.CompletedUTCNS >= o.QueuedUTCNS && *o.CompletedMonotonicNS >= o.QueuedMonotonicNS) &&
 			(i == 0 || c.Operations[i-1].QueuedUTCNS <= o.QueuedUTCNS), "operations")
 	}
 	installed, resolved := map[string]bool{}, map[string]bool{}

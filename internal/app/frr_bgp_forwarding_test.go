@@ -416,6 +416,14 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 			edit: injectOperation("10.10.9.0/24", "ROUTE_DELETE", true)},
 		{name: "operation in flight", args: w9, row: "10.10.9.0/24", reason: "had not completed",
 			edit: injectOperation("10.10.9.0/24", "ROUTE_UPDATE", false)},
+		{name: "delete completing before the installation queued ahead of it", args: w9, row: "10.10.9.0/24", reason: "completing before one queued ahead of it",
+			edit: func(t *testing.T, b map[string]any, at uint64) {
+				injectOperation("10.10.9.0/24", "ROUTE_DELETE", true)(t, b, at)
+				for _, o := range installOps(b, bgp9(b)) {
+					o["completed_utc_ns"] = float64(at) - 2e9
+					o["completed_monotonic_ns"] = o["queued_monotonic_ns"].(float64) + float64(at) - 2e9 - o["queued_utc_ns"].(float64)
+				}
+			}},
 		{name: "unknown origin label", args: w9, row: "198.51.100.0/24", reason: "outside the producer's mapping",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				for _, r := range list(b, "routes") {

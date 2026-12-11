@@ -68,6 +68,14 @@ func TestDecodeCorrelation(t *testing.T) {
 			r := records(b, "routes")[0]
 			r["monotonic_ns"] = r["utc_ns"].(float64) + 1e9
 		}), "the first in routes"},
+		{"completion before queueing", mutate(t, good, func(b map[string]any) {
+			for _, o := range records(b, "operations") {
+				if o["completed_utc_ns"] != nil {
+					o["completed_utc_ns"], o["completed_monotonic_ns"] = o["queued_utc_ns"].(float64)-1e6, o["queued_monotonic_ns"].(float64)-1e6
+					return
+				}
+			}
+		}), "the first in operations"},
 		{"half a completion time", replace(`"completed_monotonic_ns": `, `"completed_monotonic_ns": null, "x": `), "the first in operations"},
 		{"not an object", []byte(`[]`), "correlation bundle"},
 	} {

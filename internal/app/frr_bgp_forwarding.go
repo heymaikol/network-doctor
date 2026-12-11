@@ -293,11 +293,12 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		}
 		latest[s.DestinationID] = s
 	}
-	// The last operation of each destination completed by the instant, and
-	// whether one queued by then had not completed.
+	// The last operation of each destination completed by the instant, whether
+	// one queued by then had not completed, and whether one completed before
+	// an operation queued ahead of it.
 	type opState struct {
-		last     *frrbgp.CorrelationOperation
-		inFlight bool
+		last                 *frrbgp.CorrelationOperation
+		inFlight, disordered bool
 	}
 	ops := map[fwdDest]*opState{}
 	for i := range b.Operations {
@@ -313,7 +314,9 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		switch {
 		case o.CompletedUTCNS == nil || *o.CompletedUTCNS > t:
 			st.inFlight = true
-		case st.last == nil || *o.CompletedUTCNS >= *st.last.CompletedUTCNS:
+		case st.last != nil && *o.CompletedUTCNS < *st.last.CompletedUTCNS:
+			st.disordered = true
+		default:
 			st.last = o
 		}
 	}
@@ -369,6 +372,9 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		switch {
 		case st != nil && st.inFlight:
 			row.problem = "a dataplane operation for it was queued and had not completed by the route table's collection time"
+			continue
+		case st != nil && st.disordered:
+			row.problem = "zebra recorded a dataplane operation for it completing before one queued ahead of it, so which one the kernel applied last is not settled"
 			continue
 		case install.OperationID == "" || (fwdKey{install.RouteID, install.Generation}) != k:
 			row.problem = "the last operation recorded for it before the route table's collection time is not an accepted, kernel-acknowledged installation of the selected route generation"

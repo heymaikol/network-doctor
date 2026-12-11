@@ -185,6 +185,18 @@ func TestContributingAndREADMEPointAtTheCheckScript(t *testing.T) {
 	}
 }
 
+// checkScriptEnv keeps these scratch-only commands out of the caller's Git
+// repository, including when the tests run from a Git hook.
+func checkScriptEnv() []string {
+	env := os.Environ()
+	for i := len(env) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.ToUpper(env[i]), "GIT_") {
+			env = append(env[:i], env[i+1:]...)
+		}
+	}
+	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+}
+
 // runSh runs script under sh from dir. The script path is made absolute so dir
 // can be a directory the script does not live in; ToSlash keeps it usable by
 // the Git Bash sh on Windows.
@@ -200,7 +212,7 @@ func runSh(t *testing.T, dir, script string, env []string, args ...string) (out 
 	// #nosec G204 -- script is a path this test built, args are literals.
 	cmd := exec.Command("sh", append([]string{filepath.ToSlash(abs)}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(checkScriptEnv(), env...)
 	b, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	switch {
@@ -239,8 +251,29 @@ func copyScripts(t *testing.T, names ...string) string {
 }
 
 func TestCheckScriptRunsOrderedChecks(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skipf("no Git on this machine: %v", err)
+	}
 	scripts := copyScripts(t, "check.sh")
 	bin := filepath.Dir(scripts)
+	files := []string{"a with space.go", "literal$.go"}
+	for _, name := range append(files, "untracked.go") {
+		// #nosec G703 -- fixture names are fixed above and bin is inside t.TempDir.
+		if err := os.WriteFile(filepath.Join(bin, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Use a real Git index: Git Bash on Windows may resolve git.exe ahead of
+	// an extensionless Git stub. The untracked file must not reach gofmt.
+	for _, args := range [][]string{{"init", "--quiet", "--template="}, append([]string{"add", "--"}, files...)} {
+		// #nosec G204 -- Git arguments and filenames are fixed above, in t.TempDir.
+		cmd := exec.Command("git", args...)
+		cmd.Dir = bin
+		cmd.Env = checkScriptEnv()
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
 	const stub = `#!/bin/sh
 test -d scripts || exit 91
 tool=${0##*/}
@@ -250,18 +283,17 @@ tool=${0##*/}
     printf '\n'
 } >> "$TRACE"
 case "$tool" in
-    git) printf 'with space.go\000literal$.go\000' ;;
-    gofmt) if [ "$FAIL_STEP" = format ]; then printf 'with space.go\n'; fi ;;
+    gofmt) if [ "$FAIL_STEP" = format ]; then printf 'a with space.go\n'; fi ;;
     go) if [ "$FAIL_STEP" = vet ] && [ "$1" = vet ]; then exit 17; fi ;;
 esac
 `
-	for _, name := range []string{"git", "gofmt", "go"} {
-		// #nosec G703 -- bin is inside t.TempDir and the names are literals.
+	for _, name := range []string{"gofmt", "go"} {
+		// #nosec G306 G703 -- owner execution is needed for these fixed stubs in t.TempDir.
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	const format = "git|| <ls-files> <-z> <*.go>\ngofmt|| <-l> <with space.go> <literal$.go>\n"
+	const format = "gofmt|| <-l> <a with space.go> <literal$.go>\n"
 	const vet = format + "go|| <vet> <./...>\n"
 	const fast = vet + `go||0 <build> <./...>
 go|darwin| <build> <./...>
@@ -284,6 +316,7 @@ go|| <test> <./...>
 			env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"TRACE=" + trace, "GOOS=", "CGO_ENABLED=", "FAIL_STEP=" + tc.fail}
 			out, code := runSh(t, t.TempDir(), filepath.Join(scripts, "check.sh"), env, tc.args...)
+			// #nosec G304 -- trace is a fixed filename inside t.TempDir.
 			got, err := os.ReadFile(trace)
 			if err != nil || code != tc.code || string(got) != tc.trace {
 				t.Fatalf("exit %d, want %d; trace read: %v\ngot:\n%s\nwant:\n%s\nscript output:\n%s", code, tc.code, err, got, tc.trace, out)

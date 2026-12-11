@@ -391,7 +391,7 @@ const (
 // and so acknowledges, the whole declared record before rejecting the garbage
 // inside it, where an unprefixed write gets reset after a few bytes and leaves
 // the path question unanswered.
-var tlsRecordHeader = []byte{0x16, 0x03, 0x01, 0x40, 0x00}
+const tlsRecordHeader = "\x16\x03\x01\x40\x00"
 
 // ConnectivityProbeHost is the host used by the generic (no-target) DNS and
 // connectivity probes.

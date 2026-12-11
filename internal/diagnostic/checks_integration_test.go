@@ -11,9 +11,11 @@ package diagnostic
 // Offline-safe: loopback only.
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"runtime"
@@ -260,6 +262,114 @@ func BenchmarkPMTUProbeLoopback(b *testing.B) {
 	b.ReportMetric(float64(passes[len(passes)*95/100]), "p95-ns")
 	b.ReportMetric(float64(queueReads.Load())/float64(b.N), "queue-samples/op")
 	b.ReportMetric(float64(peerBytes.Load())/float64(b.N), "peer-bytes/op")
+}
+
+// TestPMTUProbeConcurrentLoopbackDelivery verifies concurrent plain and TLS
+// PMTU probes over real loopback sockets deliver exact byte-for-byte payloads
+// without races or corruption.
+func TestPMTUProbeConcurrentLoopbackDelivery(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("requires kernel TCP send-queue accounting so pmtuProbe always reaches conn.Write and PASS")
+	}
+	for _, tc := range []struct {
+		name  string
+		proto Proto
+	}{{"plain", ProtoNone}, {"tls", ProtoTLSHTTP}} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := referencePMTUPayload(tc.proto)
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen: %v", err)
+			}
+			port := ln.Addr().(*net.TCPAddr).Port
+
+			const workers = 16
+			const perWorker = 4
+			const total = workers * perWorker
+
+			var accepted, matched atomic.Int64
+			errCh := make(chan string, total)
+			var peers sync.WaitGroup
+			acceptDone := make(chan struct{})
+			var shutdownOnce sync.Once
+			shutdown := func() {
+				shutdownOnce.Do(func() {
+					_ = ln.Close()
+					<-acceptDone
+					peers.Wait()
+				})
+			}
+			go func() {
+				defer close(acceptDone)
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					accepted.Add(1)
+					peers.Add(1)
+					go func() {
+						defer peers.Done()
+						defer conn.Close()
+						got, err := io.ReadAll(conn)
+						if err != nil {
+							select {
+							case errCh <- fmt.Sprintf("peer read error: %v", err):
+							default:
+							}
+							return
+						}
+						if !bytes.Equal(got, want) {
+							select {
+							case errCh <- fmt.Sprintf("peer got %d B, mismatch against expected %s payload", len(got), tc.name):
+							default:
+							}
+							return
+						}
+						matched.Add(1)
+					}()
+				}
+			}()
+			t.Cleanup(shutdown)
+
+			deps := map[ProbeID]ProbeResult{ProbeTargetTCP: {SelectedIP: net.ParseIP("127.0.0.1")}}
+			probe := defaultOps.pmtuProbe(port, tc.proto)
+
+			var wg sync.WaitGroup
+			for range workers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for range perWorker {
+						ctx, cancel := context.WithTimeout(context.Background(), DefaultProbeTimeout)
+						r := probe(ctx, deps)
+						cancel()
+						if r.Status != StatusPass {
+							select {
+							case errCh <- fmt.Sprintf("probe status = %v (%s), want PASS", r.Status, r.Detail):
+							default:
+							}
+							return
+						}
+					}
+				}()
+			}
+			wg.Wait()
+
+			deadline := time.Now().Add(DefaultProbeTimeout)
+			for accepted.Load() < total && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			shutdown()
+			close(errCh)
+			for msg := range errCh {
+				t.Fatal(msg)
+			}
+			if got := matched.Load(); got != total {
+				t.Fatalf("matched %d of %d concurrent %s deliveries", got, total, tc.name)
+			}
+		})
+	}
 }
 
 // socketQueued is the reading the whole probe now rests on, so check it against

@@ -9,7 +9,12 @@ permalink: /personal-network-diagnosis/
 
 Get a written assessment of one network problem and specific next steps. **Introductory price: $25 USD one time for the first five cases.**
 
-You’ll normally receive the assessment within two business days after we have the information we need. One follow-up reply is included. This is not a repair guarantee or priority access to GitHub support.
+You’ll normally receive the assessment within two business days after we have the information we need. One follow-up reply about the same problem is included. This is not a repair guarantee or priority access to GitHub support.
+
+This service does not include remote access, ongoing system administration,
+malware removal, penetration testing or security assessments. If we find your
+problem is outside scope before doing a meaningful investigation, we’ll refund
+your payment.
 
 ## Before you share a report
 
@@ -34,7 +39,12 @@ This can contact Network Doctor’s built-in reference services and public DNS
 resolvers. The report itself is not uploaded.
 
 Using the Windows ZIP? Open PowerShell in the extracted folder and replace
-`netdoc` with `.\netdoc.exe`. Review the report you created in a text editor before sharing it.
+`netdoc` with `.\netdoc.exe`. If Network Doctor confirms it wrote the report,
+open that file in a text editor before sharing. A report can be written even
+if a diagnostic check fails.
 
-[Request a personal diagnosis](https://tally.so/r/KYK7Y7)
+If you can’t share a report safely, try the
+[free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
+
+[Open the intake form on Tally](https://tally.so/r/KYK7Y7)
 

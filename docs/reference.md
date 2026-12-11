@@ -7,6 +7,11 @@ beside it. [README.md](../README.md) is the landing page; the wiki's
 and [Understanding Your Diagnosis](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis)
 explain why these probes are built this way and what a result means for you.
 
+Find [commands and flags](#usage-details) or [support reports](#support-snapshots).
+You can also [compare saved snapshots](#comparing-two-snapshots),
+[explain a route](#route-path-explanation), or
+[run a diagnosis over SSH](#remote-diagnosis-over-ssh).
+
 ## How it diagnoses
 
 Probes form a **dependency graph with independent branches**, so an unrelated failure never hides a working one:

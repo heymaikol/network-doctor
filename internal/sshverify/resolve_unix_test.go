@@ -71,18 +71,13 @@ func waitForPID(t *testing.T, file string) int {
 	}
 }
 
-// processEnded reports whether pid has exited. A zombie has exited too, though
-// kill(0) still finds it until it is reaped, so /proc is checked for one.
+// processEnded reports whether pid has exited. kill(0) still finds a process that
+// has exited until it is reaped, so the platform's record is asked about that one.
+// A reap between the first kill and that read leaves no record, so kill(0) is asked
+// once more: only then is a missing record known to mean a missing process.
 func processEnded(pid int) bool {
-	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-		return true
-	}
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)) // #nosec G304 -- a process this test started
-	if err != nil {
-		return false
-	}
-	closing := strings.LastIndex(string(data), ")")
-	return closing >= 0 && len(data) > closing+2 && data[closing+2] == 'Z'
+	gone := func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
+	return gone() || exitedUnreaped(pid) || gone()
 }
 
 func requireEnded(t *testing.T, pid int, what string) {

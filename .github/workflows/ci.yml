@@ -238,6 +238,14 @@ jobs:
           }
           if ($uiExit -ne 0) { exit $uiExit }
       - run: go test -tags integration ./internal/app ./internal/diagnostic ./internal/peer ./internal/simulation
+      # Holds a killed child mid-exit with a loopback socket, so the cleanup tests'
+      # macOS check meets that state on every run, not by chance (#537). Counting
+      # the PASS line fails the step if the test is renamed or stops building.
+      - if: runner.os == 'macOS'
+        run: |
+          set -o pipefail
+          go test -tags integration -count=1 -v -run '^TestDarwinExitingChildCalibration$' ./internal/sshverify | tee "$RUNNER_TEMP/exiting.txt"
+          test "$(grep -c '^--- PASS: TestDarwinExitingChildCalibration ' "$RUNNER_TEMP/exiting.txt")" -eq 1
       # Required gate on both native hosts: it holds the built binary's route,
       # interface, and source-address evidence to what Windows and macOS
       # themselves report, which is the one thing the Linux simulator cannot

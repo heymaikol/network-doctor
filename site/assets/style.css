@@ -152,9 +152,11 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 @media (max-width: 52rem) {
   .page { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .prose { overflow-wrap: anywhere; }
+  .prose :is(pre, table) { overflow-wrap: normal; }
 }
 
-:where(a, button, summary, video):focus-visible {
+:where(a, button, summary, video, .table-wrap):focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 3px;
 }

@@ -91,10 +91,13 @@ capture directories remain unchanged as immutable evidence of earlier versions.
 Use this document's invocation to reprocess them with the current implementation.
 Network Doctor's public CLI and application behavior are unchanged.
 
-The C extension, its six hashed instrumentation inputs, builder lock, schema and
-verified-build.json are unchanged. Reprocessed genuine proof output must match
-the original proof-bundle.json byte for byte. The genuine restart capture must
-still exit 2 with no claims. New validation records identify the Python packager
+The C extension, its six hashed instrumentation inputs, builder lock and
+verified-build.json are unchanged. The bundle schema is now version 2, which adds
+the selection and operation timeline; the producer streams stay version 1.
+Reprocessed genuine proof output, without its selections and operations and
+under the version 1 schema name, must match the original proof-bundle.json byte
+for byte (test_version_2_is_version_1_plus_the_timeline). The genuine restart
+capture must still exit 2 with no claims. New validation records identify the Python packager
 separately from the unchanged FRR build ID. Historical raw streams are never
 rewritten, and their recursive manifests are verified before reprocessing.
 

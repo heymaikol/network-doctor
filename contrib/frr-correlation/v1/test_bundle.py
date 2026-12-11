@@ -395,14 +395,20 @@ class ProducerProof(unittest.TestCase):
         self.assertEqual((self.root / "bundle.json").read_bytes(), committed.read_bytes())
 
     def test_version_2_is_version_1_plus_the_timeline(self):
-        # Dropping the two timeline collections from a version 2 bundle must give
-        # the historical version 1 bundle, byte for byte: nothing else moved.
-        bundle = self.result()
-        self.assertEqual(bundle["schema"], "netdoc-frr-correlation/v2")
-        v1 = {k: v for k, v in bundle.items() if k not in ("selections", "operations")}
-        v1["schema"] = "netdoc-frr-correlation/v1"
-        self.assertEqual((json.dumps(v1, indent=2, sort_keys=True) + "\n").encode(),
-                         (EVIDENCE / "proof-bundle.json").read_bytes())
+        # Dropping the two timeline collections from each preserved run's version
+        # 2 bundle must give that run's historical version 1 bundle, byte for
+        # byte: nothing else moved. The packager reproduces each version 2 bundle
+        # (test_every_preserved_run_reproduces_its_v2_bundle), so the historical
+        # bundles stay derivable from what it writes now.
+        self.assertEqual(self.result(), decode((TIMELINE / "noreplace-proof-bundle.json").read_bytes()))
+        for name, run in RUNS.items():
+            with self.subTest(run=name):
+                bundle = decode((TIMELINE / f"{name}-bundle.json").read_bytes())
+                self.assertEqual(bundle["schema"], "netdoc-frr-correlation/v2")
+                v1 = {k: v for k, v in bundle.items() if k not in ("selections", "operations")}
+                v1["schema"] = "netdoc-frr-correlation/v1"
+                self.assertEqual((json.dumps(v1, indent=2, sort_keys=True) + "\n").encode(),
+                                 (run.parent / f"{run.name}-bundle.json").read_bytes())
 
     def test_every_preserved_run_reproduces_its_v2_bundle(self):
         for name, run in RUNS.items():

@@ -40,15 +40,18 @@ To update, run `scoop update network-doctor`.
 
 ## macOS and Linux (Homebrew)
 
+On a Mac, open Spotlight, search for **Terminal**, and open it.
+If you don’t have Homebrew (`brew: command not found`),
+[install Homebrew](https://brew.sh/) or use the
+[prebuilt Mac download](#prebuilt-binaries-go-install-and-building-from-a-clone).
+
 ```sh
 brew install network-doctor
 ```
 
 The [Homebrew Core formula](https://formulae.brew.sh/formula/network-doctor)
 installs `netdoc` alone. Check the formula page for prebuilt packages (bottles).
-On an Intel Mac, you can use the `darwin_amd64` binary from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest)
-instead of building from source. To update a Homebrew installation, run
+To update a Homebrew installation, run
 `brew upgrade network-doctor`.
 
 For `netdoc-sim` as well, take a Linux package below or use
@@ -141,8 +144,30 @@ dpkg-query -W network-doctor
 
 Prebuilt binaries are on the
 [latest release](https://github.com/heymaikol/network-doctor/releases/latest);
-Windows ships as a `.zip`, the rest as bare binaries. For source installs,
-use a current patched Go release. The minimum supported version is 1.27.4.
+Windows ships as a `.zip`, the rest as bare binaries.
+
+Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
+file ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
+If it’s in Downloads, run `cd ~/Downloads` in Terminal.
+[Verify your download](#verify-your-download), using `./` followed by your Mac
+filename in place of the Linux example path.
+
+After verification, replace `netdoc_VERSION_darwin_ARCH` with your actual filename:
+
+```sh
+chmod +x ./netdoc_VERSION_darwin_ARCH
+./netdoc_VERSION_darwin_ARCH --version
+```
+
+For your first diagnosis, run the last command without `--version`.
+
+If macOS blocks the downloaded binary, keep its protections enabled.
+A verified release download is not the same as Apple notarization.
+Use [Homebrew](#macos-and-linux-homebrew) where supported or read
+[Apple’s guidance for the warning you saw](https://support.apple.com/en-us/102445).
+
+For source installs, use a current patched Go release. The minimum supported
+version is 1.27.4.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

@@ -457,13 +457,22 @@ func (v *fwdView) sources(r *fwdRow) ([]fwdSource, string) {
 	return out, ""
 }
 
-// overlap returns the first selected row other than skip that shares an
-// address with q, less or more specific, or the zero prefix.
-func (v *fwdView) overlap(q, skip netip.Prefix) netip.Prefix {
-	for _, p := range v.order {
-		if p != skip && p.Overlaps(q) {
-			return p
+// overlap returns the first selected row in prefix order, other than q, that
+// shares an address with q, or the zero prefix. Rows are masked IPv4, so the
+// rows holding q are its shorter masks, shortest first, and the first row q
+// holds is the one after it in order.
+func (v *fwdView) overlap(q netip.Prefix) netip.Prefix {
+	for bits := range q.Bits() {
+		if c := netip.PrefixFrom(q.Addr(), bits).Masked(); v.rows[c] != nil {
+			return c
 		}
+	}
+	i, found := slices.BinarySearchFunc(v.order, q, comparePrefix)
+	if found {
+		i++
+	}
+	if i < len(v.order) && q.Overlaps(v.order[i]) {
+		return v.order[i]
 	}
 	return netip.Prefix{}
 }
@@ -486,7 +495,7 @@ func (v *fwdView) lost(r *fwdRow, what string, skipBGP bool) (string, string) {
 	if o := v.otherRoute(r, skipBGP); o != "" {
 		return withdrawUnknown, fmt.Sprintf("%s, and zebra recorded a %s route for %s, which may take its place", what, o, p)
 	}
-	if c := v.overlap(p, p); c.IsValid() {
+	if c := v.overlap(p); c.IsValid() {
 		return withdrawUnknown, fmt.Sprintf("%s, and the selected row %s shares addresses with %s, so flows to them would follow it; where it leads is not rated", what, c, p)
 	}
 	return fwdReachabilityLost, fmt.Sprintf("%s, zebra recorded no other route for %s, and no other selected row shares an address with it, so, as the bundle records the node, it is left with no route to %s", what, p, p)
@@ -527,25 +536,40 @@ func rateForwarding(v *fwdView, table map[netip.Prefix][]frrbgp.RoutePath, peer 
 				Reason: fmt.Sprintf("zebra recorded no selected route for %s in table 254 at the route table's collection time, while the table lists paths for it; whether any was installed is unknown", p)}
 		}
 	}
-	// The rows whose next hops may resolve through a changed row. A rating only
-	// rises, so this ends.
+	// The rows whose next hops may resolve through a changed row. changed holds
+	// the rated rows other than none, sorted. A rating only rises, so this ends,
+	// and an unknown row cannot rise. A chain of resolutions running against
+	// prefix order takes a pass per link: about a second for the longest chain
+	// a bundle can hold.
 	direct := maps.Clone(rated)
-	for changed := true; changed; {
-		changed = false
+	var changed []netip.Prefix
+	for p, row := range rated {
+		if row.Impact != fwdNone {
+			changed = append(changed, p)
+		}
+	}
+	slices.SortFunc(changed, comparePrefix)
+	for again := true; again; {
+		again = false
 		for _, p := range v.order {
-			row, ok := rateDependent(v, v.rows[p], direct, rated)
-			if prior, had := rated[p]; ok && (!had || fwdSeverity[row.Impact] > fwdSeverity[prior.Impact]) {
-				rated[p], changed = row, true
+			prior, had := rated[p]
+			if prior.Impact == withdrawUnknown {
+				continue
+			}
+			row, ok := rateDependent(v, v.rows[p], direct, rated, changed)
+			if ok && (!had || fwdSeverity[row.Impact] > fwdSeverity[prior.Impact]) {
+				if !had || prior.Impact == fwdNone {
+					i, _ := slices.BinarySearchFunc(changed, p, comparePrefix)
+					changed = slices.Insert(changed, i, p)
+				}
+				rated[p], again = row, true
 			}
 		}
 	}
 	out := make([]frrBGPForwardingRow, 0, len(rated))
-	for _, row := range rated {
-		out = append(out, row)
+	for _, p := range slices.SortedFunc(maps.Keys(rated), comparePrefix) {
+		out = append(out, rated[p])
 	}
-	slices.SortFunc(out, func(a, b frrBGPForwardingRow) int {
-		return comparePrefix(netip.MustParsePrefix(a.Prefix), netip.MustParsePrefix(b.Prefix))
-	})
 	return out
 }
 
@@ -656,27 +680,22 @@ func rateSources(v *fwdView, r *fwdRow, srcs []fwdSource, removed int, survivors
 
 // rateDependent rates a row by what its next hops resolve through, against
 // the rows rated so far; direct holds the ratings of rows whose own paths the
-// removal touches. It returns false when no next hop of the row can resolve
-// through a changed row.
-func rateDependent(v *fwdView, r *fwdRow, direct, rated map[netip.Prefix]frrBGPForwardingRow) (frrBGPForwardingRow, bool) {
-	if r.origin == "connected" || r.origin == "local" {
+// removal touches, and changed the rated rows other than none, sorted. It
+// returns false when no next hop of the row can resolve through a changed row.
+func rateDependent(v *fwdView, r *fwdRow, direct, rated map[netip.Prefix]frrBGPForwardingRow, changed []netip.Prefix) (frrBGPForwardingRow, bool) {
+	first := slices.IndexFunc(changed, func(p netip.Prefix) bool { return p != r.prefix })
+	if r.origin == "connected" || r.origin == "local" || first < 0 {
 		return frrBGPForwardingRow{}, false
 	}
-	var changed []netip.Prefix
-	for p, row := range rated {
-		if p != r.prefix && row.Impact != fwdNone {
-			changed = append(changed, p)
-		}
+	isChanged := func(p netip.Prefix) bool {
+		row, ok := rated[p]
+		return ok && p != r.prefix && row.Impact != fwdNone
 	}
-	if len(changed) == 0 {
-		return frrBGPForwardingRow{}, false
-	}
-	slices.SortFunc(changed, comparePrefix)
 	switch {
 	case r.problem != "":
-		return unknownRow(r, r.problem+", so whether it resolves through "+changed[0].String()+", which the removal changes, is not known"), true
+		return unknownRow(r, r.problem+", so whether it resolves through "+changed[first].String()+", which the removal changes, is not known"), true
 	case r.legs == nil:
-		return unknownRow(r, "a next-hop resolution its installation used is not recorded, so whether it resolves through "+changed[0].String()+", which the removal changes, is not known"), true
+		return unknownRow(r, "a next-hop resolution its installation used is not recorded, so whether it resolves through "+changed[first].String()+", which the removal changes, is not known"), true
 	}
 	// A leg resolves through a row only by a recorded edge to a selected row
 	// that contains its gateway. A changed row holding the gateway that no
@@ -685,15 +704,17 @@ func rateDependent(v *fwdView, r *fwdRow, direct, rated map[netip.Prefix]frrBGPF
 	for _, leg := range r.legs {
 		q, named := v.byKey[leg.resolver] // never the zero key: a selected route has an ID
 		ok := named && q.Contains(leg.gateway)
-		if named && !ok && slices.Contains(changed, q) {
+		if named && !ok && isChanged(q) {
 			return unknownRow(r, fmt.Sprintf("a recorded edge resolves its gateway %s through %s, which the removal changes and which does not hold that gateway", leg.gateway, q)), true
 		}
-		for _, c := range changed {
-			if c.Contains(leg.gateway) && (!ok || c != q) {
+		// Every rated prefix is masked IPv4, so the rows holding the gateway
+		// are its masks, which run in prefix order from the shortest.
+		for bits := 0; leg.gateway.Is4() && bits <= 32; bits++ {
+			if c := netip.PrefixFrom(leg.gateway, bits).Masked(); isChanged(c) && (!ok || c != q) {
 				return unknownRow(r, fmt.Sprintf("its gateway %s lies in %s, which the removal changes, and no recorded edge resolves it through that row", leg.gateway, c)), true
 			}
 		}
-		if ok && slices.Contains(changed, q) {
+		if ok && isChanged(q) {
 			through = q
 		}
 	}

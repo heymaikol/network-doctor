@@ -123,6 +123,9 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 .sidebar li { margin: 0.35rem 0; }
 
 main { min-width: 0; max-width: var(--max); }
+@media (width > 52rem) {
+  .prose > p, .prose blockquote > p { max-inline-size: 72ch; }
+}
 
 h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 1rem; }
 h2 {

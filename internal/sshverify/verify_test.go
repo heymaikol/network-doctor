@@ -400,7 +400,10 @@ func TestProxiedTargetIsRefusedWithoutDialing(t *testing.T) {
 func TestCancelledCheckReportsCancellation(t *testing.T) {
 	host, _ := newEd25519(t)
 	s := passwordServer(host)
-	trustOpenSSH(t, host.PublicKey())
+	installProbe(t, func(context.Context, Target, Options) (hostTrust, bool, Result) {
+		t.Error("a cancelled check reached host verification")
+		return hostTrust{algorithm: host.PublicKey().Type(), fingerprint: ssh.FingerprintSHA256(host.PublicKey())}, true, Result{}
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -408,6 +411,9 @@ func TestCancelledCheckReportsCancellation(t *testing.T) {
 
 	if r.Outcome != TransportFailure || !strings.Contains(r.Detail, "cancelled") {
 		t.Fatalf("outcome = %q detail %q, want a transport failure that says cancelled", r.Outcome, r.Detail)
+	}
+	if got := s.dials.Load(); got != 0 {
+		t.Errorf("a cancelled check still dialled %d times", got)
 	}
 	if got := s.password.Load(); got != 0 {
 		t.Errorf("a cancelled check still sent %d credential attempts", got)

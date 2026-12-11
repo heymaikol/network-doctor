@@ -58,12 +58,21 @@ jobs:
                 fi
                 echo "PASS: $part historical evidence checksum manifest"
               done
+              timeline=/src/testdata/frr/10.7.0/bgp/correlation-v2-timeline
+              for part in . fresh-proof; do
+                if ! (cd "$timeline/$part" && sha256sum --check --strict SHA256SUMS) > /tmp/timeline.log 2>&1; then
+                  tail -n 30 /tmp/timeline.log
+                  echo "Timeline evidence integrity check failed: $part" >&2
+                  exit 1
+                fi
+                echo "PASS: $part timeline evidence checksum manifest"
+              done
               python3 -B -I -m unittest discover \
                 -s /src/contrib/frr-correlation/v1 \
                 -p test_bundle.py -v 2>&1 | tee /tmp/packager-tests.log
               # Require the reviewed baseline suite, including schema validation.
               # Adding intentional tests requires updating this count.
-              grep -Eq "^Ran 48 tests in " /tmp/packager-tests.log
+              grep -Eq "^Ran 55 tests in " /tmp/packager-tests.log
               grep -Eq "^test_versioned_schema .* \.\.\. ok$" /tmp/packager-tests.log
               grep -qx "OK" /tmp/packager-tests.log
               if grep -Eq "skipped=|^FAILED" /tmp/packager-tests.log; then

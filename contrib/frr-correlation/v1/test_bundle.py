@@ -1,4 +1,5 @@
 """Negative copies below are mutations of genuine logs, never live fixtures."""
+import datetime
 import importlib.util
 import hashlib
 import json
@@ -15,7 +16,24 @@ from unittest.mock import patch
 from bundle import Refused, decode, main, produce, read_source
 
 HERE = Path(__file__).resolve().parent
-EVIDENCE = HERE.parents[2] / "testdata/frr/10.7.0/bgp/correlation-v1-noreplace"
+BGP = HERE.parents[2] / "testdata/frr/10.7.0/bgp"
+EVIDENCE = BGP / "correlation-v1-noreplace"
+TIMELINE = BGP / "correlation-v2-timeline"
+# Genuine runs of the certified build, each packaged into TIMELINE.
+RUNS = {"noreplace-proof": EVIDENCE / "proof",
+        "nonroot-proof": BGP / "correlation-v1-nonroot/proof",
+        "nonroot-initial-proof": BGP / "correlation-v1-nonroot/initial-proof"}
+# A fresh run of the corrected candidate build, packaged by a scratch
+# installation whose manifest is the candidate's with this lab host's kernel.
+FRESH = TIMELINE / "fresh-proof"
+CANDIDATE = HERE / "candidates/9a522b455f6347b1ce25a3cda9b6cc3bd6afb0e4f35aab1420928829935be454"
+
+
+def utc_ns(stamp):
+    """Exact nanoseconds of a lab stamp such as 2026-10-26T16:12:53.043685745Z."""
+    whole, fraction = stamp.strip().removesuffix("Z").split(".")
+    seconds = datetime.datetime.strptime(whole, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    return int(seconds.timestamp()) * 10**9 + int(fraction.ljust(9, "0"))
 
 
 class ProducerProof(unittest.TestCase):
@@ -371,10 +389,125 @@ class ProducerProof(unittest.TestCase):
         self.assertTrue(any(r["route_id"] in static for r in bundle["fib_entries"]))
 
     def test_committed_bundle_matches_sources(self):
-        self.assertEqual(self.result(), decode((EVIDENCE / "proof-bundle.json").read_bytes()))
+        committed = TIMELINE / "noreplace-proof-bundle.json"
+        self.assertEqual(self.result(), decode(committed.read_bytes()))
         self.assertEqual(self.cli(self.root), 0)
-        self.assertEqual((self.root / "bundle.json").read_bytes(),
-                         (EVIDENCE / "proof-bundle.json").read_bytes())
+        self.assertEqual((self.root / "bundle.json").read_bytes(), committed.read_bytes())
+
+    def test_version_2_is_version_1_plus_the_timeline(self):
+        # Dropping the two timeline collections from each preserved run's version
+        # 2 bundle must give that run's historical version 1 bundle, byte for
+        # byte: nothing else moved. The packager reproduces each version 2 bundle
+        # (test_every_preserved_run_reproduces_its_v2_bundle), so the historical
+        # bundles stay derivable from what it writes now.
+        self.assertEqual(self.result(), decode((TIMELINE / "noreplace-proof-bundle.json").read_bytes()))
+        for name, run in RUNS.items():
+            with self.subTest(run=name):
+                bundle = decode((TIMELINE / f"{name}-bundle.json").read_bytes())
+                self.assertEqual(bundle["schema"], "netdoc-frr-correlation/v2")
+                v1 = {k: v for k, v in bundle.items() if k not in ("selections", "operations")}
+                v1["schema"] = "netdoc-frr-correlation/v1"
+                self.assertEqual((json.dumps(v1, indent=2, sort_keys=True) + "\n").encode(),
+                                 (run.parent / f"{run.name}-bundle.json").read_bytes())
+
+    def test_every_preserved_run_reproduces_its_v2_bundle(self):
+        for name, run in RUNS.items():
+            with self.subTest(run=name), tempfile.TemporaryDirectory(dir=self.root) as output:
+                capture = os.open(run / "identity/r1", os.O_RDONLY | os.O_DIRECTORY)
+                out = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with patch("bundle.CAPTURE_FD", capture), patch("bundle.OUTPUT_FD", out), \
+                            patch("sys.argv", ["bundle.py"]):
+                        self.assertEqual(main(), 0)
+                finally:
+                    os.close(capture)
+                    os.close(out)
+                self.assertEqual((Path(output) / "bundle.json").read_bytes(),
+                                 (TIMELINE / f"{name}-bundle.json").read_bytes())
+
+    def test_fresh_run_reproduces_with_its_scratch_installation(self):
+        scratch = TIMELINE / "fresh-installation/verified-build.json"
+        installed = decode(scratch.read_bytes())
+        candidate = decode((CANDIDATE / "verified-build.json").read_bytes())
+        self.assertNotEqual(installed["verified_kernel"], candidate["verified_kernel"])
+        self.assertEqual(dict(installed, verified_kernel=None), dict(candidate, verified_kernel=None))
+        with tempfile.TemporaryDirectory(dir=self.root) as output:
+            capture = os.open(FRESH / "identity/r1", os.O_RDONLY | os.O_DIRECTORY)
+            out = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with patch("bundle.CAPTURE_FD", capture), patch("bundle.OUTPUT_FD", out), \
+                        patch("bundle.__file__", str(scratch.with_name("bundle.py"))), patch("sys.argv", ["bundle.py"]):
+                    self.assertEqual(main(), 0)
+            finally:
+                os.close(capture)
+                os.close(out)
+            self.assertEqual((Path(output) / "bundle.json").read_bytes(),
+                             (TIMELINE / "fresh-proof-bundle.json").read_bytes())
+
+    def test_timeline_replay_matches_independent_kernel_rows(self):
+        # The timeline read at each route-table capture instant must name exactly
+        # the table 254 rows the kernel dump of the same phase shows. Kernel-owned
+        # connected and local rows have no Zebra installation and are left out.
+        for name, run in dict(RUNS, **{"fresh-proof": FRESH}).items():
+            bundle = decode((TIMELINE / f"{name}-bundle.json").read_bytes())
+            routes = {(r["route_id"], r["generation"]): r for r in bundle["routes"]}
+            installed = {c["operation_id"] for c in bundle["claims"] if c["type"] == "route_installed_as_fib"}
+            for phase in ("before", "withdrawn", "session_lost"):
+                with self.subTest(run=name, phase=phase):
+                    at = utc_ns((run / f"r1-{phase}-show_ip_bgp_json.collected_at").read_text())
+                    selected, last = {}, {}
+                    for s in bundle["selections"]:
+                        if s["utc_ns"] <= at:
+                            selected[s["destination_id"]] = s
+                    for o in bundle["operations"]:
+                        if o["completed_utc_ns"] is not None and o["completed_utc_ns"] <= at:
+                            last[(o["prefix"], o["table"], o["safi"])] = o
+                    rows = set()
+                    for s in selected.values():
+                        if s["route_id"] is None or s["table"] != 254 or s["safi"] != 1:
+                            continue
+                        route = routes[(s["route_id"], s["generation"])]
+                        if route["origin"] in ("connected", "local"):
+                            continue
+                        o = last[(s["prefix"], s["table"], s["safi"])]
+                        self.assertEqual((o["route_id"], o["generation"]), (s["route_id"], s["generation"]))
+                        self.assertIn(o["operation_id"], installed)
+                        rows.add((s["prefix"], route["origin"]))
+                    kernel = {(r["dst"], "static" if r["protocol"] == "196" else r["protocol"])
+                              for r in decode((run / f"r1-{phase}-all-routes.json").read_bytes())
+                              if r.get("table", "main") == "main" and r["protocol"] != "kernel"}
+                    self.assertEqual(rows, kernel)
+
+    def test_selection_context_contradiction_is_refused(self):
+        def wrong_prefix(rows):
+            next(r for r in rows if r["event"] == "selection" and r["route_id"])["prefix"] = "10.99.0.0/24"
+        self.mutate("zebra", wrong_prefix)
+        self.assert_refused_without_claims("contradictory selection context")
+
+    def test_selection_replacing_an_unknown_route_is_refused(self):
+        def unknown(rows):
+            row = next(r for r in rows if r["event"] == "selection" and r["replaces_route_id"])
+            row["replaces_route_id"] = row["epoch"] + "/route/999999"
+        self.mutate("zebra", unknown)
+        self.assert_refused_without_claims("selection replaces an unknown route")
+
+    def test_operations_keep_missing_outcomes_null(self):
+        bundle = self.result()
+        pending = set(bundle["capture"]["pending_operations"])
+        self.assertTrue(pending)
+        by_id = {o["operation_id"]: o for o in bundle["operations"]}
+        self.assertEqual(len(by_id), len(bundle["operations"]))
+        for key in pending:
+            o = by_id[key]
+            self.assertIsNone(o["result"])
+            self.assertIsNone(o["completed_utc_ns"])
+            self.assertIsNone(o["accepted_generation"])
+        deleted = [o for o in bundle["operations"] if o["operation"] == "ROUTE_DELETE" and o["result"]]
+        self.assertTrue(deleted)
+        self.assertTrue(all(o["kernel_ack_error"] == 0 and o["accepted_generation"] is False for o in deleted))
+        # A recorded delete never becomes an installation claim.
+        claimed = {c["operation_id"] for c in bundle["claims"] if c["type"] == "route_installed_as_fib"}
+        self.assertFalse(claimed & {o["operation_id"] for o in deleted})
 
     def test_complete_evidence_manifests(self):
         for root in (EVIDENCE, EVIDENCE / "proof", EVIDENCE / "restart"):
@@ -650,8 +783,18 @@ class ProducerProof(unittest.TestCase):
         schema = decode((HERE / "schema.json").read_bytes())
         jsonschema.Draft202012Validator.check_schema(schema)
         jsonschema.validate(self.result(), schema)
-        refused = decode((EVIDENCE / "restart-refusal.json").read_bytes())
+        for name in [*RUNS, "fresh-proof"]:
+            jsonschema.validate(decode((TIMELINE / f"{name}-bundle.json").read_bytes()), schema)
+        # The historical refusal is version 1; a refusal made now is version 2.
+        shutil.rmtree(self.logs)
+        shutil.copytree(EVIDENCE / "restart/identity/r1", self.logs)
+        with tempfile.TemporaryDirectory(dir=self.root) as output:
+            self.assertEqual(self.cli(output), 2)
+            refused = decode((Path(output) / "bundle.json").read_bytes())
+        self.assertEqual(refused["schema"], "netdoc-frr-correlation/v2")
         jsonschema.validate(refused, schema)
+        historical = decode((EVIDENCE / "restart-refusal.json").read_bytes())
+        self.assertEqual({**historical, "schema": refused["schema"]}, refused)
 
 
 if __name__ == "__main__":

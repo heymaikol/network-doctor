@@ -35,6 +35,13 @@ const (
 	pathUnattributed = "unattributed" // no peer ID names a peer, so it may come from the withdrawing peer
 )
 
+// The lines a correlation bundle replaces when it rates the counterfactual;
+// see correlatedLines.
+const (
+	frrBGPWithdrawForwardingLimit    = "the forwarding impact of a withdrawal is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry"
+	frrBGPWithdrawOtherPrefixesLimit = "other prefixes are not rated: aggregation, conditional advertisement, policy, and next-hop resolution through the withdrawn prefix are not in the evidence"
+)
+
 // frrBGPWithdrawLimitations adds to the report's limitations when it carries a
 // withdrawal.
 var frrBGPWithdrawLimitations = []string{
@@ -42,8 +49,8 @@ var frrBGPWithdrawLimitations = []string{
 	"a remaining path is a candidate FRR listed; whether it is valid, selected, or installed is not read, and no alternate path is invented",
 	"a stale flag is reported as FRR printed it; what set it is not read, and a path recorded stale is still listed as remaining but not counted toward paths_remain",
 	"no_recorded_path means the recorded table lists no other path; a path can still arrive from another peer once the withdrawal propagates, which no capture shows, so no route loss is claimed",
-	"the forwarding impact of a withdrawal is always unknown: the import reads no zebra RIB, kernel FIB, or topology, and ties no BGP path to a forwarding entry",
-	"other prefixes are not rated: aggregation, conditional advertisement, policy, and next-hop resolution through the withdrawn prefix are not in the evidence",
+	frrBGPWithdrawForwardingLimit,
+	frrBGPWithdrawOtherPrefixesLimit,
 }
 
 // bgpWithdraw is the --withdraw-bgp selector: peer withdraws prefix from node.
@@ -79,22 +86,24 @@ func parseBGPWithdraw(spec string) (bgpWithdraw, error) {
 // frrBGPWithdrawal is what a simulated prefix withdrawal does to one node's
 // recorded BGP table. Removed and Remaining keep FRR's path order. PeerOtherPaths
 // counts the peer's learned paths for other prefixes, which a prefix withdrawal
-// leaves in place. ForwardingImpact is always "unknown".
+// leaves in place. ForwardingImpact is "unknown" unless the manifest names a
+// correlation bundle for the node, which Forwarding then reads.
 type frrBGPWithdrawal struct {
-	Node             string           `json:"node"`
-	VRF              string           `json:"vrf"`
-	Family           string           `json:"family"`
-	Peer             string           `json:"peer"`
-	Prefix           string           `json:"prefix"`
-	Outcome          string           `json:"outcome"`
-	Reason           string           `json:"reason"`
-	Removed          []frrBGPPathRead `json:"removed"`
-	Remaining        []frrBGPPathRead `json:"remaining"`
-	PeerSessionState string           `json:"peer_session_state,omitempty"`
-	PeerOtherPaths   int              `json:"peer_other_paths"`
-	ForwardingImpact string           `json:"forwarding_impact"`
-	ForwardingReason string           `json:"forwarding_reason"`
-	Evidence         []frrBGPEvidence `json:"evidence"`
+	Node             string            `json:"node"`
+	VRF              string            `json:"vrf"`
+	Family           string            `json:"family"`
+	Peer             string            `json:"peer"`
+	Prefix           string            `json:"prefix"`
+	Outcome          string            `json:"outcome"`
+	Reason           string            `json:"reason"`
+	Removed          []frrBGPPathRead  `json:"removed"`
+	Remaining        []frrBGPPathRead  `json:"remaining"`
+	PeerSessionState string            `json:"peer_session_state,omitempty"`
+	PeerOtherPaths   int               `json:"peer_other_paths"`
+	ForwardingImpact string            `json:"forwarding_impact"`
+	ForwardingReason string            `json:"forwarding_reason"`
+	Forwarding       *frrBGPForwarding `json:"forwarding,omitempty"`
+	Evidence         []frrBGPEvidence  `json:"evidence"`
 }
 
 // frrBGPPathRead is one path of the withdrawn prefix. SessionState is the state
@@ -113,13 +122,25 @@ type frrBGPPathRead struct {
 }
 
 // withdrawFromReport reads the node's route table and summary and simulates the
-// withdrawal against them.
+// withdrawal against them. When the manifest names a correlation bundle for the
+// node, the bundle rates the withdrawal's forwarding.
 func withdrawFromReport(w bgpWithdraw, m frrospf.Manifest, captures []frrospf.Capture) (*frrBGPWithdrawal, error) {
 	table, tc, sum, sc, err := nodeBGPCaptures(w.node, m, captures)
 	if err != nil {
 		return nil, err
 	}
-	return withdrawFRRBGP(w, table, tc, sum, sc)
+	out, err := withdrawFRRBGP(w, table, tc, sum, sc)
+	if err != nil {
+		return nil, err
+	}
+	b, bc, err := nodeCorrelation(w.node, m, captures)
+	if err != nil {
+		return nil, err
+	}
+	if b != nil {
+		out.ForwardingImpact, out.ForwardingReason, out.Forwarding = correlateForwarding(b, bc, tc, table, w.peer, &w.prefix)
+	}
+	return out, nil
 }
 
 // nodeBGPCaptures reads one node's route table and summary from the captures
@@ -309,7 +330,8 @@ func renderFRRBGPWithdrawal(b *strings.Builder, w frrBGPWithdrawal) {
 		fmt.Fprintf(b, "  peer %s session: the summary printed state %s, and a prefix withdrawal leaves the session as recorded\n", clean(w.Peer), clean(w.PeerSessionState))
 	}
 	fmt.Fprintf(b, "  not withdrawn: the peer's learned paths for other prefixes (%d); a prefix withdrawal is not a session loss\n", w.PeerOtherPaths)
-	fmt.Fprintf(b, "  forwarding impact %s: %s\n", w.ForwardingImpact, w.ForwardingReason)
+	fmt.Fprintf(b, "  forwarding impact %s: %s\n", w.ForwardingImpact, clean(w.ForwardingReason))
+	renderFRRBGPForwarding(b, w.Forwarding)
 	for _, e := range w.Evidence {
 		fmt.Fprintf(b, "  evidence: %s, collected %s\n", clean(e.Source), clean(e.CollectedAt))
 	}

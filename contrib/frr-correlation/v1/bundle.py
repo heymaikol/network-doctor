@@ -1,7 +1,10 @@
 """Package explicit instrumented-FRR edges. This is not a Network Doctor importer.
 
-Claims concern historical operation results. No current FIB snapshot, forwarding
-rating, packet delivery, or convergence conclusion is produced.
+Claims concern historical operation results. Version 2 adds the recorded
+selection and operation timeline, so a consumer can read which route generation
+Zebra recorded as selected and installed at a given instant. No current FIB
+snapshot, forwarding rating, packet delivery, or convergence conclusion is
+produced here.
 """
 
 import argparse
@@ -14,7 +17,10 @@ import re
 import stat
 import sys
 
-SCHEMA = "netdoc-frr-correlation/v1"
+# The producer streams keep version 1; the bundle is version 2. Version 2 is
+# version 1 plus the selections and operations collections, nothing else.
+STREAM_SCHEMA = "netdoc-frr-correlation/v1"
+SCHEMA = "netdoc-frr-correlation/v2"
 SOURCE = "87fe21fda92ce9e2ba3eaf2b0a327bf71ee183ef"
 ORIGINS = {"bgp", "ospf", "connected", "static", "local"}
 VERIFIED_ORIGINS = ORIGINS - {"ospf"}
@@ -116,7 +122,7 @@ def streams(directory_fd):
         start, end = rows[0], rows[-1]
         require(start["event"] == "start" and end["event"] == "end" and end.get("complete") is True,
                 "missing complete source trailer")
-        require(start.get("schema") == SCHEMA and start.get("build_id") == build.get("build_id")
+        require(start.get("schema") == STREAM_SCHEMA and start.get("build_id") == build.get("build_id")
                 and start.get("frr_source") == SOURCE and start.get("os") == "linux"
                 and start.get("machine") == "x86_64", "unsupported producer build, schema, or operating system")
         require(start.get("kernel") == build.get("verified_kernel"), "kernel outside verified subset")
@@ -162,7 +168,8 @@ def produce(directory_fd):
                           "scope": "closed producer histories; historical claims only",
                           "netns_inode": sources[0]["netns_inode"], "boot_id": sources[0]["boot_id"],
                           "gaps": []}, "sources": sources, "bgp_paths": [], "routes": [],
-              "fib_entries": [], "resolutions": [], "claims": [], "refusals": []}
+              "fib_entries": [], "resolutions": [], "claims": [], "refusals": [],
+              "selections": [], "operations": []}
 
     def refusal(row, reason):
         output["refusals"].append({"source_ref": reference(row), "reason": reason})
@@ -202,7 +209,8 @@ def produce(directory_fd):
         else:
             raise Refused("unknown BGP event")
 
-    routes, selections, operations, sends, acks, resolutions, results = {}, {}, {}, {}, {}, {}, set()
+    routes, selections, operations, sends, acks, resolutions, results = {}, {}, {}, {}, {}, {}, {}
+    destinations = {}
     verified_resolutions = set()
     zebra_epoch = events["zebra"][0]["epoch"]
 
@@ -251,6 +259,23 @@ def produce(directory_fd):
             selections[destination] = row["selection_generation"]
             if row["route_id"] is not None:
                 require(route_key(row) in routes, "selection names missing route generation")
+            # A destination is one prefix in one context. Its context comes from the
+            # routes a selection names, never from the prefix alone.
+            named = [routes[route_key(row)]] if row["route_id"] is not None else []
+            if row["replaces_route_id"] is not None:
+                replaced = [r for (rid, _), r in routes.items() if rid == row["replaces_route_id"]]
+                require(replaced, "selection replaces an unknown route")
+                named.append(replaced[0])
+            contexts = {(r["prefix"], r["vrf"], r["table"], r["safi"]) for r in named}
+            require(len(contexts) == 1 and row["prefix"] == named[0]["prefix"] and
+                    destinations.setdefault(destination, contexts) == contexts, "contradictory selection context")
+            prefix, vrf, table, safi = next(iter(contexts))
+            output["selections"].append({"destination_id": destination,
+                "selection_generation": row["selection_generation"], "prefix": prefix, "vrf": vrf,
+                "table": table, "safi": safi, "route_id": row["route_id"],
+                "generation": row["generation"] if row["route_id"] is not None else 0,
+                "replaces_route_id": row["replaces_route_id"], "utc_ns": row["utc_ns"],
+                "monotonic_ns": row["monotonic_ns"], "source_ref": reference(row)})
         elif kind == "resolution":
             consumer, resolver = routes.get(route_key(row)), routes.get((row["resolver_id"], row["resolver_generation"]))
             require(consumer is not None and resolver is not None, "missing resolution object edge")
@@ -300,7 +325,7 @@ def produce(directory_fd):
                 acks[key] = row
             else:
                 require(key not in results, "duplicate dataplane result")
-                results.add(key)
+                results[key] = row
                 route, ack = routes[route_key(row)], acks.get(key)
                 if not supported(route) or route["origin"] not in VERIFIED_ORIGINS or original["supported"] is not True:
                     refusal(row, "unsupported installation context or origin")
@@ -318,9 +343,24 @@ def produce(directory_fd):
                         "source_refs": [reference(original), reference(sends[key]), reference(ack), reference(row)]})
         else:
             raise Refused("unknown Zebra event")
-    pending = sorted(set(operations) - results)
+    pending = sorted(set(operations) - set(results))
     for key in pending:
         refusal(operations[key], "dataplane operation has no recorded main-thread result")
+    # Every operation, in queue order, with what was recorded about its outcome.
+    # A missing kernel ACK or result stays null; nothing here grants credit.
+    for key, original in operations.items():
+        ack, result = acks.get(key), results.get(key)
+        output["operations"].append({"operation_id": key, "route_id": original["route_id"],
+            "generation": original["generation"], "operation": original["operation"],
+            "prefix": original["prefix"], "vrf": original["vrf"], "table": original["table"],
+            "safi": original["safi"], "nhg": original["nhg"],
+            "queued_utc_ns": original["utc_ns"], "queued_monotonic_ns": original["monotonic_ns"],
+            "kernel_ack_error": ack["error"] if ack else None,
+            "result": result["result"] if result else None,
+            "accepted_generation": result["accepted_generation"] if result else None,
+            "completed_utc_ns": result["utc_ns"] if result else None,
+            "completed_monotonic_ns": result["monotonic_ns"] if result else None,
+            "source_refs": [reference(r) for r in (original, sends.get(key), ack, result) if r]})
     output["capture"]["pending_operations"] = pending
     output["capture"]["attribution_complete"] = not output["refusals"]
     return output

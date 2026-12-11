@@ -72,7 +72,8 @@ func parseBGPSession(spec string) (bgpSession, error) {
 // frrBGPSessionLoss is what removing every path a node's recorded BGP table
 // attributes to one peer does to that table. The removal is the assumption the
 // outcomes rest on; the peer's session state is only what the summary printed.
-// StaleRetention and ForwardingImpact are always "unknown".
+// StaleRetention is always "unknown". ForwardingImpact is "unknown" unless the
+// manifest names a correlation bundle for the node, which Forwarding then reads.
 type frrBGPSessionLoss struct {
 	Node                 string                `json:"node"`
 	VRF                  string                `json:"vrf"`
@@ -89,6 +90,7 @@ type frrBGPSessionLoss struct {
 	UnattributedPrefixes []string              `json:"unattributed_prefixes"`
 	ForwardingImpact     string                `json:"forwarding_impact"`
 	ForwardingReason     string                `json:"forwarding_reason"`
+	Forwarding           *frrBGPForwarding     `json:"forwarding,omitempty"`
 	Evidence             []frrBGPEvidence      `json:"evidence"`
 }
 
@@ -104,13 +106,25 @@ type frrBGPSessionPrefix struct {
 }
 
 // sessionLossFromReport reads the node's route table and summary and simulates
-// the session loss against them.
+// the session loss against them. When the manifest names a correlation bundle
+// for the node, the bundle rates the loss's forwarding.
 func sessionLossFromReport(s bgpSession, m frrospf.Manifest, captures []frrospf.Capture) (*frrBGPSessionLoss, error) {
 	table, tc, sum, sc, err := nodeBGPCaptures(s.node, m, captures)
 	if err != nil {
 		return nil, err
 	}
-	return failFRRBGPSession(s, table, tc, sum, sc)
+	out, err := failFRRBGPSession(s, table, tc, sum, sc)
+	if err != nil {
+		return nil, err
+	}
+	b, bc, err := nodeCorrelation(s.node, m, captures)
+	if err != nil {
+		return nil, err
+	}
+	if b != nil {
+		out.ForwardingImpact, out.ForwardingReason, out.Forwarding = correlateForwarding(b, bc, tc, table, s.peer, nil)
+	}
+	return out, nil
 }
 
 // failFRRBGPSession removes every path that names s.peer from the node's route
@@ -286,7 +300,8 @@ func renderFRRBGPSessionLoss(b *strings.Builder, s frrBGPSessionLoss) {
 			fmt.Fprintf(b, "  not rated: %d more prefixes; see --json\n", n-len(shown))
 		}
 	}
-	fmt.Fprintf(b, "  forwarding impact %s: %s\n", s.ForwardingImpact, s.ForwardingReason)
+	fmt.Fprintf(b, "  forwarding impact %s: %s\n", s.ForwardingImpact, clean(s.ForwardingReason))
+	renderFRRBGPForwarding(b, s.Forwarding)
 	for _, e := range s.Evidence {
 		fmt.Fprintf(b, "  evidence: %s, collected %s\n", clean(e.Source), clean(e.CollectedAt))
 	}

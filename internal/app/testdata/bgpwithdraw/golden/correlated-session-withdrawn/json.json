@@ -1,0 +1,290 @@
+{
+  "version": 1,
+  "protocol": "bgp",
+  "manifest": "manifest.json",
+  "captures": [
+    {
+      "file": "r1-withdrawn-show_ip_bgp_summary_json.raw",
+      "declared": {
+        "source": "r1-withdrawn-show_ip_bgp_summary_json",
+        "node": "r1",
+        "vrf": "default",
+        "frr_version": "10.7.0",
+        "command": "show ip bgp summary json",
+        "collected_at": "2026-10-26T16:13:12.050242531Z"
+      },
+      "observed_family": "IPv4 unicast",
+      "router_id": "1.1.1.1",
+      "local_as": 65001,
+      "peers": [
+        {
+          "address": "10.0.1.2",
+          "local_as": 65001,
+          "remote_as": 65002,
+          "state": "Established"
+        },
+        {
+          "address": "10.0.3.3",
+          "local_as": 65001,
+          "remote_as": 65002,
+          "state": "Established"
+        }
+      ]
+    }
+  ],
+  "route_tables": [
+    {
+      "file": "r1-withdrawn-show_ip_bgp_json.raw",
+      "declared": {
+        "source": "r1-withdrawn-show_ip_bgp_json",
+        "node": "r1",
+        "vrf": "default",
+        "frr_version": "10.7.0",
+        "command": "show ip bgp json",
+        "collected_at": "2026-10-26T16:13:15.206076374Z"
+      },
+      "protocol": "bgp",
+      "router_id": "1.1.1.1",
+      "local_as": 65001,
+      "vrf_name": "default",
+      "prefixes": 3,
+      "no_peer_paths": 1,
+      "unknown_peer_paths": 0,
+      "learned_routes": [
+        {
+          "prefix": "10.10.1.0/24",
+          "peer": "10.0.1.2",
+          "path_from": "external",
+          "as_path": "65002",
+          "bgp_origin": "IGP",
+          "next_hops": [
+            "10.0.1.2"
+          ]
+        },
+        {
+          "prefix": "10.10.2.0/24",
+          "peer": "10.0.1.2",
+          "path_from": "external",
+          "as_path": "65002",
+          "bgp_origin": "IGP",
+          "next_hops": [
+            "10.0.1.2"
+          ]
+        },
+        {
+          "prefix": "10.10.2.0/24",
+          "peer": "10.0.3.3",
+          "path_from": "external",
+          "as_path": "65002",
+          "bgp_origin": "IGP",
+          "next_hops": [
+            "10.0.1.2"
+          ]
+        },
+        {
+          "prefix": "10.10.3.0/24",
+          "peer": "10.0.3.3",
+          "path_from": "external",
+          "as_path": "65002",
+          "bgp_origin": "IGP",
+          "next_hops": [
+            "10.0.3.3"
+          ]
+        }
+      ]
+    }
+  ],
+  "session_loss": {
+    "node": "r1",
+    "vrf": "default",
+    "family": "IPv4 unicast",
+    "peer": "10.0.1.2",
+    "assumption": "every path r1's recorded BGP table attributes to peer 10.0.1.2, for every prefix, is removed, and nothing else in the table changes; the outcomes rest on this assumption, not on an observed session loss",
+    "peer_session_state": "Established",
+    "peer_session_reading": "established",
+    "peer_session_reason": "observed: r1's summary printed state Established for peer 10.0.1.2; the loss of this session is assumed, not observed",
+    "removed_reason": "r1's recorded table attributes 2 paths for 2 prefixes to peer 10.0.1.2",
+    "stale_retention": "unknown",
+    "stale_retention_reason": "whether r1 would keep these paths as stale, and for how long, depends on the graceful-restart and long-lived graceful-restart capabilities the session negotiated and on how it ends; no capture read shows either",
+    "prefixes": [
+      {
+        "prefix": "10.10.1.0/24",
+        "outcome": "paths_remain",
+        "reason": "if r1 removes peer 10.0.1.2's paths, its recorded table still lists a path for 10.10.1.0/24 from no peer or from another peer, not recorded stale; which path FRR would select, and whether it is valid or installed, is not read",
+        "removed": [
+          {
+            "kind": "learned",
+            "peer": "10.0.1.2",
+            "session_state": "Established",
+            "stale_flag": "not_recorded",
+            "path_from": "external",
+            "as_path": "65002",
+            "bgp_origin": "IGP",
+            "next_hops": [
+              "10.0.1.2"
+            ]
+          }
+        ],
+        "remaining": [
+          {
+            "kind": "no_peer",
+            "stale_flag": "not_recorded",
+            "path_from": "external",
+            "as_path": "",
+            "bgp_origin": "IGP",
+            "next_hops": [
+              "0.0.0.0"
+            ]
+          }
+        ]
+      },
+      {
+        "prefix": "10.10.2.0/24",
+        "outcome": "paths_remain",
+        "reason": "if r1 removes peer 10.0.1.2's paths, its recorded table still lists a path for 10.10.2.0/24 from no peer or from another peer, not recorded stale; which path FRR would select, and whether it is valid or installed, is not read",
+        "removed": [
+          {
+            "kind": "learned",
+            "peer": "10.0.1.2",
+            "session_state": "Established",
+            "stale_flag": "not_recorded",
+            "path_from": "external",
+            "as_path": "65002",
+            "bgp_origin": "IGP",
+            "next_hops": [
+              "10.0.1.2"
+            ]
+          }
+        ],
+        "remaining": [
+          {
+            "kind": "learned",
+            "peer": "10.0.3.3",
+            "session_state": "Established",
+            "stale_flag": "not_recorded",
+            "path_from": "external",
+            "as_path": "65002",
+            "bgp_origin": "IGP",
+            "next_hops": [
+              "10.0.1.2"
+            ]
+          }
+        ]
+      }
+    ],
+    "unattributed_prefixes": [],
+    "forwarding_impact": "redundancy_lost",
+    "forwarding_reason": "read from the declared correlation bundle at the route table's collection time, not authenticated: of 8 selected rows in table 254, 0 reachability_lost, 1 redundancy_lost, 0 unknown, and 0 listed none; the rest are untouched, and 9 other selected rows are outside the rated scope",
+    "forwarding": {
+      "basis": "declared_correlation_bundle",
+      "bundle": {
+        "source": "r1-bundle",
+        "collected_at": "2026-12-11T01:23:00Z"
+      },
+      "build_id": "89f0152ef221c716119b8b739a6464a96eaf3ff526d54e5e6e0822bea0dc179d",
+      "read_at": "2026-10-26T16:13:15.206076374Z",
+      "considered": 8,
+      "not_rated": 9,
+      "rows": [
+        {
+          "prefix": "10.10.2.0/24",
+          "origin": "bgp",
+          "impact": "redundancy_lost",
+          "reason": "1 of the 2 paths the selected row rests on are removed; the surviving ones, the paths that stay, and its installed legs all use next hop 10.0.1.2, and the route table lists no other path for 10.10.2.0/24, so the row keeps its next hop with fewer sources",
+          "route_id": "d3273161-6715-c3fc-91ce-08f8afe3a644/route/74",
+          "generation": 2,
+          "paths": [
+            {
+              "peer": "10.0.1.2",
+              "next_hop": "10.0.1.2",
+              "path_id": "c357ecce-72e1-556b-1ede-3d35c9051379/path/8",
+              "session_id": "c357ecce-72e1-556b-1ede-3d35c9051379/session/5",
+              "removed": true
+            },
+            {
+              "peer": "10.0.3.3",
+              "next_hop": "10.0.1.2",
+              "path_id": "c357ecce-72e1-556b-1ede-3d35c9051379/path/12",
+              "session_id": "c357ecce-72e1-556b-1ede-3d35c9051379/session/6",
+              "removed": false
+            }
+          ]
+        }
+      ]
+    },
+    "evidence": [
+      {
+        "source": "r1-withdrawn-show_ip_bgp_json",
+        "collected_at": "2026-10-26T16:13:15.206076374Z"
+      },
+      {
+        "source": "r1-withdrawn-show_ip_bgp_summary_json",
+        "collected_at": "2026-10-26T16:13:12.050242531Z"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "kind": "session_state",
+      "strength": "reported",
+      "node": "r1",
+      "vrf": "default",
+      "peer": "10.0.1.2",
+      "detail": "FRR reported state Established for the session with peer 10.0.1.2, remote AS 65002",
+      "limit": "Established means the session was up when the capture was taken. It does not show that any route was exchanged, accepted, or installed, or that the session stayed up. The state alone does not show whether the peer is reachable. The far end is not identified; the summary maps no address to a node.",
+      "evidence": [
+        {
+          "source": "r1-withdrawn-show_ip_bgp_summary_json",
+          "collected_at": "2026-10-26T16:13:12.050242531Z"
+        }
+      ]
+    },
+    {
+      "kind": "session_state",
+      "strength": "reported",
+      "node": "r1",
+      "vrf": "default",
+      "peer": "10.0.3.3",
+      "detail": "FRR reported state Established for the session with peer 10.0.3.3, remote AS 65002",
+      "limit": "Established means the session was up when the capture was taken. It does not show that any route was exchanged, accepted, or installed, or that the session stayed up. The state alone does not show whether the peer is reachable. The far end is not identified; the summary maps no address to a node.",
+      "evidence": [
+        {
+          "source": "r1-withdrawn-show_ip_bgp_summary_json",
+          "collected_at": "2026-10-26T16:13:12.050242531Z"
+        }
+      ]
+    }
+  ],
+  "not_read": [
+    "routes: read only from the show ip bgp json captures named; a node with no such capture has its routes not read, which is not the same as having none, and a missing capture does not show that a route was withdrawn",
+    "summary prefix counters (pfxRcd): not read; they identify no route",
+    "paths with no peer recorded (peerId absent, \"(unspec)\", or an unspecified address): counted, never reported as learned",
+    "best path, multipath, and the valid, bestpath, used, and selectionReason fields: not read; a learned route is one FRR listed, not the path it selected",
+    "kernel routing table and FIB: not read; installation is read only from the correlation bundle's declared records, for forwarding ratings, and a learned route is FRR's BGP table, not an installed route",
+    "nodes and peers that no capture names: unknown, not down",
+    "session state after its collection time: not observed"
+  ],
+  "limitations": [
+    "declared metadata (source, node, VRF, FRR version, command, collection time) is the manifest's claim; netdoc checks the FRR version, the command, the VRF, and that the transcript prompt names the declared node, but cannot verify which router produced a capture",
+    "each state is the JSON state field FRR printed at collection; peerState is not read",
+    "the observed family names the summary section FRR printed; it does not establish which address families any session negotiated",
+    "exit 0 means every capture is valid; it does not mean any session is Established or that the network is healthy",
+    "an empty peer collection is observed empty; it is not reported as a down session",
+    "a learned route names the peer FRR recorded at the table's collection time; the table does not show that the session was Established",
+    "route tables and summaries are separate commands with their own collection times; netdoc does not check that they describe one moment",
+    "the BGP origin names no protocol, so the protocol that first carried a route is not identified beyond FRR's BGP table",
+    "pathFrom is the label FRR printed for the path; it is not checked against the session type",
+    "an empty table is observed empty at collection time; neither it nor a missing capture shows that a route was withdrawn",
+    "a session loss is an assumption applied to the named node's recorded BGP table only: every path the table attributes to the peer, for every prefix, is removed, and nothing else changes; no NOTIFICATION is sent, no best path is recomputed, and nothing propagates",
+    "the peer's session state is what the summary printed at its collection time; a state other than Established is reported as observed and is not treated as a session newly lost",
+    "whether and when the node would remove the peer's paths is not modeled: it depends on how the session ends and when the node detects it, and graceful restart or long-lived graceful restart may keep them as stale for a negotiated time; no capture read shows those capabilities",
+    "a stale flag is reported as FRR printed it; what set it is not read, and a path recorded stale is not counted as remaining",
+    "a remaining path is a candidate FRR listed; whether it is valid, selected, or installed is not read, and no alternate path is invented",
+    "no_recorded_path is not a route loss: another peer may send a path once the loss propagates; an empty result means the table attributes no path to the peer, not that the peer advertised nothing",
+    "forwarding is read from a correlation bundle as the manifest declares it: netdoc checks its form, its internal references, its clock, and that it records no route event within a second of the route table's collection time, read on the producer's wall clock, but it cannot authenticate which router, build, or capture produced it, so a rating is evidence-relative and is not independently verified forwarding state",
+    "a rating ties a selected row to BGP paths only through edges the producer recorded: a path submitted as that route generation, its kernel-acknowledged installation as the last operation before the table's collection time, and the next-hop resolutions that installation used; equal prefixes and addresses tie nothing, and a row missing an edge is unknown",
+    "only selected rows in table 254 (main), VRF 0, IPv4 unicast are rated; other tables, VRFs, families, and policy routing rules are not read, and their rows are counted as not rated",
+    "a rating is the node's own rows, as zebra recorded them, right after the removal; a kernel change zebra did not record is not seen, and best-path selection among other remaining paths, zebra's choice among other protocols' routes, and resolution through another route are not computed, each making a row unknown; paths other peers may send later are not in the evidence, and reachability_lost names no other node's forwarding",
+    "only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, aggregates, and conditional advertisement are not rated, and a next hop that resolves through a removed prefix is rated only at this node, through the correlation bundle's recorded resolutions"
+  ]
+}

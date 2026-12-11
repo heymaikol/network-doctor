@@ -17,17 +17,24 @@ You’ll normally receive the assessment within two business days after we have 
 
 ### Prepare the report
 
-To start with fewer external checks, run:
+**Start with fewer external checks:**
 
 <pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
 
+With no hostname, this mostly checks your local connection. It cannot tell you
+whether the internet is reachable. If one site or service is failing, add the
+hostname you’re authorized to test and share. The run can still use your system
+resolver and contact that host.
+
+**Check general internet connectivity only if your network allows external tests:**
+
+<pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
+
+This can contact Network Doctor’s built-in reference services and public DNS
+resolvers. The report itself is not uploaded.
+
 Using the Windows ZIP? Open PowerShell in the extracted folder and replace
-`netdoc` with `.\netdoc.exe` in that command.
-
-With no target, this restricted run mostly checks the local interface and link.
-It cannot show whether you can reach the internet.
-
-For a particular service, add the hostname you’re authorized to test and share. This skips built-in reference checks and the public second-opinion DNS check. It can still use your configured resolver and contact the target you choose. Open `support.ndoc` in a text editor and review it before you decide whether to upload it.
+`netdoc` with `.\netdoc.exe`. Review the report you created in a text editor before sharing it.
 
 [Request a personal diagnosis](https://tally.so/r/KYK7Y7)
 

@@ -108,10 +108,22 @@ type fwdRow struct {
 }
 
 // fwdLeg is one next hop an installation used: its gateway, and the route
-// generation a recorded edge resolves it through, or "" when none does.
+// generation a recorded edge resolves it through, or the zero key when none does.
 type fwdLeg struct {
 	gateway  netip.Addr
-	resolver string
+	resolver fwdKey
+}
+
+// fwdKey names one route generation or path revision.
+type fwdKey struct {
+	id string
+	n  uint64
+}
+
+// fwdEdge is one path_submitted_as_route claim.
+type fwdEdge struct {
+	route, path   fwdKey
+	peer, session string
 }
 
 // fwdView is a bundle read at one instant. order holds the rows' prefixes
@@ -119,14 +131,12 @@ type fwdLeg struct {
 type fwdView struct {
 	rows     map[netip.Prefix]*fwdRow
 	order    []netip.Prefix
-	byKey    map[string]netip.Prefix // selected route generation to its prefix
+	byKey    map[fwdKey]netip.Prefix // selected route generation to its prefix
 	notRated int
-	paths    map[string]*frrbgp.CorrelationPath
-	edges    map[string]bool                             // path_submitted_as_route, by route, path, peer, and session
+	paths    map[fwdKey]*frrbgp.CorrelationPath
+	edges    map[fwdEdge]bool
 	others   map[netip.Prefix][]*frrbgp.CorrelationRoute // every in-scope route zebra recorded by the instant
 }
-
-func rkey(id string, gen uint64) string { return fmt.Sprintf("%s#%d", id, gen) }
 
 // seconds writes a span of nanoseconds, which a bundle may make any size.
 func seconds(ns uint64) string { return fmt.Sprintf("%.3fs", float64(ns)/1e9) }
@@ -236,19 +246,20 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		}
 	}
 
-	v := &fwdView{rows: map[netip.Prefix]*fwdRow{}, byKey: map[string]netip.Prefix{}, paths: map[string]*frrbgp.CorrelationPath{},
-		edges: map[string]bool{}, others: map[netip.Prefix][]*frrbgp.CorrelationRoute{}}
-	routes := map[string][]*frrbgp.CorrelationRoute{}
+	v := &fwdView{rows: map[netip.Prefix]*fwdRow{}, byKey: map[fwdKey]netip.Prefix{}, paths: map[fwdKey]*frrbgp.CorrelationPath{},
+		edges: map[fwdEdge]bool{}, others: map[netip.Prefix][]*frrbgp.CorrelationRoute{}}
+	routes := map[fwdKey][]*frrbgp.CorrelationRoute{}
 	for i := range b.Routes {
 		r := &b.Routes[i]
-		routes[rkey(r.RouteID, r.Generation)] = append(routes[rkey(r.RouteID, r.Generation)], r)
+		k := fwdKey{r.RouteID, r.Generation}
+		routes[k] = append(routes[k], r)
 		if p, err := netip.ParsePrefix(r.Prefix); err == nil && inScope(p, r.VRF, r.Table, r.SAFI) && r.UTCNS <= t {
 			v.others[p] = append(v.others[p], r)
 		}
 	}
 	for i := range b.Paths {
 		p := &b.Paths[i]
-		k := rkey(p.PathID, p.Revision)
+		k := fwdKey{p.PathID, p.Revision}
 		if v.paths[k] != nil {
 			p = &frrbgp.CorrelationPath{} // two snapshots under one identity name no path
 		}
@@ -259,7 +270,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 	for _, c := range b.Claims {
 		switch c.Type {
 		case frrbgp.ClaimSubmitted:
-			v.edges[strings.Join([]string{rkey(c.RouteID, c.Generation), rkey(c.PathID, c.PathRevision), c.PeerID, c.SessionID}, "|")] = true
+			v.edges[fwdEdge{fwdKey{c.RouteID, c.Generation}, fwdKey{c.PathID, c.PathRevision}, c.PeerID, c.SessionID}] = true
 		case frrbgp.ClaimResolved:
 			resolvedBy[c.ResolutionID] = c
 		case frrbgp.ClaimInstalled:
@@ -332,7 +343,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		}
 		row := &fwdRow{prefix: p}
 		v.rows[p] = row
-		k := rkey(*s.RouteID, s.Generation)
+		k := fwdKey{*s.RouteID, s.Generation}
 		switch held := routes[k]; {
 		case len(held) != 1:
 			row.problem = "the selection names a route generation the bundle does not hold exactly once"
@@ -361,7 +372,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 			if last := st.last; (last.Operation == "ROUTE_INSTALL" || last.Operation == "ROUTE_UPDATE") &&
 				last.Result != nil && *last.Result == "SUCCESS" && last.AcceptedGeneration != nil && *last.AcceptedGeneration &&
 				last.KernelAckError != nil && *last.KernelAckError == 0 &&
-				rkey(last.RouteID, last.Generation) == k && row.route.UTCNS <= last.QueuedUTCNS {
+				(fwdKey{last.RouteID, last.Generation}) == k && row.route.UTCNS <= last.QueuedUTCNS {
 				install = installs[last.OperationID]
 			}
 		}
@@ -369,7 +380,7 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 		case st != nil && st.inFlight:
 			row.problem = "a dataplane operation for it was queued and had not completed by the route table's collection time"
 			continue
-		case install.OperationID == "" || rkey(install.RouteID, install.Generation) != k:
+		case install.OperationID == "" || (fwdKey{install.RouteID, install.Generation}) != k:
 			row.problem = "the last operation recorded for it before the route table's collection time is not an accepted, kernel-acknowledged installation of the selected route generation"
 			continue
 		}
@@ -381,8 +392,8 @@ func readCorrelation(b *frrbgp.Correlation, at time.Time, localAS uint32) (*fwdV
 				break
 			}
 			leg := fwdLeg{gateway: g.addr}
-			if res.ResolutionID != "" && rkey(res.RouteID, res.Generation) == k {
-				leg.resolver = rkey(res.ResolverID, res.ResolverGeneration)
+			if res.ResolutionID != "" && (fwdKey{res.RouteID, res.Generation}) == k {
+				leg.resolver = fwdKey{res.ResolverID, res.ResolverGeneration}
 			}
 			row.legs = append(row.legs, leg)
 		}
@@ -420,12 +431,13 @@ func (v *fwdView) sources(r *fwdRow) ([]fwdSource, string) {
 	if len(r.route.Contributors) == 0 {
 		return nil, "its BGP route generation records no submission identity, so no path or peer is tied to it; a kernel installation alone does not name its BGP source"
 	}
-	k := rkey(r.route.RouteID, r.route.Generation)
+	route := fwdKey{r.route.RouteID, r.route.Generation}
 	var out []fwdSource
 	for _, c := range r.route.Contributors {
-		p := v.paths[rkey(c.PathID, c.Revision)]
+		path := fwdKey{c.PathID, c.Revision}
+		p := v.paths[path]
 		if p == nil || p.PathID == "" || p.PeerID != c.PeerID || p.SessionID != c.SessionID ||
-			!v.edges[strings.Join([]string{k, rkey(c.PathID, c.Revision), c.PeerID, c.SessionID}, "|")] {
+			!v.edges[fwdEdge{route, path, c.PeerID, c.SessionID}] {
 			return nil, "a path it records as a source has no recorded submission edge to this route generation, or names another peer or session"
 		}
 		if p.UTCNS > r.route.UTCNS {
@@ -671,8 +683,7 @@ func rateDependent(v *fwdView, r *fwdRow, direct, rated map[netip.Prefix]frrBGPF
 	// such edge names leaves the leg unknown.
 	var through netip.Prefix
 	for _, leg := range r.legs {
-		q, named := v.byKey[leg.resolver]
-		named = named && leg.resolver != ""
+		q, named := v.byKey[leg.resolver] // never the zero key: a selected route has an ID
 		ok := named && q.Contains(leg.gateway)
 		if named && !ok && slices.Contains(changed, q) {
 			return unknownRow(r, fmt.Sprintf("a recorded edge resolves its gateway %s through %s, which the removal changes and which does not hold that gateway", leg.gateway, q)), true

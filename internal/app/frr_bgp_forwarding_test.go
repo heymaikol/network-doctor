@@ -359,6 +359,29 @@ func TestCorrelatedForwardingRefusesWhatTheBundleDoesNotProve(t *testing.T) {
 					return c["type"] == frrbgp.ClaimSubmitted && slices.Contains(bgp9(b), c["route_id"].(string))
 				}))
 			}},
+		{name: "submission edge naming another peer and session", args: w9, row: "10.10.9.0/24", reason: "no recorded submission edge",
+			edit: func(t *testing.T, b map[string]any, _ uint64) {
+				// The claims name peer P|q and session S, the paths peer P and
+				// session q|S. Joined with "|", the two would read the same.
+				routes := bgp9(b)
+				for _, r := range list(b, "routes") {
+					if slices.Contains(routes, r["route_id"].(string)) {
+						for _, c := range r["contributors"].([]any) {
+							c.(map[string]any)["session_id"] = "q|" + c.(map[string]any)["session_id"].(string)
+						}
+					}
+				}
+				for _, p := range list(b, "bgp_paths") {
+					if p["prefix"] == "10.10.9.0/24" {
+						p["session_id"] = "q|" + p["session_id"].(string)
+					}
+				}
+				for _, c := range list(b, "claims") {
+					if c["type"] == frrbgp.ClaimSubmitted && slices.Contains(routes, c["route_id"].(string)) {
+						c["peer_id"] = c["peer_id"].(string) + "|q"
+					}
+				}
+			}},
 		{name: "selection names another generation", args: w9, row: "10.10.9.0/24", reason: "does not hold exactly once",
 			edit: func(t *testing.T, b map[string]any, _ uint64) {
 				for _, s := range list(b, "selections") {

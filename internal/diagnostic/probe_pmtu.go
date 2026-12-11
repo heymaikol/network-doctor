@@ -7,6 +7,7 @@ import (
 	"net"
 	"runtime"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -237,19 +238,33 @@ func mssNote(mss int) string {
 	return fmt.Sprintf(" at a %d-byte TCP MSS", mss)
 }
 
-// pmtuPayload is the byte pattern the PMTU probe pushes at the target: legible
-// to whoever finds it in a packet capture or a server log. It is not guaranteed
-// harmless to an unknown application protocol.
+var (
+	pmtuPlainPayload = sync.OnceValue(func() []byte { return buildPMTUPayload(false) })
+	pmtuTLSPayload   = sync.OnceValue(func() []byte { return buildPMTUPayload(true) })
+)
+
+// pmtuPayload returns the shared, immutable byte pattern the PMTU probe pushes
+// at the target: legible to whoever finds it in a packet capture or a server
+// log. Callers must treat the returned slice as read-only; it is only passed to
+// io.Writer consumers that do not mutate or retain the buffer. It is not
+// guaranteed harmless to an unknown application protocol.
 func pmtuPayload(proto Proto) []byte {
-	filler := []byte("netdoc path-mtu probe, discard me. ")
-	out := make([]byte, 0, pmtuPayloadSize)
 	if proto == ProtoTLSHTTP {
+		return pmtuTLSPayload()
+	}
+	return pmtuPlainPayload()
+}
+
+func buildPMTUPayload(withTLS bool) []byte {
+	const filler = "netdoc path-mtu probe, discard me. "
+	out := make([]byte, 0, pmtuPayloadSize)
+	if withTLS {
 		out = append(out, tlsRecordHeader...)
 	}
 	for len(out) < pmtuPayloadSize {
 		out = append(out, filler[:min(len(filler), pmtuPayloadSize-len(out))]...)
 	}
-	return out
+	return out[:pmtuPayloadSize:pmtuPayloadSize]
 }
 
 // kib renders a byte count the way the numbers in this probe are chosen: in

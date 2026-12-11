@@ -26,6 +26,8 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"os"
+	"os/exec"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -1929,10 +1931,10 @@ func TestPMTUPayloadShape(t *testing.T) {
 	if len(tlsPayload) != pmtuPayloadSize || len(plain) != pmtuPayloadSize {
 		t.Fatalf("payload sizes = %d, %d, want %d", len(tlsPayload), len(plain), pmtuPayloadSize)
 	}
-	if !bytes.HasPrefix(tlsPayload, tlsRecordHeader) {
+	if !bytes.HasPrefix(tlsPayload, []byte(tlsRecordHeader)) {
 		t.Error("TLS payload does not start with a TLS record header")
 	}
-	if bytes.HasPrefix(plain, tlsRecordHeader) {
+	if bytes.HasPrefix(plain, []byte(tlsRecordHeader)) {
 		t.Error("non-TLS payload should not claim to be a TLS record")
 	}
 	if !bytes.Contains(plain, []byte("netdoc path-mtu probe")) {
@@ -1940,12 +1942,12 @@ func TestPMTUPayloadShape(t *testing.T) {
 	}
 }
 
-// pmtuPayloadSink keeps each built payload live, so the build cannot be elided.
+// pmtuPayloadSink keeps each returned payload live, so the call cannot be elided.
 var pmtuPayloadSink []byte
 
-// BenchmarkPMTUPayload measures only the client-side build of the path-MTU
-// payload: one allocation of pmtuPayloadSize and the fill, with no socket. It
-// is the part of a pass that does not touch the network.
+// BenchmarkPMTUPayload measures only the client-side retrieval of the path-MTU
+// payload (reusing the lazily built immutable template after first use), with
+// no socket. It is the part of a pass that does not touch the network.
 //
 // There is no size variant. pmtuPayloadSize is a constant, and a smaller
 // payload stops forcing multiple TCP segments, which is what the probe
@@ -1960,6 +1962,218 @@ func BenchmarkPMTUPayload(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				pmtuPayloadSink = pmtuPayload(tc.proto)
+			}
+		})
+	}
+}
+
+// referencePMTUPayload independently builds the expected byte sequence for
+// parity tests without sharing implementation details with pmtuPayload.
+func referencePMTUPayload(proto Proto) []byte {
+	filler := []byte("netdoc path-mtu probe, discard me. ")
+	out := make([]byte, 0, pmtuPayloadSize)
+	if proto == ProtoTLSHTTP {
+		out = append(out, tlsRecordHeader...)
+	}
+	for len(out) < pmtuPayloadSize {
+		out = append(out, filler[:min(len(filler), pmtuPayloadSize-len(out))]...)
+	}
+	return out
+}
+
+func TestPMTUPayloadParityAndOwnership(t *testing.T) {
+	wantPlain := referencePMTUPayload(ProtoNone)
+	wantTLS := referencePMTUPayload(ProtoTLSHTTP)
+
+	plainBase := pmtuPayload(ProtoNone)
+	tlsBase := pmtuPayload(ProtoTLSHTTP)
+	if &plainBase[0] == &tlsBase[0] {
+		t.Fatal("plain and TLS payloads unexpectedly share backing storage")
+	}
+
+	for _, proto := range []Proto{ProtoNone, ProtoTLSHTTP, ProtoHTTP, ProtoSSH, ProtoSMTP, Proto(-1), Proto(99)} {
+		got := pmtuPayload(proto)
+		want := wantPlain
+		base := plainBase
+		if proto == ProtoTLSHTTP {
+			want = wantTLS
+			base = tlsBase
+		}
+		if len(got) != pmtuPayloadSize || cap(got) != pmtuPayloadSize {
+			t.Fatalf("proto %v: len=%d cap=%d, want %d/%d", proto, len(got), cap(got), pmtuPayloadSize, pmtuPayloadSize)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("proto %v: payload bytes differ from reference", proto)
+		}
+		if &got[0] != &base[0] {
+			t.Fatalf("proto %v: expected stable shared immutable template", proto)
+		}
+		// Full-slice capacity ensures append allocates a fresh slice rather than
+		// writing past len into shared backing memory.
+		extended := append(got, 0xff)
+		if &extended[0] == &got[0] {
+			t.Fatalf("proto %v: append aliased shared payload backing storage", proto)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("proto %v: shared payload changed after append", proto)
+		}
+	}
+}
+
+func TestPMTUPayloadLazyInitialization(t *testing.T) {
+	const helperEnv = "NETDOC_PMTU_LAZY_HELPER"
+	switch mode := os.Getenv(helperEnv); mode {
+	case "plain-first", "tls-first":
+		first, second := ProtoNone, ProtoTLSHTTP
+		sameAsFirst := ProtoSSH
+		if mode == "tls-first" {
+			first, second = ProtoTLSHTTP, ProtoNone
+			sameAsFirst = ProtoTLSHTTP
+		}
+
+		var m0, m1, m2, m3 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		p1 := pmtuPayload(first)
+		runtime.ReadMemStats(&m1)
+		if delta := m1.TotalAlloc - m0.TotalAlloc; delta < pmtuPayloadSize {
+			t.Fatalf("%s: first cold call allocated %d B, want >= %d B (lazy init)", mode, delta, pmtuPayloadSize)
+		}
+		if allocs := testing.AllocsPerRun(100, func() { pmtuPayloadSink = pmtuPayload(sameAsFirst) }); allocs != 0 {
+			t.Fatalf("%s: steady-state first variant allocated %.1f allocs/run, want 0", mode, allocs)
+		}
+
+		runtime.GC()
+		runtime.ReadMemStats(&m2)
+		p2 := pmtuPayload(second)
+		runtime.ReadMemStats(&m3)
+		if delta := m3.TotalAlloc - m2.TotalAlloc; delta < pmtuPayloadSize {
+			t.Fatalf("%s: second variant cold call allocated %d B, want >= %d B (not eagerly built)", mode, delta, pmtuPayloadSize)
+		}
+		if allocs := testing.AllocsPerRun(100, func() { pmtuPayloadSink = pmtuPayload(second) }); allocs != 0 {
+			t.Fatalf("%s: steady-state second variant allocated %.1f allocs/run, want 0", mode, allocs)
+		}
+		if len(p1) != pmtuPayloadSize || len(p2) != pmtuPayloadSize || &p1[0] == &p2[0] {
+			t.Fatalf("%s: invalid initialized payloads len=%d/%d", mode, len(p1), len(p2))
+		}
+		return
+	case "concurrent-cold":
+		// Release 16 goroutines at once on a completely cold process so both
+		// variants race through first-time sync.OnceValue initialization.
+		wantPlain := referencePMTUPayload(ProtoNone)
+		wantTLS := referencePMTUPayload(ProtoTLSHTTP)
+		protos := []Proto{ProtoNone, ProtoTLSHTTP, ProtoHTTP, ProtoSSH, ProtoSMTP}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errCh := make(chan string, 16)
+		for g := range 16 {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				<-start
+				for i := range 200 {
+					proto := protos[(id+i)%len(protos)]
+					got := pmtuPayload(proto)
+					want := wantPlain
+					if proto == ProtoTLSHTTP {
+						want = wantTLS
+					}
+					if len(got) != pmtuPayloadSize || cap(got) != pmtuPayloadSize || !bytes.Equal(got, want) {
+						select {
+						case errCh <- fmt.Sprintf("goroutine %d iter %d proto %v: payload mismatch", id, i, proto):
+						default:
+						}
+						return
+					}
+				}
+			}(g)
+		}
+		close(start)
+		wg.Wait()
+		close(errCh)
+		for msg := range errCh {
+			t.Fatal(msg)
+		}
+		return
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	for _, mode := range []string{"plain-first", "tls-first", "concurrent-cold"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestPMTUPayloadLazyInitialization$") // #nosec G204 G702 -- re-executes current test binary with fixed flags
+			cmd.Env = append(os.Environ(), helperEnv+"="+mode)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("lazy-init helper (%s) failed: %v\n%s", mode, err, out)
+			}
+		})
+	}
+}
+
+type partialWriteConn struct {
+	fakeConn
+	limit int
+	err   error
+	wrote []byte
+}
+
+func (c *partialWriteConn) Write(b []byte) (int, error) {
+	n := min(len(b), c.limit)
+	c.wrote = append(c.wrote[:0], b[:n]...)
+	return n, c.err
+}
+
+func (*partialWriteConn) SetWriteDeadline(time.Time) error { return nil }
+
+func TestPMTUProbePartialWritePreservesPayloadAndVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		proto      Proto
+		limit      int
+		writeErr   error
+		queued     func(net.Conn) (int, error)
+		wantStatus Status
+	}{
+		{
+			name:       "tls partial write timeout without queue accounting",
+			proto:      ProtoTLSHTTP,
+			limit:      pmtuSendBuffer,
+			writeErr:   os.ErrDeadlineExceeded,
+			queued:     func(net.Conn) (int, error) { return 0, errors.New("unsupported") },
+			wantStatus: StatusWarn,
+		},
+		{
+			name:       "plain partial write reset with queue accounting",
+			proto:      ProtoSSH,
+			limit:      8 << 10,
+			writeErr:   fmt.Errorf("wrapped: %w", syscall.ECONNRESET),
+			queued:     func(net.Conn) (int, error) { return 0, nil },
+			wantStatus: StatusNA,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := &partialWriteConn{limit: tc.limit, err: tc.writeErr}
+			ops := &netops{
+				dialContext: func(context.Context, string, string) (net.Conn, error) { return conn, nil },
+				sendBuffer:  func(net.Conn) (int, error) { return pmtuSendBuffer, nil },
+				queued:      tc.queued,
+			}
+			deps := map[ProbeID]ProbeResult{ProbeTargetTCP: {SelectedIP: net.ParseIP("192.0.2.1")}}
+			ctx, cancel := context.WithTimeout(context.Background(), pmtuTestBudget)
+			defer cancel()
+
+			r := ops.pmtuProbe(443, tc.proto)(ctx, deps)
+			if r.Status != tc.wantStatus {
+				t.Fatalf("status = %v (%s), want %v", r.Status, r.Detail, tc.wantStatus)
+			}
+			want := referencePMTUPayload(tc.proto)
+			if !bytes.Equal(conn.wrote, want[:tc.limit]) {
+				t.Fatalf("partial write bytes (%d B) differed from reference prefix", len(conn.wrote))
+			}
+			if !bytes.Equal(pmtuPayload(tc.proto), want) {
+				t.Fatal("shared immutable payload was altered after partial write")
 			}
 		})
 	}

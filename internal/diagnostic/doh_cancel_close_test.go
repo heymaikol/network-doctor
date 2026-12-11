@@ -107,10 +107,10 @@ func TestDoHClosesSuccessfulDialAfterRequestCancellation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("canceled DoH waited for its still-pending dial")
 	}
-	close(release)
 	if err := peer.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	close(release)
 	if _, err := io.Copy(io.Discard, peer); err != nil {
 		t.Fatalf("connection from late successful dial did not close: %v", err)
 	}

@@ -22,6 +22,7 @@ func builtFixture(t *testing.T, base string, pages map[string]string) string {
 		"assets/hero-poster.png":          "png",
 		"sitemap.xml":                     `<urlset/>`,
 		"robots.txt":                      "User-agent: *\n",
+		"404.html":                        `<h1>Page not found</h1>`,
 	}
 	for path, content := range pages {
 		all[path] = content
@@ -178,7 +179,7 @@ func TestVerifyRejectsCrawlerFilesRenderedAsPages(t *testing.T) {
 }
 
 func TestVerifyRejectsAnIncompleteBuild(t *testing.T) {
-	for _, missing := range []string{"sitemap.xml", "robots.txt", "index.html"} {
+	for _, missing := range []string{"sitemap.xml", "robots.txt", "index.html", "404.html"} {
 		t.Run("no "+missing, func(t *testing.T) {
 			dir := builtFixture(t, "", nil)
 			if err := os.Remove(filepath.Join(dir, missing)); err != nil {
@@ -189,5 +190,19 @@ func TestVerifyRejectsAnIncompleteBuild(t *testing.T) {
 				t.Fatalf("verify without %s returned %v, want a failure naming it", missing, err)
 			}
 		})
+	}
+}
+
+func TestVerifyRejectsADirectoryAsTheRoot404Page(t *testing.T) {
+	dir := builtFixture(t, "", nil)
+	path := filepath.Join(dir, "404.html")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(path, "index.html"), "<h1>Page not found</h1>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(dir, ""); err == nil || !strings.Contains(err.Error(), "/404.html is not a regular file") {
+		t.Fatalf("expected a directory at /404.html to be rejected, got: %v", err)
 	}
 }

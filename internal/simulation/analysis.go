@@ -251,9 +251,16 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// a dual-stack node rides it out on the other family; only the older
 	// generators (v3 to v5) pair one with a recovery. A timed impairment still in
 	// force when the run ends, or a port drop on a port no post-run dial reads
-	// (QUIC on udp/443), is not read as lasting.
+	// (QUIC on udp/443), is not read as lasting. A scheduled netem event replaces
+	// the qdisc a static one set up, so a static netem fault on a node the
+	// timeline reshaped no longer lasts.
+	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
+	// another of that node's links also clears it.
 	lasting := slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
-		return f.Port == 0 && (f.Type != FaultNetem || f.LossPercent > 0)
+		reshaped := f.Type == FaultNetem && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
+			return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node
+		})
+		return f.Port == 0 && (f.Type != FaultNetem || f.LossPercent > 0) && !reshaped
 	})
 	// The post-run dials run once the schedule has stopped and before cleanup,
 	// so under the lasting faults. A bare connect that one completed where the

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a problem. Review pasted reports and command output for private hostnames, addresses, usernames, and other sensitive data.
+        Thanks for taking the time to report a problem. This is a public issue. Do not attach raw diagnostic output or full reports. Share only the smallest reviewed excerpt needed to explain the problem.
   - type: checkboxes
     attributes:
       label: Before submitting
@@ -56,8 +56,8 @@ body:
       required: true
   - type: textarea
     attributes:
-      label: Sanitized output or screenshots
-      description: Paste `--json` output, terminal text, or screenshots after removing sensitive network details.
+      label: Reviewed excerpts or screenshots (optional)
+      description: Remove private hostnames, addresses, usernames, and other sensitive details. Share only what you are authorized to make public.
   - type: textarea
     attributes:
       label: Additional context

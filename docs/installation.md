@@ -9,8 +9,7 @@ open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
 If you installed with Go, [find the installed binary](#install-from-source).
 Otherwise, check the install steps for your operating system below.
 
-[Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). If you used
-the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
+Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
 ## Windows
 
@@ -26,8 +25,13 @@ the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
 
    ```powershell
    .\netdoc.exe --version
-   .\netdoc.exe
    ```
+
+If PowerShell can’t find `.\netdoc.exe`, check the folder before reinstalling.
+In File Explorer, open the extracted folder where you can see `netdoc.exe`,
+type `powershell` in the address bar again, and retry.
+
+Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it) from that PowerShell window.
 
 ### Already use Scoop?
 
@@ -92,6 +96,8 @@ not automatically download new Network Doctor releases.
 
 The former COPR repository is not updated by the release workflow. Existing
 COPR installations should not be assumed to have the latest version.
+
+Run `netdoc --version`. If it prints a version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
 ### Arch Linux (community AUR)
 
@@ -166,13 +172,14 @@ Use the same `./` path in place of `netdoc` when you run your first diagnosis.
    [Verify your download](#verify-your-download), using `./` followed by the
    filename in place of the Linux example path.
 3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
-   executable, check its version, then run your first diagnosis:
+   executable and check its version:
 
    ```sh
    chmod +x ./netdoc_VERSION_darwin_ARCH
    ./netdoc_VERSION_darwin_ARCH --version
-   ./netdoc_VERSION_darwin_ARCH
    ```
+
+Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). Run it from the same Terminal window, replacing `netdoc` with the same `./` path.
 
 If macOS blocks the downloaded binary, keep its protections enabled.
 A verified release download is not the same as Apple notarization.

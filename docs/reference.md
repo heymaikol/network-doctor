@@ -129,7 +129,7 @@ netdoc https://host:80  # explicit scheme selects the protocol (TLS + HTTPS on :
 netdoc ssh://host:2222  # explicit scheme keeps SSH on a nonstandard port
 netdoc --json host      # headless: one JSON report on stdout (scripts, CI, bug reports)
 netdoc --save incident.ndoc host  # headless: save the finished run as a snapshot file
-netdoc --support support.ndoc host  # headless: save a sanitized snapshot for sharing
+netdoc --support support.ndoc host  # save a partially redacted snapshot; review before sharing
 netdoc --compare good.ndoc bad.ndoc  # headless: report what changed between two snapshots
 netdoc --watch host     # TUI: re-run continuously and track intermittent failures
 netdoc --json --watch host  # headless: one JSON report per line, until interrupted
@@ -1521,7 +1521,7 @@ It is interactive text only. The JSON report, saved reports, snapshots, comparis
 ```sh
 netdoc --save incident.ndoc github.com      # just the artifact
 netdoc --json --save incident.ndoc github.com  # the report on stdout too
-netdoc --support support.ndoc github.com    # sanitized for sharing
+netdoc --support support.ndoc github.com    # partially redacted; review before sharing
 ```
 
 A snapshot is one finished run, recorded so it can be reopened later without probing anything again: the target as you typed it and as netdoc parsed it, the run settings, every check with its status, timings and evidence, and the diagnosis that was drawn from them. It is meant for the failure you cannot reproduce on demand and for [comparing two runs](#comparing-two-snapshots). Use `--support` instead when preparing a file to share.
@@ -1637,7 +1637,7 @@ Treat the file as network information about the machine that produced it. It del
 - the second-opinion resolver, and the local clock's offset from a connectivity endpoint's, which is read only from a response that matched what that endpoint documents
 - per-destination route decisions under `observed.routes`: the interface chosen, the next hop, the local source address, the matched prefix, the routing table's name and whether the platform named one, and the interfaces of any competing default routes. These describe the local network's shape, and a tunnel's device kind says a VPN is in use
 
-It contains no credentials. Userinfo in a target is rejected by the parser before a run starts, and the proxy rows record only the proxy's host and port, never the username or password from a proxy URL. Probe text is sanitized on the way out of the runner, so a hostile hostname or server banner lands in the file as inert bytes.
+The diagnostic target URL parser rejects embedded usernames and passwords. If Network Doctor records a proxy endpoint, it records the host and port without the configured URL’s username or password. That does not make a full snapshot safe to share: error messages and other probe text can still contain sensitive information. Making terminal control characters inert does not redact secrets. Review the file before sharing.
 
 ## Support snapshots
 
@@ -1799,7 +1799,7 @@ access recovered: a successful but slow direct connection can also raise a
 warning. Do not use matching pseudonyms as evidence that the files observed
 the same host. For targeted
 `--two-sided` localization, keep both full-fidelity snapshots on a trusted
-machine and compare the reviewed sanitized copies separately when sharing.
+machine and compare the reviewed, partially redacted copies separately when sharing.
 
 It runs no probes and opens no socket. Everything reported comes out of the two artifacts, so a comparison works long after the fact and on a machine that has never seen either network. It is headless, needs no terminal, and cannot be combined with any flag that describes a run netdoc would perform (`--toolbox`, `--watch`, `--save`, `--support`, `--check`, `--skip`, `--no-reference-egress`, `--iface`, `--public-dns`, `--no-history`, `--keys`, `--timeout`, and either peer flag). Those settings are already recorded in the files.
 

@@ -96,7 +96,7 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 }
 
 @media (width > 52rem) {
-  .docs-navigation[open] > summary:not(:focus) { display: none; }
+  .docs-navigation[data-pinned][open] > summary:not(:focus) { display: none; }
 }
 
 @media (max-width: 52rem) {

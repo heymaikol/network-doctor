@@ -37,7 +37,7 @@
   </main>
   {% else %}
   <div class="page">
-    <details class="docs-navigation" open>
+    <details class="docs-navigation">
       {%- assign current_group = '' %}
       {%- for group in site.data.nav %}
         {%- assign urls = group.items | map: 'url' %}
@@ -53,6 +53,7 @@
           const small = matchMedia("(max-width: 52rem)");
           if (!small.addEventListener) return;
           const sync = () => {
+            disclosure.toggleAttribute("data-pinned", !small.matches);
             if (!small.matches || !disclosure.contains(document.activeElement)) {
               disclosure.open = !small.matches;
             }

@@ -19,7 +19,9 @@ _netdoc() {
 
     case $prev in
         -bluetooth | --bluetooth)
-            COMPREPLY=($(compgen -W "device" -- "$cur"))
+            if [[ $COMP_CWORD == 2 && ${COMP_WORDS[2]} != =* ]]; then
+                COMPREPLY=($(compgen -W "device" -- "$cur"))
+            fi
             return
             ;;
         -iface | --iface)

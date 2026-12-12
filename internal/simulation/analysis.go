@@ -111,6 +111,11 @@ func netemBaselines(timeline []FaultEventEvidence) map[string]time.Duration {
 	return out
 }
 
+// target names what an event drives, so one target's events are read in order.
+func (e TimedEvent) target() string {
+	return e.Type + "\x00" + e.Node + "\x00" + e.Segment + "\x00" + e.Service
+}
+
 // recoveries are the applied events that put a target back into a healthy
 // state after it was impaired, in the order they were applied.
 func (r *Report) recoveries() []FaultEventEvidence {
@@ -121,7 +126,7 @@ func (r *Report) recoveries() []FaultEventEvidence {
 		if item.Result != EventApplied {
 			continue
 		}
-		key := item.Event.Type + "\x00" + item.Event.Node + "\x00" + item.Event.Segment + "\x00" + item.Event.Service
+		key := item.Event.target()
 		if item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {
 			// A before_test change is applied before the test it names starts, so it
 			// is never a recovery inside a run, even when its stamp ties that start.
@@ -268,8 +273,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// ponytail: measured at the default probe budget, so a much shorter -timeout
 	// lets a delay alone fail a check. A family drop is read as lasting although a
 	// dual-stack node rides it out on the other family; only the older generators
-	// (v3 to v5) pair one with a recovery. A timed impairment still in force when
-	// the run ends is not read as lasting. A scheduled netem event replaces the
+	// (v3 to v5) pair one with a recovery. A scheduled netem event replaces the
 	// qdisc a static one set up, so a static netem fault on a node the timeline
 	// reshaped before this test ended no longer lasts. A change that was skipped,
 	// failed or came later replaced nothing this test saw.
@@ -292,6 +296,31 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 			hits := f.Port == 0 || port == 0 || f.Port == port && f.Protocol == proto
 			return hits && (f.Type != FaultNetem || f.LossPercent > 0) && !reshaped
 		})
+	}
+	// A timed impairment still in force when this test ended counts too: nothing
+	// shows it lifted before the check failed, and no post-run dial clears it,
+	// since it may have lifted before those dials. A resolver outage counts only
+	// against DNS, the one check it can fail, and a delay without loss not at all.
+	baselines := netemBaselines(r.Timeline)
+	inForce := map[string]TimedEvent{}
+	for _, item := range r.Timeline {
+		if item.Result != EventApplied || item.AppliedOffset >= test.EndOffset {
+			continue
+		}
+		if item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {
+			delete(inForce, item.Event.target())
+		} else {
+			inForce[item.Event.target()] = item.Event
+		}
+	}
+	held := func(check DiagnosisCheck) bool {
+		for _, e := range inForce {
+			if e.Type == FaultScheduledLink || e.Type == FaultScheduledNetem && e.LossPercent > 0 ||
+				e.Type == FaultScheduledDNS && check.ID == string(diagnostic.ProbeDNS) {
+				return true
+			}
+		}
+		return false
 	}
 	// The post-run dials run once the schedule has stopped and before cleanup,
 	// so under the lasting faults. A bare connect that one completed where the
@@ -366,7 +395,9 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		if check.Status != "FAIL" || dials && stillDown(check) {
 			continue
 		}
-		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool { return h.Event.explains(check, lasting(check) && !reached(check)) }); i >= 0 {
+		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool {
+			return h.Event.explains(check, lasting(check) && !reached(check) || held(check))
+		}); i >= 0 {
 			failed, restored = check.ID, healed[i]
 			break
 		}

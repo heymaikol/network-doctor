@@ -511,6 +511,11 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 	dot := DiagnosisCheck{ID: "dns_encrypted", Status: "FAIL", Cause: "timeout", Detail: "DoT: no DNS response after the TLS handshake"}
 	loss := []FaultInfo{{Type: FaultNetem, Node: "client", LossPercent: 20}}
 	quic := DiagnosisCheck{ID: "quic_udp_443", Status: "FAIL", Cause: "timeout", Attempts: []DiagnosisAttempt{{IP: "10.77.0.1", Cause: "timeout", Aborted: true}}}
+	plus := func(extra ...FaultEventEvidence) []FaultEventEvidence {
+		return append(append([]FaultEventEvidence{}, spike...), extra...)
+	}
+	wan := func(e TimedEvent) TimedEvent { e.Node, e.Segment = "router2", "wan"; return e }
+	dns := DiagnosisCheck{ID: "dns", Status: "FAIL", Cause: "dns_timeout"}
 	drop := func(protocol string, port int) []FaultInfo {
 		return []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: protocol, Port: port, Direction: DirectionInbound}}
 	}
@@ -582,6 +587,22 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "a lasting drop on port 80 cannot hold an http target's row on 8080", target: "http://routed-target.test:8080", check: silent,
 			faults: drop("tcp", 80), kept: true},
 		{name: "DoT beside a lasting drop on the target's port, which DoT's row does not name", timeline: flap, check: dot, faults: drop("tcp", 80)},
+
+		// A timed impairment still in force when the test ended could have failed
+		// the check alone. A resolver outage can fail only DNS, and a delay
+		// without loss fails nothing.
+		{name: "native l2 shape: the resolver stayed silent past the end of the test", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a silent resolver cannot hold egress", check: egress, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "another link went down and stayed down", check: egress,
+			timeline: plus(applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
+		{name: "the flapping link went down again before the test ended", check: egress,
+			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event))},
+		{name: "another netem target still lossy", check: egress, timeline: plus(applied(0, wan(TimedEvent{Type: FaultScheduledNetem})),
+			applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledNetem, LossPercent: 5})))},
+		{name: "another netem target still slower, without loss", check: egress, kept: true, timeline: plus(applied(0, wan(TimedEvent{Type: FaultScheduledNetem})),
+			applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledNetem, Latency: Millis(400 * time.Millisecond)})))},
+		{name: "a link that went down as the test ended", check: egress, kept: true,
+			timeline: plus(applied(1405*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
 
 		// The post-run dial on the port the row used: 80 for the http row of an
 		// https target, the target's own port otherwise. Only a port still down

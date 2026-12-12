@@ -100,6 +100,8 @@ func TestBluetoothSelectedDevice(t *testing.T) {
 		{true, true, noPAN, fs.ErrPermission, "blocked: permission denied", false},
 		{true, false, true, false, "conflict", false},
 		{missing, missing, nil, false, "Connection unknown", false},
+		{true, true, missing, false, "PAN connected: object unavailable", false},
+		{true, true, dbus.Error{Name: "org.freedesktop.DBus.Error.UnknownInterface"}, false, "PAN connected: not reported", true},
 		{true, errors.New("private"), nil, false, "Connected: query failed", false},
 		{true, "yes", false, false, "Connected: unknown", false},
 		{true, true, true, false, "PAN interface: unknown", false},

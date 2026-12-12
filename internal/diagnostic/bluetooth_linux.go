@@ -26,6 +26,7 @@ const (
 	btUnknown     btState = "unknown"
 	btDenied      btState = "permission denied"
 	btUnavailable btState = "service unavailable"
+	btAbsent      btState = "object unavailable"
 	btMissing     btState = "not reported"
 	btFailed      btState = "query failed"
 )
@@ -38,8 +39,10 @@ func btFailure(err error) btState {
 			return btDenied
 		case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
 			return btUnavailable
+		case "org.freedesktop.DBus.Error.UnknownObject":
+			return btAbsent
 		// BlueZ also returns InvalidArgs for a missing Network1 interface.
-		case "org.freedesktop.DBus.Error.UnknownObject", "org.freedesktop.DBus.Error.UnknownInterface",
+		case "org.freedesktop.DBus.Error.UnknownInterface",
 			"org.freedesktop.DBus.Error.UnknownProperty", "org.freedesktop.DBus.Error.InvalidArgs":
 			return btMissing
 		}
@@ -241,7 +244,7 @@ func (o *netops) bluetoothDevice(ctx context.Context, out *strings.Builder, get 
 	paired := get.flag(path, "Device1", "Paired")
 	connected := get.flag(path, "Device1", "Connected")
 	fmt.Fprintf(out, "  Selected device   Paired: %s   Connected: %s\n", paired, connected)
-	if paired == btMissing && connected == btMissing {
+	if paired == connected && (paired == btMissing || paired == btAbsent) {
 		out.WriteString("  Check the saved address for this adapter. Connection unknown.\n")
 		return false
 	}
@@ -252,6 +255,9 @@ func (o *netops) bluetoothDevice(ctx context.Context, out *strings.Builder, get 
 	switch {
 	case radioOff && (connected == btYes || pan == btYes), connected == btNo && pan == btYes:
 		out.WriteString("  Readings conflict. Retry after the link settles.\n")
+		return false
+	case pan == btAbsent:
+		out.WriteString("  BlueZ could not find the device during the PAN check. Retry after the link settles.\n")
 		return false
 	case blocked == btYes && connected == btNo:
 		out.WriteString("  BlueZ blocks incoming connections. Check the device block setting.\n")

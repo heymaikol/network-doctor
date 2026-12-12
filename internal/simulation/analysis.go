@@ -65,16 +65,35 @@ func (e TimedEvent) healthy(baseline time.Duration) bool {
 }
 
 // explains reports whether a recovery of this fault could be the reason the
-// named probe failed earlier in the run. A resolver outage explains a DNS
-// failure and nothing else; netem and link faults sit under every probe, so
-// they explain any of them. Without this, a healed DNS outage gets pinned to
-// whatever unrelated check happens to fail first and invents a transient that
-// never touched it.
-func (e TimedEvent) explains(probe string) bool {
+// check failed earlier in the run. A resolver outage explains a DNS failure and
+// nothing else; without that, a healed DNS outage gets pinned to whatever
+// unrelated check happens to fail first. A link or netem fault only drops and
+// delays packets, so it explains a check that heard nothing back, never one a
+// peer answered.
+func (e TimedEvent) explains(check DiagnosisCheck) bool {
 	if e.Type == FaultScheduledDNS {
-		return probe == string(diagnostic.ProbeDNS)
+		return check.ID == string(diagnostic.ProbeDNS)
 	}
-	return true
+	return !answered(check)
+}
+
+// peerCauses are the causes only a peer that received the packets can produce.
+var peerCauses = []string{diagnostic.ConnectionCauseRefused, diagnostic.ConnectionCauseReset, diagnostic.ConnectionCauseClosed,
+	diagnostic.HTTPCauseInvalidResponse, diagnostic.TLSCauseCertificateExpired, diagnostic.TLSCauseCertificateNotYet,
+	diagnostic.TLSCauseHostnameMismatch, diagnostic.TLSCauseUntrustedIssuer}
+
+// answered reports whether a peer replied to the check: its own cause says so,
+// or every address it tried did.
+func answered(check DiagnosisCheck) bool {
+	if slices.Contains(peerCauses, check.Cause) {
+		return true
+	}
+	for _, attempt := range check.Attempts {
+		if !slices.Contains(peerCauses, attempt.Cause) {
+			return false
+		}
+	}
+	return len(check.Attempts) > 0
 }
 
 // netemBaselines is the smallest latency each netem target is ever asked for.
@@ -269,7 +288,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		if check.Status != "FAIL" || (check.ID == string(diagnostic.ProbeTargetTCP) && stillDown(check)) {
 			continue
 		}
-		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool { return h.Event.explains(check.ID) }); i >= 0 {
+		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool { return h.Event.explains(check) }); i >= 0 {
 			failed, restored = check.ID, healed[i]
 			break
 		}

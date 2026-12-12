@@ -3,6 +3,8 @@ package simulation
 import (
 	"testing"
 	"time"
+
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
 func applied(offset time.Duration, e TimedEvent) FaultEventEvidence {
@@ -482,6 +484,53 @@ func TestPermanentWordingReadsEveryAttemptedAddress(t *testing.T) {
 			rep := &Report{Timeline: timeline, Evidence: Evidence{ControlledTargets: tc.dials},
 				Tests: []TestOutcome{{Name: "t", Node: "client", Target: "pair-target.test:80", EndOffset: Millis(time.Second),
 					Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{{ID: "target_tcp", Status: "FAIL", Attempts: tc.attempts}}}}}}
+			if got := codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent]; got != tc.kept {
+				t.Errorf("transient finding = %v, want %v: %+v", got, tc.kept, rep.timelineSuggestions())
+			}
+		})
+	}
+}
+
+// A recovered link or netem fault only drops and delays packets. A peer that
+// answered received them, so such a fault never explains that failure. The
+// silent http row of an https target is the control: a spike healed inside the
+// run, so the finding stands, and each row below changes one fact.
+func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) {
+	spike := unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67)
+	silent := DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}},
+		Detail: "no http response from 10.77.2.20: i/o timeout"}
+	refused := diagnostic.ConnectionCauseRefused
+	type row struct {
+		name   string
+		target string
+		check  DiagnosisCheck
+		kept   bool
+	}
+	rows := []row{
+		{name: "silent http row with nothing lasting", check: silent, kept: true},
+
+		// A peer answered, so the packets arrived.
+		{name: "every http address refused the dial",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: refused}, {IP: "2001:db8:77:2::20", Cause: refused}}}},
+		{name: "one http address refused, the other heard nothing",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: refused}, {IP: "2001:db8:77:2::20", Cause: "timeout"}}},
+			kept:  true},
+		{name: "http reset before any response", target: "routed-target.test:80",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Cause: diagnostic.ConnectionCauseReset, Attempts: []DiagnosisAttempt{{IP: "10.77.2.20"}}}},
+	}
+	for _, cause := range []string{"connection_refused", "connection_reset", "connection_closed", "invalid_response",
+		"certificate_expired", "certificate_not_yet_valid", "hostname_mismatch", "untrusted_issuer"} {
+		rows = append(rows, row{name: "the peer sent " + cause, check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: cause}})
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			target := tc.target
+			if target == "" {
+				target = "https://routed-target.test"
+			}
+			rep := &Report{Timeline: spike,
+				Tests: []TestOutcome{{Name: "t", Node: "client", Target: target, StartOffset: Millis(6 * time.Millisecond),
+					EndOffset: Millis(1405 * time.Millisecond), Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{tc.check}}}}}
 			if got := codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent]; got != tc.kept {
 				t.Errorf("transient finding = %v, want %v: %+v", got, tc.kept, rep.timelineSuggestions())
 			}

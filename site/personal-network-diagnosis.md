@@ -24,21 +24,28 @@ your payment.
 
 ### Prepare the report
 
-**Start with fewer external checks:**
+Choose the check that fits your problem and what your network allows.
+
+**Local connection, without a target**
 
 <pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
 
-With no hostname, this mostly checks your local connection. It cannot tell you
-whether the internet is reachable. If one site or service is failing, add the
-hostname you’re authorized to test and share. The run can still use your system
-resolver and contact that host.
+This skips built-in reference checks and the public DNS comparison. It mostly
+checks your local connection and cannot tell you whether the internet is reachable.
 
-**Check general internet connectivity only if your network allows external tests:**
+**One site or service**
+
+<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc example.com</code></pre>
+
+Replace `example.com` with a hostname you’re authorized to test and share.
+The run can still use your system resolver and contact that host.
+
+**General internet connectivity**
+
+Use this only if your network allows external checks. It can contact built-in
+reference services and public DNS resolvers.
 
 <pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
-
-This can contact Network Doctor’s built-in reference services and public DNS
-resolvers. The report itself is not uploaded.
 
 Using the Windows ZIP? Open PowerShell in the extracted folder and replace
 `netdoc` with `.\netdoc.exe`. If Network Doctor confirms it wrote the report,

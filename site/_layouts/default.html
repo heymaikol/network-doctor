@@ -18,7 +18,10 @@
 
   <header class="topbar">
     <a class="brand" href="{{ '/' | relative_url }}">
-      <img src="{{ '/assets/network-doctor-logo-128.png' | relative_url }}" alt="" width="28" height="28">
+      <picture class="brand-image">
+        <source srcset="{{ '/assets/network-doctor-header.webp' | relative_url }}" type="image/webp">
+        <img src="{{ '/assets/network-doctor-logo-128.png' | relative_url }}" alt="" width="28" height="28">
+      </picture>
       <span>Network Doctor</span>
     </a>
     <nav class="topnav" aria-label="Project">

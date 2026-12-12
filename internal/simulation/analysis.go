@@ -278,18 +278,20 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		}
 		return false
 	}
-	// target_tcp is still down only when every address it tried has a post-run
-	// dial from this test's node that is unreachable. The simulator dials once,
-	// after the scenario's last test, when every scheduled event has been applied
-	// or skipped, so that dial says where each address ended. A reachable record
-	// for an attempted address means the recovery healed part of what the check
-	// reported, whichever record comes first. A missing record keeps the
-	// finding. Identical unreachable records agree, so they still count as down;
-	// a live run records one dial per node, address and port, so duplicates come
-	// only from a hand-built report. A record whose To does not parse is skipped;
-	// a live run builds To with netip.AddrPortFrom, so it cannot produce one.
-	// Other checks keep their pairing, before or after target_tcp: a link that
-	// dropped internet_tcp is still a transient even when the target stays down.
+	// A target_tcp or http row is still down only when every address it tried
+	// has a post-run dial from this test's node, on the port that row dialed,
+	// that is unreachable. The simulator dials once, after the scenario's last
+	// test, when every scheduled event has been applied or skipped, so that dial
+	// says where each address ended. A reachable or missing record for an
+	// attempted address keeps the finding, whichever record comes first; for http
+	// a reachable one shows only that the port answered, never that HTTP did, so
+	// it vetoes nothing and proves nothing. Identical unreachable records agree,
+	// so they still count as down; a live run records one dial per node, address
+	// and port, so duplicates come only from a hand-built report. A record whose
+	// To does not parse is skipped; a live run builds To with netip.AddrPortFrom,
+	// so it cannot produce one. Other checks keep their pairing, before or after
+	// these rows: a link that dropped internet_tcp is still a transient even when
+	// the target stays down.
 	// ponytail: the dial is the state after the scenario's last test, not during
 	// this one, so an address that recovered and failed again before then, an IPv6
 	// dial still settling after link-up, or a later test's lasting fault reads as
@@ -299,6 +301,11 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		if err != nil || len(check.Attempts) == 0 {
 			return false
 		}
+		// The plain-HTTP row of an https target dials 80, not the target's port.
+		port := target.Port
+		if check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP {
+			port = 80
+		}
 		for _, attempt := range check.Attempts {
 			ip, err := netip.ParseAddr(attempt.IP)
 			if err != nil {
@@ -307,7 +314,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 			seen := false
 			for _, item := range r.Evidence.ControlledTargets {
 				addr, err := netip.ParseAddrPort(item.To)
-				if err != nil || item.From != test.Node || addr.Addr() != ip || int(addr.Port()) != target.Port {
+				if err != nil || item.From != test.Node || addr.Addr() != ip || int(addr.Port()) != port {
 					continue
 				}
 				if item.Reachable {
@@ -323,7 +330,8 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	}
 	failed, restored := "", FaultEventEvidence{}
 	for _, check := range test.Diagnosis.Checks {
-		if check.Status != "FAIL" || (check.ID == string(diagnostic.ProbeTargetTCP) && stillDown(check)) {
+		dials := check.ID == string(diagnostic.ProbeTargetTCP) || check.ID == string(diagnostic.ProbeHTTP)
+		if check.Status != "FAIL" || dials && stillDown(check) {
 			continue
 		}
 		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool { return h.Event.explains(check, lasting && !reached(check)) }); i >= 0 {

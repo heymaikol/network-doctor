@@ -269,18 +269,18 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// A fault the scenario applied for the whole run outlasts every recovery in
 	// it, so it could have failed the check alone. One scoped to a protocol or a
 	// port counts only against a check that may send to them, so a UDP drop never
-	// holds a TCP row.
-	// Delay and jitter without loss do not count: across 124 live Hunt cases whose
-	// only static fault was a delay of up to 800 ms, with no timed event, it
-	// failed no DNS, TLS or egress check, because netdoc's budget still fits DoT's
-	// exchanges.
-	// ponytail: measured at the default probe budget, so a much shorter -timeout
-	// lets a delay alone fail a check. A family drop is read as lasting although a
-	// dual-stack node rides it out on the other family; only the older generators
-	// (v3 to v5) pair one with a recovery. A scheduled netem event replaces the
-	// qdisc a static one set up, so a static netem fault on a node the timeline
-	// reshaped before this test ended no longer lasts. A change that was skipped,
-	// failed or came later replaced nothing this test saw.
+	// holds a TCP row. Delay and jitter without loss do not count: across 124
+	// live Hunt cases whose only static fault was a delay of up to 800 ms, with no
+	// timed event, it failed no DNS, TLS or egress check, because netdoc's budget
+	// still fits DoT's exchanges. A scheduled netem event replaces the qdisc a
+	// static one set up, so a static netem fault on a node the timeline reshaped
+	// before this test ended no longer lasts. A change that was skipped, failed or
+	// came later replaced nothing this test saw.
+	// ponytail: the delay was measured at the default probe budget, so a much
+	// shorter -timeout lets a delay alone fail a check.
+	// ponytail: a family drop counts though netdoc falls back to the other family.
+	// Alone it failed nothing in 37 Hunt cases, but in 33 native runs beside a
+	// recovery it hid no finding, and only v3 to v5 pair the two.
 	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
 	// another of that node's links also clears it.
 	// ponytail: a fault is held against every check its protocol and port allow,
@@ -328,11 +328,16 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	}
 	// The post-run dials run once the schedule has stopped and before cleanup,
 	// so under the lasting faults. A bare connect that one completed where the
-	// check connects shows they did not fail that check. A check that sends
-	// more can still fail under a lasting fault one connect clears: a path-MTU
-	// black hole passes the handshake, and loss has more packets to drop.
-	// ponytail: a lasting loss one post-run connect happened to clear reads as
-	// harmless.
+	// check connects shows a fault that stops every packet did not fail that
+	// check. It shows nothing about loss, which may drop the next packet; loss
+	// is cleared here only because it seldom fails a bare connect alone: in 236
+	// Hunt and native runs at 5 to 30% loss with nothing else wrong, it failed
+	// egress once and the target's connect never, and a post-run connect that
+	// fails keeps it held. A check that sends more can still fail under a
+	// lasting fault one connect clears: a path-MTU black hole passes the
+	// handshake, and loss has more packets to drop.
+	// ponytail: the rare loss that alone failed egress still pairs with a
+	// recovery beside it.
 	reached := func(check DiagnosisCheck) bool {
 		switch check.ID {
 		case string(diagnostic.ProbeInternet):

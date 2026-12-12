@@ -31,7 +31,12 @@ If PowerShell can’t find `.\netdoc.exe`, check the folder before reinstalling.
 In File Explorer, open the extracted folder where you can see `netdoc.exe`,
 type `powershell` in the address bar again, and retry.
 
-Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it) from that PowerShell window.
+From the same PowerShell window, choose your first check:
+
+- **Reference checks and public DNS allowed:** `.\netdoc.exe`
+- **Restricted network:** If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=`. This does not establish internet reachability.
+
+[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 
 ### Already use Scoop?
 
@@ -179,7 +184,12 @@ Use the same `./` path in place of `netdoc` when you run your first diagnosis.
    ./netdoc_VERSION_darwin_ARCH --version
    ```
 
-Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). Run it from the same Terminal window, replacing `netdoc` with the same `./` path.
+From the same Terminal window, use the filename you just verified:
+
+- **Reference checks and public DNS allowed:** `./netdoc_VERSION_darwin_ARCH`
+- **Restricted network:** If local checks are allowed, add `--no-reference-egress --public-dns=` after the filename. This does not establish internet reachability.
+
+[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 
 If macOS blocks the downloaded binary, keep its protections enabled.
 A verified release download is not the same as Apple notarization.

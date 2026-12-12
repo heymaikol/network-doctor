@@ -55,5 +55,7 @@ if a diagnostic check fails.
 If you can’t share a report safely, try the
 [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
 
+Tally receives the contact details and report you submit. Stripe processes your payment.
+
 [Open the intake form on Tally](https://tally.so/r/KYK7Y7){: .intake-link}
 

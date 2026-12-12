@@ -29,6 +29,10 @@ the Windows ZIP, substitute `.\netdoc.exe` for `netdoc` in PowerShell.
    .\netdoc.exe
    ```
 
+If PowerShell can’t find `.\netdoc.exe`, check the folder before reinstalling.
+In File Explorer, open the extracted folder where you can see `netdoc.exe`,
+type `powershell` in the address bar again, and retry.
+
 ### Already use Scoop?
 
 ```powershell

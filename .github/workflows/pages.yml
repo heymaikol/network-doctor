@@ -82,6 +82,8 @@ jobs:
       # The generator's own tests, so a broken generator fails before it has
       # written a broken site.
       - run: go test ./cmd/docsite/...
+      - name: Test preview capture with public fixtures
+        run: python3 .github/scripts/test_capture_pages_preview.py
       - name: Stage the Jekyll source from docs/ and the wiki
         run: go run ./cmd/docsite -wiki wiki -out _docsite
       - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
@@ -97,28 +99,7 @@ jobs:
       - name: Capture exact public preview output
         if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
         run: |
-          python3 - <<'PY'
-          from base64 import b64encode
-          from gzip import compress
-          from hashlib import sha256
-          from pathlib import Path
-          root = Path("_site")
-          rows = []
-          for label, name in (("HOME","index.html"),("PAID","personal-network-diagnosis/index.html"),("CSS","assets/style.css")):
-              path = root / name
-              if (any(p.is_symlink() for p in (path, *path.parents))
-                      or not path.is_file()
-                      or not path.resolve().is_relative_to(root.resolve())):
-                  raise SystemExit(f"Invalid public preview path: {name}")
-              with path.open("rb") as file:
-                  data = file.read(100001)
-              packed = b64encode(compress(data, mtime=0)).decode("ascii")
-              if not 0 < len(data) <= 100000 or len(packed) > 24000:
-                  raise SystemExit(f"Public preview output out of bounds: {name}")
-              rows.append((label, sha256(data).hexdigest(), packed))
-          for row in rows:
-              print("ND_PUBLIC_PREVIEW", *row)
-          PY
+          python3 .github/scripts/capture_pages_preview.py
           printf 'source commit: '; git rev-parse HEAD
           printf 'wiki commit: '; git -C wiki rev-parse HEAD
       - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true

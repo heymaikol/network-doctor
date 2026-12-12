@@ -6,15 +6,17 @@ layout: default
   {%- assign has_tables = false -%}
   {{- table_parts.first -}}
   {%- for part in table_parts offset: 1 -%}
+    {%- assign opening_attributes = part | split: '>' | first -%}
+    {%- if opening_attributes contains 'class="verdict-matrix"' -%}
+      {{- '<table' -}}{{- part -}}
+      {%- continue -%}
+    {%- endif -%}
     {%- assign first = part | slice: 0 -%}
     {%- assign stripped = first | strip -%}
     {%- assign tail = part -%}
-    {%- assign opening_attributes = part | split: '>' | first -%}
-    {%- unless opening_attributes contains 'class="verdict-matrix"' -%}
-      {%- if first == '>' or stripped == '' -%}
-        {%- assign tail = part | replace_first: '</table>', '</table></div>' -%}
-      {%- endif -%}
-    {%- endunless -%}
+    {%- if first == '>' or stripped == '' -%}
+      {%- assign tail = part | replace_first: '</table>', '</table></div>' -%}
+    {%- endif -%}
     {%- if tail != part -%}
       {%- assign has_tables = true -%}
       <div class="table-wrap" tabindex="0" role="group" aria-label="Scrollable table">

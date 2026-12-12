@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -282,10 +283,9 @@ tool=${0##*/}
     printf ' <%s>' "$@"
     printf '\n'
 } >> "$TRACE"
-case "$tool" in
-    gofmt) if [ "$FAIL_STEP" = format ]; then printf 'a with space.go\n'; fi ;;
-    go) if [ "$FAIL_STEP" = vet ] && [ "$1" = vet ]; then exit 17; fi ;;
-esac
+if [ "$tool" = gofmt ] && [ "$FAIL_STEP" = format ]; then printf 'a with space.go\n'; fi
+# Fail whichever call is number FAIL_AT, so every step can be made to fail.
+[ "$(($(wc -l < "$TRACE")))" != "${FAIL_AT:-0}" ] || exit 17
 `
 	for _, name := range []string{"gofmt", "go"} {
 		// #nosec G306 G703 -- owner execution is needed for these fixed stubs in t.TempDir.
@@ -294,28 +294,41 @@ esac
 		}
 	}
 	const format = "gofmt|| <-l> <a with space.go> <literal$.go>\n"
-	const vet = format + "go|| <vet> <./...>\n"
-	const fast = vet + `go||0 <build> <./...>
+	const fast = format + `go|| <vet> <./...>
+go||0 <build> <./...>
 go|darwin| <build> <./...>
 go|windows| <build> <./...>
 go|freebsd| <build> <./...>
 go|| <test> <./...>
 `
-	for _, tc := range []struct {
+	const race = fast + "go|| <test> <-race> <./...>\n"
+	type checkCase struct {
 		name, fail, trace string
 		args              []string
-		code              int
-	}{
+		failAt, code      int
+	}
+	cases := []checkCase{
 		{name: "default", trace: fast},
-		{name: "race is opt-in and last", args: []string{"--race"}, trace: fast + "go|| <test> <-race> <./...>\n"},
+		{name: "race is opt-in and last", args: []string{"--race"}, trace: race},
 		{name: "git listing failure stops", fail: "git", code: 128},
 		{name: "unformatted stops", fail: "format", trace: format, code: 1},
-		{name: "vet failure stops", fail: "vet", trace: vet, code: 17},
-	} {
+	}
+	// Fail each call of both runs in turn. The run has to stop at that call
+	// and exit non-zero, so no step can be skipped or have its failure
+	// swallowed. A failed gofmt reaches the script through xargs, whose status
+	// differs between GNU and BSD, so any non-zero exit will do for call 1.
+	for _, run := range []checkCase{{trace: fast}, {args: []string{"--race"}, trace: race}} {
+		calls := strings.SplitAfter(run.trace, "\n")
+		for i := 1; i < len(calls); i++ {
+			cases = append(cases, checkCase{name: fmt.Sprintf("%v call %d fails", run.args, i), args: run.args,
+				failAt: i, trace: strings.Join(calls[:i], ""), code: 17})
+		}
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "steps")
 			env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-				"TRACE=" + trace, "GOOS=", "CGO_ENABLED=", "FAIL_STEP=" + tc.fail}
+				"TRACE=" + trace, "GOOS=", "CGO_ENABLED=", "FAIL_STEP=" + tc.fail, "FAIL_AT=" + fmt.Sprint(tc.failAt)}
 			if tc.fail == "git" {
 				env = append(env, "GIT_DIR="+filepath.Join(t.TempDir(), "missing.git"), "LC_ALL=C")
 			}
@@ -329,7 +342,8 @@ go|| <test> <./...>
 				}
 				return
 			}
-			if err != nil || code != tc.code || string(got) != tc.trace {
+			badCode := code != tc.code && (tc.failAt != 1 || code == 0)
+			if err != nil || badCode || string(got) != tc.trace {
 				t.Fatalf("exit %d, want %d; trace read: %v\ngot:\n%s\nwant:\n%s\nscript output:\n%s", code, tc.code, err, got, tc.trace, out)
 			}
 		})

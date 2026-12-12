@@ -257,6 +257,10 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// skipped, failed or came later replaced nothing this test saw.
 	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
 	// another of that node's links also clears it.
+	// ponytail: a fault with no port is held against every check, even one off
+	// its protocol or path, so a UDP-only drop, or a preferred-path failure that
+	// in 55 Hunt cases never failed the target's own rows, leaves a recovery's
+	// tls or http failure unpaired.
 	lasting := slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
 		reshaped := f.Type == FaultNetem && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
 			return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node &&

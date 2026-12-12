@@ -27,11 +27,8 @@ If you can’t share a report safely, try the
 
 Tally receives the contact details and report you submit. Stripe processes your payment.
 
-**Already reviewed your report?** Open the intake. Otherwise, [prepare a report](#prepare-the-report) first.
-
-[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}
-
-### Prepare the report
+<details markdown="1">
+<summary id="prepare-the-report">Prepare and review your report</summary>
 
 Choose the check that fits your problem and what your network allows.
 
@@ -61,4 +58,8 @@ Using the Windows ZIP? Open PowerShell in the extracted folder and replace
 open that file in a text editor before sharing. A report can be written even
 if a diagnostic check fails.
 
-After reviewing your report, [return to the intake link](#diagnosis-intake).
+</details>
+
+Open the intake only after reviewing a report you’re authorized to share.
+
+[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}

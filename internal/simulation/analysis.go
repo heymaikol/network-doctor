@@ -253,12 +253,14 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// force when the run ends, or a port drop on a port no post-run dial reads
 	// (QUIC on udp/443), is not read as lasting. A scheduled netem event replaces
 	// the qdisc a static one set up, so a static netem fault on a node the
-	// timeline reshaped no longer lasts.
+	// timeline reshaped before this test ended no longer lasts. A change that was
+	// skipped, failed or came later replaced nothing this test saw.
 	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
 	// another of that node's links also clears it.
 	lasting := slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
 		reshaped := f.Type == FaultNetem && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
-			return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node
+			return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node &&
+				e.Result == EventApplied && e.AppliedOffset < test.EndOffset
 		})
 		return f.Port == 0 && (f.Type != FaultNetem || f.LossPercent > 0) && !reshaped
 	})

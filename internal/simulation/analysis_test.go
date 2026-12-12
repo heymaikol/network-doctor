@@ -510,6 +510,10 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 	connect := DiagnosisCheck{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}}
 	dot := DiagnosisCheck{ID: "dns_encrypted", Status: "FAIL", Cause: "timeout", Detail: "DoT: no DNS response after the TLS handshake"}
 	loss := []FaultInfo{{Type: FaultNetem, Node: "client", LossPercent: 20}}
+	quic := DiagnosisCheck{ID: "quic_udp_443", Status: "FAIL", Cause: "timeout", Attempts: []DiagnosisAttempt{{IP: "10.77.0.1", Cause: "timeout", Aborted: true}}}
+	drop := func(protocol string, port int) []FaultInfo {
+		return []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: protocol, Port: port, Direction: DirectionInbound}}
+	}
 	reachedV4 := []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateReachable}}
 	type row struct {
 		name     string
@@ -568,7 +572,16 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "lasting loss, the target port answered after the run, but http needs more than a connect", check: silent, faults: loss,
 			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateReachable)}},
 		{name: "dual-stack 20261205 case 24 shape: a lasting drop on port 80 cannot hold egress on 443", timeline: flap, check: egress, kept: true,
-			faults: []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: "tcp", Port: 80, Direction: DirectionInbound}}},
+			faults: drop("tcp", 80)},
+		// A port drop counts against a check that dials that port, and against
+		// one whose port the report does not name.
+		{name: "QUIC beside a lasting udp/443 drop", check: quic, faults: drop("udp", 443)},
+		{name: "a lasting tcp/443 drop cannot hold QUIC on udp", check: quic, faults: drop("tcp", 443), kept: true},
+		{name: "the plain-HTTP row of an https target beside a lasting drop on port 80", check: silent, faults: drop("tcp", 80)},
+		{name: "an http target's row beside a lasting drop on its port 8080", target: "http://routed-target.test:8080", check: silent, faults: drop("tcp", 8080)},
+		{name: "a lasting drop on port 80 cannot hold an http target's row on 8080", target: "http://routed-target.test:8080", check: silent,
+			faults: drop("tcp", 80), kept: true},
+		{name: "DoT beside a lasting drop on the target's port, which DoT's row does not name", timeline: flap, check: dot, faults: drop("tcp", 80)},
 
 		// The post-run dial on the port the row used: 80 for the http row of an
 		// https target, the target's own port otherwise. Only a port still down

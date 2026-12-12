@@ -245,9 +245,10 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	if len(healed) == 0 {
 		return nil
 	}
-	// dialed is the protocol and port a check sends to, where the report says:
-	// 443 for egress and QUIC, the target's port for target_tcp and http, except
-	// 80 for the plain-HTTP row of an https target. Zero for the rest.
+	// dialed is the protocol and port a check sends to, as far as the report
+	// says: UDP/443 for QUIC, TCP/443 for egress, the target's TCP port for
+	// target_tcp and http, except 80 for the plain-HTTP row of an https target,
+	// either protocol for DNS, and TCP to a port not known here for the rest.
 	target, targetErr := diagnostic.ParseTarget(test.Target)
 	dialed := func(check DiagnosisCheck) (string, int) {
 		switch {
@@ -255,17 +256,20 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 			return "udp", internetProbePort
 		case check.ID == string(diagnostic.ProbeInternet):
 			return "tcp", internetProbePort
+		case check.ID == string(diagnostic.ProbeDNS), check.ID == string(diagnostic.ProbeDNSPublic):
+			return "", 0
 		case targetErr != nil:
 		case check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP:
 			return "tcp", 80
 		case check.ID == string(diagnostic.ProbeHTTP), check.ID == string(diagnostic.ProbeTargetTCP):
 			return "tcp", target.Port
 		}
-		return "", 0
+		return "tcp", 0
 	}
 	// A fault the scenario applied for the whole run outlasts every recovery in
-	// it, so it could have failed the check alone. One scoped to a port counts
-	// only against a check that dials that port or whose port is not known here.
+	// it, so it could have failed the check alone. One scoped to a protocol or a
+	// port counts only against a check that may send to them, so a UDP drop never
+	// holds a TCP row.
 	// Delay and jitter without loss do not count: across 124 live Hunt cases whose
 	// only static fault was a delay of up to 800 ms, with no timed event, it
 	// failed no DNS, TLS or egress check, because netdoc's budget still fits DoT's
@@ -279,10 +283,10 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// failed or came later replaced nothing this test saw.
 	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
 	// another of that node's links also clears it.
-	// ponytail: a fault with no port is held against every check, even one off
-	// its protocol or path, so a UDP-only drop, or a preferred-path failure that
-	// in 55 Hunt cases never failed the target's own rows, leaves a recovery's
-	// tls or http failure unpaired.
+	// ponytail: a fault is held against every check its protocol and port allow,
+	// even one off its path, so a preferred-path failure that in 55 Hunt cases
+	// never failed the target's own rows leaves a recovery's tls or http failure
+	// unpaired.
 	// ponytail: a port drop is held against DNS, DoT and every other row whose
 	// port is not known here, so a recovery that failed one of those beside a drop
 	// on the target's port stays unpaired. Naming their ports lifts that.
@@ -293,7 +297,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 				return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node &&
 					e.Result == EventApplied && e.AppliedOffset < test.EndOffset
 			})
-			hits := f.Port == 0 || port == 0 || f.Port == port && f.Protocol == proto
+			hits := (f.Protocol == "" || proto == "" || f.Protocol == proto) && (f.Port == 0 || port == 0 || f.Port == port)
 			return hits && (f.Type != FaultNetem || f.LossPercent > 0) && !reshaped
 		})
 	}

@@ -587,6 +587,9 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "a lasting drop on port 80 cannot hold an http target's row on 8080", target: "http://routed-target.test:8080", check: silent,
 			faults: drop("tcp", 80), kept: true},
 		{name: "DoT beside a lasting drop on the target's port, which DoT's row does not name", timeline: flap, check: dot, faults: drop("tcp", 80)},
+		{name: "a lasting UDP-only drop cannot hold a silent tls row", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"}, faults: drop("udp", 0), kept: true},
+		{name: "a lasting TCP-only drop holds a silent tls row", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"}, faults: drop("tcp", 0)},
+		{name: "a lasting UDP-only drop holds DNS", check: dns, faults: drop("udp", 0)},
 
 		// A timed impairment still in force when the test ended could have failed
 		// the check alone. A resolver outage can fail only DNS, and a delay

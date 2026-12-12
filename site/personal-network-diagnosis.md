@@ -32,6 +32,9 @@ Tally receives the contact details and report you submit. Stripe processes your 
 
 Choose the check that fits your problem and what your network allows.
 
+Using the Windows ZIP? In PowerShell in the extracted folder, use
+`.\netdoc.exe` in place of `netdoc` in the examples below.
+
 **Local connection, without a target**
 
 <pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
@@ -53,13 +56,12 @@ reference services and public DNS resolvers.
 
 <pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
 
-Using the Windows ZIP? Open PowerShell in the extracted folder and replace
-`netdoc` with `.\netdoc.exe`. If Network Doctor confirms it wrote the report,
-open that file in a text editor before sharing. A report can be written even
-if a diagnostic check fails.
+If Network Doctor confirms it wrote the report, open that file in a text editor
+before sharing. A report can be written even if a diagnostic check fails.
 
 </details>
 
 Open the intake only after reviewing a report you’re authorized to share.
+On the form, you’ll enter contact details, attach the report, then review and pay.
 
 [Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}

@@ -37,7 +37,7 @@
     - title: v2.0.0 release notes
       url: /docs/release-notes-v2/
 
-- title: Simulator and Challenge Mode
+- title: Challenge and simulation
   items:
     - title: Challenge Mode
       url: /wiki/Challenge-Mode/
@@ -49,6 +49,9 @@
       url: /docs/simulation/
     - title: Challenge Mode reference
       url: /docs/simulation-challenge/
+
+- title: Advanced simulator docs
+  items:
     - title: Deterministic Scenario Lab
       url: /docs/scenario-lab/
     - title: Diagnostic reasoning fuzzer

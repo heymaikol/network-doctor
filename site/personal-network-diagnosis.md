@@ -7,12 +7,14 @@ permalink: /personal-network-diagnosis/
 
 # Personal Network Diagnosis
 
-Get a written assessment of one network problem and specific next steps. **Introductory price: $25 USD one time for the first five cases.**
+**What you get:** A written assessment and specific next steps for one network problem.<br>
+**Introductory price: $25 USD once for the first five cases.**
 
-You’ll normally receive the assessment within two business days after we have the information we need. One follow-up reply about the same problem is included. This is not a repair guarantee or priority access to GitHub support.
+**Timing:** Usually within two business days once we have the information we need. Includes one follow-up reply about the same problem. No repair guarantee or priority GitHub support.
 
-This service does not include remote access, ongoing system administration,
-malware removal, penetration testing or security assessments. If we find your
+**Not included:** remote access, ongoing system administration,
+malware removal, penetration testing or security assessments.<br>
+**Refunds:** If we find your
 problem is outside scope before doing a meaningful investigation, we’ll refund
 your payment.
 
@@ -20,31 +22,46 @@ your payment.
 
 [Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.
 
-### Prepare the report
-
-**Start with fewer external checks:**
-
-<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
-
-With no hostname, this mostly checks your local connection. It cannot tell you
-whether the internet is reachable. If one site or service is failing, add the
-hostname you’re authorized to test and share. The run can still use your system
-resolver and contact that host.
-
-**Check general internet connectivity only if your network allows external tests:**
-
-<pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
-
-This can contact Network Doctor’s built-in reference services and public DNS
-resolvers. The report itself is not uploaded.
-
-Using the Windows ZIP? Open PowerShell in the extracted folder and replace
-`netdoc` with `.\netdoc.exe`. If Network Doctor confirms it wrote the report,
-open that file in a text editor before sharing. A report can be written even
-if a diagnostic check fails.
-
 If you can’t share a report safely, try the
 [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
 
-[Open the intake form on Tally](https://tally.so/r/KYK7Y7)
+Tally receives the contact details and report you submit. Stripe processes your payment.
 
+<details markdown="1">
+<summary id="prepare-the-report">Prepare and review your report</summary>
+
+Choose the check that fits your problem and what your network allows.
+
+Using the Windows ZIP? In PowerShell in the extracted folder, use
+`.\netdoc.exe` in place of `netdoc` in the examples below.
+
+**Local connection, without a target**
+
+<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
+
+This skips built-in reference checks and the public DNS comparison. It mostly
+checks your local connection and cannot tell you whether the internet is reachable.
+
+**One site or service**
+
+<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc example.com</code></pre>
+
+Replace `example.com` with a hostname you’re authorized to test and share.
+The run can still use your system resolver and contact that host.
+
+**General internet connectivity**
+
+Use this only if your network allows external checks. It can contact built-in
+reference services and public DNS resolvers.
+
+<pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
+
+If Network Doctor confirms it wrote the report, open that file in a text editor
+before sharing. A report can be written even if a diagnostic check fails.
+
+</details>
+
+Open the intake only after reviewing a report you’re authorized to share.
+On the form, you’ll enter contact details, attach the report, then review and pay.
+
+[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}

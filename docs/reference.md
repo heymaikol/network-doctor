@@ -129,7 +129,7 @@ netdoc https://host:80  # explicit scheme selects the protocol (TLS + HTTPS on :
 netdoc ssh://host:2222  # explicit scheme keeps SSH on a nonstandard port
 netdoc --json host      # headless: one JSON report on stdout (scripts, CI, bug reports)
 netdoc --save incident.ndoc host  # headless: save the finished run as a snapshot file
-netdoc --support support.ndoc host  # headless: save a sanitized snapshot for sharing
+netdoc --support support.ndoc host  # save a partially redacted snapshot; review before sharing
 netdoc --compare good.ndoc bad.ndoc  # headless: report what changed between two snapshots
 netdoc --watch host     # TUI: re-run continuously and track intermittent failures
 netdoc --json --watch host  # headless: one JSON report per line, until interrupted
@@ -660,10 +660,12 @@ Every listening run generates, with `crypto/rand`:
 - a fresh 256-bit session token,
 - fresh request nonces and fixed-payload challenges.
 
-The pairing string contains protocol version 1, its expiration, at most one
-IPv4 and one IPv6 direct endpoint, the certificate's SHA-256 pin, and the token.
-It uses only URL-safe printable characters and is easy to paste, but it is a
-secret until the session ends. Do not post it in a ticket or chat archive.
+**Keep the pairing string private until the session ends.** Do not post it
+in a ticket or chat archive.
+
+The string uses URL-safe printable characters for pasting. It contains the
+protocol version (1), expiration, at most one IPv4 and one IPv6 direct
+endpoint, the certificate's SHA-256 pin, and the token.
 
 TLS 1.3 encrypts every control and probe connection. The connector accepts only
 the exact pinned certificate, and the listener compares the decoded token in
@@ -1012,7 +1014,12 @@ Neither step runs a remote command or opens a session. The connection closes onc
 
 A password or key check runs two steps: discovery, then the credential check. Each step first asks OpenSSH for the host key in a separate `ssh` process, which opens its own connection and sends no credential, and then makes its own connection with netdoc's SSH library. So a password or key check makes four connections in all, two from OpenSSH and two from netdoc. Discovery lists the methods and sends no credential. The secret is requested only after discovery trusts the host. The credential check asks OpenSSH again and accepts only the key OpenSSH trusts at that point, so a key that changed in between is refused before anything is sent. An agent check discovers the host in the same run before it checks, so it makes the same connections as a password or key check. The agent's keys are listed only after that discovery trusts the host.
 
-Consent is given within one invocation of netdoc, and it is never carried to the next one. Discovery and verification bind within that invocation: a credential is sent only to the identity that the discovery in the same invocation trusted. An agent check discovers its host in that invocation before it lists the agent's keys. An earlier invocation does not establish persistent consent. netdoc writes no trust decision to disk and nothing to `known_hosts`, so a host that an earlier run showed is discovered again before a later run sends anything.
+**Consent lasts for one invocation.** Network Doctor sends a credential only
+to the host identity trusted during discovery in that same invocation.
+It discovers the host before listing an SSH agent's keys.
+
+A later invocation must discover the host again before sending a credential.
+Network Doctor does not save a trust decision or write to `known_hosts`.
 
 Before any credential is sent, netdoc reads your SSH configuration with `ssh -G -v`, which connects to nothing. The read stops after 15 seconds, and an interrupt or closing the TUI panel cancels it. Reading the configuration runs the `Match exec` commands in it, as `ssh` does when it reads the same configuration, so a command in your configuration can run during the read even when netdoc then refuses the route. Refusing the route means netdoc does not connect by it.
 
@@ -1048,12 +1055,17 @@ On Unix, cancelling the read, or its deadline, kills the `ssh` process and each 
 netdoc asks OpenSSH which host key to trust, before any credential is sent. It runs `ssh` once, with no credential method, no agent, no session, no forwarding and no command, and it reads OpenSSH's own record of the decision. netdoc reads no `known_hosts` file itself. `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, certificate authorities and revocation are OpenSSH's to resolve, as they are for `ssh`.
 
 - A host key OpenSSH trusts is used. The credential goes only to that key, and the connection offers only the host key algorithm OpenSSH negotiated. A host certificate is matched by the key it certifies, not by its blob.
-- A key OpenSSH does not trust is refused, and no credential is sent. For an unknown key, the result shows its fingerprint and says to establish trust with your normal SSH client first: run `ssh` to the host and accept the key there. netdoc writes nothing to `known_hosts` and offers no trust override.
+- A key OpenSSH does not trust is refused, and no credential is sent. For an unknown key, Network Doctor shows its fingerprint. Confirm that fingerprint through a trusted source, such as the server administrator, before accepting the key in your normal SSH client. netdoc writes nothing to `known_hosts` and offers no trust override.
 - A key that differs from the one OpenSSH trusted is refused. The result shows the fingerprint of the key the server presented. To see the recorded fingerprint, run `ssh-keygen -F HOST -l`.
-- A check binds to the host identity that its own discovery trusted: the endpoint the discovery reached (the host and port), the key's SHA256 fingerprint, the negotiated algorithm, and for a certificate its key ID, serial number and signing authority. A check at any other endpoint is refused, even when that endpoint trusts the same key. The endpoint is compared as exact text: the host name as `ssh` dials it, and the port. A different spelling of the same host, such as another letter case or a trailing dot, is a different endpoint and is refused. That refusal fails closed, and it can refuse a name that identifies the same machine. If OpenSSH now trusts a different identity, even one that differs only in the certificate's key ID or its signer, the check refuses it before any credential is sent. A check with no discovery in the same run has no identity to bind to and is refused. The earlier run of a discovery cannot stand in for a discovery in the run that sends the credential.
+- **Use the same endpoint.** A check must use the exact host spelling that `ssh` dialed during its discovery and the same port. A different name, case or trailing dot is rejected, even if it reaches the same machine and trusts the same key.
+- **Use the same identity.** The check requires the same SHA256 key fingerprint and negotiated algorithm. For a host certificate, it also requires the same key ID, serial number and signing authority. If OpenSSH now trusts a different identity, the check stops before sending a credential.
+- **Discover in the same run.** A check with no discovery to bind to is refused. Discovery from a previous run does not count.
 - What a host certificate pins: the key it certifies, its key ID, its serial number, and the SHA256 fingerprint of its signing key, as OpenSSH printed them. The credential connection does not check the rest of the certificate: its principals, its validity period, or its signature by the signing key. OpenSSH checks those on the probe connection, before the credential connection is made. Someone who holds the host's private key, and so can complete the handshake, could present a different certificate for that key on the credential connection and pass this check. This version does not enforce those constraints itself.
 - An alias verifies against a discovery only when it resolves to the same host and port. Two aliases that resolve to the same host and port are one endpoint. An alias that resolves to another host or another port is another endpoint, and it is refused.
-- A login banner that a server shows before authentication is a line outside the output shape netdoc accepts. The check refuses it: the result is a transport failure, and nothing is sent. A server that shows a login banner therefore cannot be verified in this version. netdoc does not read banner text as trusted output, so this is a limit, not a trust decision.
+- A server that shows a login banner before authentication cannot be verified
+  in this version. Network Doctor reports a transport failure and sends no
+  credential. It does not treat banner text as trusted output. This is a limit
+  of the check, not a judgment about the server's identity.
 - netdoc trusts a key only when the whole output of the check has OpenSSH's shape, read from its first line to the end. That means the configuration lines, one key exchange, exactly one host-key record, the match and the markers that follow it, and the final authentication refusal, with the method lists agreeing. Any other line, anywhere, refuses the check, whether it is a disconnect message, a debug line from the server, a command's output or text inside a certificate's key ID. The rule decides the trust on its own: the failure messages only say to you why a check was refused. The shape is OpenSSH's own output. It is recorded for OpenSSH 10.5p1, and for the 10.2p1 build in the Ubuntu 26.04 container (`OpenSSH_10.2p1 Ubuntu-2ubuntu3.8`), whose captured output a unit test replays. The banner line may name one distribution in the form `Word-revision`, such as `Ubuntu-2ubuntu3.8`; any other text in that position is refused. A release that prints different lines is refused until its output is recorded; a refusal is never a trust.
 
 A server that accepts a connection with no authentication, `none`, is not verified. OpenSSH keeps the probe connection open, so the check waits for its timeout, 20 seconds by default, and then ends as not completed. Nothing is trusted, no credential is sent, and no session is opened. So the `accepted with no credential` outcome is not produced for this server, and the check reports the timeout instead. Naming the acceptance would need a protocol-level classifier, which this version does not have. netdoc does not shorten that wait by treating OpenSSH's acceptance line as proof of trust, because a server can print a line of that text itself.
@@ -1564,7 +1576,7 @@ It is interactive text only. The JSON report, saved reports, snapshots, comparis
 ```sh
 netdoc --save incident.ndoc github.com      # just the artifact
 netdoc --json --save incident.ndoc github.com  # the report on stdout too
-netdoc --support support.ndoc github.com    # sanitized for sharing
+netdoc --support support.ndoc github.com    # partially redacted; review before sharing
 ```
 
 A snapshot is one finished run, recorded so it can be reopened later without probing anything again: the target as you typed it and as netdoc parsed it, the run settings, every check with its status, timings and evidence, and the diagnosis that was drawn from them. It is meant for the failure you cannot reproduce on demand and for [comparing two runs](#comparing-two-snapshots). Use `--support` instead when preparing a file to share.
@@ -1680,9 +1692,16 @@ Treat the file as network information about the machine that produced it. It del
 - the second-opinion resolver, and the local clock's offset from a connectivity endpoint's, which is read only from a response that matched what that endpoint documents
 - per-destination route decisions under `observed.routes`: the interface chosen, the next hop, the local source address, the matched prefix, the routing table's name and whether the platform named one, and the interfaces of any competing default routes. These describe the local network's shape, and a tunnel's device kind says a VPN is in use
 
-It contains no credentials. Userinfo in a target is rejected by the parser before a run starts, and the proxy rows record only the proxy's host and port, never the username or password from a proxy URL. Probe text is sanitized on the way out of the runner, so a hostile hostname or server banner lands in the file as inert bytes.
+The diagnostic target URL parser rejects embedded usernames and passwords. If Network Doctor records a proxy endpoint, it records the host and port without the configured URL’s username or password. That does not make a full snapshot safe to share: error messages and other probe text can still contain sensitive information. Making terminal control characters inert does not redact secrets. Review the file before sharing.
 
 ## Support snapshots
+
+A `--support` file is **partially redacted, not anonymous**. Network Doctor
+writes it to the path you choose. It does not upload or encrypt the file.
+The file can still show timestamps, ports, and details about your network.
+Open the `.ndoc` in a text editor before sharing, and only share what you’re
+authorized to disclose. The diagnosis itself can still contact network
+services. See [how to limit network requests](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
 `--support file` runs the same headless diagnosis as `--save`, then applies the
 `support-v1` policy to the structured snapshot before the normal `.ndoc`
@@ -1693,15 +1712,10 @@ netdoc --support support.ndoc github.com
 jq '.redaction, .target, .checks' support.ndoc
 ```
 
-Creation is local-only. Network Doctor does not upload, submit, encrypt, or
-send the file. The user chooses whether and how to share it. `--support` can be
-combined with `--json`, but not with `--save`, `--watch`, `--toolbox`, or peer
-mode. It prints one confirmation on standard error after the sanitized file is
-written. The policy applies to the file rather than to the stream: a combined
-`--json` run still prints the ordinary full-fidelity report on standard output,
-because that stream is live output for scripts rather than something prepared
-for sharing. If you choose to share diagnostic evidence, review the sanitized
-`.ndoc` first. Do not share the captured full-fidelity report by mistake.
+`--support` can be combined with `--json`, but not with `--save`, `--watch`,
+`--toolbox`, or peer mode. It prints one confirmation on standard error after
+writing the file. With both flags, only the file is partially redacted. The
+JSON stream still has the full report. Don’t share it as a support file.
 
 The policy sanitizes the target spelling and hostname, Wi-Fi SSIDs, interface
 and custom route-table names, local names and search domains found in text,
@@ -1714,9 +1728,10 @@ a machine answering to both `buildbox.corp` and `buildbox` gets one alias for
 the two, and a name that identifies a role rather than a person or a machine
 (`root`, `localhost`, `admin`) is left alone. It applies to check names, details, fixes, attempt errors, diagnosis and
 finding summaries, captive-portal URLs, and every
-snapshot nested in an incident. Passwords, bearer or basic credentials,
-cookies, proxy credentials, tokens, and private keys are replaced rather than
-copied. A credential value is read to its closing quote or bracket, then on to
+snapshot nested in an incident. Redaction in text is best-effort. It replaces
+recognized credentials, such as passwords, tokens, cookies and private keys;
+unrecognized secrets can remain. A recognized credential value is read to its
+closing quote or bracket, then on to
 the next space. Where the usual quoting conventions disagree about where a
 quoted value ends, as a doubled quote or a backslash before a quote can make
 them, the later end is used, so a few words after such a value can be
@@ -1840,7 +1855,7 @@ access recovered: a successful but slow direct connection can also raise a
 warning. Do not use matching pseudonyms as evidence that the files observed
 the same host. For targeted
 `--two-sided` localization, keep both full-fidelity snapshots on a trusted
-machine and compare the reviewed sanitized copies separately when sharing.
+machine and compare the reviewed, partially redacted copies separately when sharing.
 
 It runs no probes and opens no socket. Everything reported comes out of the two artifacts, so a comparison works long after the fact and on a machine that has never seen either network. It is headless, needs no terminal, and cannot be combined with any flag that describes a run netdoc would perform (`--toolbox`, `--watch`, `--save`, `--support`, `--check`, `--skip`, `--no-reference-egress`, `--iface`, `--public-dns`, `--no-history`, `--keys`, `--timeout`, and either peer flag). Those settings are already recorded in the files.
 
@@ -1882,7 +1897,7 @@ Absence is never collapsed into a zero. `SKIP`, `N/A`, and `INCOMPLETE` stay thr
 
 These change between two runs of a machine that did not change, so treating them as differences would bury the ones that matter:
 
-- `created_at`, the capture time. It is shown in the header of the report as context, and is never a difference.
+- `created_at`, the capture time. When present, it is shown in the report header for context and is never a difference.
 - `duration_ms` on a check and on a connection attempt. Both are the measurement itself.
 - `detail` and `fix` on a check, `summary` on the diagnosis and on a finding. All four are derived sentences that quote measurements ("in 41ms"), and the format documents them as never parsed back. `status` and `cause` are the machine-readable form of what they say, and those are compared.
 - `name` on a check, which is display text built from the probe and the target.
@@ -1899,7 +1914,9 @@ The same two files always produce the same bytes and the same text. Nothing is s
 
 ### Version compatibility
 
-Both files go through the same decoder every other reader uses, so the schema rule is stated once. A file whose `schema` is not the one this build reads, including a future version, is refused by name with exit `2` rather than half understood, and so is a file that is not JSON or that holds a check row with no `status`. There is one schema version today, so there is no cross-version comparison to perform; when there is one, it will be the decoder's migration, not a second copy of the rules inside `--compare`.
+The same reader checks both files. It accepts ordinary, support-v1, and support-v2 snapshots, including pairs that use different supported formats. The current `--support` writer still writes support-v1.
+
+An unsupported schema, invalid JSON, or a check without a status is rejected with exit `2`. If either file uses support-v2, the comparison cannot report the wall-clock gap between captures.
 
 ### Different targets
 
@@ -1909,7 +1926,9 @@ Identity is read semantically, not spelled. Two runs name one endpoint when thei
 
 There is a third answer, and it belongs to [support artifacts](#support-snapshots): a pair where both runs named a target and at least one of the two names is a pseudonym establishes neither. `same_target` is `false`, and the report says the identity is unestablished rather than claiming two endpoints. See [pseudonyms are per artifact](#pseudonyms-are-per-artifact).
 
-That third answer is reached only when the rest of the target agrees. Sanitization records the port, the protocol, whether the run had a target at all, and whether that target was an IP literal rather than a name, all verbatim. If any of those differ the two endpoints differ, and the pair is reported and refused as different targets even though both files are sanitized.
+Support snapshots still record whether a target was given, its port and protocol, and whether it was named by IP address or hostname.
+
+If any of those facts differ, `--compare` reports different targets. `--two-sided` rejects that pair. When they agree, the aliases alone cannot establish whether the targets are the same.
 
 ### Interpretation
 

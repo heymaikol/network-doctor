@@ -42,6 +42,9 @@ func validateObservation(c Check, sanitized, v2 bool) error {
 			}
 		}
 	}
+	if v2 && o.Portal != nil && o.Portal.RedirectURL != "" {
+		return fmt.Errorf("portal.redirect_url must be empty in support-v2")
+	}
 	for i, a := range o.Attempts {
 		if err := validateAttemptOutcome(a, v2); err != nil {
 			return fmt.Errorf("attempts[%d]: %w", i, err)

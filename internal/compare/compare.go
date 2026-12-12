@@ -195,7 +195,8 @@ func Snapshots(before, after snapshot.Snapshot) Comparison {
 	diffTool(d, before.Tool, after.Tool)
 	if relative {
 		c.Caveats = append(c.Caveats, "The wall-clock gap is unavailable for privacy-reduced captures.",
-			"Resolver identities are not compared in privacy-reduced captures; resolver-route evidence omits resolver and interface identities.")
+			"Resolver identities are not compared in privacy-reduced captures; resolver-route evidence omits resolver and interface identities.",
+			"When either snapshot uses support-v2, the per-check interface and Wi-Fi name fields are compared only for presence.")
 	}
 	diffOptions(d, before.Options, after.Options, relative)
 	diffDiagnosis(d, before, after)
@@ -949,10 +950,19 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 			recordedWord(len(before.ResolverTargets) > 0), recordedWord(len(after.ResolverTargets) > 0))
 	}
 	d.identityField(addressKey, SectionCheck, id, path+"source_ip", id+" source address", before.SourceIP, after.SourceIP)
-	d.field(SectionCheck, id, path+"interface", id+" interface", before.Interface, after.Interface)
+	// A support-v2 name is local to its artifact. Presence remains comparable.
+	observedName := func(key, label, b, a string) {
+		if d.relative {
+			d.field(SectionCheck, id, path+key+"_recorded", id+" "+label+" evidence",
+				recordedWord(b != ""), recordedWord(a != ""))
+			return
+		}
+		d.field(SectionCheck, id, path+key, id+" "+label, b, a)
+	}
+	observedName("interface", "interface", before.Interface, after.Interface)
 	d.field(SectionCheck, id, path+"interface_ambiguous", id+" interface is ambiguous",
 		yesNo(before.InterfaceAmbiguous), yesNo(after.InterfaceAmbiguous))
-	d.field(SectionCheck, id, path+"ssid", id+" Wi-Fi network", before.SSID, after.SSID)
+	observedName("ssid", "Wi-Fi network", before.SSID, after.SSID)
 	bf, af := familiesOf(before), familiesOf(after)
 	d.field(SectionCheck, id, path+"address_families.ipv4", id+" IPv4 egress", bf.IPv4, af.IPv4)
 	d.field(SectionCheck, id, path+"address_families.ipv6", id+" IPv6 egress", bf.IPv6, af.IPv6)

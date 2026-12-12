@@ -138,9 +138,9 @@ type UnsupportedSchemaError struct{ Found string }
 
 func (e UnsupportedSchemaError) Error() string {
 	if e.Found == "" {
-		return "not a Network Doctor snapshot (no schema field, want " + Schema + ")"
+		return "not a Network Doctor snapshot (no schema field, expected " + Schema + " or " + SupportSnapshotSchemaV2 + ")"
 	}
-	return fmt.Sprintf("unsupported snapshot schema %q, this build reads %s", e.Found, Schema)
+	return fmt.Sprintf("unsupported snapshot schema %q, this build reads %s or %s", e.Found, Schema, SupportSnapshotSchemaV2)
 }
 
 // Snapshot is one finished diagnostic run, whole enough to reopen, compare, or
@@ -1876,9 +1876,9 @@ type UnsupportedProfileSchemaError struct{ Found string }
 
 func (e UnsupportedProfileSchemaError) Error() string {
 	if e.Found == "" {
-		return "not a Network Doctor profile snapshot (no schema field, want " + ProfileSchema + ")"
+		return "not a Network Doctor profile snapshot (no schema field, expected " + ProfileSchema + " or " + SupportProfileSchemaV2 + ")"
 	}
-	return fmt.Sprintf("unsupported profile snapshot schema %q, this build reads %s", e.Found, ProfileSchema)
+	return fmt.Sprintf("unsupported profile snapshot schema %q, this build reads %s or %s", e.Found, ProfileSchema, SupportProfileSchemaV2)
 }
 
 // WriteFile saves a snapshot at path, replacing whatever was there.

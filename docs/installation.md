@@ -3,13 +3,8 @@
 Choose your operating system: [Windows](#windows),
 [macOS](#macos-and-linux-homebrew), or [Linux](#linux).
 
-After installing, run `netdoc --version` to confirm the command is available.
-If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
-open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
-If you installed with Go, [find the installed binary](#install-from-source).
-Otherwise, check the install steps for your operating system below.
-
-Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
+Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it)
+or [check that the command starts](#check-your-installation).
 
 ## Windows
 
@@ -31,7 +26,12 @@ If PowerShell can’t find `.\netdoc.exe`, check the folder before reinstalling.
 In File Explorer, open the extracted folder where you can see `netdoc.exe`,
 type `powershell` in the address bar again, and retry.
 
-Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it) from that PowerShell window.
+From the same PowerShell window, choose your first check:
+
+- **Reference checks and public DNS allowed:** `.\netdoc.exe`
+- **Restricted network:** If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=`. This does not establish internet reachability.
+
+[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 
 ### Already use Scoop?
 
@@ -167,10 +167,10 @@ Use the same `./` path in place of `netdoc` when you run your first diagnosis.
 1. Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
    file on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest)
    ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
+   Look under **Assets**, and choose the file without a `.sbom.json` extension.
    This is a standalone file; there’s nothing to extract.
 2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
-   [Verify your download](#verify-your-download), using `./` followed by the
-   filename in place of the Linux example path.
+   [Verify the standalone Mac file](#verify-the-standalone-mac-file).
 3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
    executable and check its version:
 
@@ -179,7 +179,12 @@ Use the same `./` path in place of `netdoc` when you run your first diagnosis.
    ./netdoc_VERSION_darwin_ARCH --version
    ```
 
-Once you see the version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it). Run it from the same Terminal window, replacing `netdoc` with the same `./` path.
+From the same Terminal window, use the filename you just verified:
+
+- **Reference checks and public DNS allowed:** `./netdoc_VERSION_darwin_ARCH`
+- **Restricted network:** If local checks are allowed, add `--no-reference-egress --public-dns=` after the filename. This does not establish internet reachability.
+
+[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 
 If macOS blocks the downloaded binary, keep its protections enabled.
 A verified release download is not the same as Apple notarization.
@@ -223,6 +228,19 @@ A local build reports its version as `dev` unless the version is injected with
 
 The [README](../README.md) summarizes the supported install methods.
 
+## Check your installation
+
+Run `netdoc --version`. A version line means the command starts. It does not
+tell you if the connection works.
+
+- **Windows ZIP:** Open PowerShell in the extracted folder and run
+  `.\netdoc.exe --version`.
+- **Standalone macOS or Linux download:** Use `./` and the filename from the
+  standalone instructions above in place of `netdoc`.
+- **Command not found:** Reopen your terminal. If that does not help,
+  [find the binary after a Go install](#install-from-source) or follow the
+  steps for your operating system again.
+
 ## Verify your download
 
 Releases carry a signed attestation binding each artifact to the workflow run
@@ -242,6 +260,20 @@ are attested too, so pass whichever filename you downloaded. The
 vendored-dependency tarball (`*-vendor.tar.gz`) is attested as well. It
 supports optional offline source builds using the RPM spec, but is not
 needed when installing a prebuilt release RPM.
+
+### Verify the standalone Mac file
+
+With the GitHub CLI installed and signed in, run this from the folder containing
+the download. Replace `netdoc_VERSION_darwin_ARCH` with its exact filename.
+
+```sh
+gh attestation verify "./netdoc_VERSION_darwin_ARCH" \
+  --repo heymaikol/network-doctor \
+  --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
+```
+
+Use the downloaded executable, not its `.sbom.json` file. This checks the release
+attestation. It does not mean the file is notarized by Apple.
 
 ## Software bills of materials
 

@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -61,6 +62,46 @@ func TestPrivacyReducedComparisonKeepsResolverSwitchWithoutIdentity(t *testing.T
 		notes := strings.Join(caveats(pair[0], pair[1], nil), " ")
 		if !strings.Contains(notes, "enabled in only one run") || strings.Contains(notes, a.Options.PublicDNS) {
 			t.Errorf("want two-sided resolver-state caveat without identity, got %q", notes)
+		}
+	}
+}
+
+func TestPrivacyReducedComparisonRetainsObservedNamePresence(t *testing.T) {
+	makeRun := func(schema, iface, ssid string) snapshot.Snapshot {
+		s := snapshot.Snapshot{Schema: schema, OK: true,
+			Checks: []snapshot.Check{{ID: "iface", Status: snapshot.StatusPass, Ran: true,
+				Observed: &snapshot.Observed{Interface: iface, SSID: ssid}}}}
+		switch schema {
+		case snapshot.SupportSnapshotSchemaV2:
+			s.Redaction = &snapshot.Redaction{Sanitized: true, Policy: snapshot.SupportRedactionPolicyV2}
+		case snapshot.Schema:
+			s.CreatedAt = "2026-08-25T12:00:00Z"
+		}
+		return s
+	}
+	v2 := snapshot.SupportSnapshotSchemaV2
+	rawA, rawB := makeRun(snapshot.Schema, "eth0", "network-a"), makeRun(snapshot.Schema, "eth1", "network-b")
+	a, b := makeRun(v2, "interface-1", "ssid-8"), makeRun(v2, "interface-2", "ssid-9")
+	for _, pair := range [][2]snapshot.Snapshot{{a, b}, {rawA, b}, {a, rawB}} {
+		got := Snapshots(pair[0], pair[1])
+		if !got.Same() || !strings.Contains(got.Text(), "per-check interface and Wi-Fi name fields are compared only for presence") {
+			t.Errorf("must not infer identity from aliases: %s", got.Text())
+		}
+	}
+	if got := Snapshots(rawA, rawB); len(got.Changes) != 2 {
+		t.Errorf("lost original name comparison: %+v", got.Changes)
+	}
+	b = makeRun(v2, "", "ssid-9")
+	for _, pair := range [][2]snapshot.Snapshot{{a, b}, {b, a}} {
+		got := Snapshots(pair[0], pair[1])
+		if len(got.Changes) != 1 || got.Changes[0].Path != "checks.iface.observed.interface_recorded" ||
+			got.Changes[0].Before != recordedWord(pair[0].Checks[0].Observed.Interface != "") ||
+			got.Changes[0].After != recordedWord(pair[1].Checks[0].Observed.Interface != "") {
+			t.Errorf("lost presence difference: %+v", got.Changes)
+		}
+		wire, err := json.Marshal(got)
+		if err != nil || strings.Contains(string(wire), "interface-1") || strings.Contains(string(wire), "ssid-") {
+			t.Errorf("comparison emitted per-check aliases: %s, %v", wire, err)
 		}
 	}
 }

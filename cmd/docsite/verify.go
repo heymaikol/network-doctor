@@ -77,7 +77,9 @@ type builtSite struct {
 }
 
 var (
-	refRE = regexp.MustCompile(`(?:href|src|poster)=(?:"([^"]+)"|'([^']+)')`)
+	// The shell uses srcset with one URL and no descriptors. Check that URL
+	// like other assets. A future multi-image set needs deliberate support.
+	refRE = regexp.MustCompile(`(?:href|src|srcset|poster)=(?:"([^"]+)"|'([^']+)')`)
 	idRE  = regexp.MustCompile(`\bid="([^"]+)"`)
 )
 

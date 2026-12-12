@@ -251,8 +251,34 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   margin: 1rem auto 1.25rem;
   font-size: clamp(1.05rem, 2vw, 1.25rem);
 }
+
+.home-hero > .hero-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem 2rem;
+  max-width: 49rem;
+  margin: 0 auto 1.15rem;
+  text-align: left;
+}
+
+.home-hero > .hero-copy > div:first-child { flex: 2 1 22rem; min-width: 0; }
+.home-hero > .hero-copy > div:last-child { flex: 1 1 13rem; min-width: 0; }
+
+.home-hero > .hero-copy h1 {
+  max-width: none;
+  margin: 0;
+  font-size: clamp(2rem, 4.4vw, 3.7rem);
+  line-height: 1.04;
+}
+
+.home-hero > .hero-copy .hero-lead {
+  max-width: 57ch;
+  margin: .65rem 0 0;
+}
 .home-platforms, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
-.hero-copy .home-platforms { margin: 0.6rem 0 0; }
+.home-hero > .hero-copy .home-platforms { margin: .35rem 0 0; max-width: 24ch; }
+.terminal-transcript { display: inline-flex; min-height: 2rem; align-items: center; margin-top: .12rem; }
 
 .site-icon { flex: none; width: 1.25rem; height: 1.25rem; }
 
@@ -273,12 +299,12 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-button.primary { background: var(--home-accent); color: var(--home-on-accent); }
 .home-button:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 
-.home-demo { max-width: 48rem; margin: 0 auto; }
+.home-demo { max-width: 49rem; margin: 0 auto; }
 .home-demo video {
   display: block;
   width: 100%;
   border: 1px solid var(--rule);
-  border-radius: 0.85rem;
+  border-radius: 0 0 .5rem .5rem;
   background: #0b1620;
 }
 .home-demo figcaption {
@@ -287,9 +313,15 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   justify-content: space-between;
   align-items: baseline;
   gap: 0.3rem 1rem;
-  margin-top: 0.6rem;
+  margin: 0;
+  padding: .65rem .9rem;
+  background: var(--home-wash);
+  border: 1px solid var(--rule);
+  border-radius: .5rem .5rem 0 0;
 }
 .home-demo figcaption p { margin: 0; }
+.recording-rail span { color: var(--home-accent); font-weight: 700; margin-right: .3rem; }
+.recording-next { color: var(--fg); flex-basis: 100%; }
 
 .home-resources {
   display: flex;
@@ -329,10 +361,18 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-help p { margin: 0.42rem 0 0; }
 .home-help .home-platforms { max-width: 52ch; }
 
+@media (max-width: 720px) {
+  .home-hero > .hero-copy { gap: .72rem 2rem; }
+  .home-hero > .hero-copy .home-platforms { max-width: none; }
+}
 @media (max-width: 40rem) {
   .hero-copy { text-align: left; }
   .home h1, .hero-lead { margin-inline: 0; }
   .home-demo figcaption { gap: 0.45rem; }
+}
+@media (max-width: 600px) {
+  .home section.home-hero { padding-top: 1.6rem; }
+  .home-demo figcaption { padding: .5rem .6rem; }
 }
 
 /* The demonstration contacts YouTube only after activation. */

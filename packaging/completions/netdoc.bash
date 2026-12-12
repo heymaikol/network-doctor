@@ -18,6 +18,12 @@ _netdoc() {
     fi
 
     case $prev in
+        -bluetooth | --bluetooth)
+            if [[ $COMP_CWORD == 2 && ${COMP_WORDS[2]} != =* ]]; then
+                COMPREPLY=($(compgen -W "device" -- "$cur"))
+            fi
+            return
+            ;;
         -iface | --iface)
             # Interface names only. -iface also takes a local IP address, which
             # is not offered here: the useful ones are already on these links.
@@ -108,6 +114,7 @@ _netdoc() {
 
     COMPREPLY=($(compgen -W "
         -toolbox --toolbox
+        -bluetooth --bluetooth
         -json --json
         -watch --watch
         -watch-interval --watch-interval

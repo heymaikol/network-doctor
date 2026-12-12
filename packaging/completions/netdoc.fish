@@ -10,6 +10,8 @@ complete -c netdoc -f
 # The stdlib flag package accepts both spellings of every flag, so each one is
 # declared as a short option (-json) and a long option (--json).
 complete -c netdoc -o toolbox -l toolbox -d 'Start in toolbox mode'
+complete -c netdoc -o bluetooth -l bluetooth -d 'Inspect Bluetooth adapters on Linux'
+complete -c netdoc -n '__fish_seen_argument -o bluetooth -l bluetooth' -a device -d 'Prompt for a known device address'
 complete -c netdoc -o json -l json -d 'Run the checks headless and print a JSON report'
 complete -c netdoc -o watch -l watch -d 'Continuously re-run checks'
 complete -c netdoc -o watch-interval -l watch-interval -r -f -d 'Pause between watch passes (default 5s)'

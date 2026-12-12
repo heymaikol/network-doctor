@@ -21,6 +21,7 @@ Start here:
 Both commands send diagnostic network traffic.
 
 Other modes:
+       netdoc --bluetooth [device]
        netdoc --profile github
        netdoc --profile ssh target
        netdoc --via ssh-destination [flags] [target]

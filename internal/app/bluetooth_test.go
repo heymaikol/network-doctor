@@ -17,7 +17,9 @@ func TestBluetoothOptIn(t *testing.T) {
 	t.Cleanup(func() { observeBluetooth = original })
 	const private = "02:ce:ab:00:11:22"
 	var seen []string
-	observeBluetooth = func(_ context.Context, addr net.HardwareAddr) (string, bool) {
+	var observation context.Context
+	observeBluetooth = func(ctx context.Context, addr net.HardwareAddr) (string, bool) {
+		observation = ctx
 		seen = append(seen, addr.String())
 		return "local reading", addr == nil
 	}
@@ -67,7 +69,13 @@ func TestBluetoothOptIn(t *testing.T) {
 	if len(seen) != 2 || seen[0] != "" || seen[1] != private || out.String() != "local reading\nlocal reading\n" || len(*passes) != before {
 		t.Fatalf("dispatch %q output %q passes %d", seen, out.String(), len(*passes)-before)
 	}
-	if code := run([]string{"--bluetooth"}, failWriter{}, io.Discard); code != 2 {
+	blocked := importReportSink(func(data []byte) (int, error) {
+		if observation.Err() == nil {
+			t.Error("signal handler still active during result delivery")
+		}
+		return 0, io.ErrClosedPipe
+	})
+	if code := run([]string{"--bluetooth"}, blocked, io.Discard); code != 2 {
 		t.Fatalf("write failure exit %d", code)
 	}
 }

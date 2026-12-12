@@ -297,11 +297,15 @@ func readVerifySecret(ctx context.Context, stderr io.Writer, prompt string, from
 		if !verifyIsTTY() {
 			return nil, errors.New("a password or passphrase needs a terminal, or -password-stdin")
 		}
-		read, err := readTerminalSecret(stderr, prompt)
+		// A broken prompt pipe must not terminate the process while echo is off.
+		err := withVerifyReportWriter(stderr, func(out io.Writer) error {
+			var err error
+			value, err = readTerminalSecret(out, prompt)
+			return err
+		})
 		if err != nil {
 			return nil, errors.New("could not read the secret from the terminal")
 		}
-		value = read
 	}
 	if len(value) == 0 || len(value) > maxSecretLen {
 		clear(value)
@@ -342,7 +346,9 @@ func readTerminalSecret(stderr io.Writer, prompt string) ([]byte, error) {
 	if err := echo.off(); err != nil {
 		return nil, err
 	}
-	fmt.Fprint(stderr, prompt)
+	if _, err := fmt.Fprint(stderr, prompt); err != nil {
+		return nil, err
+	}
 	value, err := verifyReadPass()
 	fmt.Fprintln(stderr)
 	return value, err

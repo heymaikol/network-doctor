@@ -126,6 +126,9 @@ func TestBluetoothSelectedDevice(t *testing.T) {
 				return v, nil
 			}
 			text, ok := (&netops{}).bluetooth(t.Context(), device, btSysfs("0", "0"), func(context.Context) (bluezGet, error) { return get, nil })
+			if tc.want == "Connection unknown" && !strings.Contains(text, "Paired: not reported   Connected: not reported") {
+				t.Error("missing device should be unreported on this controller")
+			}
 			if ok != tc.ok || !strings.Contains(text, tc.want) || strings.Contains(text, "private") || strings.Contains(text, device.String()) || strings.Contains(text, "dev_") {
 				t.Errorf("%t %s", ok, text)
 			}

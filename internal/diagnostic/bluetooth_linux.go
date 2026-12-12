@@ -31,7 +31,7 @@ const (
 	btFailed      btState = "query failed"
 )
 
-func btFailure(err error) btState {
+func btFailure(iface string, err error) btState {
 	var busErr dbus.Error
 	if errors.As(err, &busErr) {
 		switch busErr.Name {
@@ -40,7 +40,11 @@ func btFailure(err error) btState {
 		case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
 			return btUnavailable
 		case "org.freedesktop.DBus.Error.UnknownObject":
-			return btAbsent
+			// No record on this controller is normal. Losing it mid-check is not.
+			if iface == "Network1" {
+				return btAbsent
+			}
+			return btMissing
 		// BlueZ also returns InvalidArgs for a missing Network1 interface.
 		case "org.freedesktop.DBus.Error.UnknownInterface",
 			"org.freedesktop.DBus.Error.UnknownProperty", "org.freedesktop.DBus.Error.InvalidArgs":
@@ -104,7 +108,7 @@ func (get bluezGet) flag(path, iface, property string) btState {
 	b, ok := v.(bool)
 	switch {
 	case err != nil || !ok:
-		return btFailure(err)
+		return btFailure(iface, err)
 	case b:
 		return btYes
 	default:
@@ -244,7 +248,7 @@ func (o *netops) bluetoothDevice(ctx context.Context, out *strings.Builder, get 
 	paired := get.flag(path, "Device1", "Paired")
 	connected := get.flag(path, "Device1", "Connected")
 	fmt.Fprintf(out, "  Selected device   Paired: %s   Connected: %s\n", paired, connected)
-	if paired == connected && (paired == btMissing || paired == btAbsent) {
+	if paired == btMissing && connected == btMissing {
 		out.WriteString("  Check the saved address for this adapter. Connection unknown.\n")
 		return false
 	}
@@ -273,7 +277,7 @@ func (o *netops) bluetoothDevice(ctx context.Context, out *strings.Builder, get 
 		name, err := get(path, "Network1", "Interface")
 		iface, _ := name.(string)
 		if err != nil || iface == "" {
-			fmt.Fprintf(out, "  PAN interface: %s. Check the tethering link.\n", btFailure(err))
+			fmt.Fprintf(out, "  PAN interface: %s. Check the tethering link.\n", btFailure("Network1", err))
 			return false
 		}
 		// The standard library's interface inventory has no context parameter.

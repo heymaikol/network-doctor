@@ -85,17 +85,18 @@ body:
         knew the actual failure, or you are still unsure.
   - type: textarea
     attributes:
-      label: Sanitized Network Doctor evidence
+      label: Reviewed Network Doctor excerpts (optional)
       description: >
-        Optional. Prefer posting only excerpts needed to explain the diagnosis.
-        To create a sanitized snapshot that skips the built-in reference checks
+        Do not attach raw diagnostic output or full reports. Share only the smallest
+        reviewed excerpt needed to explain the diagnosis.
+        To create a partially redacted local snapshot and skip the built-in reference checks
         and public DNS second opinion, run
         `netdoc --no-reference-egress --public-dns= --support support.ndoc example.com`
         (use the hostname you want to test). The run can still contact the
         chosen target and your configured resolver. Some diagnoses need
         those checks. If you used this command, say so with your excerpt.
-        Review everything you post: sanitized snapshots can
-        still contain private details. Do not include secrets, VPN
+        A support report is not anonymous. Review the excerpt and share only what
+        you are authorized to make public. Do not include secrets, VPN
         configuration, or confidential corporate or campus information.
   - type: textarea
     attributes:

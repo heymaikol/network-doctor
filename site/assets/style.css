@@ -69,6 +69,7 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
   text-decoration: none;
   color: var(--fg);
 }
+.brand-image { display: flex; }
 .brand img { flex: none; width: 1.75rem; height: 1.75rem; }
 
 .topnav { display: flex; flex-wrap: wrap; gap: 1rem; }

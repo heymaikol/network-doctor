@@ -636,6 +636,22 @@ func TestCompletionsHandleAttachedFlagValues(t *testing.T) {
 	}
 }
 
+func TestFishCompletesBluetoothDeviceOnce(t *testing.T) {
+	if _, err := exec.LookPath("fish"); err != nil {
+		t.Skip("fish not found")
+	}
+	cmd := exec.Command("fish", "--no-config", "-c", `
+		source packaging/completions/netdoc.fish
+		for flag in -bluetooth --bluetooth
+			complete -C "netdoc $flag d" | string match -q 'device*'; or exit 1
+			complete -C "netdoc $flag device " | string match -q 'device*'; and exit 2
+		end
+		exit 0`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fish Bluetooth completion: %v\n%s", err, out)
+	}
+}
+
 func TestBashCompletesAttachedAndSeparatedFlagValues(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not found")

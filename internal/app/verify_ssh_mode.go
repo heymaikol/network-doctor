@@ -338,7 +338,7 @@ func readTerminalSecret(stderr io.Writer, prompt string) ([]byte, error) {
 		select {
 		case <-interrupts:
 			echo.restore()
-			fmt.Fprintln(stderr)
+			// The prompt writer itself may be blocked.
 			os.Exit(130)
 		case <-finished:
 		}

@@ -157,6 +157,11 @@ pre {
 }
 pre code { background: none; padding: 0; }
 pre.wrap-command { white-space: pre-wrap; }
+/* Wrap shell examples visually without changing the copied command. */
+.prose :is(.language-sh, .language-powershell) pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 blockquote {
   margin: 1rem 0;

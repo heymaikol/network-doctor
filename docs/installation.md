@@ -167,10 +167,10 @@ Use the same `./` path in place of `netdoc` when you run your first diagnosis.
 1. Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
    file on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest)
    ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
+   Look under **Assets**, and choose the file without a `.sbom.json` extension.
    This is a standalone file; there’s nothing to extract.
 2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
-   [Verify your download](#verify-your-download), using `./` followed by the
-   filename in place of the Linux example path.
+   [Verify the standalone Mac file](#verify-the-standalone-mac-file).
 3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
    executable and check its version:
 
@@ -260,6 +260,20 @@ are attested too, so pass whichever filename you downloaded. The
 vendored-dependency tarball (`*-vendor.tar.gz`) is attested as well. It
 supports optional offline source builds using the RPM spec, but is not
 needed when installing a prebuilt release RPM.
+
+### Verify the standalone Mac file
+
+With the GitHub CLI installed and signed in, run this from the folder containing
+the download. Replace `netdoc_VERSION_darwin_ARCH` with its exact filename.
+
+```sh
+gh attestation verify "./netdoc_VERSION_darwin_ARCH" \
+  --repo heymaikol/network-doctor \
+  --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
+```
+
+Use the downloaded executable, not its `.sbom.json` file. This checks the release
+attestation. It does not mean the file is notarized by Apple.
 
 ## Software bills of materials
 

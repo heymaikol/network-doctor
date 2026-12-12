@@ -59,6 +59,8 @@ _netdoc_wants_snapshots() {
 local -a _netdoc_rest
 if (( ${words[(I)(--import-frr-ospf|-import-frr-ospf|--import-tunnels|-import-tunnels|--import-frr-bgp|-import-frr-bgp)]} )); then
   _netdoc_rest=()
+elif (( ${words[(I)(--bluetooth|-bluetooth)]} )); then
+  _netdoc_rest=( ':known device:(device)' )
 elif (( ${words[(I)(--explain|-explain)]} )); then
   _netdoc_rest=( ':topology file:_files' ':destination:' )
 elif _netdoc_wants_snapshots; then
@@ -72,6 +74,7 @@ fi
 # '=' after a value-taking option lets _arguments complete --flag=value as
 # well as --flag value. Without it, only the separated form is offered.
 _arguments \
+  '(-)'{--bluetooth,-bluetooth}'[inspect Bluetooth adapters on Linux]' \
   '(--toolbox -toolbox --json -json)'{--toolbox,-toolbox}'[start in toolbox mode]' \
   '(--json -json --toolbox -toolbox)'{--json,-json}'[run the checks headless and print a JSON report]' \
   '(--watch -watch)'{--watch,-watch}'[continuously re-run checks]' \

@@ -1949,13 +1949,14 @@ func (m model) actionsView(avail int) string {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
 	footer := m.quitNoticeFooter(helpKeys(m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
-	// The window always starts far enough back that the selected row is the
-	// last one in it, which is the rule that keeps the cursor on screen.
+	// At a group boundary, use following rows of that group when they
+	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {
-		if sel >= n {
-			return sel - n + 1
+		first := max(sel-n+1, 0)
+		for first < sel && first+n < len(items) && items[first].group != items[sel].group && items[first+n].group == items[sel].group {
+			first++
 		}
-		return 0
+		return first
 	}
 	// What is left for the list once the panel's own two borders, its title
 	// and the footer under it are paid for. Headings come out of the same
@@ -2409,6 +2410,9 @@ func (m model) helpOverlay() string {
 }
 
 func (m model) detailsHeader() string {
+	if m.bluetooth != nil {
+		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+	}
 	name, at, total := "selected check", 0, len(m.checkRows())
 	if m.selected >= 0 && m.selected < len(m.probes) {
 		name = m.probes[m.selected].Name
@@ -2418,6 +2422,9 @@ func (m model) detailsHeader() string {
 }
 
 func (m model) detailsContent() string {
+	if m.bluetooth != nil {
+		return wrapText(m.bluetooth.text, max(m.width, 1))
+	}
 	rows := m.detailRows(false, max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
@@ -2443,7 +2450,7 @@ func (m model) detailsFooter() string {
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actTop, actBottom, "top/bottom")
 	addPair(actClearFilter, actBack, "back")
-	return m.chordHint(helpKeys(m.st, m.width, kv...))
+	return m.quitNoticeFooter(m.chordHint(helpKeys(m.st, m.width, kv...)))
 }
 
 func (m *model) refreshDetailsViewport(reset bool) {

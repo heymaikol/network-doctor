@@ -25,6 +25,16 @@ import (
 // updateMsg carries one update-check answer from the background command.
 type updateMsg struct{ res update.Result }
 
+type bluetoothView struct {
+	cancel context.CancelFunc
+	text   string
+}
+
+type bluetoothMsg struct {
+	view *bluetoothView
+	text string
+}
+
 // scheduleMsg asks Update to dispatch any newly-runnable probes for generation
 // gen. A stale gen is ignored.
 type scheduleMsg struct{ gen int }
@@ -262,6 +272,7 @@ type model struct {
 	// answer pinned while this viewport is the explicit route to evidence that
 	// cannot share a short terminal with it.
 	detailsViewing bool
+	bluetooth      *bluetoothView
 	detailsVP      viewport.Model
 
 	// Restart prompt (r): an editable netdoc command line. Enter parses
@@ -798,6 +809,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case verifyResolvedMsg, verifyResultMsg, verifyKeysMsg:
 		next, cmd, _ := m.handleVerifyMsg(msg)
 		return next, cmd
+	case bluetoothMsg:
+		if m.bluetooth != nil && m.bluetooth == msg.view {
+			m.bluetooth.text = msg.text
+			m.refreshDetailsViewport(true)
+		}
+		return m, nil
 	case updateMsg:
 		m.updateLatest = ""
 		if msg.res.Status == update.UpdateAvailable {

@@ -148,6 +148,8 @@ netdoc --public-dns 9.9.9.9 host  # take the second opinion from Quad9 instead
 netdoc --no-history host          # don't read or save the target history file
 netdoc --peer-listen 192.168.1.20:4242  # wait for one directly reachable peer
 netdoc --peer-connect             # paste its temporary pairing string when prompted
+netdoc --bluetooth                # Linux adapter power and radio blocks
+netdoc --bluetooth device         # private prompt for one known device
 netdoc -verify-ssh tester@host  # list the SSH methods the server offers; sends no credential
 ```
 
@@ -214,6 +216,7 @@ The TUI's default key bindings:
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
+| `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |
 | `enter` | open the selected map device, then diagnose one of the services it answers on, or open the current tool job's output |
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
@@ -921,6 +924,46 @@ The `c` slot is protocol-aware: HTTP(S) and unknown-port targets get `curl`, whi
 The routes and sockets tools are target-independent; the rest need a host. External tools run with an argument slice (never a shell string), in their own process group on Unix (so cancelling kills descendants too), and without privilege escalation. External tools display a command that can be pasted into a POSIX shell (Linux/macOS) or PowerShell (Windows). The built-in LAN scan displays its source, scope, and discovery methods.
 
 `--toolbox [<host>]` starts without auto-running the chain (press `space` for the Actions menu or `r` to run the checks). With no host, only the target-independent tools are offered.
+
+### Bluetooth on Linux
+
+Run `netdoc --bluetooth` to check each local controller once. In the Linux
+TUI press `B` or choose **Bluetooth adapters** from Actions. Press `q` or
+`esc` to return. To open the tools without starting regular checks or a
+version lookup, use `netdoc --toolbox --no-update-check`.
+
+For a peripheral or tether, run `netdoc --bluetooth device`. Type the literal
+word `device` in the command. At the hidden prompt enter the six-byte address
+from your saved device settings, with pairs separated by colons. Redirected
+standard input also accepts one line. Keep the address out of command lines
+and shell history. Netdoc asks the local system bus about only that address
+under each visible controller. It never lists nearby devices, scans, pairs,
+changes power or starts BlueZ. These readings stay out of reports and Watch.
+
+| Reading | What to check |
+| --- | --- |
+| No controller visible | Check the adapter and driver. A missing or unreadable sysfs inventory leaves presence unknown. |
+| Powered off or blocked | Compare BlueZ power with the controller's hardware switch and software block flags. If they disagree, retry after the radio settles. |
+| Paired but disconnected | Check power, range, and whether another host is using the device. A saved pairing can persist while the device is off. |
+| Incoming connections blocked | BlueZ rejects incoming connections from this device. Check its block setting separately from radio power. |
+| Connected | BlueZ reports a device connection. The combined flag cannot establish Classic versus BLE, audio readiness or IP connectivity. |
+| PAN connected | BlueZ reports a client personal area network link. Netdoc checks the exact interface BlueZ names, its running state and non-link-local addresses. A missing PAN reading leaves tethering unknown. |
+
+For each configured family the system route shows where the kernel would
+send traffic to one reference address without sending a packet. Other
+destinations and source-bound traffic can take different paths. To test a
+service separately, replace the example interface and destination in
+`netdoc --no-reference-egress --iface bnep0 example.com`. This sends normal
+target traffic and can use configured DNS. The interface selects source
+addresses. Check the reported route before attributing a result to PAN.
+
+Bluetooth mode takes no other flags. On Linux it uses the local system
+bus, BlueZ and sysfs as your current user, with a four-second observation
+budget after input. Exit `0` means the readings completed, even if the radio
+is off or no adapter is visible. Exit `1` means incomplete or conflicting
+evidence. An optional PAN profile can be unreported. Invalid input, an
+unsupported system (including macOS and Windows), or an output error exits
+`2`. A failed read never establishes a disconnection.
 
 ### Local devices
 

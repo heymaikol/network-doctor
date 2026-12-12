@@ -32,6 +32,7 @@ const (
 	actRestart
 	actRetest
 	actNetworkMap
+	actBluetooth
 	actRescanNetwork
 	actExpand
 	actExplain
@@ -115,6 +116,7 @@ var actionDefs = []actionDef{
 	}},
 	{actCancelJob, "cancel-job", "Cancel job", groupRun, map[keyContext]actionHelp{ctxList: {"cancel job", "cancel the focused job, or leave an opened device on the network map"}}},
 	{actNetworkMap, "network-map", "Network map", groupNetwork, map[keyContext]actionHelp{ctxList: {"network map", "show the latest LAN snapshot, or discover the local network when none exists"}}},
+	{actBluetooth, "bluetooth", "Bluetooth adapters", groupNetwork, map[keyContext]actionHelp{ctxList: {"Bluetooth", "read local Bluetooth power and radio blocks without scanning"}}},
 	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
 	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show the collapsed passing checks"}}},
 	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
@@ -170,6 +172,7 @@ var defaultPreset = keyPreset{
 		actRestart:      {"r"},
 		actRetest:       {"R"},
 		actNetworkMap:   {"v"},
+		actBluetooth:    {"B"},
 		actExpand:       {"a"},
 		actExplain:      {"e"},
 		actCheckDetails: {"D"},

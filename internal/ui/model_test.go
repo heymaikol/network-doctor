@@ -925,6 +925,7 @@ func TestCtrlCNoticeVisibleInOverlays(t *testing.T) {
 		footer string
 	}{
 		{"theme picker", func(m *model) { m.theming = true }, "preview"},
+		{"details viewer", (*model).openDetailsViewer, "back"},
 		{"actions menu", func(m *model) { m.actionsOpen = true }, "close"},
 		{"restart prompt", func(m *model) { m.entering = true }, "history"},
 		{"output viewer filtering", func(m *model) { m.viewing, m.filtering = true, true }, "apply"},

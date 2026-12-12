@@ -3,13 +3,8 @@
 Choose your operating system: [Windows](#windows),
 [macOS](#macos-and-linux-homebrew), or [Linux](#linux).
 
-After installing, run `netdoc --version` to confirm the command is available.
-If your terminal can’t find `netdoc`, reopen it and try again. For the Windows ZIP,
-open PowerShell in the folder you extracted and run `.\netdoc.exe --version`.
-If you installed with Go, [find the installed binary](#install-from-source).
-Otherwise, check the install steps for your operating system below.
-
-Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
+Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it)
+or [check that the command starts](#check-your-installation).
 
 ## Windows
 
@@ -232,6 +227,19 @@ A local build reports its version as `dev` unless the version is injected with
 `-ldflags "-X main.version=..."`, which is what release builds do.
 
 The [README](../README.md) summarizes the supported install methods.
+
+## Check your installation
+
+Run `netdoc --version`. A version line means the command starts. It does not
+tell you if the connection works.
+
+- **Windows ZIP:** Open PowerShell in the extracted folder and run
+  `.\netdoc.exe --version`.
+- **Standalone macOS or Linux download:** Use `./` and the filename from the
+  standalone instructions above in place of `netdoc`.
+- **Command not found:** Reopen your terminal. If that does not help,
+  [find the binary after a Go install](#install-from-source) or follow the
+  steps for your operating system again.
 
 ## Verify your download
 

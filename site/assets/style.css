@@ -77,6 +77,7 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 
 /* Larger touch targets without adding a navigation row. */
 @media (max-width: 52rem) {
+  .topnav a { min-inline-size: 44px; justify-content: center; }
   body:not(.home-page) .topbar { padding-block: 0.45rem; }
   body:not(.home-page) .brand,
   body:not(.home-page) .topnav a {

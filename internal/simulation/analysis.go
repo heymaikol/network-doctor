@@ -274,17 +274,20 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// holds a TCP row. Delay and jitter without loss do not count: across 124
 	// live Hunt cases whose only static fault was a delay of up to 800 ms, with no
 	// timed event, it failed no DNS, TLS or egress check, because netdoc's budget
-	// still fits DoT's exchanges. A scheduled netem event replaces the qdisc a
-	// static one set up, so a static netem fault on a node the timeline reshaped
-	// before this test ended no longer lasts. A change that was skipped, failed or
-	// came later replaced nothing this test saw.
+	// still fits DoT's exchanges. A scheduled event replaces the static fault of
+	// its kind on its node: a netem event the qdisc a static one set up, a link
+	// event the state a static link-down left, which the next link-up restores.
+	// So a static netem or link fault on a node the timeline changed before this
+	// test ended no longer lasts, and a change that left it impaired is held below
+	// as still in force. A change that was skipped, failed or came later replaced
+	// nothing this test saw.
 	// ponytail: the delay was measured at the default probe budget, so a much
 	// shorter -timeout lets a delay alone fail a check.
 	// ponytail: a family drop counts though netdoc falls back to the other family.
 	// Alone it failed nothing in 37 Hunt cases, but in 33 native runs beside a
 	// recovery it hid no finding, and only v3 to v5 pair the two.
-	// ponytail: matched by node, since FaultInfo names no segment, so a spike on
-	// another of that node's links also clears it.
+	// ponytail: matched by node, since FaultInfo names no segment, so a timed
+	// change on another of that node's links also clears it.
 	// ponytail: a fault is held against every check its protocol and port allow,
 	// even one off its path, so a preferred-path failure that in 55 Hunt cases
 	// never failed the target's own rows leaves a recovery's tls or http failure
@@ -292,11 +295,12 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// ponytail: a port drop is held against DNS, DoT and the proxy row, whose
 	// ports are not known here, so a recovery that failed one of those beside a
 	// drop on the target's port stays unpaired. Naming their ports lifts that.
+	replacedBy := map[string]string{FaultNetem: FaultScheduledNetem, FaultLinkDown: FaultScheduledLink}
 	lasting := func(check DiagnosisCheck) bool {
 		proto, port := dialed(check)
 		return slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
-			reshaped := f.Type == FaultNetem && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
-				return e.Event.Type == FaultScheduledNetem && e.Event.Node == f.Node &&
+			reshaped := slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
+				return e.Event.Type == replacedBy[f.Type] && e.Event.Node == f.Node &&
 					e.Result == EventApplied && e.AppliedOffset < test.EndOffset
 			})
 			hits := (f.Protocol == "" || proto == "" || f.Protocol == proto) && (f.Port == 0 || port == 0 || f.Port == port)

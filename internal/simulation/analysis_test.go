@@ -601,6 +601,8 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		// without loss fails nothing.
 		{name: "native l2 shape: the resolver stayed silent past the end of the test", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "a silent resolver cannot hold egress", check: egress, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a resolver still failing with SERVFAIL", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeSERVFAIL)))},
+		{name: "a resolver still answering late cannot hold DNS", check: dns, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDelay)))},
 		{name: "another link went down and stayed down", check: egress,
 			timeline: plus(applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
 		{name: "the flapping link went down again before the test ended", check: egress,

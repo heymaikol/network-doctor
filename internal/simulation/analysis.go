@@ -306,7 +306,10 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// A timed impairment still in force when this test ended counts too: nothing
 	// shows it lifted before the check failed, and no post-run dial clears it,
 	// since it may have lifted before those dials. A resolver outage counts only
-	// against DNS, the one check it can fail, and a delay without loss not at all.
+	// against DNS, the one check it can fail. A resolver that still answers, only
+	// late, does not, as a delay without loss does not.
+	// ponytail: a resolver delay past netdoc's DNS budget, which a campaign's
+	// dns_delay sweep reaches, fails DNS alone yet is not held.
 	baselines := netemBaselines(r.Timeline)
 	inForce := map[string]TimedEvent{}
 	for _, item := range r.Timeline {
@@ -322,7 +325,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	held := func(check DiagnosisCheck) bool {
 		for _, e := range inForce {
 			if e.Type == FaultScheduledLink || e.Type == FaultScheduledNetem && e.LossPercent > 0 ||
-				e.Type == FaultScheduledDNS && check.ID == string(diagnostic.ProbeDNS) {
+				e.Type == FaultScheduledDNS && check.ID == string(diagnostic.ProbeDNS) && e.Outcome != DNSOutcomeDelay {
 				return true
 			}
 		}

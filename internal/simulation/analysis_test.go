@@ -504,7 +504,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 	}
 	silent := DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}},
 		Detail: "no http response from 10.77.2.20: i/o timeout"}
-	refused := diagnostic.ConnectionCauseRefused
+	refused, port80 := diagnostic.ConnectionCauseRefused, "10.77.2.20:80"
 	egress := DiagnosisCheck{ID: "internet_tcp", Status: "FAIL", Cause: diagnostic.RouteCauseSelectedPathFailed,
 		Detail: "no direct TCP egress to 1.1.1.1, 8.8.8.8 (port 443)"}
 	connect := DiagnosisCheck{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}}
@@ -559,6 +559,19 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateReachable)}},
 		{name: "dual-stack 20261205 case 24 shape: a lasting drop on port 80 cannot hold egress on 443", timeline: flap, check: egress, kept: true,
 			faults: []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: "tcp", Port: 80, Direction: DirectionInbound}}},
+
+		// The post-run dial on the port the row used: 80 for the http row of an
+		// https target, the target's own port otherwise. Only a port still down
+		// vetoes; reachable says no more than missing does, because a TCP answer
+		// at the end proves nothing about HTTP.
+		{name: "port 80 still refused after the run", check: silent, dials: []ControlledTargetEvidence{targetDial(port80, "refused")}},
+		{name: "port 80 reachable after the run", check: silent, dials: []ControlledTargetEvidence{targetDial(port80, FamilyStateReachable)}, kept: true},
+		{name: "another node's port 80 record", check: silent, kept: true,
+			dials: []ControlledTargetEvidence{{From: "gateway", To: port80, Outcome: FamilyStateUnreachable}}},
+		{name: "an http target's own port 8080 still down", target: "http://routed-target.test:8080", check: silent,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:8080", FamilyStateUnreachable)}},
+		{name: "an https target's target_tcp still down on 443", check: connect,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateUnreachable)}},
 	}
 	for _, cause := range []string{"connection_refused", "connection_reset", "connection_closed", "invalid_response",
 		"certificate_expired", "certificate_not_yet_valid", "hostname_mismatch", "untrusted_issuer"} {

@@ -22,6 +22,15 @@ your payment.
 
 [Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.
 
+If you can’t share a report safely, try the
+[free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
+
+Tally receives the contact details and report you submit. Stripe processes your payment.
+
+**Already reviewed your report?** Open the intake. Otherwise, [prepare a report](#prepare-the-report) first.
+
+[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}
+
 ### Prepare the report
 
 Choose the check that fits your problem and what your network allows.
@@ -52,10 +61,4 @@ Using the Windows ZIP? Open PowerShell in the extracted folder and replace
 open that file in a text editor before sharing. A report can be written even
 if a diagnostic check fails.
 
-If you can’t share a report safely, try the
-[free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
-
-Tally receives the contact details and report you submit. Stripe processes your payment.
-
-[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: .intake-link}
-
+After reviewing your report, [return to the intake link](#diagnosis-intake).

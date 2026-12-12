@@ -247,8 +247,9 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	}
 	// dialed is the protocol and port a check sends to, as far as the report
 	// says: UDP/443 for QUIC, TCP/443 for egress, the target's TCP port for
-	// target_tcp and http, except 80 for the plain-HTTP row of an https target,
-	// either protocol for DNS, and TCP to a port not known here for the rest.
+	// every row that dials the target, except 80 for the plain-HTTP row of an
+	// https target, either protocol for DNS, and TCP to a port not known here
+	// for the rest (proxy and encrypted DNS).
 	target, targetErr := diagnostic.ParseTarget(test.Target)
 	dialed := func(check DiagnosisCheck) (string, int) {
 		switch {
@@ -261,7 +262,8 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 		case targetErr != nil:
 		case check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP:
 			return "tcp", 80
-		case check.ID == string(diagnostic.ProbeHTTP), check.ID == string(diagnostic.ProbeTargetTCP):
+		case slices.Contains([]diagnostic.ProbeID{diagnostic.ProbeTargetTCP, diagnostic.ProbePMTU, diagnostic.ProbeTLS,
+			diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS, diagnostic.ProbeSSH, diagnostic.ProbeSMTP}, diagnostic.ProbeID(check.ID)):
 			return "tcp", target.Port
 		}
 		return "tcp", 0
@@ -287,9 +289,9 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// even one off its path, so a preferred-path failure that in 55 Hunt cases
 	// never failed the target's own rows leaves a recovery's tls or http failure
 	// unpaired.
-	// ponytail: a port drop is held against DNS, DoT and every other row whose
-	// port is not known here, so a recovery that failed one of those beside a drop
-	// on the target's port stays unpaired. Naming their ports lifts that.
+	// ponytail: a port drop is held against DNS, DoT and the proxy row, whose
+	// ports are not known here, so a recovery that failed one of those beside a
+	// drop on the target's port stays unpaired. Naming their ports lifts that.
 	lasting := func(check DiagnosisCheck) bool {
 		proto, port := dialed(check)
 		return slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {

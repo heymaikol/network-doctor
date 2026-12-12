@@ -9,9 +9,12 @@ layout: default
     {%- assign first = part | slice: 0 -%}
     {%- assign stripped = first | strip -%}
     {%- assign tail = part -%}
-    {%- if first == '>' or stripped == '' -%}
-      {%- assign tail = part | replace_first: '</table>', '</table></div>' -%}
-    {%- endif -%}
+    {%- assign opening_attributes = part | split: '>' | first -%}
+    {%- unless opening_attributes contains 'class="verdict-matrix"' -%}
+      {%- if first == '>' or stripped == '' -%}
+        {%- assign tail = part | replace_first: '</table>', '</table></div>' -%}
+      {%- endif -%}
+    {%- endunless -%}
     {%- if tail != part -%}
       {%- assign has_tables = true -%}
       <div class="table-wrap" tabindex="0" role="group" aria-label="Scrollable table">

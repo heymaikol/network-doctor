@@ -2450,7 +2450,7 @@ func (m model) detailsFooter() string {
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actTop, actBottom, "top/bottom")
 	addPair(actClearFilter, actBack, "back")
-	return m.quitNoticeFooter(m.chordHint(helpKeys(m.st, m.width, kv...)))
+	return m.chordHint(helpKeys(m.st, m.width, kv...))
 }
 
 func (m *model) refreshDetailsViewport(reset bool) {
@@ -2478,7 +2478,7 @@ func (m model) detailsView() string {
 		context = ansi.Truncate(context, m.width, "")
 	}
 	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		m.st.faint.Render(context) + "\n" + m.detailsFooter()
+		m.st.faint.Render(context) + "\n" + m.quitNoticeFooter(m.detailsFooter())
 }
 
 func (m model) noticeView() string {

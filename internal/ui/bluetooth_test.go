@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
@@ -34,7 +36,12 @@ func TestBluetoothLocalViewer(t *testing.T) {
 	if strings.Contains(m.View(), "stale") {
 		t.Fatal("an earlier check replaced this one")
 	}
+	m = asModel(t, must(m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})))
 	m = asModel(t, must(m.Update(bluetoothMsg{m.bluetooth, "radio evidence"})))
+	m = asModel(t, must(m.Update(noticeDoneMsg{deadline: m.noticeDeadline})))
+	if rows := lipgloss.Height(m.View()); rows > m.height {
+		t.Fatalf("restored footer needs %d rows at %dx%d", rows, m.width, m.height)
+	}
 	if !strings.Contains(m.View(), "radio evidence") || strings.Contains(m.report(), "radio evidence") || m.chainRan() {
 		t.Fatal("local snapshot missing, exported, or started ordinary probes")
 	}

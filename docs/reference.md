@@ -1641,6 +1641,13 @@ It contains no credentials. Userinfo in a target is rejected by the parser befor
 
 ## Support snapshots
 
+A `--support` file is **partially redacted, not anonymous**. Network Doctor
+writes it to the path you choose. It does not upload or encrypt the file.
+The file can still show timestamps, ports, and details about your network.
+Open the `.ndoc` in a text editor before sharing, and only share what you’re
+authorized to disclose. The diagnosis itself can still contact network
+services. See [how to limit network requests](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
+
 `--support file` runs the same headless diagnosis as `--save`, then applies the
 `support-v1` policy to the structured snapshot before the normal `.ndoc`
 encoder writes it:
@@ -1650,15 +1657,10 @@ netdoc --support support.ndoc github.com
 jq '.redaction, .target, .checks' support.ndoc
 ```
 
-Creation is local-only. Network Doctor does not upload, submit, encrypt, or
-send the file. The user chooses whether and how to share it. `--support` can be
-combined with `--json`, but not with `--save`, `--watch`, `--toolbox`, or peer
-mode. It prints one confirmation on standard error after the sanitized file is
-written. The policy applies to the file rather than to the stream: a combined
-`--json` run still prints the ordinary full-fidelity report on standard output,
-because that stream is live output for scripts rather than something prepared
-for sharing. If you choose to share diagnostic evidence, review the sanitized
-`.ndoc` first. Do not share the captured full-fidelity report by mistake.
+`--support` can be combined with `--json`, but not with `--save`, `--watch`,
+`--toolbox`, or peer mode. It prints one confirmation on standard error after
+writing the file. With both flags, only the file is partially redacted. The
+JSON stream still has the full report. Don’t share it as a support file.
 
 The policy sanitizes the target spelling and hostname, Wi-Fi SSIDs, interface
 and custom route-table names, local names and search domains found in text,

@@ -37,6 +37,13 @@ func TestBluetoothLocalViewer(t *testing.T) {
 		t.Fatal("an earlier check replaced this one")
 	}
 	m = asModel(t, must(m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})))
+	m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: 24, Height: 10})))
+	view := m.View()
+	if lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height ||
+		!strings.Contains(strings.ReplaceAll(view, "\n", " "), ctrlCNotice) {
+		t.Fatalf("quit warning does not fit at %dx%d:\n%s", m.width, m.height, view)
+	}
+	m = asModel(t, must(m.Update(tea.WindowSizeMsg{Width: 44, Height: 10})))
 	m = asModel(t, must(m.Update(bluetoothMsg{m.bluetooth, "radio evidence"})))
 	m = asModel(t, must(m.Update(noticeDoneMsg{deadline: m.noticeDeadline})))
 	if rows := lipgloss.Height(m.View()); rows > m.height {

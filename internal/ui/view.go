@@ -2501,7 +2501,7 @@ func (m model) noticeView() string {
 // still on screen for every other notice, and they come back as it clears.
 func (m model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
-		return m.noticeView()
+		return m.wrap(m.noticeView())
 	}
 	return footer
 }

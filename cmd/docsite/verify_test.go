@@ -42,8 +42,9 @@ func TestVerifyAcceptsAWorkingSite(t *testing.T) {
 		t.Run("baseurl "+base, func(t *testing.T) {
 			for _, quote := range []string{`"`, `'`} {
 				page := `<a href=QUOTE` + base + `/wiki/Getting-Started/QUOTE>Start</a><video poster=QUOTE` + base + `/assets/hero-poster.pngQUOTE><source src=QUOTE` + base + `/assets/hero.mp4QUOTE></video>`
+				page += `<picture><source srcset=QUOTE` + base + `/assets/logo.webpQUOTE type="image/webp"></picture>`
 				page = strings.ReplaceAll(page, "QUOTE", quote)
-				if err := verify(builtFixture(t, base, map[string]string{"index.html": page}), base); err != nil {
+				if err := verify(builtFixture(t, base, map[string]string{"index.html": page, "assets/logo.webp": "webp"}), base); err != nil {
 					t.Fatalf("a working site with %s quotes failed verification: %v", quote, err)
 				}
 			}
@@ -81,6 +82,11 @@ func TestVerifyRejectsASiteThatWouldNotWork(t *testing.T) {
 			name: "link that dropped the project base path", base: "/network-doctor",
 			path: "index.html", content: `<a href="/wiki/Getting-Started/">Start</a>`,
 			want: "missing the /network-doctor base path",
+		},
+		{
+			name: "picture source not served", base: "",
+			path: "index.html", content: `<picture><source srcset="/assets/missing.webp" type="image/webp"></picture>`,
+			want: "which the site does not serve",
 		},
 		{
 			name: "asset that dropped the project base path", base: "/network-doctor",

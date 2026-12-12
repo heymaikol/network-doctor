@@ -98,8 +98,8 @@ func TestDecodeRejectsUnsupportedSchema(t *testing.T) {
 			if s.Schema != "" || len(s.Checks) != 0 {
 				t.Errorf("decoded %+v, want the zero snapshot", s)
 			}
-			if !strings.Contains(err.Error(), Schema) {
-				t.Errorf("error %q never says which schema this build reads", err)
+			if !strings.Contains(err.Error(), Schema) || !strings.Contains(err.Error(), SupportSnapshotSchemaV2) {
+				t.Errorf("error %q does not name both supported schemas", err)
 			}
 		})
 	}

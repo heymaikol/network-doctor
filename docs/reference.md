@@ -1852,7 +1852,7 @@ Absence is never collapsed into a zero. `SKIP`, `N/A`, and `INCOMPLETE` stay thr
 
 These change between two runs of a machine that did not change, so treating them as differences would bury the ones that matter:
 
-- `created_at`, the capture time. It is shown in the header of the report as context, and is never a difference.
+- `created_at`, the capture time. When present, it is shown in the report header for context and is never a difference.
 - `duration_ms` on a check and on a connection attempt. Both are the measurement itself.
 - `detail` and `fix` on a check, `summary` on the diagnosis and on a finding. All four are derived sentences that quote measurements ("in 41ms"), and the format documents them as never parsed back. `status` and `cause` are the machine-readable form of what they say, and those are compared.
 - `name` on a check, which is display text built from the probe and the target.
@@ -1869,7 +1869,9 @@ The same two files always produce the same bytes and the same text. Nothing is s
 
 ### Version compatibility
 
-Both files go through the same decoder every other reader uses, so the schema rule is stated once. A file whose `schema` is not the one this build reads, including a future version, is refused by name with exit `2` rather than half understood, and so is a file that is not JSON or that holds a check row with no `status`. There is one schema version today, so there is no cross-version comparison to perform; when there is one, it will be the decoder's migration, not a second copy of the rules inside `--compare`.
+The same reader checks both files. It accepts ordinary, support-v1, and support-v2 snapshots, including pairs that use different supported formats. The current `--support` writer still writes support-v1.
+
+An unsupported schema, invalid JSON, or a check without a status is rejected with exit `2`. If either file uses support-v2, the comparison cannot report the wall-clock gap between captures.
 
 ### Different targets
 
@@ -1879,7 +1881,9 @@ Identity is read semantically, not spelled. Two runs name one endpoint when thei
 
 There is a third answer, and it belongs to [support artifacts](#support-snapshots): a pair where both runs named a target and at least one of the two names is a pseudonym establishes neither. `same_target` is `false`, and the report says the identity is unestablished rather than claiming two endpoints. See [pseudonyms are per artifact](#pseudonyms-are-per-artifact).
 
-That third answer is reached only when the rest of the target agrees. Sanitization records the port, the protocol, whether the run had a target at all, and whether that target was an IP literal rather than a name, all verbatim. If any of those differ the two endpoints differ, and the pair is reported and refused as different targets even though both files are sanitized.
+Support snapshots still record whether a target was given, its port and protocol, and whether it was named by IP address or hostname.
+
+If any of those facts differ, `--compare` reports different targets. `--two-sided` rejects that pair. When they agree, the aliases alone cannot establish whether the targets are the same.
 
 ### Interpretation
 

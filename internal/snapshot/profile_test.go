@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -70,8 +71,13 @@ func TestProfileAndSingleSnapshotSchemasStayDistinct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodeProfile(singleData); err == nil {
-		t.Fatal("profile decoder accepted a single-run snapshot")
+	_, err = DecodeProfile(singleData)
+	var unsupported UnsupportedProfileSchemaError
+	if !errors.As(err, &unsupported) || unsupported.Found != Schema {
+		t.Fatalf("profile decode error = %v", err)
+	}
+	if !strings.Contains(err.Error(), ProfileSchema) || !strings.Contains(err.Error(), SupportProfileSchemaV2) {
+		t.Errorf("error %q does not name both supported profile schemas", err)
 	}
 }
 

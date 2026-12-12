@@ -509,7 +509,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		Detail: "no direct TCP egress to 1.1.1.1, 8.8.8.8 (port 443)"}
 	connect := DiagnosisCheck{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}}
 	dot := DiagnosisCheck{ID: "dns_encrypted", Status: "FAIL", Cause: "timeout", Detail: "DoT: no DNS response after the TLS handshake"}
-	loss := []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}
+	loss := []FaultInfo{{Type: FaultNetem, Node: "client", LossPercent: 20}}
 	reachedV4 := []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateReachable}}
 	type row struct {
 		name     string
@@ -540,6 +540,8 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "routed 20261209 case 12 shape: a lasting 665 ms delay fails nothing alone, so the flap explains DoT", timeline: flap, check: dot, kept: true,
 			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", Latency: Millis(665 * time.Millisecond)}}},
 		{name: "lasting loss could have failed DoT alone, whatever egress did after the run", timeline: flap, check: dot, faults: loss, families: reachedV4},
+		{name: "the spike's own qdisc replaced a lasting loss on the same node", check: silent, kept: true,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}},
 		{name: "two-router 20261205 case 11 shape: lasting wrong default route, the client never reached the internet", check: egress,
 			faults: []FaultInfo{{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4"}},
 			families: []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateUnreachable},

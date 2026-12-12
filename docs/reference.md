@@ -657,10 +657,12 @@ Every listening run generates, with `crypto/rand`:
 - a fresh 256-bit session token,
 - fresh request nonces and fixed-payload challenges.
 
-The pairing string contains protocol version 1, its expiration, at most one
-IPv4 and one IPv6 direct endpoint, the certificate's SHA-256 pin, and the token.
-It uses only URL-safe printable characters and is easy to paste, but it is a
-secret until the session ends. Do not post it in a ticket or chat archive.
+**Keep the pairing string private until the session ends.** Do not post it
+in a ticket or chat archive.
+
+The string uses URL-safe printable characters for pasting. It contains the
+protocol version (1), expiration, at most one IPv4 and one IPv6 direct
+endpoint, the certificate's SHA-256 pin, and the token.
 
 TLS 1.3 encrypts every control and probe connection. The connector accepts only
 the exact pinned certificate, and the listener compares the decoded token in
@@ -969,7 +971,12 @@ Neither step runs a remote command or opens a session. The connection closes onc
 
 A password or key check runs two steps: discovery, then the credential check. Each step first asks OpenSSH for the host key in a separate `ssh` process, which opens its own connection and sends no credential, and then makes its own connection with netdoc's SSH library. So a password or key check makes four connections in all, two from OpenSSH and two from netdoc. Discovery lists the methods and sends no credential. The secret is requested only after discovery trusts the host. The credential check asks OpenSSH again and accepts only the key OpenSSH trusts at that point, so a key that changed in between is refused before anything is sent. An agent check discovers the host in the same run before it checks, so it makes the same connections as a password or key check. The agent's keys are listed only after that discovery trusts the host.
 
-Consent is given within one invocation of netdoc, and it is never carried to the next one. Discovery and verification bind within that invocation: a credential is sent only to the identity that the discovery in the same invocation trusted. An agent check discovers its host in that invocation before it lists the agent's keys. An earlier invocation does not establish persistent consent. netdoc writes no trust decision to disk and nothing to `known_hosts`, so a host that an earlier run showed is discovered again before a later run sends anything.
+**Consent lasts for one invocation.** Network Doctor sends a credential only
+to the host identity trusted during discovery in that same invocation.
+It discovers the host before listing an SSH agent's keys.
+
+A later invocation must discover the host again before sending a credential.
+Network Doctor does not save a trust decision or write to `known_hosts`.
 
 Before any credential is sent, netdoc reads your SSH configuration with `ssh -G -v`, which connects to nothing. The read stops after 15 seconds, and an interrupt or closing the TUI panel cancels it. Reading the configuration runs the `Match exec` commands in it, as `ssh` does when it reads the same configuration, so a command in your configuration can run during the read even when netdoc then refuses the route. Refusing the route means netdoc does not connect by it.
 
@@ -1005,12 +1012,15 @@ On Unix, cancelling the read, or its deadline, kills the `ssh` process and each 
 netdoc asks OpenSSH which host key to trust, before any credential is sent. It runs `ssh` once, with no credential method, no agent, no session, no forwarding and no command, and it reads OpenSSH's own record of the decision. netdoc reads no `known_hosts` file itself. `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, certificate authorities and revocation are OpenSSH's to resolve, as they are for `ssh`.
 
 - A host key OpenSSH trusts is used. The credential goes only to that key, and the connection offers only the host key algorithm OpenSSH negotiated. A host certificate is matched by the key it certifies, not by its blob.
-- A key OpenSSH does not trust is refused, and no credential is sent. For an unknown key, the result shows its fingerprint and says to establish trust with your normal SSH client first: run `ssh` to the host and accept the key there. netdoc writes nothing to `known_hosts` and offers no trust override.
+- A key OpenSSH does not trust is refused, and no credential is sent. For an unknown key, Network Doctor shows its fingerprint. Confirm that fingerprint through a trusted source, such as the server administrator, before accepting the key in your normal SSH client. netdoc writes nothing to `known_hosts` and offers no trust override.
 - A key that differs from the one OpenSSH trusted is refused. The result shows the fingerprint of the key the server presented. To see the recorded fingerprint, run `ssh-keygen -F HOST -l`.
 - A check binds to the host identity that its own discovery trusted: the endpoint the discovery reached (the host and port), the key's SHA256 fingerprint, the negotiated algorithm, and for a certificate its key ID, serial number and signing authority. A check at any other endpoint is refused, even when that endpoint trusts the same key. The endpoint is compared as exact text: the host name as `ssh` dials it, and the port. A different spelling of the same host, such as another letter case or a trailing dot, is a different endpoint and is refused. That refusal fails closed, and it can refuse a name that identifies the same machine. If OpenSSH now trusts a different identity, even one that differs only in the certificate's key ID or its signer, the check refuses it before any credential is sent. A check with no discovery in the same run has no identity to bind to and is refused. The earlier run of a discovery cannot stand in for a discovery in the run that sends the credential.
 - What a host certificate pins: the key it certifies, its key ID, its serial number, and the SHA256 fingerprint of its signing key, as OpenSSH printed them. The credential connection does not check the rest of the certificate: its principals, its validity period, or its signature by the signing key. OpenSSH checks those on the probe connection, before the credential connection is made. Someone who holds the host's private key, and so can complete the handshake, could present a different certificate for that key on the credential connection and pass this check. This version does not enforce those constraints itself.
 - An alias verifies against a discovery only when it resolves to the same host and port. Two aliases that resolve to the same host and port are one endpoint. An alias that resolves to another host or another port is another endpoint, and it is refused.
-- A login banner that a server shows before authentication is a line outside the output shape netdoc accepts. The check refuses it: the result is a transport failure, and nothing is sent. A server that shows a login banner therefore cannot be verified in this version. netdoc does not read banner text as trusted output, so this is a limit, not a trust decision.
+- A server that shows a login banner before authentication cannot be verified
+  in this version. Network Doctor reports a transport failure and sends no
+  credential. It does not treat banner text as trusted output. This is a limit
+  of the check, not a judgment about the server's identity.
 - netdoc trusts a key only when the whole output of the check has OpenSSH's shape, read from its first line to the end. That means the configuration lines, one key exchange, exactly one host-key record, the match and the markers that follow it, and the final authentication refusal, with the method lists agreeing. Any other line, anywhere, refuses the check, whether it is a disconnect message, a debug line from the server, a command's output or text inside a certificate's key ID. The rule decides the trust on its own: the failure messages only say to you why a check was refused. The shape is OpenSSH's own output. It is recorded for OpenSSH 10.5p1, and for the 10.2p1 build in the Ubuntu 26.04 container (`OpenSSH_10.2p1 Ubuntu-2ubuntu3.8`), whose captured output a unit test replays. The banner line may name one distribution in the form `Word-revision`, such as `Ubuntu-2ubuntu3.8`; any other text in that position is refused. A release that prints different lines is refused until its output is recorded; a refusal is never a trust.
 
 A server that accepts a connection with no authentication, `none`, is not verified. OpenSSH keeps the probe connection open, so the check waits for its timeout, 20 seconds by default, and then ends as not completed. Nothing is trusted, no credential is sent, and no session is opened. So the `accepted with no credential` outcome is not produced for this server, and the check reports the timeout instead. Naming the acceptance would need a protocol-level classifier, which this version does not have. netdoc does not shorten that wait by treating OpenSSH's acceptance line as proof of trust, because a server can print a line of that text itself.

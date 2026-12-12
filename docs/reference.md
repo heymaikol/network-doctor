@@ -1673,9 +1673,10 @@ a machine answering to both `buildbox.corp` and `buildbox` gets one alias for
 the two, and a name that identifies a role rather than a person or a machine
 (`root`, `localhost`, `admin`) is left alone. It applies to check names, details, fixes, attempt errors, diagnosis and
 finding summaries, captive-portal URLs, and every
-snapshot nested in an incident. Passwords, bearer or basic credentials,
-cookies, proxy credentials, tokens, and private keys are replaced rather than
-copied. A credential value is read to its closing quote or bracket, then on to
+snapshot nested in an incident. Redaction in text is best-effort. It replaces
+recognized credentials, such as passwords, tokens, cookies and private keys;
+unrecognized secrets can remain. A recognized credential value is read to its
+closing quote or bracket, then on to
 the next space. Where the usual quoting conventions disagree about where a
 quoted value ends, as a doubled quote or a backslash before a quote can make
 them, the later end is used, so a few words after such a value can be

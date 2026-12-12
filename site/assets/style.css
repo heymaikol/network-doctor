@@ -387,3 +387,5 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   color: var(--muted);
   font-size: 0.9rem;
 }
+
+.intake-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid currentColor; border-radius: 0.35rem; font-weight: 650; }

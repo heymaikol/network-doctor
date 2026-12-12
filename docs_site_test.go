@@ -340,8 +340,12 @@ func TestPagesWorkflowBuildsBothSourcesAndPinsItsActions(t *testing.T) {
 	}
 }
 
+const pagesManualMain = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+
 // pagesDeployCondition is the only condition under which pages.yml publishes.
-const pagesDeployCondition = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+const pagesDeployCondition = pagesManualMain + " && inputs.preview_only != true"
+const pagesPreviewCondition = "github.event_name == 'workflow_dispatch' && inputs.preview_only == true"
+const pagesPreviewStep = "Capture exact public preview output"
 
 // pagesDeployAction is the action that publishes the site.
 const pagesDeployAction = "actions/deploy-pages@"
@@ -353,9 +357,19 @@ const pagesUploadAction = "actions/upload-pages-artifact@"
 // same restricted condition. It also rejects duplicate or misplaced actions.
 func deployGateError(data []byte) error {
 	var workflow struct {
+		On struct {
+			WorkflowDispatch struct {
+				Inputs map[string]struct {
+					Type     string    `yaml:"type"`
+					Default  yaml.Node `yaml:"default"`
+					Required yaml.Node `yaml:"required"`
+				} `yaml:"inputs"`
+			} `yaml:"workflow_dispatch"`
+		} `yaml:"on"`
 		Jobs map[string]struct {
 			If    string `yaml:"if"`
 			Steps []struct {
+				Name string `yaml:"name"`
 				If   string `yaml:"if"`
 				Uses string `yaml:"uses"`
 			} `yaml:"steps"`
@@ -364,17 +378,30 @@ func deployGateError(data []byte) error {
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
 		return err
 	}
+	preview, ok := workflow.On.WorkflowDispatch.Inputs["preview_only"]
+	if !ok || preview.Type != "boolean" ||
+		preview.Default.Tag != "!!bool" || preview.Default.Value != "false" ||
+		preview.Required.Tag != "!!bool" || preview.Required.Value != "false" {
+		return errors.New("preview_only must be an optional Boolean with an explicit false default")
+	}
 	deploy, ok := workflow.Jobs["deploy"]
 	if !ok {
 		return errors.New("pages.yml has no deploy job")
 	}
 	if deploy.If != pagesDeployCondition {
-		return fmt.Errorf("jobs.deploy.if is %q, want %q: push, pull_request and gollum must not deploy", deploy.If, pagesDeployCondition)
+		return fmt.Errorf("jobs.deploy.if is %q, want %q: previews, push, pull_request and gollum must not deploy", deploy.If, pagesDeployCondition)
 	}
 	var publishers []string
 	var uploaders []string
+	var previews []string
 	for name, job := range workflow.Jobs {
 		for _, step := range job.Steps {
+			if step.Name == pagesPreviewStep {
+				if name != "build" || step.If != pagesPreviewCondition {
+					return fmt.Errorf("preview capture in jobs.%s has if %q, want jobs.build with if %q", name, step.If, pagesPreviewCondition)
+				}
+				previews = append(previews, name)
+			}
 			action := strings.ToLower(step.Uses)
 			if strings.HasPrefix(action, pagesDeployAction) {
 				publishers = append(publishers, name)
@@ -393,6 +420,9 @@ func deployGateError(data []byte) error {
 	if len(uploaders) != 1 || uploaders[0] != "build" {
 		return fmt.Errorf("pages.yml must run %s exactly once, in jobs.build; found in jobs %v", pagesUploadAction, uploaders)
 	}
+	if len(previews) != 1 || previews[0] != "build" {
+		return fmt.Errorf("pages.yml must capture preview output exactly once, in jobs.build; found in jobs %v", previews)
+	}
 	return nil
 }
 
@@ -409,6 +439,7 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 	}
 
 	gate := "    if: " + pagesDeployCondition + "\n"
+	captureGate := "        if: " + pagesPreviewCondition + "\n"
 	edit := func(old, replacement string) string {
 		t.Helper()
 		if n := strings.Count(string(repoWorkflow), old); n != 1 {
@@ -438,6 +469,12 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 	}{
 		{"deploy job renamed", edit("\n  deploy:\n", "\n  publish:\n"), true},
 		{"deploy condition removed", edit(gate, ""), true},
+		{"preview can deploy", edit(gate, "    if: "+pagesManualMain+"\n"), true},
+		{"preview defaults on", edit("        default: false\n", "        default: true\n"), true},
+		{"preview default removed", edit("        default: false\n", ""), true},
+		{"preview input is text", edit("        type: boolean\n", "        type: string\n"), true},
+		{"preview input made required", edit("        required: false\n", "        required: true\n"), true},
+		{"preview capture condition removed", edit(captureGate, ""), true},
 		{"deploy condition widened", edit(gate, "    if: "+pagesDeployCondition+" || github.event_name == 'push'\n"), true},
 		{"correct condition only on a later job", edit(gate, "") + laterJob, true},
 		{"additional job publishes with no condition", string(repoWorkflow) + extraJob(""), true},
@@ -445,6 +482,7 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 		{"deploy job has no publishing step", edit(deployUse, "        run: true\n"), true},
 		{"deploy job publishes twice", edit(deployUse, deployUse+"      - uses: "+publishUses+"\n"), true},
 		{"upload condition removed", edit(uploadGate, "      - uses: "+pagesUploadAction), true},
+		{"preview can upload", edit(uploadGate, "      - if: "+pagesManualMain+"\n        uses: "+pagesUploadAction), true},
 		{"upload condition widened", edit(uploadGate, "      - if: "+pagesDeployCondition+" || github.event_name == 'push'\n        uses: "+pagesUploadAction), true},
 		{"upload action missing", edit("        uses: "+pagesUploadAction, "        run: true"), true},
 		{"upload action duplicated in build", edit("          path: _site\n", "          path: _site\n"+uploadStep), true},
@@ -455,7 +493,7 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := deployGateError([]byte(tc.src))
 			if tc.wantErr && err == nil {
-				t.Error("the gate accepted this workflow; push, pull_request and gollum could deploy")
+				t.Error("the gate accepted a workflow that violates its deployment or preview restrictions")
 			}
 			if !tc.wantErr && err != nil {
 				t.Errorf("the gate rejected a workflow it should accept: %v", err)
@@ -467,10 +505,9 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 // The verifier that holds every internal link, heading anchor, and base path is
 // only useful before a merge, so the workflow runs on pull requests too. That
 // costs a rule about the concurrency group: a newly queued run cancels the
-// group's previously pending run. Only a dispatch on main deploys, so only those
-// runs share the deploy group. Every other run gets a group of its own, so none
-// of them can discard a pending main deploy and leave the published site stale
-// with no failure anywhere to say so.
+// group's previously pending run. Only a non-preview dispatch on main deploys,
+// so only those runs share the deploy group. Every other run gets a group of
+// its own and cannot discard a pending main deploy.
 func TestPagesWorkflowVerifiesPullRequestsWithoutContendingWithDeploys(t *testing.T) {
 	data, err := os.ReadFile(".github/workflows/pages.yml")
 	if err != nil {
@@ -503,7 +540,7 @@ func TestPagesWorkflowVerifiesPullRequestsWithoutContendingWithDeploys(t *testin
 
 	// The exact expression, not a substring: any other shape can put a build-only
 	// run in the deploy group, where a newly queued run cancels a pending deploy.
-	const wantGroup = "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'pages-deploy' || format('pages-build-{0}', github.run_id) }}"
+	const wantGroup = "${{ " + pagesDeployCondition + " && 'pages-deploy' || format('pages-build-{0}', github.run_id) }}"
 	if workflow.Concurrency.Group != wantGroup {
 		t.Errorf("concurrency group is %q, want %q: a build-only run in the deploy group could cancel a pending main deploy", workflow.Concurrency.Group, wantGroup)
 	}

@@ -70,9 +70,9 @@ body:
     attributes:
       label: Was Network Doctor's diagnosis correct?
       options:
-        - Yes
+        - "Yes"
         - Mostly
-        - No
+        - "No"
         - Unsure
     validations:
       required: true

@@ -28,9 +28,15 @@ on:
   pull_request:
   # A wiki page was created or edited. Builds and verifies the site, never publishes.
   gollum:
-  # Publishes when dispatched on main. Dispatched from any other branch, it builds
-  # and verifies only.
+  # Publish from main only when preview mode is off. Preview runs only build,
+  # verify, and report a bounded portion of the generated public files.
   workflow_dispatch:
+    inputs:
+      preview_only:
+        description: Capture public homepage and paid-intake output without deploying
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -43,7 +49,7 @@ permissions:
 # a pull request in the deploy group could discard a pending main deploy and leave
 # the published site stale with nothing red to show for it.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'pages-deploy' || format('pages-build-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true && 'pages-deploy' || format('pages-build-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -88,17 +94,43 @@ jobs:
       # the sitemap was written.
       - name: Verify the built site
         run: go run ./cmd/docsite -verify _site
-      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      - name: Capture exact public preview output
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
+        run: |
+          python3 - <<'PY'
+          from base64 import b64encode
+          from gzip import compress
+          from hashlib import sha256
+          from pathlib import Path
+          root = Path("_site")
+          rows = []
+          for label, name in (("HOME","index.html"),("PAID","personal-network-diagnosis/index.html"),("CSS","assets/style.css")):
+              path = root / name
+              if (any(p.is_symlink() for p in (path, *path.parents))
+                      or not path.is_file()
+                      or not path.resolve().is_relative_to(root.resolve())):
+                  raise SystemExit(f"Invalid public preview path: {name}")
+              with path.open("rb") as file:
+                  data = file.read(100001)
+              packed = b64encode(compress(data, mtime=0)).decode("ascii")
+              if not 0 < len(data) <= 100000 or len(packed) > 24000:
+                  raise SystemExit(f"Public preview output out of bounds: {name}")
+              rows.append((label, sha256(data).hexdigest(), packed))
+          for row in rows:
+              print("ND_PUBLIC_PREVIEW", *row)
+          PY
+          printf 'source commit: '; git rev-parse HEAD
+          printf 'wiki commit: '; git -C wiki rev-parse HEAD
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
 
-  # Publishes the site. Only a manual dispatch on main reaches it. A push to main,
-  # a pull request, a wiki edit (gollum), or a dispatch from another branch builds
-  # and verifies, then skips this job.
+  # Only a deployment-mode manual dispatch on main reaches this job.
+  # Push, pull request, wiki, preview and other-branch runs never deploy.
   deploy:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true
     runs-on: ubuntu-latest
     environment:
       name: github-pages

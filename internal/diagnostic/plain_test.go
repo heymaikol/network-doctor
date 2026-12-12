@@ -106,11 +106,10 @@ func TestExplanationFollowsTheDiagnosis(t *testing.T) {
 			if strings.Contains(e.Meaning, "internet connection itself works") && !directEgressOK(c.res) {
 				t.Errorf("claims a working connection the egress row does not show: %q", e.Meaning)
 			}
-			// Restarting the router is advice about a dead connection or a
-			// failing name lookup, and nothing else.
+			// Restarting the router is advice about a dead connection, not a failed lookup alone.
 			if strings.Contains(e.TryFirst, "router") {
 				switch d.Findings[0].ID {
-				case DiagnosisOffline, DiagnosisReachabilityUnlocalized, DiagnosisDNSFailure, DiagnosisSystemDNSFailure, DiagnosisDNSNameNotFound:
+				case DiagnosisOffline, DiagnosisReachabilityUnlocalized, DiagnosisDNSFailure, DiagnosisDNSNameNotFound:
 				default:
 					t.Errorf("%s advises the router: %q", d.Findings[0].ID, e.TryFirst)
 				}
@@ -135,6 +134,10 @@ func TestNameLookupFailureDependsOnThePathUnderIt(t *testing.T) {
 		t.Errorf("a lookup failure that may be a misspelled name does not start with the spelling: %q", e.TryFirst)
 	}
 
+	if strings.Contains(e.TryFirst, "router") || !strings.Contains(e.TryFirst, "another site that normally works") {
+		t.Errorf("a failed lookup alone should suggest a comparison, not a restart: %q", e.TryFirst)
+	}
+
 	dead := matrixCaseNamed(t, "targeted DNS failure")
 	e = Explain(dead.target, dead.order, dead.res)
 	if strings.Contains(e.Meaning, "itself works") {
@@ -145,8 +148,9 @@ func TestNameLookupFailureDependsOnThePathUnderIt(t *testing.T) {
 	}
 
 	generic := matrixCaseNamed(t, "generic egress works, DNS broken")
-	if e := Explain(generic.target, generic.order, generic.res); strings.Contains(e.TryFirst, "spelled") {
-		t.Errorf("a run with no target asks the reader to respell a name they never typed: %q", e.TryFirst)
+	e = Explain(generic.target, generic.order, generic.res)
+	if strings.Contains(e.TryFirst, "spelled") || !strings.Contains(e.TryFirst, "a site that normally works") || !strings.Contains(e.TryFirst, "Keep any required VPN and DNS settings") {
+		t.Errorf("a run with no target should suggest a known site without changing network settings: %q", e.TryFirst)
 	}
 }
 

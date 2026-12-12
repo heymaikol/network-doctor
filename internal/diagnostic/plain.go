@@ -63,8 +63,8 @@ var (
 const (
 	plainTryOffline = "Check whether other devices on this network can get online. If they cannot either, restarting the router or modem is a reasonable first step."
 	plainDNSMeaning = "This computer's name lookup service (DNS), which turns names like example.com into the addresses computers connect to, could not find an address for {host}."
-	plainTryDNSName = "Check that the name is spelled correctly. If it is, restarting the router is a reasonable next step if it provides name lookups for this network, as most home routers do."
-	plainTryDNS     = "Restarting the router is a reasonable first step if it provides name lookups for this network, as most home routers do. If a VPN is on, try disconnecting it briefly."
+	plainTryDNSName = "Check that the name is spelled correctly. Try opening another site that normally works on this network. Keep any required VPN and DNS settings in place."
+	plainTryDNS     = "Try opening a site that normally works on this network. Keep any required VPN and DNS settings in place."
 )
 
 // plainTexts is the whole table, one entry per diagnosis identity.

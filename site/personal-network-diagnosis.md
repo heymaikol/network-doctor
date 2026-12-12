@@ -7,12 +7,14 @@ permalink: /personal-network-diagnosis/
 
 # Personal Network Diagnosis
 
-Get a written assessment of one network problem and specific next steps. **Introductory price: $25 USD one time for the first five cases.**
+**What you get:** A written assessment and specific next steps for one network problem.<br>
+**Introductory price: $25 USD once for the first five cases.**
 
-You’ll normally receive the assessment within two business days after we have the information we need. One follow-up reply about the same problem is included. This is not a repair guarantee or priority access to GitHub support.
+**Timing:** Usually within two business days once we have the information we need. Includes one follow-up reply about the same problem. No repair guarantee or priority GitHub support.
 
-This service does not include remote access, ongoing system administration,
-malware removal, penetration testing or security assessments. If we find your
+**Not included:** remote access, ongoing system administration,
+malware removal, penetration testing or security assessments.<br>
+**Refunds:** If we find your
 problem is outside scope before doing a meaningful investigation, we’ll refund
 your payment.
 
@@ -46,5 +48,5 @@ if a diagnostic check fails.
 If you can’t share a report safely, try the
 [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
 
-[Open the intake form on Tally](https://tally.so/r/KYK7Y7)
+[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: .intake-link}
 

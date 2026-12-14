@@ -1,0 +1,215 @@
+--- a/WiFi-Connected-but-No-Internet.md
++++ b/WiFi-Connected-but-No-Internet.md
+@@ -1,62 +1,53 @@
+ # Wi-Fi Connected but No Internet? Find Where the Connection Fails
+ 
+-Your laptop or desktop says **Connected** to Wi-Fi, but websites will not open.
+-You may see “No internet,” “Connected, no internet access,” or a browser timeout.
+-
+-**Connected to Wi-Fi does not mean connected to the internet.** It usually means
+-your device joined a wireless network. That does not prove it has a working
+-route to the internet, a usable DNS resolver, or access to the website you want.
+-The quickest useful test is to find **which of those steps fails**, before
+-changing network settings.
+-
+-This guide covers Windows, macOS, and Linux. It starts with observations that
+-do not change your configuration.
++Try the checks below before installing anything or changing settings. Your device can join Wi-Fi even when it can't reach the internet.
+ 
+ ## 1. Check whether the problem is one device or the whole network
+ 
+-Before resetting anything, make three comparisons:
++- **Try a different website on the same device.** If that works, focus on the site that fails.
++- **Try the failing site on another device on the same Wi-Fi.** Don't let a phone silently switch to cellular. If both devices fail on several sites, check your router's internet status and your provider's outage page from another connection if available. That pattern doesn't prove the provider is at fault.
++- **On hotel, airport, or guest Wi-Fi?** Check for the network's legitimate sign-in page before troubleshooting further.
+ 
+-1. **Try another device on the same Wi-Fi.** If several devices cannot reach
+-   websites, investigate the router, its upstream connection, and any reported
+-   provider outage. That pattern is evidence, not proof of a provider fault.
+-2. **Try a different website.** If one fails but others load, you may be dealing
+-   with a particular destination or service rather than a general outage.
+-3. **Check for a sign-in page.** Hotel, airport, guest, and campus networks may
+-   require a captive-portal login. Follow the network's legitimate sign-in
+-   process before diagnosing ordinary internet access.
+-
+-An operating system's “No internet” label is itself a connectivity test with
+-limits. A network may block the endpoint used for that label while still
+-allowing the website you need, or it may let that endpoint through while
+-blocking other traffic. Test the actual symptom.
++Go straight to [what to do if several devices fail](#if-every-device-on-the-wi-fi-fails), [if only one device fails](#if-only-one-device-fails), or [if only some sites fail](#if-some-sites-work-and-others-do-not). No second device? The website comparison still helps, but it won't tell you how many devices are affected.
+ 
+ ## 2. Run a general connection diagnosis
+ 
+-[Network Doctor](https://networkdoctor.dev/docs/installation/) is a free,
+-open-source terminal application for Linux, macOS, and Windows. It runs
+-independent network checks and explains the evidence behind its findings.
+-Ordinary diagnostics do not require root or administrator privileges.
++Still stuck? Network Doctor is a free tool you run by typing a command. Open the [first-run guide](Getting-Started#1-install) and choose Windows, macOS, or Linux. If this device is offline, use a working device to download the right file and transfer it.
++
++Once installed, open PowerShell on Windows or Terminal on macOS or Linux. Ordinary checks don't need administrator rights. Windows ZIP users should open PowerShell in the extracted folder and use `.\netdoc.exe` instead of `netdoc` in the examples. For a standalone macOS or Linux download, use `./` followed by the downloaded filename instead of `netdoc`.
+ 
+-**On a work or restricted network?** Follow your network's rules first. Start with local connection checks without built-in reference checks or the public DNS comparison:
++For your own home network, start with this command. It can contact built-in test services and a public DNS resolver. It doesn't check your Wi-Fi password, signal strength, or router hardware.
+ 
+ ```sh
+-netdoc --no-reference-egress --public-dns=
++netdoc
+ ```
+ 
+-This cannot establish internet reachability. To check a specific site you are allowed to test, add its hostname to the same command. The run may still use your system resolver and contact the named host.
++If the command isn't found, use [Check your installation](https://networkdoctor.dev/docs/installation/#check-your-installation). If only one site fails, run `netdoc example.com`, replacing `example.com` with a site name you're allowed to test. This can contact the target and your configured resolver.
+ 
+-**When external checks are allowed**, start without a target:
++<details markdown="1">
++<summary>Work or other restricted networks</summary>
++
++Follow the network's rules. With permission, this skips built-in reference checks and public DNS comparison. It checks the local connection but cannot establish internet reachability:
+ 
+ ```sh
+-netdoc
++netdoc --no-reference-egress --public-dns=
+ ```
+ 
+-This uses built-in reference endpoints and can query a public DNS resolver to sample general connectivity. It does not test your Wi-Fi password, signal strength, or router hardware; a pass does not guarantee every website works.
++If you name a target, Network Doctor can still contact it and use your configured resolver.
+ 
+-To check one site, run `netdoc example.com` with the affected hostname. The same network rules apply. Select a row to see the evidence and next step. See the [command reference](https://networkdoctor.dev/docs/reference/#usage-details) for other ports and protocols.
++</details>
+ 
+ ## 3. Read the first failed layer, not just the overall label
+ 
++Start with the summary and first **Fail**. Select that row to see the evidence and what to check next. **Warn** is not a failure, and **Skip** means the tool couldn't run that check.
++
++- **Interface failed:** Check Wi-Fi or airplane mode on this device.
++- **Internet check failed:** Compare another device and check the router or provider status. This alone doesn't identify what's at fault.
++- **DNS failed:** The device couldn't turn the name into a usable address. Check the spelling or see [DNS Server Not Responding?](DNS-Server-Not-Responding).
++
++<details markdown="1">
++<summary>Technical details: read the check-by-check table</summary>
++
+ <table class="verdict-matrix" role="table" aria-label="Wi-Fi diagnosis: what to check next">
+   <thead role="rowgroup">
+     <tr role="row">
+@@ -104,94 +95,62 @@
+   </tbody>
+ </table>
+ 
+-A failed TCP connection does not identify a firewall as the cause by itself.
+-An HTTP response such as 403 or 503 also means something answered; it is not
+-the same thing as a failed network connection. A **Warn** is not a failure,
+-and **Skip** means a prerequisite prevented a check from running.
+-
+-Network Doctor's native destination checks deliberately bypass configured
+-proxies, while its environment-proxy check examines that route separately.
+-This helps explain why a browser configured to use a proxy can behave
+-differently from a direct connection.
++The operating system's “No internet” indicator and Network Doctor each test a sample. A passing sample doesn't guarantee every website works. An HTTP error such as 403 or 503 means something responded, unlike a failed connection. The native checks and the environment-proxy check use separate paths. See the [command reference](https://networkdoctor.dev/docs/reference/#usage-details) for exact flags and protocols.
++
++</details>
+ 
+ ## 4. Choose the next safe step from the evidence
+ 
+ ### If every device on the Wi-Fi fails
+ 
+-Confirm that your access point or router still has an upstream connection and
+-check your provider's reported service status using another connection if
+-available. Restarting a home router may be reasonable if you administer it,
+-but it temporarily disconnects everyone. On workplace, school, or shared
+-networks, ask the administrator rather than resetting equipment.
++Check the router or modem's internet indicator and your provider's status. If you manage the home router, a restart will briefly disconnect everyone. On a managed network, contact the administrator instead.
+ 
+ ### If only one device fails
+ 
+-Check that the device has the intended Wi-Fi connection and that VPN or proxy
+-settings match the network you are using. Compare the result with a device
+-that works. Do not change DNS servers, disable a firewall, or reset the
+-network stack solely because the Wi-Fi icon says “Connected.”
+-
+-For a second view of hostname resolution, use `nslookup example.com` if that
+-tool is available. An answer confirms what that resolver returned; it does not
+-prove the website accepts connections. On managed networks, internal names
+-may intentionally return different results from public DNS.
+-If the device explicitly reports a DNS server error, use the
+-[DNS Server Not Responding?](DNS-Server-Not-Responding) guide to distinguish
+-a timeout, a missing name, and a later connection failure.
++Compare its Wi-Fi, VPN, and proxy settings with a device that works. Don't disable required protections or change several settings at once. If you see a DNS error, start with the [DNS guide](DNS-Server-Not-Responding).
++
++<details markdown="1">
++<summary>Optional: check how a site name is resolved</summary>
++
++On a network where you have permission, `nslookup example.com` shows what the configured resolver returns for the site name. An answer doesn't prove that the website accepts connections. Internal names on a managed network may intentionally get different results from public DNS.
++
++</details>
+ 
+ ### If some sites work and others do not
+ 
+-Use `netdoc` on the **failing** hostname, not only a well-known site that
+-works. This can distinguish a name-resolution problem from a TCP, TLS, or HTTP
+-problem. If `ping` responds but the browser still fails, see
+-[Ping Works but Websites Won't Load?](Ping-Works-but-Websites-Wont-Load).
+-If the problem appears only when a VPN connects, see
+-[VPN Connected but Websites Won't Load?](VPN-Connected-but-Websites-Wont-Load).
++Test the hostname that actually fails. See [Ping Works but Websites Won't Load?](Ping-Works-but-Websites-Wont-Load) or [VPN Connected but Websites Won't Load?](VPN-Connected-but-Websites-Wont-Load) if either fits.
+ 
+ ### If Network Doctor passes but the browser still fails
+ 
+-Compare the exact URL, browser proxy settings, extensions, redirects, and any
+-other hostnames the page loads. A passing check samples a destination; it
+-does not reproduce a full browser session or prove that every embedded
+-resource, login, or application request will succeed.
++Try the exact URL in another browser. Compare proxy settings, extensions, and redirects. A successful check doesn't reproduce a whole browser session or prove a login works.
+ 
+ ## 5. Capture a failure that comes and goes
+ 
+-On a restricted network, add `--no-reference-egress --public-dns=` to the Watch and support-report commands below.
++Write down when it dropped, what stopped working, and whether another device lost access at the same time.
+ 
+-If Wi-Fi remains connected but internet access drops for short periods, run
+-a bounded Watch Mode session against the affected destination:
++<details markdown="1">
++<summary>Optional: watch for drops or save a support report</summary>
++
++Only run checks the network allows. On restricted networks, add `--no-reference-egress --public-dns=` before the target. The target and your configured resolver can still be contacted.
++
++To watch a site you are allowed to test, replace `example.com` with its hostname. Press Ctrl+C when you have enough evidence. Each check can generate traffic, and a short drop can happen between checks.
+ 
+ ```sh
+ netdoc --watch example.com
+ ```
+ 
+-Note the time of the browser failure and compare it with the recorded checks.
+-Repeated probing can itself generate network traffic, so stop when you have
+-enough evidence and follow the network's acceptable-use rules.
+-
+-For guidance on interpreting Watch Mode incidents, sampling limits, and
+-repeated disconnects, follow
+-[Internet Keeps Disconnecting?](Internet-Keeps-Disconnecting).
+-
+-If you need help, create a support report locally:
++For a separate, one-time support report, stop Watch Mode first:
+ 
+ ```sh
+ netdoc --support support.ndoc example.com
+ ```
+ 
+-Network Doctor does not upload the file. Review it before sharing, since it
+-may contain hostnames, addresses, or other details about your network.
++A later report cannot reconstruct a missed drop. Network Doctor writes it locally and does not upload it. Support reports redact some details but aren't anonymous. Review it and share only what you're authorized to disclose. For more on intermittent failures, see [Internet Keeps Disconnecting?](Internet-Keeps-Disconnecting).
++
++</details>
+ 
+ ## Bottom line
+ 
+-**Wi-Fi connected but no internet** is a symptom, not a diagnosis. First find
+-out whether it affects one device or several. Then test the actual path from
+-the interface through internet egress, DNS, TCP, TLS, and the website response.
+-Use the result to choose a specific next step instead of making several
+-network configuration changes at once.
+-
+-For your first diagnosis, see [Getting Started](Getting-Started). For an
+-explanation of each result, see
+-[Understanding Your Diagnosis](Understanding-Your-Diagnosis) and
+-[Troubleshooting and FAQ](Troubleshooting-and-FAQ).
++Find out whether it's one site, one device, or several devices. Start with the free checks above. For help reading your result, see [Understanding Your Diagnosis](Understanding-Your-Diagnosis) and [Troubleshooting and FAQ](Troubleshooting-and-FAQ). For installation and first use, see [Getting Started](Getting-Started).
++
++Tried the free steps and still stuck on your own home network? [See what the optional introductory $25 written diagnosis includes](https://networkdoctor.dev/personal-network-diagnosis/). For a workplace or managed network, contact your IT team instead.

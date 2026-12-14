@@ -76,6 +76,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// usage on stdout and exits 0, a parse error gets only a one-line hint.
 	fs.Usage = func() {}
 	toolbox := fs.Bool("toolbox", false, "start in toolbox mode")
+	bluetooth := fs.Bool("bluetooth", false, "inspect local Bluetooth adapters on Linux, optionally followed by device for a private address prompt")
 	jsonOut := fs.Bool("json", false, "run the checks headless and print a JSON report")
 	save := fs.String("save", "", "run the checks headless and write a diagnostic snapshot to `file` (.ndoc)")
 	support := fs.String("support", "", "run the checks headless and write a sanitized support snapshot to `file` (.ndoc)")
@@ -133,7 +134,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 				printUsage(stdout, fs)
 				return 0
 			}
-			if msg := textsafe.Clean(strings.TrimSpace(flagErr.String())); msg != "" {
+			if *bluetooth || strings.Contains(flagErr.String(), "for -bluetooth:") {
+				fmt.Fprintln(stderr, bluetoothUsage)
+			} else if msg := textsafe.Clean(strings.TrimSpace(flagErr.String())); msg != "" {
 				fmt.Fprintln(stderr, msg)
 			}
 			fmt.Fprintln(stderr, "run 'netdoc --help' for usage")
@@ -149,6 +152,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
+	set := setFlagNames(fs)
+	if set["bluetooth"] {
+		if !*bluetooth || fs.NFlag() != 1 || len(positional) > 1 || len(positional) == 1 && positional[0] != "device" {
+			fmt.Fprintln(stderr, bluetoothUsage)
+			return 2
+		}
+		return runBluetooth(len(positional) == 1, stdout, stderr)
+	}
 	// One argument everywhere except the two artifact readings. With -via,
 	// -two-sided is a live target run again and accepts at most one target.
 	liveTwoSided := *twoSided && *viaDest != ""
@@ -158,12 +169,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// -verify-ssh is its own mode: it reads one target and runs no probe, so
 	// it is dispatched before the others, and refuses any mode or probe setting
 	// it cannot honour by name.
-	if msg := verifyFlagMisuse(setFlagNames(fs), *verifySSH); msg != "" {
+	if msg := verifyFlagMisuse(set, *verifySSH); msg != "" {
 		fmt.Fprintln(stderr, "netdoc:", msg)
 		return 2
 	}
 	if *verifySSH {
-		return runVerifySSH(positional, setFlagNames(fs), verifySSHFlags{
+		return runVerifySSH(positional, set, verifySSHFlags{
 			auth: *verifyAuth, key: *verifyKey, agentKey: *verifyAgentKey, user: *verifyUser,
 			passwordStdin: *passwordStdin, jsonOut: *jsonOut,
 		}, stdout, stderr)

@@ -22,6 +22,7 @@ func Cleanup(final tea.Model) {
 		return
 	}
 	m.cancelJobs()
+	m.closeDetailsViewer()
 	m.clearCancel()
 	if m.watchSession != nil {
 		m.watchSession.Close()

@@ -97,6 +97,8 @@ run. The first step is to verify the name and name resolution.
   over time.
 - **Investigate further.** Open familiar tools such as ping, traceroute, and
   DNS lookup from the terminal interface, or explore devices on your LAN.
+- **Check Bluetooth on Linux.** Run [`netdoc --bluetooth`](docs/reference.md#bluetooth-on-linux)
+  to check radio blocks, or add `device` to inspect a known connection and tethering.
 - **Save and compare diagnoses.** Keep a report for later, compare a working
   connection with a broken one, or prepare a support report to share.
 - **Troubleshoot from another computer.** Run checks remotely or compare what

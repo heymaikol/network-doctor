@@ -523,6 +523,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		return []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: protocol, Port: port, Direction: DirectionInbound}}
 	}
 	reachedV4 := []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateReachable}}
+	twoLinks := []NodeInfo{{Name: "gateway", Interfaces: []InterfaceInfo{{Segment: "lan"}, {Segment: "upstream"}}}}
 	type row struct {
 		name     string
 		timeline []FaultEventEvidence
@@ -531,6 +532,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		faults   []FaultInfo
 		families []FamilyReachabilityEvidence
 		dials    []ControlledTargetEvidence
+		topology []NodeInfo
 		kept     bool
 	}
 	rows := []row{
@@ -635,6 +637,10 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, kept: true},
 		{name: "a static link-down the timeline took down again before the test ended", check: silent,
 			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event)), faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}},
+		{name: "native shape: a static link-down on a two-link gateway outlasts a flap that may be on its other link", check: silent, timeline: flap,
+			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, topology: twoLinks},
+		{name: "a static loss on a two-link gateway outlasts a spike that may be on its other link", check: silent,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}, topology: twoLinks},
 		{name: "the flapping link went down again before the test ended", check: egress,
 			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event))},
 		{name: "another netem target still lossy", check: egress, timeline: plus(applied(0, wan(TimedEvent{Type: FaultScheduledNetem})),
@@ -670,7 +676,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 			if target == "" {
 				target = "https://routed-target.test"
 			}
-			rep := &Report{Timeline: timeline, Faults: tc.faults, Evidence: Evidence{ControlledTargets: tc.dials, FamilyReachability: tc.families},
+			rep := &Report{Timeline: timeline, Faults: tc.faults, Topology: tc.topology, Evidence: Evidence{ControlledTargets: tc.dials, FamilyReachability: tc.families},
 				Tests: []TestOutcome{{Name: "t", Node: "client", Target: target, StartOffset: Millis(6 * time.Millisecond),
 					EndOffset: Millis(1405 * time.Millisecond), Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{tc.check}}}}}
 			if got := codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent]; got != tc.kept {

@@ -287,20 +287,23 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// live Hunt cases whose only static fault was a delay of up to 800 ms, with no
 	// timed event, it failed no DNS, TLS or egress check, because netdoc's budget
 	// still fits DoT's exchanges. A scheduled event replaces the static fault of
-	// its kind on its node: a netem event the qdisc a static one set up, a link
+	// its kind on its link: a netem event the qdisc a static one set up, a link
 	// event the state a static link-down left, which the next link-up restores.
-	// So a static netem or link fault on a node the timeline changed before this
-	// test ended no longer lasts, and a change that left it impaired is held below
-	// as still in force. A change that was skipped, failed or came later replaced
-	// nothing this test saw.
+	// FaultInfo names no segment, so only on a node with one link is a change
+	// known to have reached the static fault's link. So a static netem or link
+	// fault on such a node the timeline changed before this test ended no longer
+	// lasts, and a change that left it impaired is held below as still in force.
+	// A change that was skipped, failed or came later replaced nothing this test
+	// saw.
 	// ponytail: the delay was measured at the default probe budget, so a much
 	// shorter -timeout, or a campaign latency sweep past that budget, lets a
 	// delay alone fail a check.
 	// ponytail: a family drop counts though netdoc falls back to the other family.
 	// Alone it failed nothing in 37 Hunt cases, but in 33 native runs beside a
 	// recovery it hid no finding, and only v3 to v5 pair the two.
-	// ponytail: matched by node, since FaultInfo names no segment, so a timed
-	// change on another of that node's links also clears it.
+	// ponytail: on a node with several links, a change on the static fault's own
+	// link replaces it, yet the fault is still held. Naming the segment in
+	// FaultInfo lifts that.
 	// ponytail: a fault is held against every check its protocol and port allow,
 	// even one off its path, so a preferred-path failure that in 55 Hunt cases
 	// never failed the target's own rows leaves a recovery's tls or http failure
@@ -309,10 +312,14 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// ports are not known here, so a recovery that failed one of those beside a
 	// drop on the target's port stays unpaired. Naming their ports lifts that.
 	replacedBy := map[string]string{FaultNetem: FaultScheduledNetem, FaultLinkDown: FaultScheduledLink}
+	links := map[string]int{}
+	for _, node := range r.Topology {
+		links[node.Name] = len(node.Interfaces)
+	}
 	lasting := func(check DiagnosisCheck) bool {
 		proto, port := dialed(check)
 		return slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
-			reshaped := slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
+			reshaped := links[f.Node] <= 1 && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
 				return e.Event.Type == replacedBy[f.Type] && e.Event.Node == f.Node &&
 					e.Result == EventApplied && e.AppliedOffset < test.EndOffset
 			})

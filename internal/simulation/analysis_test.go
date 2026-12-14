@@ -524,6 +524,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 	}
 	reachedV4 := []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateReachable}}
 	twoLinks := []NodeInfo{{Name: "gateway", Interfaces: []InterfaceInfo{{Segment: "lan"}, {Segment: "upstream"}}}}
+	oneLink := []NodeInfo{{Name: "gateway", Interfaces: []InterfaceInfo{{Segment: "upstream"}}}}
 	type row struct {
 		name     string
 		timeline []FaultEventEvidence
@@ -555,7 +556,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", Latency: Millis(665 * time.Millisecond)}}},
 		{name: "lasting loss could have failed DoT alone, whatever egress did after the run", timeline: flap, check: dot, faults: loss, families: reachedV4},
 		{name: "the spike's own qdisc replaced a lasting loss on the same node", check: silent, kept: true,
-			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}},
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}, topology: oneLink},
 		{name: "a skipped netem change replaced no lasting loss", check: silent, faults: loss, timeline: []FaultEventEvidence{flap[0], flap[1],
 			{Event: TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "client-lan"}, ScheduledOffset: Millis(900 * time.Millisecond), Result: EventSkipped}}},
 		{name: "a netem change applied as the test ended replaced no lasting loss it saw", check: silent, faults: loss, timeline: []FaultEventEvidence{flap[0], flap[1],
@@ -634,7 +635,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "another link went down and stayed down", check: egress,
 			timeline: plus(applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
 		{name: "a static link-down the timeline brought back up before the test ended", check: silent, timeline: flap,
-			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, kept: true},
+			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, topology: oneLink, kept: true},
 		{name: "a static link-down the timeline took down again before the test ended", check: silent,
 			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event)), faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}},
 		{name: "native shape: a static link-down on a two-link gateway outlasts a flap that may be on its other link", check: silent, timeline: flap,

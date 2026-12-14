@@ -360,13 +360,13 @@ func BenchmarkRouteNetnsGetLink(b *testing.B) {
 	} {
 		idx := indices[c.name]
 		b.Run(c.name, func(b *testing.B) {
-			if name, mtu, kind := linkFacts(idx); name != c.name || mtu <= 0 || kind != c.kind {
-				b.Fatalf("linkFacts(%d) = (%q, %d, %q), want (%q, >0, %q)", idx, name, mtu, kind, c.name, c.kind)
+			if name, mtu, facts := linkFacts(idx); name != c.name || mtu <= 0 || facts.Kind != c.kind {
+				b.Fatalf("linkFacts(%d) = (%q, %d, %q), want (%q, >0, %q)", idx, name, mtu, facts.Kind, c.name, c.kind)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
-				if name, mtu, kind := linkFacts(idx); name != c.name || mtu <= 0 || kind != c.kind {
-					b.Fatalf("linkFacts(%d) = (%q, %d, %q)", idx, name, mtu, kind)
+				if name, mtu, facts := linkFacts(idx); name != c.name || mtu <= 0 || facts.Kind != c.kind {
+					b.Fatalf("linkFacts(%d) = (%q, %d, %q)", idx, name, mtu, facts.Kind)
 				}
 			}
 		})

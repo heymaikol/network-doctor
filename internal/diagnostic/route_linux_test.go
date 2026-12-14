@@ -974,15 +974,15 @@ func TestRouteAndLinkParsedFieldsDoNotAliasScratchBuffer(t *testing.T) {
 	linkBody = append(linkBody, rtAttr(iflaMTU, u32(1420))...)
 	linkBody = append(linkBody, rtAttr(iflaLinkInfo|0x8000, rtAttr(iflaInfoKind, []byte("wireguard\x00")))...)
 	linkScratch := nlFrame(unix.RTM_NEWLINK, 0, 3, linkBody)
-	name, mtu, kind, err := parseLinkReplyRaw(linkScratch, 3)
+	name, mtu, facts, err := parseLinkReplyRaw(linkScratch, 3)
 	if err != nil {
 		t.Fatalf("parseLinkReplyRaw failed: %v", err)
 	}
 	for i := range linkScratch {
 		linkScratch[i] = 0x55
 	}
-	if name != "wg0" || mtu != 1420 || kind != "wireguard" {
-		t.Fatalf("parsed link aliased scratch buffer: (%q, %d, %q)", name, mtu, kind)
+	if name != "wg0" || mtu != 1420 || facts.Kind != "wireguard" {
+		t.Fatalf("parsed link aliased scratch buffer: (%q, %d, %+v)", name, mtu, facts)
 	}
 }
 
@@ -1149,10 +1149,78 @@ func TestParseLinkReplyRawRefusesMalformedAndPartialAttributes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if name, mtu, kind, err := parseLinkReplyRaw(tc.frame, 1); err == nil {
-				t.Fatalf("parseLinkReplyRaw accepted %s: (%q, %d, %q)", tc.name, name, mtu, kind)
+			if name, mtu, facts, err := parseLinkReplyRaw(tc.frame, 1); err == nil {
+				t.Fatalf("parseLinkReplyRaw accepted %s: (%q, %d, %+v)", tc.name, name, mtu, facts)
 			}
 		})
+	}
+}
+
+func TestParseLinkMessageExtractsClassificationFacts(t *testing.T) {
+	mk := func(ifiType uint16, flags uint32, attrs ...[]byte) []byte {
+		body := make([]byte, ifInfoMsgLen)
+		binary.NativeEndian.PutUint16(body[2:4], ifiType)
+		binary.NativeEndian.PutUint32(body[8:12], flags)
+		for _, a := range attrs {
+			body = append(body, a...)
+		}
+		return body
+	}
+	_, _, eth, err := parseLinkMessage(mk(1, unix.IFF_UP,
+		rtAttr(iflaIfName, []byte("eth0\x00")),
+		rtAttr(iflaMTU, u32(1500)),
+		rtAttr(iflaAddress, []byte{0x02, 0x00, 0x00, 0x00, 0x00, 0x01}),
+	))
+	if err != nil || eth != (ifaceFacts{Name: "eth0"}) {
+		t.Fatalf("ethernet facts = %+v, err=%v", eth, err)
+	}
+	_, _, lo, err := parseLinkMessage(mk(772, unix.IFF_UP|unix.IFF_LOOPBACK,
+		rtAttr(iflaIfName, []byte("lo\x00")),
+		rtAttr(iflaAddress, []byte{0, 0, 0, 0, 0, 0}),
+	))
+	if err != nil || lo != (ifaceFacts{Name: "lo", Loopback: true, NoLinkLayer: true}) {
+		t.Fatalf("loopback facts = %+v, err=%v", lo, err)
+	}
+	_, _, tun, err := parseLinkMessage(mk(arphrdGREIPv4, unix.IFF_UP|unix.IFF_POINTOPOINT,
+		rtAttr(iflaIfName, []byte("gre0\x00")),
+		rtAttr(iflaAddress, []byte{192, 0, 2, 1}),
+		rtAttr(iflaLinkInfo|0x8000, rtAttr(iflaInfoKind, []byte("gre\x00"))),
+	))
+	if err != nil || tun != (ifaceFacts{Name: "gre0", Kind: "gre", PointToPoint: true, NoLinkLayer: true}) {
+		t.Fatalf("gre tunnel facts = %+v, err=%v", tun, err)
+	}
+
+	// IPv6 GRE tunnel with a 16-byte endpoint address must also report NoLinkLayer.
+	ip6Addr := make([]byte, 16)
+	ip6Addr[0], ip6Addr[15] = 0x20, 0x01
+	_, _, gre6, err := parseLinkMessage(mk(arphrdGREIPv6, unix.IFF_UP|unix.IFF_POINTOPOINT,
+		rtAttr(iflaIfName, append([]byte("ip6gre0"), 0)),
+		rtAttr(iflaMTU, u32(1420)),
+		rtAttr(iflaAddress, ip6Addr),
+		rtAttr(iflaLinkInfo, rtAttr(iflaInfoKind, append([]byte("ip6gre"), 0))),
+	))
+	if err != nil || !gre6.PointToPoint || gre6.Loopback || !gre6.NoLinkLayer || gre6.Kind != "ip6gre" {
+		t.Fatalf("ip6gre tunnel facts = %+v, err=%v", gre6, err)
+	}
+
+	// Layer-3 tunnel with absent IFLA_ADDRESS (e.g. WireGuard).
+	_, _, wg, err := parseLinkMessage(mk(unix.ARPHRD_NONE, unix.IFF_UP|unix.IFF_POINTOPOINT,
+		rtAttr(iflaIfName, append([]byte("wg0"), 0)),
+		rtAttr(iflaMTU, u32(1420)),
+		rtAttr(iflaLinkInfo, rtAttr(iflaInfoKind, append([]byte("wireguard"), 0))),
+	))
+	if err != nil || !wg.PointToPoint || wg.Loopback || !wg.NoLinkLayer || wg.Kind != "wireguard" {
+		t.Fatalf("wireguard facts = %+v, err=%v", wg, err)
+	}
+
+	// Empty IFLA_ADDRESS attribute must report NoLinkLayer.
+	_, _, emptyAddr, err := parseLinkMessage(mk(1, unix.IFF_UP,
+		rtAttr(iflaIfName, append([]byte("dummy0"), 0)),
+		rtAttr(iflaMTU, u32(1500)),
+		rtAttr(iflaAddress, nil),
+	))
+	if err != nil || emptyAddr.PointToPoint || emptyAddr.Loopback || !emptyAddr.NoLinkLayer {
+		t.Fatalf("empty IFLA_ADDRESS facts = %+v, err=%v", emptyAddr, err)
 	}
 }
 
@@ -1263,16 +1331,16 @@ func FuzzParseNetlinkReply(f *testing.F) {
 		}
 
 		linkBuf := append([]byte(nil), data...)
-		name, mtu, kind, linkErr := parseLinkReplyRaw(linkBuf, seq)
+		name, mtu, facts, linkErr := parseLinkReplyRaw(linkBuf, seq)
 		if msgErr != nil && linkErr == nil {
-			t.Fatalf("netlinkMessagesSeq failed (%v) but parseLinkReplyRaw succeeded (%q, %d, %q)", msgErr, name, mtu, kind)
+			t.Fatalf("netlinkMessagesSeq failed (%v) but parseLinkReplyRaw succeeded (%q, %d, %+v)", msgErr, name, mtu, facts)
 		}
 		if linkErr == nil {
-			wantName, wantKind := string([]byte(name)), string([]byte(kind))
+			wantName, wantKind := string([]byte(name)), string([]byte(facts.Kind))
 			for i := range linkBuf {
 				linkBuf[i] = 0xaa
 			}
-			if name != wantName || kind != wantKind {
+			if name != wantName || facts.Kind != wantKind {
 				t.Fatalf("link facts aliased input buffer")
 			}
 		}

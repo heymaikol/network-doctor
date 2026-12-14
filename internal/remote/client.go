@@ -250,14 +250,14 @@ type PassRoute struct {
 }
 
 // ReadPassRoute reads and classifies dest's SSH route once for one pass.
+// Headless classification state comes directly from sshverify.Route.Headless,
+// matching the exact rule set classify enforced.
 func ReadPassRoute(ctx context.Context, dest string) PassRoute {
-	before := !sshverify.TerminalAvailable()
 	route := Route(ctx, dest)
-	after := !sshverify.TerminalAvailable()
 	return PassRoute{
 		dest:     dest,
 		route:    route,
-		headless: before && after,
+		headless: route.Headless,
 		verified: true,
 	}
 }

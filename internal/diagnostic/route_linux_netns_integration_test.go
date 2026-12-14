@@ -151,9 +151,9 @@ func TestRouteNetlinkHelper(t *testing.T) {
 		if err != nil {
 			t.Fatalf("InterfaceByName(%s): %v", want.name, err)
 		}
-		name, mtu, kind := linkFacts(ifi.Index)
-		if name != want.name || mtu <= 0 || kind != want.kind {
-			t.Fatalf("linkFacts(%s) = (%q, %d, %q), want (%q, >0, %q)", want.name, name, mtu, kind, want.name, want.kind)
+		name, mtu, facts := linkFacts(ifi.Index)
+		if name != want.name || mtu <= 0 || facts.Kind != want.kind {
+			t.Fatalf("linkFacts(%s) = (%q, %d, %q), want (%q, >0, %q)", want.name, name, mtu, facts.Kind, want.name, want.kind)
 		}
 	}
 

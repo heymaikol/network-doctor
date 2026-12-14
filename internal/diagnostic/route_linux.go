@@ -51,6 +51,7 @@ const (
 	rtMsgLen       = unix.SizeofRtMsg
 	ifInfoMsgLen   = unix.SizeofIfInfomsg
 	rtAttrHdrLen   = unix.SizeofRtAttr
+	iflaAddress    = 0x1  // IFLA_ADDRESS
 	iflaLinkInfo   = 0x12 // IFLA_LINKINFO
 	iflaInfoKind   = 0x1  // IFLA_INFO_KIND, nested inside IFLA_LINKINFO
 	iflaIfName     = 0x3  // IFLA_IFNAME
@@ -58,6 +59,13 @@ const (
 	rtmFLookupTbl  = 0x1000
 	rtaNHID        = 30 // RTA_NH_ID, a nexthop object rather than an inline gateway
 	netlinkAlignTo = 4
+	// IP tunnel ARP hardware types whose IFLA_ADDRESS holds an IP prefix rather
+	// than a link-layer address, matching net/interface_linux.go.
+	arphrdIPv4IPv4 = 768
+	arphrdIPv6IPv6 = 769
+	arphrdIPv6IPv4 = 776
+	arphrdGREIPv4  = 778
+	arphrdGREIPv6  = 823
 )
 
 func nlAlign(n int) int { return (n + netlinkAlignTo - 1) &^ (netlinkAlignTo - 1) }
@@ -396,8 +404,7 @@ func parseRouteMessageFields(msg netlinkMessage) (out RouteDecision, oif int, ha
 // facts that classify it. It is a variable so a test can count how often a
 // decision reads an interface, without a live kernel.
 var linkAcquire = func(index int) (string, int, ifaceFacts) {
-	name, mtu, kind := linkFacts(index)
-	return name, mtu, linkClassificationFacts(name, kind)
+	return linkFacts(index)
 }
 
 // linkCache holds the interfaces one diagnostic pass has read, one acquisition
@@ -493,12 +500,12 @@ func routeTableName(id uint32) (string, bool) {
 	return "table " + strconv.FormatUint(uint64(id), 10), true
 }
 
-// linkFacts reads one interface's name, MTU, and kernel-reported device kind
-// by index. Everything it cannot read stays zero, which every caller reads as
-// unknown rather than as a value.
-func linkFacts(index int) (name string, mtu int, kind string) {
+// linkFacts reads one interface's name, MTU, and classification facts by
+// index from a single RTM_GETLINK exchange. Everything it cannot read stays
+// zero, which every caller reads as unknown rather than as a value.
+func linkFacts(index int) (name string, mtu int, facts ifaceFacts) {
 	if index <= 0 {
-		return "", 0, ""
+		return "", 0, ifaceFacts{}
 	}
 	body := make([]byte, ifInfoMsgLen)
 	body[0] = unix.AF_UNSPEC
@@ -507,27 +514,32 @@ func linkFacts(index int) (name string, mtu int, kind string) {
 	var scratch [netlinkInitialReply]byte
 	raw, seq, err := netlinkExchangeRaw(unix.RTM_GETLINK, body, scratch[:], netlinkReplyMax)
 	if err == nil {
-		if name, mtu, kind, err = parseLinkReplyRaw(raw, seq); err == nil {
-			return name, mtu, kind
+		if name, mtu, facts, err = parseLinkReplyRaw(raw, seq); err == nil {
+			return name, mtu, facts
 		}
 	}
 	// The kernel knows this index; a failed query or unusable reply is not a
 	// missing interface, so fall back to the portable interface list rather
 	// than reporting an unnamed path.
 	if ifi, ifErr := net.InterfaceByIndex(index); ifErr == nil {
-		return ifi.Name, ifi.MTU, ""
+		return ifi.Name, ifi.MTU, ifaceFacts{
+			Name:         ifi.Name,
+			PointToPoint: ifi.Flags&net.FlagPointToPoint != 0,
+			Loopback:     ifi.Flags&net.FlagLoopback != 0,
+			NoLinkLayer:  len(ifi.HardwareAddr) == 0,
+		}
 	}
-	return "", 0, ""
+	return "", 0, ifaceFacts{}
 }
 
-func parseLinkReplyRaw(raw []byte, seq uint32) (name string, mtu int, kind string, err error) {
+func parseLinkReplyRaw(raw []byte, seq uint32) (name string, mtu int, facts ifaceFacts, err error) {
 	var hasFirst bool
 	var multi bool
 	var terminated bool
 	for len(raw) > 0 {
 		msg, rest, done, msgErr := nextNetlinkMessage(raw, seq)
 		if msgErr != nil {
-			return "", 0, "", msgErr
+			return "", 0, ifaceFacts{}, msgErr
 		}
 		if done {
 			terminated = msg.Type == unix.NLMSG_DONE
@@ -537,41 +549,49 @@ func parseLinkReplyRaw(raw []byte, seq uint32) (name string, mtu int, kind strin
 			multi = true
 		}
 		if msg.Type == unix.RTM_NEWLINK {
-			n, m, k, linkErr := parseLinkMessage(msg.Data)
+			n, m, f, linkErr := parseLinkMessage(msg.Data)
 			if linkErr != nil {
-				return "", 0, "", linkErr
+				return "", 0, ifaceFacts{}, linkErr
 			}
 			if !hasFirst {
-				name, mtu, kind, hasFirst = n, m, k, true
+				name, mtu, facts, hasFirst = n, m, f, true
 			}
 		}
 		raw = rest
 	}
 	if multi && !terminated {
-		return "", 0, "", errNetlinkTruncated
+		return "", 0, ifaceFacts{}, errNetlinkTruncated
 	}
 	if !hasFirst {
-		return "", 0, "", errNetlinkTruncated
+		return "", 0, ifaceFacts{}, errNetlinkTruncated
 	}
-	return name, mtu, kind, nil
+	return name, mtu, facts, nil
 }
 
-func parseLinkMessage(data []byte) (name string, mtu int, kind string, err error) {
+func parseLinkMessage(data []byte) (name string, mtu int, facts ifaceFacts, err error) {
 	if len(data) < ifInfoMsgLen {
-		return "", 0, "", errNetlinkTruncated
+		return "", 0, ifaceFacts{}, errNetlinkTruncated
 	}
+	ifiType := binary.NativeEndian.Uint16(data[2:4])
+	ifiFlags := binary.NativeEndian.Uint32(data[8:12])
+	hasLinkLayer := false
+	var kind string
 	for attrs := data[ifInfoMsgLen:]; len(attrs) > 0; {
 		attr, rest, attrErr := nextNetlinkAttr(attrs)
 		if attrErr != nil {
-			return "", 0, "", attrErr
+			return "", 0, ifaceFacts{}, attrErr
 		}
 		attrs = rest
 		switch attr.Type {
+		case iflaAddress:
+			if hasHardwareAddr(ifiType, attr.Value) {
+				hasLinkLayer = true
+			}
 		case iflaIfName:
 			name = nullTerminated(attr.Value)
 		case iflaMTU:
 			if len(attr.Value) != 4 {
-				return "", 0, "", errNetlinkTruncated
+				return "", 0, ifaceFacts{}, errNetlinkTruncated
 			}
 			mtu = int(binary.NativeEndian.Uint32(attr.Value))
 		case iflaLinkInfo:
@@ -581,7 +601,7 @@ func parseLinkMessage(data []byte) (name string, mtu int, kind string, err error
 			for nested := attr.Value; len(nested) > 0; {
 				na, nRest, nErr := nextNetlinkAttr(nested)
 				if nErr != nil {
-					return "", 0, "", nErr
+					return "", 0, ifaceFacts{}, nErr
 				}
 				nested = nRest
 				if na.Type == iflaInfoKind {
@@ -591,27 +611,40 @@ func parseLinkMessage(data []byte) (name string, mtu int, kind string, err error
 		}
 	}
 	if name == "" {
-		return "", 0, "", errNetlinkTruncated
+		return "", 0, ifaceFacts{}, errNetlinkTruncated
 	}
-	return name, mtu, kind, nil
+	facts = ifaceFacts{
+		Name:         name,
+		Kind:         kind,
+		PointToPoint: ifiFlags&unix.IFF_POINTOPOINT != 0,
+		Loopback:     ifiFlags&unix.IFF_LOOPBACK != 0,
+		NoLinkLayer:  !hasLinkLayer,
+	}
+	return name, mtu, facts, nil
 }
 
-// linkClassificationFacts assembles what classifyTunnel reads. The kernel kind
-// comes from netlink above; the shape comes from the portable interface list,
-// which is what answers for a device the kernel named no kind for.
-func linkClassificationFacts(name, kind string) ifaceFacts {
-	f := ifaceFacts{Name: name, Kind: kind}
-	if name == "" {
-		return f
+// hasHardwareAddr reports whether an IFLA_ADDRESS value represents a real
+// hardware address, using the same IP-tunnel and all-zero filters as Go's
+// net/interface_linux.go.
+func hasHardwareAddr(ifiType uint16, addr []byte) bool {
+	switch len(addr) {
+	case net.IPv4len:
+		switch ifiType {
+		case arphrdIPv4IPv4, arphrdGREIPv4, arphrdIPv6IPv4:
+			return false
+		}
+	case net.IPv6len:
+		switch ifiType {
+		case arphrdIPv6IPv6, arphrdGREIPv6:
+			return false
+		}
 	}
-	ifi, err := net.InterfaceByName(name)
-	if err != nil {
-		return f
+	for _, b := range addr {
+		if b != 0 {
+			return true
+		}
 	}
-	f.PointToPoint = ifi.Flags&net.FlagPointToPoint != 0
-	f.Loopback = ifi.Flags&net.FlagLoopback != 0
-	f.NoLinkLayer = len(ifi.HardwareAddr) == 0
-	return f
+	return false
 }
 
 // defaultRoutesFor reads main-table defaults only. IPv4's /proc view has that

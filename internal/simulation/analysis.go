@@ -248,17 +248,28 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// dialed is the protocol and port a check sends to, as far as the report
 	// says: UDP/443 for QUIC, TCP/443 for egress, the target's TCP port for
 	// every row that dials the target, except 80 for the plain-HTTP row of an
-	// https target, either protocol for DNS and for a proxy row that failed
-	// resolving through the client's resolver, and TCP to a port not known here
-	// for the rest (proxy and encrypted DNS).
+	// https target, either protocol for a check that may have needed a resolver,
+	// and TCP to a port not known here for the rest (proxy and encrypted DNS).
 	target, targetErr := diagnostic.ParseTarget(test.Target)
+	// resolves reports whether a check may have failed on a resolver: DNS, or a
+	// proxy row that got past the proxy. The simulator hands netdoc every proxy
+	// by address, so reaching it needs no resolver, but a socks5 row resolves
+	// the probe host through the client's, and the proxy may resolve through
+	// that same one.
+	// ponytail: which resolver a proxy uses is not read, so a row that failed
+	// past a proxy with a resolver of its own is held too, and a recovery that
+	// failed it stays unpaired. Matching the proxy node's resolver lifts that.
+	resolves := func(check DiagnosisCheck) bool {
+		return check.ID == string(diagnostic.ProbeDNS) ||
+			check.ID == string(diagnostic.ProbeProxy) && check.Cause != diagnostic.ProxyCauseUnreachable
+	}
 	dialed := func(check DiagnosisCheck) (string, int) {
 		switch {
 		case check.ID == string(diagnostic.ProbeQUIC):
 			return "udp", internetProbePort
 		case check.ID == string(diagnostic.ProbeInternet):
 			return "tcp", internetProbePort
-		case check.ID == string(diagnostic.ProbeDNS), check.Cause == diagnostic.ProxyCauseClientDNS:
+		case resolves(check):
 			return "", 0
 		case targetErr != nil:
 		case check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP:
@@ -312,9 +323,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// A timed impairment still in force when this test ended counts too: nothing
 	// shows it lifted before the check failed, and no post-run dial clears it,
 	// since it may have lifted before those dials. A resolver outage counts only
-	// against the checks it can fail: DNS, and a proxy row that failed resolving
-	// the probe host through it. The simulator hands netdoc every proxy by
-	// address, so no other proxy row uses that resolver. A resolver that still
+	// against a check that may have failed on a resolver. A resolver that still
 	// answers, only late, does not count, as a delay without loss does not.
 	// ponytail: a resolver delay past netdoc's DNS budget, which a campaign's
 	// dns_delay sweep reaches, fails DNS alone yet is not held.
@@ -333,8 +342,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	held := func(check DiagnosisCheck) bool {
 		for _, e := range inForce {
 			if e.Type == FaultScheduledLink || e.Type == FaultScheduledNetem && e.LossPercent > 0 ||
-				e.Type == FaultScheduledDNS && e.Outcome != DNSOutcomeDelay &&
-					(check.ID == string(diagnostic.ProbeDNS) || check.Cause == diagnostic.ProxyCauseClientDNS) {
+				e.Type == FaultScheduledDNS && e.Outcome != DNSOutcomeDelay && resolves(check) {
 				return true
 			}
 		}

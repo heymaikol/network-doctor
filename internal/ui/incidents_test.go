@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"net"
 	"os"
 	"path/filepath"
@@ -169,7 +170,7 @@ func TestIncidentCopyNotice(t *testing.T) {
 	if err != nil || !strings.Contains(string(payload), "Network Doctor incident 1 of 1") {
 		t.Fatalf("copied payload = %q, err = %v", payload, err)
 	}
-	if want := "incident copy requested (OSC 52); w saves an .ndoc"; nm.notice != want || !nm.noticeOK {
+	if want := "incident copy requested (OSC 52); w saves raw .ndoc"; nm.notice != want || !nm.noticeOK {
 		t.Fatalf("notice = %q, ok = %v, want %q", nm.notice, nm.noticeOK, want)
 	}
 
@@ -571,5 +572,97 @@ func TestIncidentViewerRecoveredDurationStaysFixed(t *testing.T) {
 	m.now = func() time.Time { return start.Add(time.Minute) }
 	if view := m.View(); !strings.Contains(view, "duration: 10s") || strings.Contains(view, "duration: 55s") {
 		t.Errorf("a recovered incident's duration followed the clock:\n%s", view)
+	}
+}
+
+func TestPortableIncidentCopyRetainsEvidenceWithoutIdentifiers(t *testing.T) {
+	t.Setenv("TMUX", "")
+	start := time.Date(2026, 12, 12, 14, 53, 21, 0, time.UTC)
+	m := newModel(mustTarget(t, "private-target.invalid:443"), false)
+	m.watch, m.width, m.height = true, 120, 70
+	recordWatchPass(&m, start, false, "first-private-nic")
+	recordWatchPass(&m, start.Add(5*time.Second), true, "second-private-nic")
+	recordWatchPass(&m, start.Add(10*time.Second), true, "third-private-nic")
+	recordWatchPass(&m, start.Add(15*time.Second), false, "first-private-nic")
+	m.unobserved = []unobservedSpan{{start.Add(time.Second), start.Add(4 * time.Second)}}
+	opened, _ := m.Update(keyMsg("i"))
+	m = asModel(t, opened)
+	if !m.incidentViewing {
+		t.Fatal("incident viewer did not open")
+	}
+	for _, label := range []string{"copy summary", "save raw .ndoc"} {
+		if !strings.Contains(m.View(), label) {
+			t.Errorf("footer does not disclose %q", label)
+		}
+	}
+	before := m.incidentVP.View()
+	done := captureStderr(t)
+	u, _ := m.Update(keyMsg("y"))
+	p, ok := strings.CutPrefix(done(), "\x1b]52;c;")
+	p, ended := strings.CutSuffix(p, "\a")
+	b, err := base64.StdEncoding.DecodeString(p)
+	if !strings.Contains(asModel(t, u).notice, "w saves raw .ndoc") {
+		t.Error("copy success notice does not identify the raw save")
+	}
+	if !ok || !ended || err != nil {
+		t.Fatal("missing real OSC 52 request")
+	}
+	for _, bad := range []string{
+		start.Format(time.RFC3339), start.Add(time.Second).Format(time.RFC3339), start.Add(4 * time.Second).Format(time.RFC3339),
+		start.Add(5 * time.Second).Format(time.RFC3339), start.Add(10 * time.Second).Format(time.RFC3339), start.Add(15 * time.Second).Format(time.RFC3339),
+		"first-private-nic", "second-private-nic", "third-private-nic", "private-target.invalid",
+	} {
+		if strings.Contains(string(b), bad) {
+			t.Errorf("clipboard includes %q", bad)
+		}
+	}
+	for _, want := range []string{"failure onset verdict: service", "state: recovered", "elapsed after first observed failure: 10s", "failing passes: 2", "changes 5s after first failure:", "does not establish that one caused the other", "Privacy-reduced summary; review before sharing.", "Watch paused within the observation window; some changes may have gone unobserved."} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("missing %q in %q", want, b)
+		}
+	}
+	after := asModel(t, u).incidentVP.View()
+	if before != after || !strings.Contains(after, "second-private-nic") || !strings.Contains(after, start.Add(time.Second).Format(time.RFC3339)) {
+		t.Fatal("copy changed or removed details from the authorized local viewer")
+	}
+}
+
+func TestWatchIncidentDisclosureFitsCompactTerminal(t *testing.T) {
+	t.Setenv("TMUX", "")
+	start := time.Date(2026, 12, 12, 14, 53, 21, 0, time.UTC)
+	for _, width := range []int{32, 40} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			m := newModel(mustTarget(t, "private-target.invalid:443"), false)
+			m.watch, m.width, m.height = true, width, 14
+			recordWatchPass(&m, start, false, "first-private-nic")
+			recordWatchPass(&m, start.Add(5*time.Second), true, "second-private-nic")
+			recordWatchPass(&m, start.Add(15*time.Second), false, "first-private-nic")
+			opened, _ := m.Update(keyMsg("i"))
+			check := func(view string, labels ...string) {
+				t.Helper()
+				lines := strings.Split(view, "\n")
+				if len(lines) > m.height {
+					t.Errorf("view uses %d rows, terminal has %d", len(lines), m.height)
+				}
+				for _, line := range lines {
+					if cells := ansi.StringWidth(line); cells > width {
+						t.Errorf("line uses %d cells, terminal has %d: %q", cells, width, line)
+					}
+				}
+				visible := strings.Join(strings.Fields(ansi.Strip(view)), " ")
+				for _, label := range labels {
+					if !strings.Contains(visible, label) {
+						t.Errorf("visible view missing %q", label)
+					}
+				}
+			}
+			check(opened.View(), "y copy summary", "w save raw .ndoc")
+			finish := captureStderr(t)
+			copied, _ := opened.Update(keyMsg("y"))
+			if !strings.HasPrefix(finish(), "\x1b]52;c;") {
+				t.Fatal("no OSC 52 request from the viewer")
+			}
+			check(copied.View(), "copy requested (OSC 52)", "w saves raw .ndoc")
+		})
 	}
 }

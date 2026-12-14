@@ -382,6 +382,73 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   .home-demo figcaption { padding: .5rem .6rem; }
 }
 
+/* Keep the hero's reading order when there isn't room for both columns. */
+@media (min-width: 60rem) {
+  #content.home > .home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    align-items: center;
+    gap: clamp(2rem, 4vw, 3.25rem);
+  }
+
+  #content.home > .home-hero > .hero-copy {
+    display: grid;
+    gap: 1.25rem;
+    margin: 0;
+  }
+
+  #content.home .home-demo {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  #content.home .home-options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    align-items: start;
+    gap: 1rem;
+    margin-top: clamp(1.25rem, 3vw, 2rem);
+  }
+
+  #content.home .home-resources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  #content.home .home-resources a {
+    align-items: center;
+    padding: 0.8rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.85rem;
+  }
+
+  #content.home .home-help { margin: 0; padding: 0.85rem 1rem; }
+}
+
+@media (min-width: 75rem) {
+  #content.home .home-help {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (min-width: 90rem) {
+  #content.home { max-width: 86rem; }
+  .home-page:has(> #content.home) .topbar { padding-inline: max(2.5rem, calc((100% - 81rem) / 2)); }
+}
+
+@media (min-width: 60rem) and (max-height: 48rem) {
+  #content.home > .home-hero { padding-top: 1.25rem; }
+  #content.home .home-demo figcaption { padding: 0.45rem 0.75rem; line-height: 1.4; }
+  #content.home .home-options { margin-top: 0.95rem; }
+}
+
 /* The demonstration contacts YouTube only after activation. */
 .watch-video {
   margin: 1rem 0;

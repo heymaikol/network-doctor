@@ -12,7 +12,7 @@ Network Doctor is a free, open-source tool you run in a terminal on Linux, macOS
 
 ### Linux packages
 
-No Homebrew needed. Use the [native Linux steps](docs/installation.md#linux) for Fedora, Debian/Ubuntu, Alpine, or [Arch Linux](docs/installation.md#arch-linux-community-aur). The [latest release](https://github.com/heymaikol/network-doctor/releases/latest) has `.deb`, `.rpm`, and `.apk` packages.
+No Homebrew needed. Use the [native Linux steps](docs/installation.md#linux) for Fedora, Debian/Ubuntu, Alpine, or [Arch Linux](docs/installation.md#arch-linux-community-aur). The [latest release](https://github.com/heymaikol/network-doctor/releases/latest) has `.deb`, `.rpm`, and `.apk` packages that include `netdoc` and `netdoc-sim`.
 
 ### macOS and Linux (Homebrew)
 
@@ -36,7 +36,7 @@ Otherwise, follow the [Windows ZIP steps](docs/installation.md#windows-zip-no-pa
 <a name="everywhere-else"></a>
 <a name="verify-your-download"></a>
 
-No package manager? See [standalone downloads](docs/installation.md#prebuilt-binaries-go-install-and-building-from-a-clone) and [how to verify a download](docs/installation.md#verify-your-download).
+No package manager? [Download a prebuilt binary](https://github.com/heymaikol/network-doctor/releases/latest), then see the [standalone steps](docs/installation.md#prebuilt-binaries-go-install-and-building-from-a-clone) and [how to verify it](docs/installation.md#verify-your-download).
 
 ## See a diagnosis
 
@@ -91,7 +91,7 @@ Practice on a deliberately broken network without changing your own. The [Challe
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md#validation). Report security issues privately via [SECURITY.md](SECURITY.md).
+See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 
 ## Support
 

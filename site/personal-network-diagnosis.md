@@ -18,6 +18,21 @@ malware removal, penetration testing or security assessments.<br>
 problem is outside scope before doing a meaningful investigation, we’ll refund
 your payment.
 
+<details markdown="1">
+<summary>See a sample diagnosis</summary>
+
+**Example: Websites stop loading, then recover.** This simulated case is not a customer report.
+
+**What we observed:** The usual DNS lookup timed out. A separate TCP connection to a reference endpoint worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
+
+**Possible causes:** The resolver may have stopped answering, the path to it may have been interrupted, or local settings may have affected the lookup. The evidence doesn’t identify the cause or establish a router or internet provider fault.
+
+**What to try next:** During the next interruption, note the time and try a second public site. Try the same sites on another device using the same Wi-Fi. If both devices have trouble, start with the shared router and DNS settings. If only one does, start with that device.
+
+[See the simulated example in the intermittent connection guide]({{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}#4-interpret-the-first-change-not-just-the-final-verdict)
+
+</details>
+
 ## Before you share a report
 
 [Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.

@@ -65,11 +65,33 @@ func TestSanitize(t *testing.T) {
 	}
 }
 
+func cleanReference(s string) string {
+	s = escapeRe.ReplaceAllString(s, "")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r == unicode.ReplacementChar:
+			return -1
+		case unicode.IsControl(r):
+			return -1
+		case unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+			return -1
+		default:
+			return r
+		}
+	}, s)
+}
+
 func FuzzSanitize(f *testing.F) {
-	for _, s := range []string{"\x1b[31mhi\x1b[0m", "\x1b]0;x\x07", "\xff\xfe", "ok", "\u202eabc"} {
+	for _, s := range []string{"", "interface wlo1 is up", "\x1b[31mhi\x1b[0m", "\x1b]0;x\x07", "\xff\xfe", "ok", "\u202eabc", "a\x7fb", "a\tb", "caf\xc3\xa9"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		noControl(t, s, Clean(s))
+		got := Clean(s)
+		noControl(t, s, got)
+		if want := cleanReference(s); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", s, got, want)
+		}
 	})
 }

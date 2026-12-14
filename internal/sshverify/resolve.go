@@ -273,6 +273,9 @@ func ensureCanary(ctx context.Context, program string) error {
 // and a negative control, which it must not. A negative control alone would also pass a
 // client that ignores the directive, so the positive control is what shows it is read.
 func runCanary(ctx context.Context, program string) error {
+	if err := ctx.Err(); err != nil {
+		return canaryFail("setup", err.Error())
+	}
 	dir, err := os.MkdirTemp("", "netdoc-canary-")
 	if err != nil {
 		return canaryFail("setup", "no temporary directory for the check")
@@ -282,122 +285,9 @@ func runCanary(ctx context.Context, program string) error {
 		return canaryFail("setup", "the temporary directory name has spaces or quotes, which the KnownHostsCommand probe cannot carry")
 	}
 	sentinel := filepath.Join(dir, "ran")
+	env := canaryEnv(dir)
 
-	out, diag, err := runProbe(ctx, program, dir, probeMarkerExec, "exec", canaryExecConfig)
-	if err != nil {
-		return err
-	}
-	if !bytes.Contains(diag, []byte(readingMarker)) || !bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
-		return canaryFail(probeMarkerExec, "the client did not report the Match exec test that the check runs")
-	}
-	out, diag, err = runProbe(ctx, program, dir, probeMarkerPlain, "plain", canaryPlainConfig)
-	if err != nil {
-		return err
-	}
-	if !bytes.Contains(diag, []byte(readingMarker)) || bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
-		return canaryFail(probeMarkerPlain, "the client reported a Match exec test in a configuration that has none")
-	}
-
-	// Canonical is false without canonicalization, so an exec behind !canonical runs and
-	// one behind canonical does not.
-	out, diag, err = runProbe(ctx, program, dir, probeCanonicalExec, "positive", "Match !canonical exec \"true\"\n"+hostBlock)
-	if err != nil {
-		return err
-	}
-	if !bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
-		return canaryFail(probeCanonicalExec, "an exec test behind !canonical did not run, so canonical is not evaluated as expected")
-	}
-	out, diag, err = runProbe(ctx, program, dir, probeCanonicalExec, "negative", "Match canonical exec \"true\"\n"+hostBlock)
-	if err != nil {
-		return err
-	}
-	if bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
-		return canaryFail(probeCanonicalExec, "an exec test behind canonical ran although canonical did not match")
-	}
-
-	// ProxyJump is listed when set, and not when none.
-	out, _, err = runProbe(ctx, program, dir, probeProxyJump, "positive", hostBlock+"  ProxyJump 127.0.0.2\n")
-	if err != nil {
-		return err
-	}
-	// ssh lists the host in brackets (proxyjump [127.0.0.2]), so the value is not
-	// compared as text; a proxy that is set must simply be listed, and not as none.
-	if v, ok := listingValue(out, "proxyjump"); !ok || v == "none" {
-		return canaryFail(probeProxyJump, "ProxyJump 127.0.0.2 is not listed, so a proxy would not be seen")
-	}
-	out, _, err = runProbe(ctx, program, dir, probeProxyJump, "negative", hostBlock+"  ProxyJump none\n")
-	if err != nil {
-		return err
-	}
-	if !hasLine(out, "hostname 127.0.0.1") || listingKey(out, "proxyjump") || listingKey(out, "proxycommand") {
-		return canaryFail(probeProxyJump, "ProxyJump none did not leave the route direct in the listing")
-	}
-
-	// -G lists KnownHostsCommand and does not run it. The canary checks that, because a
-	// command run during every configuration read would run before any route is known.
-	out, _, err = runProbe(ctx, program, dir, probeKnownHostsCommand, "positive", hostBlock+"  KnownHostsCommand touch "+sentinel+"\n")
-	if err != nil {
-		return err
-	}
-	if !listingKey(out, "knownhostscommand") {
-		return canaryFail(probeKnownHostsCommand, "the listing does not show the KnownHostsCommand the check set")
-	}
-	if _, statErr := os.Stat(sentinel); statErr == nil {
-		return canaryFail(probeKnownHostsCommand, "KnownHostsCommand ran during the configuration read")
-	}
-	out, _, err = runProbe(ctx, program, dir, probeKnownHostsCommand, "negative", hostBlock+"  KnownHostsCommand none\n")
-	if err != nil {
-		return err
-	}
-	if listingKey(out, "knownhostscommand") && !hasLine(out, "knownhostscommand none") {
-		return canaryFail(probeKnownHostsCommand, "KnownHostsCommand none is listed as a command")
-	}
-
-	// The environment probe checks the premise of the terminal rule. User expands the
-	// variable, so the client does expand it; HostName, IdentityFile and a Host pattern
-	// keep it literal, which the terminal rule relies on. A mismatch refuses the client.
-	out, _, err = runProbeFor(ctx, program, dir, probeEnvironment, "positive", "Host canary\n  HostName 127.0.0.1\n  User ${"+canaryVar+"}u\n", "canary")
-	if err != nil {
-		return err
-	}
-	if v, ok := listingValue(out, "user"); !ok || !strings.Contains(v, canaryValue+"u") {
-		return canaryFail(probeEnvironment, "a User that uses the variable did not expand, so this client's expansion cannot be checked")
-	}
-	out, _, err = runProbeFor(ctx, program, dir, probeEnvironment, "negative", "Host canary\n  HostName ${"+canaryVar+"}.example\n  IdentityFile ${"+canaryVar+"}/k\nHost ${"+canaryVar+"}\n  HostName 127.0.0.9\n", "canary")
-	if err != nil {
-		return err
-	}
-	if v, _ := listingValue(out, "hostname"); strings.Contains(v, canaryValue) {
-		return canaryFail(probeEnvironment, "a HostName that uses the variable was expanded, which the terminal rule does not allow for it")
-	}
-	if v, _ := listingValue(out, "identityfile"); strings.Contains(v, canaryValue) {
-		return canaryFail(probeEnvironment, "an IdentityFile that uses the variable was expanded, which the terminal rule does not allow for it")
-	}
-	out, _, err = runProbeFor(ctx, program, dir, probeEnvironment, "negative-host", "Host ${"+canaryVar+"}\n  HostName 127.0.0.9\n", canaryValue)
-	if err != nil {
-		return err
-	}
-	if v, _ := listingValue(out, "hostname"); v != canaryValue {
-		return canaryFail(probeEnvironment, "a Host pattern that uses the variable matched the host it names, which the terminal rule does not allow for it")
-	}
-
-	// CanonicalizeHostname is reported off by default and on when set.
-	out, _, err = runProbe(ctx, program, dir, probeCanonicalize, "negative", canaryPlainConfig)
-	if err != nil {
-		return err
-	}
-	if !hasLine(out, "canonicalizehostname false") {
-		return canaryFail(probeCanonicalize, "the default listing does not report canonicalizehostname false")
-	}
-	out, _, err = runProbe(ctx, program, dir, probeCanonicalize, "positive", hostBlock+"  CanonicalizeHostname yes\n")
-	if err != nil {
-		return err
-	}
-	if !hasLine(out, "canonicalizehostname true") {
-		return canaryFail(probeCanonicalize, "CanonicalizeHostname yes is not reported as true")
-	}
-
-	// Every file a read names is announced, including the files a nested Include reaches.
+	// Prepare nested include fixtures before running probes concurrently.
 	inner := filepath.Join(dir, "include-c.conf")
 	middle := filepath.Join(dir, "include-b.conf")
 	outer := filepath.Join(dir, "include-a.conf")
@@ -410,13 +300,202 @@ func runCanary(ctx context.Context, program string) error {
 	if err := os.WriteFile(outer, []byte("Include "+middle+"\n"), 0o600); err != nil {
 		return canaryFail(probeIncludeAnnounce, "the check could not write its configuration")
 	}
-	_, diag, err = runProbe(ctx, program, dir, probeIncludeAnnounce, "positive", "Include "+outer+"\n")
-	if err != nil {
-		return err
+
+	var plainOut []byte
+	checks := []func() error{
+		func() error {
+			out, diag, err := runProbeWithEnv(ctx, program, dir, env, probeMarkerExec, "exec", canaryExecConfig, "canary")
+			if err != nil {
+				return err
+			}
+			if !bytes.Contains(diag, []byte(readingMarker)) || !bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
+				return canaryFail(probeMarkerExec, "the client did not report the Match exec test that the check runs")
+			}
+			return nil
+		},
+		func() error {
+			out, diag, err := runProbeWithEnv(ctx, program, dir, env, probeMarkerPlain, "plain", canaryPlainConfig, "canary")
+			if err != nil {
+				return err
+			}
+			plainOut = out
+			if !bytes.Contains(diag, []byte(readingMarker)) || bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
+				return canaryFail(probeMarkerPlain, "the client reported a Match exec test in a configuration that has none")
+			}
+			return nil
+		},
+		// Canonical is false without canonicalization, so an exec behind !canonical runs and
+		// one behind canonical does not.
+		func() error {
+			out, diag, err := runProbeWithEnv(ctx, program, dir, env, probeCanonicalExec, "positive", "Match !canonical exec \"true\"\n"+hostBlock, "canary")
+			if err != nil {
+				return err
+			}
+			if !bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
+				return canaryFail(probeCanonicalExec, "an exec test behind !canonical did not run, so canonical is not evaluated as expected")
+			}
+			return nil
+		},
+		func() error {
+			out, diag, err := runProbeWithEnv(ctx, program, dir, env, probeCanonicalExec, "negative", "Match canonical exec \"true\"\n"+hostBlock, "canary")
+			if err != nil {
+				return err
+			}
+			if bytes.Contains(diag, []byte(execMarker)) || !hasLine(out, "hostname 127.0.0.1") {
+				return canaryFail(probeCanonicalExec, "an exec test behind canonical ran although canonical did not match")
+			}
+			return nil
+		},
+		// ProxyJump is listed when set, and not when none.
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeProxyJump, "positive", hostBlock+"  ProxyJump 127.0.0.2\n", "canary")
+			if err != nil {
+				return err
+			}
+			// ssh lists the host in brackets (proxyjump [127.0.0.2]), so the value is not
+			// compared as text; a proxy that is set must simply be listed, and not as none.
+			if v, ok := listingValue(out, "proxyjump"); !ok || v == "none" {
+				return canaryFail(probeProxyJump, "ProxyJump 127.0.0.2 is not listed, so a proxy would not be seen")
+			}
+			return nil
+		},
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeProxyJump, "negative", hostBlock+"  ProxyJump none\n", "canary")
+			if err != nil {
+				return err
+			}
+			if !hasLine(out, "hostname 127.0.0.1") || listingKey(out, "proxyjump") || listingKey(out, "proxycommand") {
+				return canaryFail(probeProxyJump, "ProxyJump none did not leave the route direct in the listing")
+			}
+			return nil
+		},
+		// -G lists KnownHostsCommand and does not run it. The canary checks that, because a
+		// command run during every configuration read would run before any route is known.
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeKnownHostsCommand, "positive", hostBlock+"  KnownHostsCommand touch "+sentinel+"\n", "canary")
+			if err != nil {
+				return err
+			}
+			if !listingKey(out, "knownhostscommand") {
+				return canaryFail(probeKnownHostsCommand, "the listing does not show the KnownHostsCommand the check set")
+			}
+			if _, statErr := os.Stat(sentinel); statErr == nil {
+				return canaryFail(probeKnownHostsCommand, "KnownHostsCommand ran during the configuration read")
+			}
+			return nil
+		},
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeKnownHostsCommand, "negative", hostBlock+"  KnownHostsCommand none\n", "canary")
+			if err != nil {
+				return err
+			}
+			if listingKey(out, "knownhostscommand") && !hasLine(out, "knownhostscommand none") {
+				return canaryFail(probeKnownHostsCommand, "KnownHostsCommand none is listed as a command")
+			}
+			return nil
+		},
+		// The environment probe checks the premise of the terminal rule. User expands the
+		// variable, so the client does expand it; HostName, IdentityFile and a Host pattern
+		// keep it literal, which the terminal rule relies on. A mismatch refuses the client.
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeEnvironment, "positive", "Host canary\n  HostName 127.0.0.1\n  User ${"+canaryVar+"}u\n", "canary")
+			if err != nil {
+				return err
+			}
+			if v, ok := listingValue(out, "user"); !ok || !strings.Contains(v, canaryValue+"u") {
+				return canaryFail(probeEnvironment, "a User that uses the variable did not expand, so this client's expansion cannot be checked")
+			}
+			return nil
+		},
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeEnvironment, "negative", "Host canary\n  HostName ${"+canaryVar+"}.example\n  IdentityFile ${"+canaryVar+"}/k\nHost ${"+canaryVar+"}\n  HostName 127.0.0.9\n", "canary")
+			if err != nil {
+				return err
+			}
+			if v, _ := listingValue(out, "hostname"); strings.Contains(v, canaryValue) {
+				return canaryFail(probeEnvironment, "a HostName that uses the variable was expanded, which the terminal rule does not allow for it")
+			}
+			if v, _ := listingValue(out, "identityfile"); strings.Contains(v, canaryValue) {
+				return canaryFail(probeEnvironment, "an IdentityFile that uses the variable was expanded, which the terminal rule does not allow for it")
+			}
+			return nil
+		},
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeEnvironment, "negative-host", "Host ${"+canaryVar+"}\n  HostName 127.0.0.9\n", canaryValue)
+			if err != nil {
+				return err
+			}
+			if v, _ := listingValue(out, "hostname"); v != canaryValue {
+				return canaryFail(probeEnvironment, "a Host pattern that uses the variable matched the host it names, which the terminal rule does not allow for it")
+			}
+			return nil
+		},
 	}
-	for _, f := range []string{outer, middle, inner} {
-		if !bytes.Contains(diag, []byte(readingMarker+" "+f)) {
-			return canaryFail(probeIncludeAnnounce, "a file the configuration includes is not announced as read")
+
+	// CanonicalizeHostname default-off reuses probeMarkerPlain's identical
+	// canaryPlainConfig listing right before the positive check below.
+	canonicalizePositiveIdx := len(checks)
+	checks = append(checks,
+		// CanonicalizeHostname is reported on when set.
+		func() error {
+			out, _, err := runProbeWithEnv(ctx, program, dir, env, probeCanonicalize, "positive", hostBlock+"  CanonicalizeHostname yes\n", "canary")
+			if err != nil {
+				return err
+			}
+			if !hasLine(out, "canonicalizehostname true") {
+				return canaryFail(probeCanonicalize, "CanonicalizeHostname yes is not reported as true")
+			}
+			return nil
+		},
+		// Every file a read names is announced, including the files a nested Include reaches.
+		func() error {
+			_, diag, err := runProbeWithEnv(ctx, program, dir, env, probeIncludeAnnounce, "positive", "Include "+outer+"\n", "canary")
+			if err != nil {
+				return err
+			}
+			for _, f := range []string{outer, middle, inner} {
+				if !bytes.Contains(diag, []byte(readingMarker+" "+f)) {
+					return canaryFail(probeIncludeAnnounce, "a file the configuration includes is not announced as read")
+				}
+			}
+			return nil
+		},
+	)
+
+	errs := make([]error, len(checks))
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, check := range checks {
+		wg.Go(func() {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				errs[i] = canaryFail("setup", ctx.Err().Error())
+				return
+			}
+			if err := ctx.Err(); err != nil {
+				errs[i] = canaryFail("setup", err.Error())
+				return
+			}
+			errs[i] = check()
+		})
+	}
+	wg.Wait()
+
+	// Preserve deterministic refusal order, checking CanonicalizeHostname default-off
+	// right before CanonicalizeHostname positive, matching the original probe sequence.
+	for i := 0; i < canonicalizePositiveIdx; i++ {
+		if errs[i] != nil {
+			return errs[i]
+		}
+	}
+	if !hasLine(plainOut, "canonicalizehostname false") {
+		return canaryFail(probeCanonicalize, "the default listing does not report canonicalizehostname false")
+	}
+	for i := canonicalizePositiveIdx; i < len(errs); i++ {
+		if errs[i] != nil {
+			return errs[i]
 		}
 	}
 	return nil
@@ -439,19 +518,14 @@ func canaryEnv(dir string) []string {
 	return env
 }
 
-// runProbe writes one probe configuration and reads it in the fixed environment. A
+// runProbeWithEnv writes one probe configuration and reads it in the fixed environment. A
 // read that fails is reported with the probe's name.
-func runProbe(ctx context.Context, program, dir, probe, variant, body string) ([]byte, []byte, error) {
-	return runProbeFor(ctx, program, dir, probe, variant, body, "canary")
-}
-
-// runProbeFor is runProbe for a destination other than the canary's own name.
-func runProbeFor(ctx context.Context, program, dir, probe, variant, body, host string) ([]byte, []byte, error) {
+func runProbeWithEnv(ctx context.Context, program, dir string, env []string, probe, variant, body, host string) ([]byte, []byte, error) {
 	path := filepath.Join(dir, probe+"-"+variant+".config")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		return nil, nil, canaryFail(probe, "the check could not write its configuration")
 	}
-	out, diag, err := readConfig(ctx, program, []string{"-v", "-G", "-F", path, "--", host}, canaryEnv(dir))
+	out, diag, err := readConfig(ctx, program, []string{"-v", "-G", "-F", path, "--", host}, env)
 	if err != nil {
 		return nil, nil, canaryFail(probe, err.Error())
 	}

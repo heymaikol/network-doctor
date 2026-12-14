@@ -248,8 +248,9 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// dialed is the protocol and port a check sends to, as far as the report
 	// says: UDP/443 for QUIC, TCP/443 for egress, the target's TCP port for
 	// every row that dials the target, except 80 for the plain-HTTP row of an
-	// https target, either protocol for DNS, and TCP to a port not known here
-	// for the rest (proxy and encrypted DNS).
+	// https target, either protocol for DNS and for the proxy row, which may
+	// resolve through the client's resolver, and TCP to a port not known here
+	// for encrypted DNS.
 	target, targetErr := diagnostic.ParseTarget(test.Target)
 	dialed := func(check DiagnosisCheck) (string, int) {
 		switch {
@@ -257,7 +258,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 			return "udp", internetProbePort
 		case check.ID == string(diagnostic.ProbeInternet):
 			return "tcp", internetProbePort
-		case check.ID == string(diagnostic.ProbeDNS), check.ID == string(diagnostic.ProbeDNSPublic):
+		case check.ID == string(diagnostic.ProbeDNS), check.ID == string(diagnostic.ProbeProxy):
 			return "", 0
 		case targetErr != nil:
 		case check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP:
@@ -310,8 +311,9 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// A timed impairment still in force when this test ended counts too: nothing
 	// shows it lifted before the check failed, and no post-run dial clears it,
 	// since it may have lifted before those dials. A resolver outage counts only
-	// against DNS, the one check it can fail. A resolver that still answers, only
-	// late, does not, as a delay without loss does not.
+	// against the checks it can fail: DNS, and the proxy row, which may resolve
+	// the probe host through it. A resolver that still answers, only late, does
+	// not, as a delay without loss does not.
 	// ponytail: a resolver delay past netdoc's DNS budget, which a campaign's
 	// dns_delay sweep reaches, fails DNS alone yet is not held.
 	baselines := netemBaselines(r.Timeline)
@@ -329,7 +331,8 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	held := func(check DiagnosisCheck) bool {
 		for _, e := range inForce {
 			if e.Type == FaultScheduledLink || e.Type == FaultScheduledNetem && e.LossPercent > 0 ||
-				e.Type == FaultScheduledDNS && check.ID == string(diagnostic.ProbeDNS) && e.Outcome != DNSOutcomeDelay {
+				e.Type == FaultScheduledDNS && e.Outcome != DNSOutcomeDelay &&
+					(check.ID == string(diagnostic.ProbeDNS) || check.ID == string(diagnostic.ProbeProxy)) {
 				return true
 			}
 		}

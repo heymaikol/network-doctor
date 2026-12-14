@@ -1,25 +1,74 @@
 # Network Doctor
 
-<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Website won't load? Connection keeps dropping? See what to try next.**
+<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out what stopped working when a site won’t load or your connection drops.**
 
-Network Doctor is a free, open-source tool you run in a terminal on Linux, macOS, or Windows. It checks your connection, explains what it found, and suggests what to try next. If the checks can't tell what's wrong, it says so.
+Network Doctor is a free, open-source tool for Linux, macOS and Windows. Run one command to check your connection, see what the checks found, and learn what to try next. If the checks can’t tell what’s wrong, it says so.
 
-[Official website](https://networkdoctor.dev/) · [Install](#install) · [Run a diagnosis](#try-it) · [Watch the demo](#see-a-diagnosis)
+**[Install Network Doctor](#install)** · [Official website](https://networkdoctor.dev/)
+
+## See a diagnosis
+
+<a href="https://networkdoctor.dev/assets/hero.mp4"><strong>Play the demo</strong><br><img src="assets/hero-poster.png" alt="Terminal preview showing a failed DNS lookup" width="320"></a>
+
+[Read what happened and what to try](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo).
 
 ## Install
+
+[Download a package or binary](https://github.com/heymaikol/network-doctor/releases/latest) if your instructions below say to use a release file.
 
 <a name="linux"></a>
 
 ### Linux packages
 
-No Homebrew needed. Use the [native Linux steps](docs/installation.md#linux) for Fedora, Debian/Ubuntu, Alpine, or [Arch Linux](docs/installation.md#arch-linux-community-aur). The [latest release](https://github.com/heymaikol/network-doctor/releases/latest) has `.deb`, `.rpm`, and `.apk` packages that include `netdoc` and `netdoc-sim`.
+1. **Choose a package.** For Debian or Ubuntu, use the `.deb`. For Fedora, use the `.rpm`.
+2. **Choose a processor.** Run `uname -m` in Terminal. If it prints `x86_64` (Intel or AMD), choose `amd64`. If it prints `aarch64` (64-bit ARM), choose `arm64`.
+3. **Install the file.** [Verify the download](docs/installation.md#verify-your-download), then open Terminal in the download folder (`cd ~/Downloads` if that’s where it is). Replace `FILENAME` with the full filename, including its extension, and run just your system’s line:
+
+   - **Debian or Ubuntu:** `sudo apt install ./FILENAME`
+   - **Fedora:** `sudo dnf install ./FILENAME`
+
+The prebuilt `.deb`, `.rpm` and `.apk` packages install both `netdoc` and `netdoc-sim`. Run `netdoc --version` to check the install.
+
+<details>
+<summary>Alpine, Arch and standalone Linux</summary>
+
+The [other Linux installation methods](docs/installation.md#linux) cover Alpine’s `.apk`, community packages for Arch Linux, and running a standalone binary without installing a package.
+
+</details>
 
 ### macOS and Linux (Homebrew)
 
-Already use Homebrew? Open Terminal and run:
+On a Mac, open Terminal. If you already use Homebrew, this installs `netdoc` on macOS or Linux:
 
 ```sh
 brew install network-doctor
+netdoc --version
+```
+
+<details>
+<summary>Mac without Homebrew</summary>
+
+From the release above, download the standalone `netdoc_` file ending in `_darwin_arm64` for Apple silicon or `_darwin_amd64` for Intel. **Apple menu → About This Mac** says **Chip** for Apple silicon and **Processor** for Intel. Choose the binary itself, not the file ending in `.sbom.json`.
+
+[Verify the download](docs/installation.md#verify-the-standalone-mac-file). In Terminal, open the download folder (`cd ~/Downloads` if it’s there). Replace `FILENAME` below with the full filename:
+
+```sh
+chmod +x ./FILENAME
+./FILENAME --version
+```
+
+Use `./FILENAME` instead of `netdoc` in every example below. If macOS blocks the file, leave its protections on and [check your installation](docs/installation.md#check-your-installation).
+
+</details>
+
+### Windows ZIP (no package manager needed)
+
+In **Settings → System → About**, look for **System type**. From the release above, download the ZIP ending in `_windows_amd64.zip` for an x64-based PC or `_windows_arm64.zip` for an ARM-based PC. Neither ZIP works on 32-bit Windows.
+
+Extract the ZIP. In File Explorer, open the extracted folder containing `netdoc.exe`, type `powershell` in the address bar, and press Enter. Then run:
+
+```powershell
+.\netdoc.exe --version
 ```
 
 ### Windows (Scoop)
@@ -31,26 +80,18 @@ scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
 
-Otherwise, follow the [Windows ZIP steps](docs/installation.md#windows-zip-no-package-manager-needed).
-
 <a name="everywhere-else"></a>
 <a name="verify-your-download"></a>
 
-No package manager? [Download a prebuilt binary](https://github.com/heymaikol/network-doctor/releases/latest), then see the [standalone steps](docs/installation.md#prebuilt-binaries-go-install-and-building-from-a-clone) and [how to verify it](docs/installation.md#verify-your-download).
-
-## See a diagnosis
-
-<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor demo: a failed DNS check and what to try next" width="480"></a>
-
-[Play the demonstration](https://networkdoctor.dev/assets/hero.mp4) or [read what happened and what to try](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo).
+[Detailed installation and download verification](docs/installation.md#verify-your-download).
 
 <a name="usage"></a>
 
 ## Try it
 
-By default, Network Doctor can contact your chosen target and public services to compare results. On a restricted network? [See how to limit those checks](https://networkdoctor.dev/wiki/Getting-Started/#2-run-it).
-
 Using the Windows ZIP? Open PowerShell in the extracted folder and run `.\netdoc.exe` instead of `netdoc` in the examples below.
+
+By default, Network Doctor can contact your chosen target and public services to compare results. If your network permits local checks only, run `netdoc --no-reference-egress --public-dns=` instead. This cannot tell whether the internet is reachable. If you’re not allowed to run diagnostic tools on this network, don’t run them.
 
 Open Terminal (Linux or macOS) or PowerShell (Windows). To check your connection, type this and press Enter:
 
@@ -60,9 +101,7 @@ netdoc
 
 If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
 
-If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover.
-
-[Command not found? Follow the first-run guide.](https://networkdoctor.dev/wiki/Getting-Started/#1-install)
+If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **Ctrl+C** to stop. Very brief drops can happen between checks and go unnoticed.
 
 **Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 
@@ -70,22 +109,35 @@ If the connection keeps dropping, run `netdoc --watch` to see when checks fail a
 
 ## Documentation
 
-- [Getting started](https://networkdoctor.dev/wiki/Getting-Started/): install and run your first diagnosis.
-- [Understand your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/) or [troubleshoot a connection that keeps dropping](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/).
-- [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/).
+Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result.
 
 <a name="drill-down-tools"></a>
 <a name="json-output"></a>
 <a name="exit-codes"></a>
 <a name="how-it-diagnoses"></a>
 
-Technical reference: [how it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
+For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](docs/reference.md).
+
+<details>
+<summary>Troubleshooting and advanced reference</summary>
+
+- [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
+- [How it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
+
+</details>
 
 <a name="think-you-can-beat-network-doctor"></a>
 
 ## Challenge Mode
 
-Practice on a deliberately broken network without changing your own. The [Challenge Mode guide](https://networkdoctor.dev/wiki/Challenge-Mode/) explains how to play; the [simulator reference](docs/simulation.md#challenge-mode) has the commands.
+Practice on a deliberately broken network without changing your own. The [Challenge Mode guide](https://networkdoctor.dev/wiki/Challenge-Mode/) explains how to play.
+
+<details>
+<summary>Simulator commands</summary>
+
+The [simulator reference](docs/simulation.md#challenge-mode) has the maintained command examples.
+
+</details>
 
 <a name="tests"></a>
 
@@ -101,7 +153,12 @@ Still stuck after the free guides? [Personal Network Diagnosis](https://networkd
 
 ## Project status
 
+<details>
+<summary>Release and build status</summary>
+
 [Latest release](https://github.com/heymaikol/network-doctor/releases/latest) · [Build status](https://github.com/heymaikol/network-doctor/actions/workflows/ci.yml)
+
+</details>
 
 ## License
 

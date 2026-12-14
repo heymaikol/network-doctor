@@ -647,3 +647,57 @@ func TestProfileViaLatencyUnderSimulatedSSHSetup(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileViaPassRoutePreservesValidationAndReusesVerifiedRoute(t *testing.T) {
+	plan := githubPlan(t)
+	origPassRoute := remotePassRoute
+	origRunPass := remoteRunPass
+	t.Cleanup(func() {
+		remotePassRoute = origPassRoute
+		remoteRunPass = origRunPass
+	})
+
+	// Bad destination on a multi-component profile must return the destination
+	// validation error through RunForPass rather than a terminal refusal.
+	routeCalls := 0
+	remotePassRoute = func(ctx context.Context, dest string) (remote.PassRoute, bool) {
+		routeCalls++
+		pr := remote.ReadPassRoute(ctx, dest)
+		return pr, pr.Direct()
+	}
+	remoteRunPass = remote.RunForPass
+
+	badDest := viaBase()
+	badDest.via = "-oProxyCommand=id"
+	_, _, _, err := runProfilePass(context.Background(), badDest, plan)
+	if err == nil || strings.Contains(err.Error(), "run it from a terminal") {
+		t.Fatalf("runProfilePass(bad dest) = %v, want destination validation error", err)
+	}
+	if routeCalls != 1 {
+		t.Errorf("remotePassRoute calls = %d, want 1", routeCalls)
+	}
+
+	// Bad NETDOC_VIA_COMMAND on a non-direct route must return the command
+	// validation error rather than a proxy/route refusal.
+	routeCalls = 0
+	badCmd := viaBase()
+	badCmd.via = "ideapad"
+	badCmd.viaCommand = "bad cmd"
+	remotePassRoute = func(ctx context.Context, dest string) (remote.PassRoute, bool) {
+		routeCalls++
+		// ReadPassRoute on an invalid destination would mark verified; exercise the
+		// real remoteRunPass hook with a verified non-direct PassRoute by calling
+		// ReadPassRoute with a cancelled context so no ssh process runs.
+		cctx, cancel := context.WithCancel(ctx)
+		cancel()
+		pr := remote.ReadPassRoute(cctx, dest)
+		return pr, false
+	}
+	_, _, _, err = runProfilePass(context.Background(), badCmd, plan)
+	if err == nil || strings.Contains(err.Error(), "run it from a terminal") {
+		t.Fatalf("runProfilePass(bad command) = %v, want command validation error", err)
+	}
+	if routeCalls != 1 {
+		t.Errorf("remotePassRoute calls = %d, want 1", routeCalls)
+	}
+}

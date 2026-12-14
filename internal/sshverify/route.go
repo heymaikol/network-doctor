@@ -46,6 +46,9 @@ type Route struct {
 	// Listing is the complete `ssh -G` output the read produced. It is set for
 	// RouteDirect and RouteProxied, and for RouteUnknown when the read completed.
 	Listing []byte
+	// Headless reports whether classify enforced strict headless environment
+	// rules (no terminal) when producing this route.
+	Headless bool
 }
 
 // ReadRoute reads the configuration for the destination in args and classifies the
@@ -202,7 +205,7 @@ func hasMatchExec(c capture) bool {
 
 func classify(c capture, headless, verifying bool) Route {
 	unknown := func(reason string) Route {
-		return Route{Kind: RouteUnknown, Reason: reason, Listing: c.listing}
+		return Route{Kind: RouteUnknown, Reason: reason, Listing: c.listing, Headless: headless}
 	}
 	if hasMatchExec(c) {
 		return unknown("a Match exec command runs in the configuration; its answer depends on the environment, which netdoc cannot reproduce")
@@ -232,12 +235,12 @@ func classify(c capture, headless, verifying bool) Route {
 		return unknown("GSSAPIKeyExchange is set: its key exchange would use your Kerberos credentials, which netdoc does not send")
 	}
 	if value, set := listingValue(c.listing, "proxyjump"); set && value != "none" {
-		return Route{Kind: RouteProxied, Listing: c.listing}
+		return Route{Kind: RouteProxied, Listing: c.listing, Headless: headless}
 	}
 	if value, set := listingValue(c.listing, "proxycommand"); set && value != "none" {
-		return Route{Kind: RouteProxied, Listing: c.listing}
+		return Route{Kind: RouteProxied, Listing: c.listing, Headless: headless}
 	}
-	return Route{Kind: RouteDirect, Listing: c.listing}
+	return Route{Kind: RouteDirect, Listing: c.listing, Headless: headless}
 }
 
 // literalOnTerminal are the keywords whose value a variable does not change, on the

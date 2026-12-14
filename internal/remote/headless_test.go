@@ -245,4 +245,41 @@ func TestRunForPassEnforcesRouteAndValidationInvariants(t *testing.T) {
 		t.Fatalf("RunForPass(proxied, non-batch) = %v, want proxy refusal", err)
 	}
 	noSSHRan(t, argvPath2)
+
+	// Headless non-batch call with a mismatched destination must ignore pr
+	// (never reuse "ideapad"'s direct PassRoute for "other-host") and perform
+	// a fresh Route read.
+	argvPathMismatch, _ := useFakeSSH(t, "configproxy")
+	withoutTerminal(t)
+	if _, err := RunForPass(context.Background(), "other-host", "", Request{}, false, pr); err == nil || !strings.Contains(err.Error(), "proxy") {
+		t.Fatalf("RunForPass(mismatched non-batch) = %v, want fresh proxy refusal", err)
+	}
+	for _, line := range readLines(t, argvPathMismatch) {
+		if line == "-T" {
+			t.Fatalf("RunForPass(mismatched non-batch) connected instead of re-reading route: %q", readLines(t, argvPathMismatch))
+		}
+	}
+
+	// Headless -> terminal transition: a direct headless PassRoute stays batch
+	// without re-reading -G; a proxied headless PassRoute on non-batch runs
+	// interactively when a terminal is now available.
+	argvPathAttach, _ := useFakeSSH(t, "config")
+	sshverify.TerminalAvailable = func() bool { return true }
+	_ = os.Remove(argvPathAttach)
+	_, _ = RunForPass(context.Background(), "ideapad", "", Request{}, true, pr)
+	attachBatchLines := readLines(t, argvPathAttach)
+	if !strings.Contains(strings.Join(attachBatchLines, " "), "BatchMode=yes") {
+		t.Errorf("attached direct RunForPass(batch=true) lost BatchMode=yes: %q", attachBatchLines)
+	}
+	for _, line := range attachBatchLines {
+		if line == "-G" {
+			t.Errorf("attached direct RunForPass(batch=true) re-ran ssh -G: %q", attachBatchLines)
+		}
+	}
+	_ = os.Remove(argvPathAttach)
+	_, _ = RunForPass(context.Background(), "ideapad", "", Request{}, false, proxied)
+	attachSeqArgs := strings.Join(readLines(t, argvPathAttach), " ")
+	if !strings.Contains(attachSeqArgs, "-T") || strings.Contains(attachSeqArgs, "BatchMode=yes") {
+		t.Errorf("attached non-direct RunForPass(batch=false) = %q, want interactive -T without BatchMode=yes", attachSeqArgs)
+	}
 }

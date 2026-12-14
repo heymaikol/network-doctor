@@ -284,14 +284,22 @@ func TestProfilePassSharesInterfaceInventoryAndLinkCachePerPassOnly(t *testing.T
 		},
 	}
 	selection := ProbeSelection{Check: map[ProbeID]struct{}{ProbeTargetTCP: {}}, NoReferenceEgress: true}
+	targets := []*Target{
+		mustTarget(t, "192.0.2.20:443"),
+		mustTarget(t, "192.0.2.21:443"),
+		mustTarget(t, "192.0.2.22:443"),
+		mustTarget(t, "192.0.2.23:443"),
+	}
 	for watchPass := int64(1); watchPass <= 2; watchPass++ {
 		pass := &ProfilePass{ops: o}
-		graphs := [][]Probe{
-			pass.BuildProbes(mustTarget(t, "192.0.2.20:443"), selection, "", false),
-			pass.BuildProbes(mustTarget(t, "192.0.2.21:443"), selection, "", false),
-			pass.BuildProbes(mustTarget(t, "192.0.2.22:443"), selection, "", false),
-			pass.BuildProbes(mustTarget(t, "192.0.2.23:443"), selection, "", false),
+		graphs := make([][]Probe, len(targets))
+		var wg sync.WaitGroup
+		for i, target := range targets {
+			wg.Go(func() {
+				graphs[i] = pass.BuildProbes(target, selection, "", false)
+			})
 		}
+		wg.Wait()
 		results := runProfileFixture(graphs)
 		for i, res := range results {
 			if res[ProbeTargetTCP].Status != StatusPass || res[ProbeTargetTCP].Iface != "eth0" {

@@ -19,8 +19,8 @@
  ## 1. Check whether the problem is one device or the whole network
  
 -Before resetting anything, make three comparisons:
-+- **Try a different website on the same device.** If that works, focus on the site that fails.
-+- **Try the failing site on another device on the same Wi-Fi.** Don't let a phone silently switch to cellular. If both devices fail on several sites, check your router's internet status and your provider's outage page from another connection if available. That pattern doesn't prove the provider is at fault.
++- **Open a different website on the same device.** Type a familiar public site's address into your browser. If it opens and the first site still doesn't, focus on the site that fails.
++- **Try the same sites on a second device.** Open Wi-Fi settings and make sure both devices show the same network name. If you're using a phone for this test, keep Wi-Fi on and temporarily turn mobile data off. On iPhone, go to **Settings > Cellular > Cellular Data**. On Android, search Settings for **Mobile data** and turn it off. After the test, turn mobile data back on if it was on before. If you need mobile data right now, leave it on and use another device if you can.
 +- **On hotel, airport, or guest Wi-Fi?** Check for the network's legitimate sign-in page before troubleshooting further.
  
 -1. **Try another device on the same Wi-Fi.** If several devices cannot reach
@@ -58,11 +58,11 @@
  
 -This cannot establish internet reachability. To check a specific site you are allowed to test, add its hostname to the same command. The run may still use your system resolver and contact the named host.
 +If the command isn't found, use [Check your installation](https://networkdoctor.dev/docs/installation/#check-your-installation). If only one site fails, run `netdoc example.com`, replacing `example.com` with a site name you're allowed to test. This can contact the target and your configured resolver.
- 
--**When external checks are allowed**, start without a target:
++
 +<details markdown="1">
 +<summary>Work or other restricted networks</summary>
-+
+ 
+-**When external checks are allowed**, start without a target:
 +Follow the network's rules. With permission, this skips built-in reference checks and public DNS comparison. It checks the local connection but cannot establish internet reachability:
  
  ```sh
@@ -90,7 +90,7 @@
  <table class="verdict-matrix" role="table" aria-label="Wi-Fi diagnosis: what to check next">
    <thead role="rowgroup">
      <tr role="row">
-@@ -104,94 +95,62 @@
+@@ -104,94 +95,66 @@
    </tbody>
  </table>
  
@@ -116,7 +116,11 @@
 -available. Restarting a home router may be reasonable if you administer it,
 -but it temporarily disconnects everyone. On workplace, school, or shared
 -networks, ask the administrator rather than resetting equipment.
-+Check the router or modem's internet indicator and your provider's status. If you manage the home router, a restart will briefly disconnect everyone. On a managed network, contact the administrator instead.
++Check your internet provider's outage page using another connection if you have one. Several devices failing together doesn't prove the provider is at fault.
++
++If you manage your home router and it's safe to take everyone offline briefly, **restart it without resetting it**. Unplug its power cable, wait about 30 seconds, then plug it back in. Wait for the usual lights to come back before trying the same sites again.
++
++**Don't press the Reset button.** A factory reset can erase your Wi-Fi name, password, and other settings. If you're unsure which box or cable to use, check your provider's instructions. On a managed network, contact the administrator instead.
  
  ### If only one device fails
  

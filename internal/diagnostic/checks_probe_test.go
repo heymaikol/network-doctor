@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
@@ -1826,6 +1827,47 @@ func TestAwaitAcknowledgedTreatsAnExpiredBudgetAsTheDeadline(t *testing.T) {
 	if err != nil || delivered > 0 {
 		t.Errorf("awaitAcknowledged past the budget = (%d, %v), want the deadline's answer: no delivery, no error", delivered, err)
 	}
+}
+
+func TestAwaitAcknowledgedPollsPromptlyBeforeMaxInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var offsets []time.Duration
+		delivered, err := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			offsets = append(offsets, time.Since(start))
+			if len(offsets) == 6 {
+				return 0, nil
+			}
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, start.Add(time.Second))
+		if err != nil || delivered != pmtuPayloadSize {
+			t.Fatalf("awaitAcknowledged = (%d, %v), want (%d, nil)", delivered, err, pmtuPayloadSize)
+		}
+		// Cumulative offsets for 0, +1, +2, +4, +8, +10 ms (capped at pmtuQueueSample).
+		want := []time.Duration{
+			0,
+			1 * time.Millisecond,
+			3 * time.Millisecond,
+			7 * time.Millisecond,
+			15 * time.Millisecond,
+			25 * time.Millisecond,
+		}
+		if !slices.Equal(offsets, want) {
+			t.Errorf("sample offsets = %v, want %v", offsets, want)
+		}
+
+		// A short write deadline must clamp the wait instead of sleeping past it.
+		dlStart := time.Now()
+		dlDelivered, dlErr := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, dlStart.Add(3*time.Millisecond))
+		if dlErr != nil || dlDelivered != 0 {
+			t.Fatalf("expired deadline awaitAcknowledged = (%d, %v), want (0, nil)", dlDelivered, dlErr)
+		}
+		if waited := time.Since(dlStart); waited != 3*time.Millisecond {
+			t.Errorf("short deadline wait = %v, want 3ms", waited)
+		}
+	})
 }
 
 // A reset purges the send queue, so an empty queue after one reads as a fully

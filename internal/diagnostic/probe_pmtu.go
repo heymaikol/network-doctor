@@ -127,9 +127,6 @@ func (o *netops) pmtuProbe(port int, proto Proto) func(context.Context, map[Prob
 		}
 		n, err := conn.Write(pmtuPayload(proto))
 
-		mtu := o.mtuFor(dep.Iface)
-		blackHole := "; the TCP handshake succeeded" + mtuNote(dep.Iface, mtu, ", and %s advertises a %d-byte MTU") +
-			", consistent with a path-MTU black hole"
 		delivered, queueErr := awaitAcknowledged(ctx, measureQueued, conn, n, deadline)
 		switch {
 		case errors.Is(queueErr, context.Canceled):
@@ -157,6 +154,7 @@ func (o *netops) pmtuProbe(port int, proto Proto) func(context.Context, map[Prob
 				// A write that blocked until the deadline without ever draining
 				// a buffer smaller than the payload is measured progress, and
 				// it measured none: the buffer only clears on acknowledgement.
+				mtu := o.mtuFor(dep.Iface)
 				r.Status = StatusWarn
 				r.Detail = fmt.Sprintf("stalled after %s of %s without draining the measured %s TCP send buffer%s; the TCP handshake succeeded%s, consistent with a path-MTU black hole",
 					kib(n), kib(pmtuPayloadSize), kib(sendBuffer), mssNote(mss), mtuNote(dep.Iface, mtu, ", and %s advertises a %d-byte MTU"))
@@ -179,6 +177,9 @@ func (o *netops) pmtuProbe(port int, proto Proto) func(context.Context, map[Prob
 			r.Status = StatusPass
 			r.Detail = fmt.Sprintf("%s of the %s payload acknowledged by the peer%s", kib(delivered), kib(pmtuPayloadSize), mssNote(mss))
 		default:
+			mtu := o.mtuFor(dep.Iface)
+			blackHole := "; the TCP handshake succeeded" + mtuNote(dep.Iface, mtu, ", and %s advertises a %d-byte MTU") +
+				", consistent with a path-MTU black hole"
 			r.Status = StatusWarn
 			r.Detail = fmt.Sprintf("%s written, none of it acknowledged within %v%s%s", kib(n), wait, mssNote(mss), blackHole)
 			r.Fix = pmtuFix(runtime.GOOS)
@@ -187,10 +188,13 @@ func (o *netops) pmtuProbe(port int, proto Proto) func(context.Context, map[Prob
 	}
 }
 
-// pmtuQueueSample paces the drain watch. It is a polling interval, not a
-// threshold: the answer does not depend on it, only how soon a healthy path is
-// let off the deadline.
-const pmtuQueueSample = 50 * time.Millisecond
+// pmtuQueueSampleMin and pmtuQueueSample bound the drain-watch polling
+// interval. Starting short avoids a 50 ms quantization stall on fast links
+// while doubling up to pmtuQueueSample keeps black-hole stalls quiet.
+const (
+	pmtuQueueSampleMin = time.Millisecond
+	pmtuQueueSample    = 10 * time.Millisecond
+)
 
 // awaitAcknowledged reports how much of the payload the peer has acknowledged,
 // watching the local send queue until some of it drains or the deadline passes.
@@ -209,14 +213,31 @@ const pmtuQueueSample = 50 * time.Millisecond
 // can notice. It reports the cancellation rather than a reading, since nothing
 // was measured and a run being torn down is not evidence about the path.
 func awaitAcknowledged(ctx context.Context, measure func(net.Conn) (int, error), conn net.Conn, written int, deadline time.Time) (int, error) {
+	interval := pmtuQueueSampleMin
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
 		queued, err := measure(conn)
 		if err != nil {
 			return 0, err
 		}
 		delivered := written - queued
-		if delivered > 0 || !time.Now().Before(deadline) {
+		if delivered > 0 {
 			return delivered, nil
+		}
+		left := time.Until(deadline)
+		if left <= 0 {
+			return delivered, nil
+		}
+		wait := min(interval, left)
+		if timer == nil {
+			timer = time.NewTimer(wait)
+		} else {
+			timer.Reset(wait)
 		}
 		select {
 		case <-ctx.Done():
@@ -226,8 +247,9 @@ func awaitAcknowledged(ctx context.Context, measure func(net.Conn) (int, error),
 			// Out of budget rather than cancelled, which is the deadline above
 			// arriving from the other direction, so it answers the same way.
 			return delivered, nil
-		case <-time.After(pmtuQueueSample):
+		case <-timer.C:
 		}
+		interval = min(interval*2, pmtuQueueSample)
 	}
 }
 

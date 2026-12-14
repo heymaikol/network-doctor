@@ -88,7 +88,7 @@ func TestCopyNoticeOmitsUnboundSaveKey(t *testing.T) {
 func TestCopyNoticeFitsTheOldWidth(t *testing.T) {
 	t.Setenv("TMUX", "")
 	done := captureStderr(t)
-	notice, _ := requestCopy("x", "incident", "w", "an .ndoc")
+	notice, _ := requestCopy("x", "incident", "w", "raw .ndoc")
 	done()
 	const oldWidest = 55 // "✓ incident sent to clipboard (OSC 52); w saves an .ndoc"
 	if got := ansi.StringWidth("✓ " + notice); got > oldWidest {

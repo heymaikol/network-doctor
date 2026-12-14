@@ -69,7 +69,7 @@ func unobservedNote(i incident.Incident, now time.Time, spans []unobservedSpan) 
 	start := incidentWindowStart(i)
 	var b strings.Builder
 	for _, s := range spans {
-		if s.from.Before(end) && s.to.After(start) {
+		if spanOverlapsWindow(s, start, end) {
 			b.WriteString("  " + s.from.UTC().Format(time.RFC3339) + " to " + s.to.UTC().Format(time.RFC3339) + "\n")
 		}
 	}
@@ -77,4 +77,8 @@ func unobservedNote(i incident.Incident, now time.Time, spans []unobservedSpan) 
 		return ""
 	}
 	return "\nNot observed while paused\n" + b.String()
+}
+
+func spanOverlapsWindow(s unobservedSpan, start, end time.Time) bool {
+	return s.from.Before(end) && s.to.After(start)
 }

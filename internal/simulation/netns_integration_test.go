@@ -2581,6 +2581,48 @@ func TestProxyOnlyNetworkHTTPProxyScenario(t *testing.T) {
 	assertCleanedUp(t, rep)
 }
 
+// TestLastingReferenceFilterBesideAWorkingTargetStillFails is issue 438's
+// lasting-block control. TCP/443 to both reference addresses is black-holed
+// for the whole run, while the target, QUIC, and DoT to 1.1.1.1:853 keep
+// working. A run where 1.1.1.1 recovered after its reference dial can record
+// the same statuses, so nothing that passed here may relax the egress row: it
+// stays FAIL, and the lead finding stays direct_egress_blocked.
+func TestLastingReferenceFilterBesideAWorkingTargetStillFails(t *testing.T) {
+	t.Parallel()
+	requireBackend(t)
+	netdoc, sim := buildBinaries(t)
+	s, err := LibraryScenario("healthy-routed-network")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"1.1.1.1", "8.8.8.8"} {
+		s.Faults = append(s.Faults, Fault{Type: FaultDrop, Node: "target", Direction: DirectionInbound, Protocol: "tcp", To: ip, Port: 443})
+	}
+	s.Expect = Expect{Verdict: "degraded", Checks: []ExpectedCheck{
+		{ID: "internet_tcp", Status: "FAIL"},
+		{ID: "quic_udp_443", Status: "PASS"},
+		{ID: "dns_encrypted", Status: "PASS"},
+		{ID: "target_tcp", Status: "PASS"},
+		{ID: "http", Status: "PASS"},
+	}}
+	rep := runScenarioDefinition(t, sim, netdoc, s, "-timeout", timedTimeout)
+	if rep.Result != ResultPass {
+		t.Fatalf("result = %s; suggestions: %+v; tests: %+v", rep.Result, rep.Suggestions, rep.Tests)
+	}
+	out := rep.Tests[0]
+	if f := out.Diagnosis.Findings; len(f) == 0 || f[0].ID != string(diagnostic.DiagnosisDirectEgressBlocked) {
+		t.Errorf("findings = %+v, want %s first", f, diagnostic.DiagnosisDirectEgressBlocked)
+	}
+	for _, ip := range []string{"1.1.1.1", "8.8.8.8"} {
+		if !slices.ContainsFunc(rep.Evidence.PacketDrops, func(d PacketDropEvidence) bool {
+			return d.Node == "target" && d.Direction == DirectionInbound && d.To == ip && d.Port == 443 && d.Packets > 0
+		}) {
+			t.Errorf("the black hole for %s:443 never matched a packet: %+v", ip, rep.Evidence.PacketDrops)
+		}
+	}
+	assertCleanedUp(t, rep)
+}
+
 // TestEncryptedDNSBlockedScenario is one half of the README's independence
 // claim: a network can carry ordinary DNS while blocking DoH and DoT. Both
 // encrypted transports are cut off at the one bootstrap address the row dials,

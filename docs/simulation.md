@@ -9,7 +9,7 @@ on purpose, runs the real netdoc binary inside it, and reports whether netdoc's
 diagnosis matched the injected fault.
 
 It is permanent development and regression-testing infrastructure. It ships as
-its own executable in the Linux packages, so [Challenge
+its own executable in the prebuilt Linux packages, so [Challenge
 Mode](#challenge-mode), the one part meant to be played with rather than
 scripted, is there without a Go toolchain. That is a second binary, not a
 second product: `internal/simulation` is imported by `cmd/netdoc-sim` alone,
@@ -38,9 +38,13 @@ guides.
 
 ## Getting it
 
-Every Linux package ships `netdoc-sim` beside `netdoc`, from the same release
-and at the same version; see [Install](../README.md#linux-packages). Nothing else to
-fetch:
+The [prebuilt Linux packages](../README.md#linux-packages) (`.deb`, `.rpm`,
+and `.apk`) install matching versions of `netdoc` and `netdoc-sim`. Homebrew
+Core installs only `netdoc`. On Linux, use one of the packages above or
+[run the simulator in a container](#running-it-in-a-container). On macOS, use
+the container.
+
+Once you have `netdoc-sim`, try:
 
 ```sh
 netdoc-sim help

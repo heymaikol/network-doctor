@@ -65,16 +65,35 @@ func (e TimedEvent) healthy(baseline time.Duration) bool {
 }
 
 // explains reports whether a recovery of this fault could be the reason the
-// named probe failed earlier in the run. A resolver outage explains a DNS
-// failure and nothing else; netem and link faults sit under every probe, so
-// they explain any of them. Without this, a healed DNS outage gets pinned to
-// whatever unrelated check happens to fail first and invents a transient that
-// never touched it.
-func (e TimedEvent) explains(probe string) bool {
+// check failed earlier in the run. A resolver outage explains a DNS failure and
+// nothing else; without that, a healed DNS outage gets pinned to whatever
+// unrelated check happens to fail first. A link or netem fault only drops and
+// delays packets, so it explains a check that heard nothing back, never one a
+// peer answered, and only when no lasting fault could have failed it alone.
+func (e TimedEvent) explains(check DiagnosisCheck, lasting bool) bool {
 	if e.Type == FaultScheduledDNS {
-		return probe == string(diagnostic.ProbeDNS)
+		return check.ID == string(diagnostic.ProbeDNS)
 	}
-	return true
+	return !lasting && !answered(check)
+}
+
+// peerCauses are the causes only a peer that received the packets can produce.
+var peerCauses = []string{diagnostic.ConnectionCauseRefused, diagnostic.ConnectionCauseReset, diagnostic.ConnectionCauseClosed,
+	diagnostic.HTTPCauseInvalidResponse, diagnostic.TLSCauseCertificateExpired, diagnostic.TLSCauseCertificateNotYet,
+	diagnostic.TLSCauseHostnameMismatch, diagnostic.TLSCauseUntrustedIssuer}
+
+// answered reports whether a peer replied to the check: its own cause says so,
+// or every address it tried did.
+func answered(check DiagnosisCheck) bool {
+	if slices.Contains(peerCauses, check.Cause) {
+		return true
+	}
+	for _, attempt := range check.Attempts {
+		if !slices.Contains(peerCauses, attempt.Cause) {
+			return false
+		}
+	}
+	return len(check.Attempts) > 0
 }
 
 // netemBaselines is the smallest latency each netem target is ever asked for.
@@ -92,6 +111,11 @@ func netemBaselines(timeline []FaultEventEvidence) map[string]time.Duration {
 	return out
 }
 
+// target names what an event drives, so one target's events are read in order.
+func (e TimedEvent) target() string {
+	return e.Type + "\x00" + e.Node + "\x00" + e.Segment + "\x00" + e.Service
+}
+
 // recoveries are the applied events that put a target back into a healthy
 // state after it was impaired, in the order they were applied.
 func (r *Report) recoveries() []FaultEventEvidence {
@@ -102,7 +126,7 @@ func (r *Report) recoveries() []FaultEventEvidence {
 		if item.Result != EventApplied {
 			continue
 		}
-		key := item.Event.Type + "\x00" + item.Event.Node + "\x00" + item.Event.Segment + "\x00" + item.Event.Service
+		key := item.Event.target()
 		if item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {
 			// A before_test change is applied before the test it names starts, so it
 			// is never a recovery inside a run, even when its stamp ties that start.
@@ -221,25 +245,167 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	if len(healed) == 0 {
 		return nil
 	}
-	// target_tcp is still down only when every address it tried has a post-run
-	// dial from this test's node that is unreachable. The simulator dials once,
-	// after the scenario's last test, when every scheduled event has been applied
-	// or skipped, so that dial says where each address ended. A reachable record
-	// for an attempted address means the recovery healed part of what the check
-	// reported, whichever record comes first. A missing record keeps the
-	// finding. Identical unreachable records agree, so they still count as down;
-	// a live run records one dial per node, address and port, so duplicates come
-	// only from a hand-built report. A record whose To does not parse is skipped;
-	// a live run builds To with netip.AddrPortFrom, so it cannot produce one.
-	// Other checks keep their pairing, before or after target_tcp: a link that
-	// dropped internet_tcp is still a transient even when the target stays down.
+	// dialed is the protocol and port a check sends to, as far as the report
+	// says: UDP/443 for QUIC, TCP/443 for egress, the target's TCP port for
+	// every row that dials the target, except 80 for the plain-HTTP row of an
+	// https target, either protocol for a check that may have needed a resolver,
+	// and TCP to a port not known here for the rest (proxy and encrypted DNS).
+	target, targetErr := diagnostic.ParseTarget(test.Target)
+	// resolves reports whether a check may have failed on a resolver: DNS, or a
+	// proxy row that reached the proxy. The simulator hands netdoc every proxy
+	// by address, so reaching it needs no resolver, but a socks5 row resolves
+	// the probe host through the client's, and the proxy may resolve through
+	// that same one.
+	// ponytail: which resolver a proxy uses is not read, and only a failed dial
+	// to the proxy reads as proxy_unreachable, so a row that failed past a proxy
+	// with a resolver of its own, or whose session to the proxy broke after the
+	// handshake, is held too, and a recovery that failed it stays unpaired.
+	// Matching the proxy node's resolver, and a cause for a broken session, lift
+	// that.
+	resolves := func(check DiagnosisCheck) bool {
+		return check.ID == string(diagnostic.ProbeDNS) ||
+			check.ID == string(diagnostic.ProbeProxy) && check.Cause != diagnostic.ProxyCauseUnreachable
+	}
+	dialed := func(check DiagnosisCheck) (string, int) {
+		switch {
+		case check.ID == string(diagnostic.ProbeQUIC):
+			return "udp", internetProbePort
+		case check.ID == string(diagnostic.ProbeInternet):
+			return "tcp", internetProbePort
+		case resolves(check):
+			return "", 0
+		case targetErr != nil:
+		case check.ID == string(diagnostic.ProbeHTTP) && target.Proto == diagnostic.ProtoTLSHTTP:
+			return "tcp", 80
+		case slices.Contains([]diagnostic.ProbeID{diagnostic.ProbeTargetTCP, diagnostic.ProbePMTU, diagnostic.ProbeTLS,
+			diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS, diagnostic.ProbeSSH, diagnostic.ProbeSMTP}, diagnostic.ProbeID(check.ID)):
+			return "tcp", target.Port
+		}
+		return "tcp", 0
+	}
+	// A fault the scenario applied for the whole run outlasts every recovery in
+	// it, so it could have failed the check alone. One scoped to a protocol or a
+	// port counts only against a check that may send to them, so a UDP drop never
+	// holds a TCP row. Delay and jitter without loss do not count: across 124
+	// live Hunt cases whose only static fault was a delay of up to 800 ms, with no
+	// timed event, it failed no DNS, TLS or egress check, because netdoc's budget
+	// still fits DoT's exchanges. A scheduled event replaces the static fault of
+	// its kind on its link: a netem event the qdisc a static one set up, a link
+	// event the state a static link-down left, which the next link-up restores.
+	// FaultInfo names no segment, so only on a node with one link is a change
+	// known to have reached the static fault's link. So a static netem or link
+	// fault on such a node the timeline changed before this test ended no longer
+	// lasts, and a change that left it impaired is held below as still in force.
+	// A change that was skipped, failed or came later replaced nothing this test
+	// saw.
+	// ponytail: the delay was measured at the default probe budget, so a much
+	// shorter -timeout, or a campaign latency sweep past that budget, lets a
+	// delay alone fail a check.
+	// ponytail: a family drop counts though netdoc falls back to the other family.
+	// Alone it failed nothing in 37 Hunt cases, but in 33 native runs beside a
+	// recovery it hid no finding, and only v3 to v5 pair the two.
+	// ponytail: on a node with several links, a change on the static fault's own
+	// link replaces it, yet the fault is still held. Naming the segment in
+	// FaultInfo lifts that.
+	// ponytail: a fault is held against every check its protocol and port allow,
+	// even one off its path, so a preferred-path failure that in 55 Hunt cases
+	// never failed the target's own rows leaves a recovery's tls or http failure
+	// unpaired.
+	// ponytail: a port drop is held against DNS, DoT and the proxy row, whose
+	// ports are not known here, so a recovery that failed one of those beside a
+	// drop on the target's port stays unpaired. Naming their ports lifts that.
+	replacedBy := map[string]string{FaultNetem: FaultScheduledNetem, FaultLinkDown: FaultScheduledLink}
+	links := map[string]int{}
+	for _, node := range r.Topology {
+		links[node.Name] = len(node.Interfaces)
+	}
+	lasting := func(check DiagnosisCheck) bool {
+		proto, port := dialed(check)
+		return slices.ContainsFunc(r.Faults, func(f FaultInfo) bool {
+			reshaped := links[f.Node] <= 1 && slices.ContainsFunc(r.Timeline, func(e FaultEventEvidence) bool {
+				return e.Event.Type == replacedBy[f.Type] && e.Event.Node == f.Node &&
+					e.Result == EventApplied && e.AppliedOffset < test.EndOffset
+			})
+			hits := (f.Protocol == "" || proto == "" || f.Protocol == proto) && (f.Port == 0 || port == 0 || f.Port == port)
+			return hits && (f.Type != FaultNetem || f.LossPercent > 0) && !reshaped
+		})
+	}
+	// A timed impairment still in force when this test ended counts too: nothing
+	// shows it lifted before the check failed, and no post-run dial clears it,
+	// since it may have lifted before those dials. A resolver outage counts only
+	// against a check that may have failed on a resolver. A resolver that still
+	// answers, only late, does not count, as a delay without loss does not.
+	// ponytail: a resolver delay past netdoc's DNS budget, which a campaign's
+	// dns_delay sweep reaches, fails DNS alone yet is not held.
+	baselines := netemBaselines(r.Timeline)
+	inForce := map[string]TimedEvent{}
+	for _, item := range r.Timeline {
+		if item.Result != EventApplied || item.AppliedOffset >= test.EndOffset {
+			continue
+		}
+		if item.Event.healthy(baselines[item.Event.Node+"\x00"+item.Event.Segment]) {
+			delete(inForce, item.Event.target())
+		} else {
+			inForce[item.Event.target()] = item.Event
+		}
+	}
+	held := func(check DiagnosisCheck) bool {
+		for _, e := range inForce {
+			if e.Type == FaultScheduledLink || e.Type == FaultScheduledNetem && e.LossPercent > 0 ||
+				e.Type == FaultScheduledDNS && e.Outcome != DNSOutcomeDelay && resolves(check) {
+				return true
+			}
+		}
+		return false
+	}
+	// The post-run dials run once the schedule has stopped and before cleanup,
+	// so under the lasting faults. A bare connect that one completed where the
+	// check connects shows a fault that stops every packet did not fail that
+	// check. It shows nothing about loss, which may drop the next packet; loss
+	// is cleared here only because it seldom fails a bare connect alone: in 236
+	// Hunt and native runs at 5 to 30% loss with nothing else wrong, it failed
+	// egress once and the target's connect never, and a post-run connect that
+	// fails keeps it held. A check that sends more can still fail under a
+	// lasting fault one connect clears: a path-MTU black hole passes the
+	// handshake, and loss has more packets to drop.
+	// ponytail: the rare loss that alone failed egress still pairs with a
+	// recovery beside it.
+	reached := func(check DiagnosisCheck) bool {
+		switch check.ID {
+		case string(diagnostic.ProbeInternet):
+			return slices.ContainsFunc(r.Evidence.FamilyReachability, func(f FamilyReachabilityEvidence) bool {
+				return f.Node == test.Node && f.State == FamilyStateReachable
+			})
+		case string(diagnostic.ProbeTargetTCP):
+			return targetErr == nil && slices.ContainsFunc(r.Evidence.ControlledTargets, func(item ControlledTargetEvidence) bool {
+				addr, err := netip.ParseAddrPort(item.To)
+				return err == nil && item.From == test.Node && item.Reachable && int(addr.Port()) == target.Port &&
+					slices.ContainsFunc(check.Attempts, func(a DiagnosisAttempt) bool { return a.IP == addr.Addr().String() })
+			})
+		}
+		return false
+	}
+	// A target_tcp or http row is still down only when every address it tried
+	// has a post-run dial from this test's node, on the port that row dialed,
+	// that is unreachable. The simulator dials once, after the scenario's last
+	// test, when every scheduled event has been applied or skipped, so that dial
+	// says where each address ended. A reachable or missing record for an
+	// attempted address keeps the finding, whichever record comes first; for http
+	// a reachable one shows only that the port answered, never that HTTP did, so
+	// it vetoes nothing and proves nothing. Identical unreachable records agree,
+	// so they still count as down; a live run records one dial per node, address
+	// and port, so duplicates come only from a hand-built report. A record whose
+	// To does not parse is skipped; a live run builds To with netip.AddrPortFrom,
+	// so it cannot produce one. Other checks keep their pairing, before or after
+	// these rows: a link that dropped internet_tcp is still a transient even when
+	// the target stays down.
 	// ponytail: the dial is the state after the scenario's last test, not during
 	// this one, so an address that recovered and failed again before then, an IPv6
 	// dial still settling after link-up, or a later test's lasting fault reads as
 	// down.
 	stillDown := func(check DiagnosisCheck) bool {
-		target, err := diagnostic.ParseTarget(test.Target)
-		if err != nil || len(check.Attempts) == 0 {
+		_, port := dialed(check)
+		if port == 0 || len(check.Attempts) == 0 {
 			return false
 		}
 		for _, attempt := range check.Attempts {
@@ -250,7 +416,7 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 			seen := false
 			for _, item := range r.Evidence.ControlledTargets {
 				addr, err := netip.ParseAddrPort(item.To)
-				if err != nil || item.From != test.Node || addr.Addr() != ip || int(addr.Port()) != target.Port {
+				if err != nil || item.From != test.Node || addr.Addr() != ip || int(addr.Port()) != port {
 					continue
 				}
 				if item.Reachable {
@@ -266,10 +432,13 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	}
 	failed, restored := "", FaultEventEvidence{}
 	for _, check := range test.Diagnosis.Checks {
-		if check.Status != "FAIL" || (check.ID == string(diagnostic.ProbeTargetTCP) && stillDown(check)) {
+		dials := check.ID == string(diagnostic.ProbeTargetTCP) || check.ID == string(diagnostic.ProbeHTTP)
+		if check.Status != "FAIL" || dials && stillDown(check) {
 			continue
 		}
-		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool { return h.Event.explains(check.ID) }); i >= 0 {
+		if i := slices.IndexFunc(healed, func(h FaultEventEvidence) bool {
+			return h.Event.explains(check, lasting(check) && !reached(check) || held(check))
+		}); i >= 0 {
 			failed, restored = check.ID, healed[i]
 			break
 		}

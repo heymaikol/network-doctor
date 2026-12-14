@@ -250,3 +250,70 @@ func TestProfilePassRejectsChangedDependencies(t *testing.T) {
 		})
 	}
 }
+
+func TestProfilePassSharesInterfaceInventoryAndLinkCachePerPassOnly(t *testing.T) {
+	var ifaceCalls, addrCalls, passRouteBuilds atomic.Int64
+	o := netops{
+		interfaces: func() ([]net.Interface, error) {
+			ifaceCalls.Add(1)
+			return []net.Interface{
+				{Index: 1, Name: "lo", Flags: net.FlagUp | net.FlagRunning | net.FlagLoopback},
+				{Index: 2, Name: "eth0", Flags: net.FlagUp | net.FlagRunning},
+			}, nil
+		},
+		interfaceAddrs: func(ifi *net.Interface) ([]net.Addr, error) {
+			addrCalls.Add(1)
+			if ifi.Name == "eth0" {
+				return []net.Addr{&net.IPNet{IP: net.ParseIP("192.0.2.10"), Mask: net.CIDRMask(24, 32)}}, nil
+			}
+			return []net.Addr{&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)}}, nil
+		},
+		dialContext: func(_ context.Context, _, addr string) (net.Conn, error) {
+			return &fakeAddrConn{local: &net.TCPAddr{IP: net.ParseIP("192.0.2.10"), Port: 40000}}, nil
+		},
+		passRoutes: func() (
+			func(dst, source net.IP) (RouteDecision, bool),
+			func(dst, source net.IP, zone string) (RouteDecision, bool),
+		) {
+			id := passRouteBuilds.Add(1)
+			return func(net.IP, net.IP) (RouteDecision, bool) {
+					return RouteDecision{Iface: fmt.Sprintf("eth%d", id), Tunnel: TunnelDirect}, true
+				}, func(net.IP, net.IP, string) (RouteDecision, bool) {
+					return RouteDecision{}, false
+				}
+		},
+	}
+	selection := ProbeSelection{Check: map[ProbeID]struct{}{ProbeTargetTCP: {}}, NoReferenceEgress: true}
+	for watchPass := int64(1); watchPass <= 2; watchPass++ {
+		pass := &ProfilePass{ops: o}
+		graphs := [][]Probe{
+			pass.BuildProbes(mustTarget(t, "192.0.2.20:443"), selection, "", false),
+			pass.BuildProbes(mustTarget(t, "192.0.2.21:443"), selection, "", false),
+			pass.BuildProbes(mustTarget(t, "192.0.2.22:443"), selection, "", false),
+			pass.BuildProbes(mustTarget(t, "192.0.2.23:443"), selection, "", false),
+		}
+		results := runProfileFixture(graphs)
+		for i, res := range results {
+			if res[ProbeTargetTCP].Status != StatusPass || res[ProbeTargetTCP].Iface != "eth0" {
+				t.Fatalf("pass %d component %d target_tcp = %+v", watchPass, i, res[ProbeTargetTCP])
+			}
+		}
+		if got := ifaceCalls.Load(); got != watchPass {
+			t.Errorf("pass %d interfaces() calls = %d, want %d", watchPass, got, watchPass)
+		}
+		if got := addrCalls.Load(); got != watchPass*2 {
+			t.Errorf("pass %d interfaceAddrs() calls = %d, want %d", watchPass, got, watchPass*2)
+		}
+		if got := passRouteBuilds.Load(); got != watchPass {
+			t.Errorf("pass %d passRoutes() builds = %d, want %d", watchPass, got, watchPass)
+		}
+	}
+}
+
+type fakeAddrConn struct {
+	net.Conn
+	local net.Addr
+}
+
+func (c *fakeAddrConn) LocalAddr() net.Addr { return c.local }
+func (c *fakeAddrConn) Close() error        { return nil }

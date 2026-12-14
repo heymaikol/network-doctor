@@ -7,7 +7,7 @@ your network or a specific site or server, explains what it found, and says when
 there is not enough evidence to pin down a cause.
 
 **[Install Network Doctor](#install), then run `netdoc`.**
-[See a diagnosis](#see-a-diagnosis) · [Follow the first-run guide](https://networkdoctor.dev/wiki/Getting-Started/)
+[Official website](https://networkdoctor.dev/) · [See a diagnosis](#see-a-diagnosis) · [Follow the first-run guide](https://networkdoctor.dev/wiki/Getting-Started/)
 
 ## Install
 

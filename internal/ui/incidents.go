@@ -92,7 +92,7 @@ func (m model) incidentNow() time.Time {
 func (m *model) openIncidentViewer() {
 	m.incidentViewing = true
 	m.incidentSelected = max(len(m.incidents.Incidents())-1, 0)
-	m.incidentVP = viewport.New(max(m.width, 1), max(m.height-4, 1))
+	m.incidentVP = viewport.New(0, 0)
 	m.incidentVP.KeyMap = viewport.KeyMap{}
 	m.refreshIncidentViewport(true)
 }
@@ -113,12 +113,9 @@ func (m *model) refreshIncidentViewport(reset bool) {
 		return
 	}
 	width := max(m.width, 1)
-	height := 20
-	if m.height > 0 {
-		height = max(m.height-4, 1)
-	}
 	offset := m.incidentVP.YOffset
-	m.incidentVP.Width, m.incidentVP.Height = width, height
+	m.incidentVP.Width = width
+	m.fitIncidentViewport(m.incidentFooter())
 	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
 		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
 	m.incidentVP.SetContent(wrapText(report, width))
@@ -127,6 +124,22 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	} else {
 		m.incidentVP.SetYOffset(offset)
 	}
+}
+
+func (m model) incidentFooter() string {
+	if notice := m.noticeView(); notice != "" {
+		return m.wrap(notice)
+	}
+	return helpKeys(m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
+}
+
+func (m *model) fitIncidentViewport(footer string) {
+	m.incidentVP.Height = 20
+	if m.height > 0 {
+		// The header and line counter take one row each, plus the wrapped footer.
+		m.incidentVP.Height = max(m.height-3-strings.Count(footer, "\n"), 1)
+	}
+	m.incidentVP.SetYOffset(m.incidentVP.YOffset)
 }
 
 func (m model) incidentView() string {
@@ -138,6 +151,8 @@ func (m model) incidentView() string {
 	if selected, ok := m.selectedIncident(); ok && selected.Active() {
 		m.refreshIncidentViewport(false)
 	}
+	footer := m.incidentFooter()
+	m.fitIncidentViewport(footer)
 	total := len(m.incidents.Incidents())
 	header := m.st.title.Render(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
 	if dropped := m.incidents.Dropped(); dropped > 0 {
@@ -157,14 +172,11 @@ func (m model) incidentView() string {
 	if m.width > 0 {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	footer := helpKeys(m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy", "w", "save .ndoc", "esc/q", "back")
-	if notice := m.noticeView(); notice != "" {
-		footer = notice
-	}
 	return header + "\n" + m.incidentVP.View() + "\n" + context + "\n" + footer
 }
 
 func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	m.fitIncidentViewport(m.incidentFooter())
 	switch msg.String() {
 	case "esc", "q", "i":
 		m.incidentViewing = false
@@ -193,9 +205,9 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.incidentVP.GotoBottom()
 	case "y":
 		selected, _ := m.selectedIncident()
-		text := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
-			unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
-		notice, ok := requestCopy(text, "incident", "w", "an .ndoc")
+		text := portableIncidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow(),
+			m.incidentNow(), m.unobservedSpans())
+		notice, ok := requestCopy(text, "incident", "w", "raw .ndoc")
 		return m, m.setNotice(notice, ok)
 	case "w":
 		selected, _ := m.selectedIncident()
@@ -362,4 +374,65 @@ func exportIncident(i incident.Incident, savedAt time.Time) (string, bool) {
 		return "save failed: " + err.Error(), false
 	}
 	return "incident saved to " + path, true
+}
+
+// portableIncidentReport emits only numbers and known vocabulary. In particular,
+// no report, check or comparison prose is allowed across the clipboard boundary.
+func portableIncidentReport(i incident.Incident, position, total int, observedNow, wallNow time.Time, spans []unobservedSpan) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Network Doctor incident %d of %d\nPrivacy-reduced summary; review before sharing.\n", position, total)
+	state := "recovery not observed"
+	if i.Recovered != nil && !i.Active() {
+		state = "recovered"
+	}
+	fmt.Fprintf(&b, "state: %s\nelapsed after first observed failure: %s\nfailing passes: %d\n", state, durationText(i.Duration(observedNow)), i.Passes)
+	if i.Before == nil {
+		b.WriteString("pre-failure state: not observed\n")
+	} else {
+		fmt.Fprintf(&b, "pre-failure check verdict: %s\n", portableVerdict(i.Before.Snap))
+	}
+	fmt.Fprintf(&b, "failure onset verdict: %s\n", portableVerdict(i.Onset.Snap))
+	b.WriteString(i.Note() + "\n")
+	if i.StepsDropped > 0 {
+		fmt.Fprintf(&b, "%d older state changes not retained\n", i.StepsDropped)
+	}
+	for _, step := range i.Steps {
+		fmt.Fprintf(&b, "changes %s after first failure: %d\n", durationText(max(0, step.At.Sub(i.Started))), len(step.Changes))
+	}
+	if i.During != nil {
+		fmt.Fprintf(&b, "last failing verdict: %s\n", portableVerdict(i.During.Snap))
+	}
+	if i.Recovered != nil && !i.Active() {
+		fmt.Fprintf(&b, "recovery check verdict: %s\n", portableVerdict(i.Recovered.Snap))
+	}
+	start, end := incidentWindowStart(i), i.Ended
+	if end.IsZero() {
+		end = wallNow
+	}
+	for _, s := range spans {
+		if s.from.Before(s.to) && start.Before(end) && spanOverlapsWindow(s, start, end) {
+			b.WriteString("Watch paused within the observation window; some changes may have gone unobserved.\n")
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func portableVerdict(s ndoc.Snapshot) string {
+	switch s.Diagnosis.Verdict {
+	case diagnostic.VerdictOK:
+		return diagnostic.VerdictOK
+	case diagnostic.VerdictDegraded:
+		return diagnostic.VerdictDegraded
+	case diagnostic.VerdictDNS:
+		return diagnostic.VerdictDNS
+	case diagnostic.VerdictNetwork:
+		return diagnostic.VerdictNetwork
+	case diagnostic.VerdictService:
+		return diagnostic.VerdictService
+	case diagnostic.VerdictIncomplete:
+		return diagnostic.VerdictIncomplete
+	default:
+		return "unavailable"
+	}
 }

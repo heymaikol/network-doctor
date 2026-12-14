@@ -188,12 +188,16 @@ func (o *netops) pmtuProbe(port int, proto Proto) func(context.Context, map[Prob
 	}
 }
 
-// pmtuQueueSampleMin and pmtuQueueSample bound the drain-watch polling
-// interval. Starting short avoids a 50 ms quantization stall on fast links
-// while doubling up to pmtuQueueSample keeps black-hole stalls quiet.
+// pmtuQueueSampleMin, pmtuQueueSample, and pmtuQueueSampleStall bound the
+// drain-watch polling interval. Starting short avoids a 50 ms quantization
+// stall on fast links, holding 10 ms through typical WAN RTTs
+// (pmtuQueueStallAfter) keeps healthy paths responsive, and stepping up to
+// 50 ms afterwards keeps prolonged black-hole stalls quiet.
 const (
-	pmtuQueueSampleMin = time.Millisecond
-	pmtuQueueSample    = 10 * time.Millisecond
+	pmtuQueueSampleMin   = time.Millisecond
+	pmtuQueueSample      = 10 * time.Millisecond
+	pmtuQueueSampleStall = 50 * time.Millisecond
+	pmtuQueueStallAfter  = 200 * time.Millisecond
 )
 
 // awaitAcknowledged reports how much of the payload the peer has acknowledged,
@@ -213,6 +217,7 @@ const (
 // can notice. It reports the cancellation rather than a reading, since nothing
 // was measured and a run being torn down is not evidence about the path.
 func awaitAcknowledged(ctx context.Context, measure func(net.Conn) (int, error), conn net.Conn, written int, deadline time.Time) (int, error) {
+	start := time.Now()
 	interval := pmtuQueueSampleMin
 	var timer *time.Timer
 	defer func() {
@@ -249,7 +254,11 @@ func awaitAcknowledged(ctx context.Context, measure func(net.Conn) (int, error),
 			return delivered, nil
 		case <-timer.C:
 		}
-		interval = min(interval*2, pmtuQueueSample)
+		maxInterval := pmtuQueueSample
+		if time.Since(start) >= pmtuQueueStallAfter {
+			maxInterval = pmtuQueueSampleStall
+		}
+		interval = min(interval*2, maxInterval)
 	}
 }
 

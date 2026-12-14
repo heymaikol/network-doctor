@@ -1867,6 +1867,43 @@ func TestAwaitAcknowledgedPollsPromptlyBeforeMaxInterval(t *testing.T) {
 		if waited := time.Since(dlStart); waited != 3*time.Millisecond {
 			t.Errorf("short deadline wait = %v, want 3ms", waited)
 		}
+
+		// Prolonged stalls past pmtuQueueStallAfter (200ms) must ramp up to
+		// pmtuQueueSampleStall (50ms) and still clamp cleanly to the deadline.
+		stallStart := time.Now()
+		var stallOffsets []time.Duration
+		stallDelivered, stallErr := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			stallOffsets = append(stallOffsets, time.Since(stallStart))
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, stallStart.Add(280*time.Millisecond))
+		if stallErr != nil || stallDelivered != 0 {
+			t.Fatalf("stall awaitAcknowledged = (%d, %v), want (0, nil)", stallDelivered, stallErr)
+		}
+		if waited := time.Since(stallStart); waited != 280*time.Millisecond {
+			t.Errorf("stall deadline wait = %v, want 280ms", waited)
+		}
+		// Tail offsets crossing 200ms: 195, 205 (+10), 225 (+20), 265 (+40), 280 (clamped +15).
+		wantTail := []time.Duration{
+			195 * time.Millisecond,
+			205 * time.Millisecond,
+			225 * time.Millisecond,
+			265 * time.Millisecond,
+			280 * time.Millisecond,
+		}
+		if len(stallOffsets) < len(wantTail) || !slices.Equal(stallOffsets[len(stallOffsets)-len(wantTail):], wantTail) {
+			t.Errorf("stall tail offsets = %v, want suffix %v", stallOffsets, wantTail)
+		}
+
+		// A full 2s black-hole stall must stay well bounded in poll count.
+		bhCalls := 0
+		bhStart := time.Now()
+		_, _ = awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			bhCalls++
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, bhStart.Add(pmtuWriteWait))
+		if bhCalls > 65 {
+			t.Errorf("2s black-hole poll count = %d, want <= 65", bhCalls)
+		}
 	})
 }
 

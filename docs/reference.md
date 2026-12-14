@@ -119,6 +119,8 @@ anywhere.
 
 ## Usage details
 
+[Choose another reference task](#network-doctor-reference).
+
 The command forms, in one place:
 
 ```sh
@@ -1660,6 +1662,8 @@ Open the `.ndoc` in a text editor before sharing, and only share what you’re
 authorized to disclose. The diagnosis itself can still contact network
 services. See [how to limit network requests](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
+[Choose another reference task](#network-doctor-reference).
+
 `--support file` runs the same headless diagnosis as `--save`, then applies the
 `support-v1` policy to the structured snapshot before the normal `.ndoc`
 encoder writes it:
@@ -2725,6 +2729,8 @@ The `forwarding` object has `basis`, `bundle` (`source` and `collected_at`), `bu
 `testdata/frr/10.7.0/bgp/correlation-v2-timeline` holds the bundles of four lab runs of the instrumented producer: three preserved runs of the certified build and one fresh run of the corrected candidate build. From each run's before phase, the withdrawal of r2's `10.10.9.0/24` rates that row and the static `198.51.100.0/24`, which resolves through it, `reachability_lost`. From the withdrawn phase, the loss of r2's session rates `10.10.2.0/24`, which r3 also sends with the same next hop, `redundancy_lost`. The kernel FIB dumped in the next phase agrees with every rating and with every row left unlisted.
 
 ## Remote diagnosis over SSH
+
+[Choose another reference task](#network-doctor-reference).
 
 `--via <ssh-destination>` performs the diagnosis on another machine and presents it here:
 

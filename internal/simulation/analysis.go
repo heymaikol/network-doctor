@@ -252,13 +252,16 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// and TCP to a port not known here for the rest (proxy and encrypted DNS).
 	target, targetErr := diagnostic.ParseTarget(test.Target)
 	// resolves reports whether a check may have failed on a resolver: DNS, or a
-	// proxy row that got past the proxy. The simulator hands netdoc every proxy
+	// proxy row that reached the proxy. The simulator hands netdoc every proxy
 	// by address, so reaching it needs no resolver, but a socks5 row resolves
 	// the probe host through the client's, and the proxy may resolve through
 	// that same one.
-	// ponytail: which resolver a proxy uses is not read, so a row that failed
-	// past a proxy with a resolver of its own is held too, and a recovery that
-	// failed it stays unpaired. Matching the proxy node's resolver lifts that.
+	// ponytail: which resolver a proxy uses is not read, and only a failed dial
+	// to the proxy reads as proxy_unreachable, so a row that failed past a proxy
+	// with a resolver of its own, or whose session to the proxy broke after the
+	// handshake, is held too, and a recovery that failed it stays unpaired.
+	// Matching the proxy node's resolver, and a cause for a broken session, lift
+	// that.
 	resolves := func(check DiagnosisCheck) bool {
 		return check.ID == string(diagnostic.ProbeDNS) ||
 			check.ID == string(diagnostic.ProbeProxy) && check.Cause != diagnostic.ProxyCauseUnreachable

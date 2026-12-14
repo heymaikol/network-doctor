@@ -615,7 +615,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 
 		// A timed impairment still in force when the test ended could have failed
 		// the check alone. A resolver outage can fail only DNS and a proxy row
-		// past the proxy, and a delay without loss fails nothing.
+		// that reached the proxy, and a delay without loss fails nothing.
 		{name: "native l2 shape: the resolver stayed silent past the end of the test", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "a silent resolver cannot hold egress", check: egress, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "native shape: a socks5 row resolving locally past a resolver outage's end", check: socks, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},

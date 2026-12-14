@@ -283,7 +283,7 @@ func TestREADMEKeepsLinuxPackageQuickStart(t *testing.T) {
 	if !ok {
 		t.Fatal("README has no Linux packages quick-start section")
 	}
-	linux, _, ok = strings.Cut(linux, "\n### Everywhere else\n")
+	linux, _, ok = strings.Cut(linux, "\n### ")
 	if !ok {
 		t.Fatal("README Linux packages section never ends")
 	}

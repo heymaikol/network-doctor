@@ -183,7 +183,9 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		file, url string
 		count     int
 	}{
-		{"README.md", "https://tally.so/r/KYK7Y7", 1},
+		// Readers see the service scope and report-sharing guidance before intake.
+		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 1},
+		{"README.md", "https://tally.so/", 0},
 		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
 		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},
 		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 1},

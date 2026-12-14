@@ -283,7 +283,8 @@ func (r *Report) permanentWording(test *TestOutcome, recoveries []FaultEventEvid
 	// as still in force. A change that was skipped, failed or came later replaced
 	// nothing this test saw.
 	// ponytail: the delay was measured at the default probe budget, so a much
-	// shorter -timeout lets a delay alone fail a check.
+	// shorter -timeout, or a campaign latency sweep past that budget, lets a
+	// delay alone fail a check.
 	// ponytail: a family drop counts though netdoc falls back to the other family.
 	// Alone it failed nothing in 37 Hunt cases, but in 33 native runs beside a
 	// recovery it hid no finding, and only v3 to v5 pair the two.

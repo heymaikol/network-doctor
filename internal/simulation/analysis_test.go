@@ -3,6 +3,8 @@ package simulation
 import (
 	"testing"
 	"time"
+
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
 func applied(offset time.Duration, e TimedEvent) FaultEventEvidence {
@@ -486,6 +488,212 @@ func TestPermanentWordingReadsEveryAttemptedAddress(t *testing.T) {
 				t.Errorf("transient finding = %v, want %v: %+v", got, tc.kept, rep.timelineSuggestions())
 			}
 		})
+	}
+}
+
+// A recovered link or netem fault only drops and delays packets, so it
+// explains a check that heard nothing back, and only when no fault lasting the
+// whole run could have failed that check alone. The silent http row of an https
+// target is the control: a spike healed inside the run, so the finding stands,
+// and each row below changes one fact.
+func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) {
+	spike := unrelatedSpike("gateway", "upstream", 237*time.Millisecond, 1178*time.Millisecond, 643*time.Millisecond, 21.67)
+	flap := []FaultEventEvidence{
+		applied(7*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateDown}),
+		applied(649*time.Millisecond, TimedEvent{Type: FaultScheduledLink, Node: "gateway", Segment: "upstream", State: LinkStateUp}),
+	}
+	silent := DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}},
+		Detail: "no http response from 10.77.2.20: i/o timeout"}
+	refused, port80 := diagnostic.ConnectionCauseRefused, "10.77.2.20:80"
+	egress := DiagnosisCheck{ID: "internet_tcp", Status: "FAIL", Cause: diagnostic.RouteCauseSelectedPathFailed,
+		Detail: "no direct TCP egress to 1.1.1.1, 8.8.8.8 (port 443)"}
+	connect := DiagnosisCheck{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}}}
+	dot := DiagnosisCheck{ID: "dns_encrypted", Status: "FAIL", Cause: "timeout", Detail: "DoT: no DNS response after the TLS handshake"}
+	loss := []FaultInfo{{Type: FaultNetem, Node: "client", LossPercent: 20}}
+	quic := DiagnosisCheck{ID: "quic_udp_443", Status: "FAIL", Cause: "timeout", Attempts: []DiagnosisAttempt{{IP: "10.77.0.1", Cause: "timeout", Aborted: true}}}
+	plus := func(extra ...FaultEventEvidence) []FaultEventEvidence {
+		return append(append([]FaultEventEvidence{}, spike...), extra...)
+	}
+	wan := func(e TimedEvent) TimedEvent { e.Node, e.Segment = "router2", "wan"; return e }
+	dns := DiagnosisCheck{ID: "dns", Status: "FAIL", Cause: "dns_timeout"}
+	socks := DiagnosisCheck{ID: "proxy_connect", Status: "FAIL", Cause: diagnostic.ProxyCauseClientDNS}
+	unreachableProxy := DiagnosisCheck{ID: "proxy_connect", Status: "FAIL", Cause: diagnostic.ProxyCauseUnreachable}
+	silentConnect := DiagnosisCheck{ID: "proxy_connect", Status: "FAIL", Cause: diagnostic.ProxyCauseProtocol, Detail: "no CONNECT response"}
+	drop := func(protocol string, port int) []FaultInfo {
+		return []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: protocol, Port: port, Direction: DirectionInbound}}
+	}
+	reachedV4 := []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateReachable}}
+	twoLinks := []NodeInfo{{Name: "gateway", Interfaces: []InterfaceInfo{{Segment: "lan"}, {Segment: "upstream"}}}}
+	oneLink := []NodeInfo{{Name: "gateway", Interfaces: []InterfaceInfo{{Segment: "upstream"}}}}
+	type row struct {
+		name     string
+		timeline []FaultEventEvidence
+		target   string
+		check    DiagnosisCheck
+		faults   []FaultInfo
+		families []FamilyReachabilityEvidence
+		dials    []ControlledTargetEvidence
+		topology []NodeInfo
+		kept     bool
+	}
+	rows := []row{
+		{name: "silent http row with nothing lasting", check: silent, kept: true},
+
+		// A peer answered, so the packets arrived.
+		{name: "every http address refused the dial",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: refused}, {IP: "2001:db8:77:2::20", Cause: refused}}}},
+		{name: "one http address refused, the other heard nothing",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: refused}, {IP: "2001:db8:77:2::20", Cause: "timeout"}}},
+			kept:  true},
+		{name: "http reset before any response", target: "routed-target.test:80",
+			check: DiagnosisCheck{ID: "http", Status: "FAIL", Cause: diagnostic.ConnectionCauseReset, Attempts: []DiagnosisAttempt{{IP: "10.77.2.20"}}}},
+
+		// A fault applied for the whole run outlasts the recovery and could have
+		// failed the check alone, unless a bare connect made after the run, under
+		// that fault, got through where the check connects. A delay alone fails
+		// nothing in Hunt's range, so it leaves the pairing to the recovery.
+		{name: "routed 20261209 case 12 shape: a lasting 665 ms delay fails nothing alone, so the flap explains DoT", timeline: flap, check: dot, kept: true,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", Latency: Millis(665 * time.Millisecond)}}},
+		{name: "lasting loss could have failed DoT alone, whatever egress did after the run", timeline: flap, check: dot, faults: loss, families: reachedV4},
+		{name: "the spike's own qdisc replaced a lasting loss on the same node", check: silent, kept: true,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}, topology: oneLink},
+		{name: "a skipped netem change replaced no lasting loss", check: silent, faults: loss, timeline: []FaultEventEvidence{flap[0], flap[1],
+			{Event: TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "client-lan"}, ScheduledOffset: Millis(900 * time.Millisecond), Result: EventSkipped}}},
+		{name: "a netem change applied as the test ended replaced no lasting loss it saw", check: silent, faults: loss, timeline: []FaultEventEvidence{flap[0], flap[1],
+			applied(1405*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "client", Segment: "client-lan"})}},
+		{name: "a link flap on the lossy node does not replace its qdisc", timeline: flap, check: dot,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}},
+		{name: "a spike on the node does not lift a lasting fault that is not netem", check: dot,
+			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}},
+		{name: "two-router 20261205 case 11 shape: lasting wrong default route, the client never reached the internet", check: egress,
+			faults: []FaultInfo{{Type: FaultReplaceDefaultRoute, Node: "client", Family: "ipv4"}},
+			families: []FamilyReachabilityEvidence{{Node: "client", Family: "ipv4", State: FamilyStateUnreachable},
+				{Node: "gateway", Family: "ipv4", State: FamilyStateReachable}}},
+		{name: "lasting IPv6 drop, the client reached the internet over IPv4 after the run", check: egress, kept: true,
+			faults: []FaultInfo{{Type: FaultDrop, Node: "client", Family: "ipv6"}}, families: reachedV4},
+		{name: "lasting loss, the target port answered after the run", check: connect, faults: loss, kept: true,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateReachable)}},
+		{name: "lasting loss, only another port answered after the run", check: connect, faults: loss,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:80", FamilyStateReachable)}},
+		{name: "lasting loss, no address the check tried answered this node after the run", faults: loss,
+			check: DiagnosisCheck{ID: "target_tcp", Status: "FAIL", Attempts: []DiagnosisAttempt{{IP: "10.77.2.20", Cause: "timeout"}, {IP: "2001:db8:77:2::20", Cause: "timeout"}}},
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateUnreachable), targetDial("10.77.2.99:443", FamilyStateReachable),
+				{From: "gateway", To: "[2001:db8:77:2::20]:443", Reachable: true, Outcome: FamilyStateReachable}}},
+		{name: "lasting loss, egress answered after the run but nothing dialed the target", check: connect, faults: loss, families: reachedV4},
+		{name: "lasting loss, the target port answered after the run, but http needs more than a connect", check: silent, faults: loss,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateReachable)}},
+		{name: "dual-stack 20261205 case 24 shape: a lasting drop on port 80 cannot hold egress on 443", timeline: flap, check: egress, kept: true,
+			faults: drop("tcp", 80)},
+		// A port drop counts against a check that dials that port, and against
+		// one whose port the report does not name.
+		{name: "QUIC beside a lasting udp/443 drop", check: quic, faults: drop("udp", 443)},
+		{name: "a lasting tcp/443 drop cannot hold QUIC on udp", check: quic, faults: drop("tcp", 443), kept: true},
+		{name: "a lasting udp/53 drop cannot hold QUIC on 443", check: quic, faults: drop("udp", 53), kept: true},
+		{name: "the plain-HTTP row of an https target beside a lasting drop on port 80", check: silent, faults: drop("tcp", 80)},
+		{name: "an http target's row beside a lasting drop on its port 8080", target: "http://routed-target.test:8080", check: silent, faults: drop("tcp", 8080)},
+		{name: "a lasting drop on port 80 cannot hold an http target's row on 8080", target: "http://routed-target.test:8080", check: silent,
+			faults: drop("tcp", 80), kept: true},
+		{name: "DoT beside a lasting drop on the target's port, which DoT's row does not name", timeline: flap, check: dot, faults: drop("tcp", 80)},
+		{name: "a lasting drop on port 80 cannot hold an https target's tls row on 443", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"},
+			faults: drop("tcp", 80), kept: true},
+		{name: "an https target's tls row beside a lasting drop on its port", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"}, faults: drop("tcp", 443)},
+		{name: "a lasting drop on port 80 cannot hold an https target's https row on 443", check: DiagnosisCheck{ID: "https", Status: "FAIL", Cause: "timeout"},
+			faults: drop("tcp", 80), kept: true},
+		{name: "a lasting drop on port 80 cannot hold an https target's path_mtu row on 443", check: DiagnosisCheck{ID: "path_mtu", Status: "FAIL", Cause: "timeout"},
+			faults: drop("tcp", 80), kept: true},
+		{name: "a lasting drop on port 80 cannot hold an smtp target's banner on 25", target: "smtp://routed-target.test",
+			check: DiagnosisCheck{ID: "smtp_banner", Status: "FAIL", Cause: "timeout"}, faults: drop("tcp", 80), kept: true},
+		{name: "a lasting drop on port 80 cannot hold an ssh target's banner on 2222", target: "ssh://routed-target.test:2222",
+			check: DiagnosisCheck{ID: "ssh_banner", Status: "FAIL", Cause: "timeout"}, faults: drop("tcp", 80), kept: true},
+		{name: "a lasting UDP-only drop cannot hold a silent tls row", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"}, faults: drop("udp", 0), kept: true},
+		{name: "a lasting TCP-only drop holds a silent tls row", check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: "timeout"}, faults: drop("tcp", 0)},
+		{name: "a lasting UDP-only drop holds DNS", check: dns, faults: drop("udp", 0)},
+		{name: "a lasting UDP-only drop cannot hold DoT", timeline: flap, check: dot, faults: drop("udp", 0), kept: true},
+		{name: "a lasting TCP drop holds DNS, whose protocol is not known here", check: dns, faults: drop("tcp", 853)},
+		{name: "native shape: a socks5 row resolving locally beside a lasting udp/53 drop", check: socks, faults: drop("udp", 53)},
+		{name: "a lasting udp/53 drop cannot hold a proxy row that never reached its resolver", check: unreachableProxy, faults: drop("udp", 53), kept: true},
+		{name: "a CONNECT proxy that may resolve through a resolver behind a lasting udp/53 drop", check: silentConnect, faults: drop("udp", 53)},
+
+		// A timed impairment still in force when the test ended could have failed
+		// the check alone. A resolver outage can fail only DNS and a proxy row
+		// that reached the proxy, and a delay without loss fails nothing.
+		{name: "native l2 shape: the resolver stayed silent past the end of the test", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a silent resolver cannot hold egress", check: egress, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "native shape: a socks5 row resolving locally past a resolver outage's end", check: socks, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a silent resolver cannot hold a proxy row that failed reaching the proxy", check: unreachableProxy, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "native shape: a CONNECT proxy sharing the client's silent resolver", check: silentConnect, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a resolver still answering late cannot hold the proxy row", check: socks, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDelay)))},
+		{name: "a silent resolver cannot hold DoT, which dials fixed addresses", check: dot, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a resolver still failing with SERVFAIL", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeSERVFAIL)))},
+		{name: "a resolver still answering late cannot hold DNS", check: dns, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDelay)))},
+		{name: "a link down the scheduler skipped holds nothing", check: egress, kept: true,
+			timeline: plus(FaultEventEvidence{Event: wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown}), AppliedOffset: Millis(300 * time.Millisecond), Result: EventSkipped})},
+		{name: "another segment of the spike's node still lossy", check: egress, timeline: []FaultEventEvidence{spike[0], spike[1],
+			applied(300*time.Millisecond, TimedEvent{Type: FaultScheduledNetem, Node: "gateway", Segment: "lan", LossPercent: 5}), spike[2]}},
+		{name: "a post-run connect does not clear a link still down", check: egress, families: reachedV4,
+			timeline: plus(applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
+		{name: "another link went down and stayed down", check: egress,
+			timeline: plus(applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
+		{name: "a static link-down the timeline brought back up before the test ended", check: silent, timeline: flap,
+			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, topology: oneLink, kept: true},
+		{name: "a static link-down the timeline took down again before the test ended", check: silent,
+			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event)), faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}},
+		{name: "native shape: a static link-down on a two-link gateway outlasts a flap that may be on its other link", check: silent, timeline: flap,
+			faults: []FaultInfo{{Type: FaultLinkDown, Node: "gateway"}}, topology: twoLinks},
+		{name: "a static loss on a two-link gateway outlasts a spike that may be on its other link", check: silent,
+			faults: []FaultInfo{{Type: FaultNetem, Node: "gateway", LossPercent: 20}}, topology: twoLinks},
+		{name: "the flapping link went down again before the test ended", check: egress,
+			timeline: append(append([]FaultEventEvidence{}, flap...), applied(1300*time.Millisecond, flap[0].Event))},
+		{name: "another netem target still lossy", check: egress, timeline: plus(applied(0, wan(TimedEvent{Type: FaultScheduledNetem})),
+			applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledNetem, LossPercent: 5})))},
+		{name: "another netem target still slower, without loss", check: egress, kept: true, timeline: plus(applied(0, wan(TimedEvent{Type: FaultScheduledNetem})),
+			applied(300*time.Millisecond, wan(TimedEvent{Type: FaultScheduledNetem, Latency: Millis(400 * time.Millisecond)})))},
+		{name: "a link that went down as the test ended", check: egress, kept: true,
+			timeline: plus(applied(1405*time.Millisecond, wan(TimedEvent{Type: FaultScheduledLink, State: LinkStateDown})))},
+
+		// The post-run dial on the port the row used: 80 for the http row of an
+		// https target, the target's own port otherwise. Only a port still down
+		// vetoes; reachable says no more than missing does, because a TCP answer
+		// at the end proves nothing about HTTP.
+		{name: "port 80 still refused after the run", check: silent, dials: []ControlledTargetEvidence{targetDial(port80, "refused")}},
+		{name: "port 80 reachable after the run", check: silent, dials: []ControlledTargetEvidence{targetDial(port80, FamilyStateReachable)}, kept: true},
+		{name: "another node's port 80 record", check: silent, kept: true,
+			dials: []ControlledTargetEvidence{{From: "gateway", To: port80, Outcome: FamilyStateUnreachable}}},
+		{name: "an http target's own port 8080 still down", target: "http://routed-target.test:8080", check: silent,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:8080", FamilyStateUnreachable)}},
+		{name: "an https target's target_tcp still down on 443", check: connect,
+			dials: []ControlledTargetEvidence{targetDial("10.77.2.20:443", FamilyStateUnreachable)}},
+	}
+	for _, cause := range []string{"connection_refused", "connection_reset", "connection_closed", "invalid_response",
+		"certificate_expired", "certificate_not_yet_valid", "hostname_mismatch", "untrusted_issuer"} {
+		rows = append(rows, row{name: "the peer sent " + cause, check: DiagnosisCheck{ID: "tls", Status: "FAIL", Cause: cause}})
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			timeline, target := tc.timeline, tc.target
+			if timeline == nil {
+				timeline = spike
+			}
+			if target == "" {
+				target = "https://routed-target.test"
+			}
+			rep := &Report{Timeline: timeline, Faults: tc.faults, Topology: tc.topology, Evidence: Evidence{ControlledTargets: tc.dials, FamilyReachability: tc.families},
+				Tests: []TestOutcome{{Name: "t", Node: "client", Target: target, StartOffset: Millis(6 * time.Millisecond),
+					EndOffset: Millis(1405 * time.Millisecond), Diagnosis: &Diagnosis{Checks: []DiagnosisCheck{tc.check}}}}}
+			if got := codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent]; got != tc.kept {
+				t.Errorf("transient finding = %v, want %v: %+v", got, tc.kept, rep.timelineSuggestions())
+			}
+		})
+	}
+
+	// A resolver recovery is read from the resolver's own query log, so a lasting
+	// fault elsewhere does not unpair it from the DNS failure it explains.
+	rep := timedReport([]FaultEventEvidence{applied(100*time.Millisecond, dnsEvent(DNSOutcomeDrop)), applied(500*time.Millisecond, dnsEvent(DNSOutcomeAnswer))},
+		TestOutcome{Name: "t", EndOffset: Millis(time.Second), Diagnosis: diag("DNS is not resolving", DiagnosisCheck{ID: "dns", Status: "FAIL"})})
+	rep.Faults = []FaultInfo{{Type: FaultNetem, LossPercent: 20}}
+	rep.Evidence.DNSQueries = []DNSQueryEvidence{{Service: "r", Offset: Millis(600 * time.Millisecond), ActualOutcome: "ANSWER", OffsetKnown: true}}
+	if !codes(rep.timelineSuggestions())[SuggestTransientReportedPermanent] {
+		t.Errorf("a lasting fault unpaired a resolver recovery from its DNS failure: %+v", rep.timelineSuggestions())
 	}
 }
 

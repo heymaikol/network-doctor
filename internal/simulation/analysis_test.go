@@ -517,6 +517,7 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 	wan := func(e TimedEvent) TimedEvent { e.Node, e.Segment = "router2", "wan"; return e }
 	dns := DiagnosisCheck{ID: "dns", Status: "FAIL", Cause: "dns_timeout"}
 	socks := DiagnosisCheck{ID: "proxy_connect", Status: "FAIL", Cause: diagnostic.ProxyCauseClientDNS}
+	unreachableProxy := DiagnosisCheck{ID: "proxy_connect", Status: "FAIL", Cause: diagnostic.ProxyCauseUnreachable}
 	drop := func(protocol string, port int) []FaultInfo {
 		return []FaultInfo{{Type: FaultDrop, Node: "target", Protocol: protocol, Port: port, Direction: DirectionInbound}}
 	}
@@ -606,13 +607,17 @@ func TestPermanentWordingPairsOnlyAFailureTheRecoveryCouldExplain(t *testing.T) 
 		{name: "a lasting UDP-only drop cannot hold DoT", timeline: flap, check: dot, faults: drop("udp", 0), kept: true},
 		{name: "a lasting TCP drop holds DNS, whose protocol is not known here", check: dns, faults: drop("tcp", 853)},
 		{name: "native shape: a socks5 row resolving locally beside a lasting udp/53 drop", check: socks, faults: drop("udp", 53)},
+		{name: "a lasting udp/53 drop cannot hold a proxy row that never reached its resolver", check: unreachableProxy, faults: drop("udp", 53), kept: true},
 
 		// A timed impairment still in force when the test ended could have failed
-		// the check alone. A resolver outage can fail only DNS and the proxy row,
-		// and a delay without loss fails nothing.
+		// the check alone. A resolver outage can fail only DNS and a proxy row
+		// resolving through it, and a delay without loss fails nothing.
 		{name: "native l2 shape: the resolver stayed silent past the end of the test", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "a silent resolver cannot hold egress", check: egress, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "native shape: a socks5 row resolving locally past a resolver outage's end", check: socks, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a silent resolver cannot hold a proxy row that failed reaching the proxy", check: unreachableProxy, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
+		{name: "a resolver still answering late cannot hold the proxy row", check: socks, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDelay)))},
+		{name: "a silent resolver cannot hold DoT, which dials fixed addresses", check: dot, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDrop)))},
 		{name: "a resolver still failing with SERVFAIL", check: dns, timeline: plus(applied(0, dnsEvent(DNSOutcomeSERVFAIL)))},
 		{name: "a resolver still answering late cannot hold DNS", check: dns, kept: true, timeline: plus(applied(0, dnsEvent(DNSOutcomeDelay)))},
 		{name: "a link down the scheduler skipped holds nothing", check: egress, kept: true,

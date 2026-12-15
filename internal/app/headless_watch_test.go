@@ -62,6 +62,10 @@ func stubWatchSeams(t *testing.T) {
 // printed. The output is one line per published pass, and the exit code is that
 // of the last one printed.
 func TestHeadlessWatchPrintsOnlyPublishedPasses(t *testing.T) {
+	// Only the fake link should invalidate reuse between these passes.
+	prevFollow := followWatchRoutes
+	t.Cleanup(func() { followWatchRoutes = prevFollow })
+	followWatchRoutes = func(*diagnostic.WatchSession) error { return nil }
 	stubWatchSeams(t)
 	target, err := diagnostic.ParseTarget("example.com:443")
 	if err != nil {

@@ -45,8 +45,7 @@ permalink: /
   <section class="home-help" aria-labelledby="still-stuck">
     <div>
       <h2 id="still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</h2>
-      <p>Get written next steps. $25 USD once, for the first five cases.</p>
-      <p class="home-platforms"><a href="{{ '/docs/reference/' | relative_url }}#support-snapshots">Support reports aren’t anonymous.</a> Review before sharing. Network Doctor doesn’t upload them.</p>
+      <p>Get written next steps for one home-network problem. $25 USD once, for the first five cases. No report upload or remote access.</p>
     </div>
     <a class="home-button" href="{{ '/personal-network-diagnosis/' | relative_url }}">See what’s included</a>
   </section>

@@ -39,9 +39,7 @@ We may not be able to identify the cause or fix the problem. This service does n
 
 Tally handles your eligibility request. We use your reply email to respond and deliver your assessment through Proton Mail. If you choose to pay, Stripe processes the payment and may ask for billing details. {% if site.personal_diagnosis_card_without_link_verified == true %}You don’t need to save your details with Stripe Link to pay by card. {% endif %}Don’t send reports, logs, screenshots, passwords or identifying network details through the form or by email.
 
-{% if site.personal_diagnosis_retention_verified == true %}
 We close unpaid eligibility requests after 14 days. Paid cases close after the follow-up reply or 14 days after we deliver the assessment, whichever comes first. Paid cases with delivery problems or disputes stay open while we resolve them. For closed cases, we remove case information from our active systems within 30 days. We may keep limited payment or dispute records when needed for bookkeeping or to resolve a dispute. Deletion from active systems does not mean our providers immediately erase backup copies.
-{% endif %}
 
 ## Cancellation and refunds
 
@@ -50,4 +48,6 @@ You can cancel before paying. If you’ve already paid and we haven’t started 
 ## Check eligibility
 {: #diagnosis-intake}
 
-Eligibility requests are not open yet. You can use the free troubleshooting guides linked above or read the sample diagnosis on this page.
+[Request a free eligibility check](https://tally.so/r/NqA15j)
+
+No payment is taken and no order is started.

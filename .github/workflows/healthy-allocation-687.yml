@@ -1,0 +1,21 @@
+name: Guarded healthy allocation qualification for #687
+on:
+  push:
+    branches: [validation/healthy-allocation-profile-687-20261216]
+permissions:
+  contents: read
+jobs:
+  guarded-allocation:
+    if: ${{ !github.event.repository.private && github.run_attempt == 1 }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Verify exact trees and measure guarded loopback allocations
+        run: bash .github/validation/healthy-allocation/run.sh

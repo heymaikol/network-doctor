@@ -1570,7 +1570,7 @@ func reconcileEncryptedDNS(res map[ProbeID]ProbeResult) {
 		return
 	}
 	encrypted := res[ProbeDNSEncrypted]
-	encrypted.Detail += "; plain DNS resolved during this run, so this looks specific to encrypted DNS"
+	encrypted.Detail += "; plain DNS resolved during this run"
 	encrypted.Fix = "encrypted DNS cannot complete a verified exchange while ordinary DNS works; the resolver may be unavailable, or a filter or middlebox may block or intercept DoH/DoT"
 	res[ProbeDNSEncrypted] = encrypted
 }

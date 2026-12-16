@@ -1620,13 +1620,16 @@ func TestReconcileEncryptedDNSOnlyAddsEvidenceItHas(t *testing.T) {
 	}
 	Finalize(blocked)
 	got := blocked[ProbeDNSEncrypted]
-	if !strings.Contains(got.Detail, "specific to encrypted DNS") || got.Fix == "" {
+	if !strings.Contains(got.Detail, "plain DNS resolved during this run") || got.Fix == "" {
 		t.Fatalf("blocked encrypted row = %+v, want the plaintext comparison recorded", got)
 	}
 	// Sibling rows run concurrently, not simultaneously: one can fail during an
-	// outage that has ended by the time the other answers.
-	if strings.Contains(got.Detail, "same time") {
-		t.Errorf("encrypted row detail %q claims the two DNS checks were simultaneous", got.Detail)
+	// outage that has ended by the time the other answers, so the row records
+	// what each observed and draws no conclusion from the pair.
+	for _, overclaim := range []string{"same time", "specific to encrypted DNS"} {
+		if strings.Contains(got.Detail, overclaim) {
+			t.Errorf("encrypted row detail %q claims %q", got.Detail, overclaim)
+		}
 	}
 
 	allDown := map[ProbeID]ProbeResult{
@@ -1635,7 +1638,7 @@ func TestReconcileEncryptedDNSOnlyAddsEvidenceItHas(t *testing.T) {
 		ProbeDNSEncrypted: {Status: StatusFail, Detail: "no encrypted DNS via resolver.test"},
 	}
 	Finalize(allDown)
-	if strings.Contains(allDown[ProbeDNSEncrypted].Detail, "specific to encrypted DNS") {
+	if strings.Contains(allDown[ProbeDNSEncrypted].Detail, "plain DNS resolved") {
 		t.Fatalf("encrypted row = %+v, want no encrypted-specific claim while DNS is down entirely", allDown[ProbeDNSEncrypted])
 	}
 
@@ -1658,7 +1661,7 @@ func TestReconcileEncryptedDNSOnlyAddsEvidenceItHas(t *testing.T) {
 		ProbeDNSEncrypted: {Status: StatusFail, Detail: "no encrypted DNS via resolver.test"},
 	}
 	Finalize(noEgress)
-	if strings.Contains(noEgress[ProbeDNSEncrypted].Detail, "specific to encrypted DNS") {
+	if strings.Contains(noEgress[ProbeDNSEncrypted].Detail, "plain DNS resolved") {
 		t.Fatalf("encrypted row = %+v, want no encrypted-specific claim without working egress", noEgress[ProbeDNSEncrypted])
 	}
 }

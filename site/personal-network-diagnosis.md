@@ -48,6 +48,8 @@ You can cancel before paying. If you’ve already paid and we haven’t started 
 ## Check eligibility
 {: #diagnosis-intake}
 
+No installation needed to check eligibility. No payment is taken and no order is started. The form opens on Tally. Don’t send reports, logs, screenshots, passwords, or identifying network details.
+
 [Request a free eligibility check](https://tally.so/r/NqA15j)
 
-No installation needed to check eligibility. No payment is taken and no order is started.
+Prefer to keep troubleshooting on your own? [Use the free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}).

@@ -27,6 +27,9 @@ var runAll = diagnostic.RunAll
 // that take longer than the clock they would otherwise see.
 var watchClock = time.Now
 
+// Tests with a simulated link supply their own route state.
+var followWatchRoutes = (*diagnostic.WatchSession).FollowRouteEvents
+
 // buildHeadlessProbes is a seam for the Watch loop: tests replace the rows with
 // fakes. The pause between passes is headless.pause.
 var buildHeadlessProbes = func(h headless) []diagnostic.Probe {
@@ -176,7 +179,7 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 		// A route, address, link, rule or nexthop change makes the reusable rows
 		// measure again on the next pass. A platform without that source keeps the
 		// max-age bound.
-		_ = session.FollowRouteEvents()
+		_ = followWatchRoutes(session)
 		defer session.Close()
 	}
 	// code starts at 1: until a pass completes, there's no report to call a

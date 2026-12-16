@@ -50,4 +50,4 @@ You can cancel before paying. If you’ve already paid and we haven’t started 
 
 [Request a free eligibility check](https://tally.so/r/NqA15j)
 
-No payment is taken and no order is started.
+No installation needed to check eligibility. No payment is taken and no order is started.

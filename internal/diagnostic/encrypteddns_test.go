@@ -1623,6 +1623,11 @@ func TestReconcileEncryptedDNSOnlyAddsEvidenceItHas(t *testing.T) {
 	if !strings.Contains(got.Detail, "specific to encrypted DNS") || got.Fix == "" {
 		t.Fatalf("blocked encrypted row = %+v, want the plaintext comparison recorded", got)
 	}
+	// Sibling rows run concurrently, not simultaneously: one can fail during an
+	// outage that has ended by the time the other answers.
+	if strings.Contains(got.Detail, "same time") {
+		t.Errorf("encrypted row detail %q claims the two DNS checks were simultaneous", got.Detail)
+	}
 
 	allDown := map[ProbeID]ProbeResult{
 		ProbeInternet:     {Status: StatusPass},

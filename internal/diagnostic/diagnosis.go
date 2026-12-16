@@ -1421,7 +1421,7 @@ func causeSatisfied(id ProbeID, res map[ProbeID]ProbeResult) bool {
 	case ProbeDNSEncrypted:
 		// encryptedDNSBlocked is this package's existing answer to exactly
 		// this question: it says yes only when the path carries traffic and
-		// plaintext resolution works at the same time, and no when the
+		// plaintext resolution works during the same run, and no when the
 		// encrypted row is a symptom of one of those two instead.
 		return !ran(ProbeInternet) || encryptedDNSBlocked(res)
 	case ProbeTLS, ProbeHTTP, ProbeHTTPS, ProbeSSH, ProbeSMTP, ProbePMTU:
@@ -1561,7 +1561,7 @@ func humanSkew(d time.Duration) string {
 }
 
 // reconcileEncryptedDNS adds the one thing the encrypted row cannot know on its
-// own: whether plaintext resolution was working at the same time. That
+// own: whether plaintext resolution worked during the same run. That
 // comparison is the difference between "encrypted DNS specifically is not
 // getting through" and "DNS is broken", and it is as far as the evidence goes:
 // the row states what both probes observed and never what the network intended.
@@ -1570,7 +1570,7 @@ func reconcileEncryptedDNS(res map[ProbeID]ProbeResult) {
 		return
 	}
 	encrypted := res[ProbeDNSEncrypted]
-	encrypted.Detail += "; plain DNS resolves at the same time, so this is specific to encrypted DNS"
+	encrypted.Detail += "; plain DNS resolved during this run, so this looks specific to encrypted DNS"
 	encrypted.Fix = "encrypted DNS cannot complete a verified exchange while ordinary DNS works; the resolver may be unavailable, or a filter or middlebox may block or intercept DoH/DoT"
 	res[ProbeDNSEncrypted] = encrypted
 }

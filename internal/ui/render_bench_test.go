@@ -333,6 +333,21 @@ func BenchmarkRenderShortTerminal(b *testing.B) {
 	}
 }
 
+func benchSpinnerTicks(b *testing.B, m model) {
+	b.Helper()
+	var tm tea.Model = m
+	tick := spinner.TickMsg{ID: m.spinner.ID()}
+	b.ReportAllocs()
+	for b.Loop() {
+		tm, _ = tm.Update(tick)
+		_ = tm.View()
+	}
+	reportRenderPercentiles(b, 100, func() {
+		tm, _ = tm.Update(tick)
+		_ = tm.View()
+	})
+}
+
 func BenchmarkRenderSpinner(b *testing.B) {
 	b.Run("ChecksInFlight_120x40", func(b *testing.B) {
 		m := renderBenchModel(b)
@@ -344,17 +359,7 @@ func BenchmarkRenderSpinner(b *testing.B) {
 			}
 		}
 		m.refreshAnalysis()
-		var tm tea.Model = m
-		tick := spinner.TickMsg{ID: m.spinner.ID()}
-		b.ReportAllocs()
-		for b.Loop() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		}
-		reportRenderPercentiles(b, 100, func() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		})
+		benchSpinnerTicks(b, m)
 	})
 
 	b.Run("LANMapPending_120x40_100rows", func(b *testing.B) {
@@ -366,17 +371,7 @@ func BenchmarkRenderSpinner(b *testing.B) {
 			delete(m.cur.lanNames, ip)
 			m.cur.lanPending[ip] = true
 		}
-		var tm tea.Model = m
-		tick := spinner.TickMsg{ID: m.spinner.ID()}
-		b.ReportAllocs()
-		for b.Loop() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		}
-		reportRenderPercentiles(b, 100, func() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		})
+		benchSpinnerTicks(b, m)
 	})
 
 	b.Run("JobRunning_120x40_500lines", func(b *testing.B) {
@@ -393,17 +388,7 @@ func BenchmarkRenderSpinner(b *testing.B) {
 			start:   time.Now().Add(-3 * time.Second),
 			lines:   lines,
 		}
-		var tm tea.Model = m
-		tick := spinner.TickMsg{ID: m.spinner.ID()}
-		b.ReportAllocs()
-		for b.Loop() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		}
-		reportRenderPercentiles(b, 100, func() {
-			tm, _ = tm.Update(tick)
-			_ = tm.View()
-		})
+		benchSpinnerTicks(b, m)
 	})
 }
 

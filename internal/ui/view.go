@@ -513,15 +513,15 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
-		// Skip doomed bodyFloor renders while shrinkTarget() < bodyFloor; if
+		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if
 		// dropping inline or a 2-row path crosses past bodyFloor, evaluate
 		// bodyFloor first to keep exact layout parity with the eager sequence.
 		deferredFloor := false
 		if needsBodyFit() {
-			if hasFloor && shrinkTarget() < bodyFloor {
+			if hasFloor && maxBody() < bodyFloor {
 				deferredFloor = true
 			} else {
-				applyShrink(max(shrinkTarget(), bodyFloor))
+				applyShrink(max(maxBody(), bodyFloor))
 			}
 		}
 		// The inline summary of a retest is supporting detail. It yields once the
@@ -540,13 +540,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			topLines -= strings.Count(path, "\n")
 			path = ""
 			if deferredFloor && maxBody() > bodyFloor {
-				deferredFloor = false
 				applyShrink(bodyFloor)
 			}
 		}
-		if needsBodyFit() && !(hasFloor && shrinkTarget() < bodyFloor) {
-			deferredFloor = false
-			applyShrink(max(shrinkTarget(), bodyFloor))
+		if needsBodyFit() && (!hasFloor || maxBody() >= bodyFloor) {
+			applyShrink(max(maxBody(), bodyFloor))
 		}
 		// The blank separator carries hierarchy but no information, so it yields
 		// before a selected check or map row does.
@@ -554,8 +552,8 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			topLines -= strings.Count(gap, "\n")
 			gap = ""
 		}
-		if needsBodyFit() && !(hasFloor && shrinkTarget() < bodyFloor) {
-			applyShrink(max(shrinkTarget(), bodyFloor))
+		if needsBodyFit() && (!hasFloor || maxBody() >= bodyFloor) {
+			applyShrink(max(maxBody(), bodyFloor))
 		}
 		if needsBodyFit() {
 			body, bodyH, bodyKept = "", 0, false
@@ -1983,10 +1981,6 @@ func (m *model) networkHosts() []string {
 	return hosts
 }
 
-func (m *model) namePending(address string) bool {
-	return m.cur.lanNames[address].label == "" && (m.cur.lanPending[address] || m.cur.active != nil)
-}
-
 // serviceChooserView renders observed connection attempts on common service
 // ports. Only successful connections offer an endpoint to diagnose.
 func (m *model) serviceChooserView() string { return m.serviceChooserViewRows(0) }
@@ -2110,6 +2104,7 @@ func (m *model) networkMapViewRows(rows int) string {
 	lanHosts := m.cur.lanHosts
 	// SSH aliases are user labels, even when they contain dots.
 	commonDomain := ""
+	seenDomain := false
 	if len(m.cur.lanNames) > 0 {
 		for _, obs := range lanHosts {
 			addr := obs.IP.String()
@@ -2119,8 +2114,9 @@ func (m *model) networkMapViewRows(rows int) string {
 			}
 			if _, domain, ok := strings.Cut(name.label, "."); ok {
 				lower := strings.ToLower(domain)
-				if commonDomain == "" {
+				if !seenDomain {
 					commonDomain = lower
+					seenDomain = true
 				} else if commonDomain != lower {
 					commonDomain = ""
 					break
@@ -2207,14 +2203,10 @@ func (m *model) networkMapViewRows(rows int) string {
 	return m.mapPanelItems(full, fixed, len(lanHosts), m.mapSelected, rows, itemAt)
 }
 
-// mapPanel renders a full device or service panel when it fits. Under a row
-// budget it pins the orientation and freshness/context lines, then windows the
-// selectable rows around the existing cursor. The cursor remains the source of
-// truth; moving the window never changes selection.
-func (m *model) mapPanel(full, fixed, items []string, sel, rows int) string {
-	return m.mapPanelItems(full, fixed, len(items), sel, rows, func(i int) string { return items[i] })
-}
-
+// mapPanelItems renders a full device or service panel when it fits. Under a
+// row budget it pins the orientation and freshness/context lines, then windows
+// the selectable rows around the existing cursor. The cursor remains the source
+// of truth; moving the window never changes selection.
 func (m *model) mapPanelItems(full, fixed []string, itemCount, sel, rows int, itemAt func(int) string) string {
 	panelWidth := fitPanelWidth(m.st.panel, m.width)
 	contentWidth := max(panelWidth-m.st.panel.GetHorizontalPadding(), 1)

@@ -196,27 +196,29 @@ func TestTextStyleAndPanelMatchLipgloss(t *testing.T) {
 	}
 }
 
-func TestColumnLinesAndJoinColumnsParity(t *testing.T) {
-	refColumn := func(width int, rows []string) string {
-		if width <= 0 {
-			return strings.Join(rows, "\n")
-		}
-		style := lipgloss.NewStyle().Width(width)
-		lines := make([]string, 0, len(rows))
-		for _, r := range rows {
-			for l := range strings.SplitSeq(style.Render(r), "\n") {
-				l = strings.TrimRight(l, " ")
-				if ansi.StringWidth(l) > width {
-					l = ansi.Cut(l, 0, width)
-				}
-				if pad := width - ansi.StringWidth(l); pad > 0 {
-					l += strings.Repeat(" ", pad)
-				}
-				lines = append(lines, l)
-			}
-		}
-		return strings.Join(lines, "\n")
+func refColumnLines(width int, rows []string) string {
+	if width <= 0 {
+		return strings.Join(rows, "\n")
 	}
+	style := lipgloss.NewStyle().Width(width)
+	lines := make([]string, 0, len(rows))
+	for _, r := range rows {
+		for l := range strings.SplitSeq(style.Render(r), "\n") {
+			l = strings.TrimRight(l, " ")
+			if ansi.StringWidth(l) > width {
+				l = ansi.Cut(l, 0, width)
+			}
+			if pad := width - ansi.StringWidth(l); pad > 0 {
+				l += strings.Repeat(" ", pad)
+			}
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestColumnLinesAndJoinColumnsParity(t *testing.T) {
+	refColumn := refColumnLines
 
 	st := newStyles(defaultTheme)
 	leftCases := [][]string{
@@ -467,7 +469,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		tail = m.compactHelpView(deferred) + "\n"
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
-		if s := shrink(max(avail()+lipgloss.Height(body), bodyFloor)); s != "" {
+		if s := shrink(max(avail()+lipgloss.Height(body)-minAvail, bodyFloor)); s != "" {
 			body = s
 		}
 	}
@@ -478,7 +480,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		path = ""
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
-		if s := shrink(max(avail()+lipgloss.Height(body), bodyFloor)); s != "" {
+		if s := shrink(max(avail()+lipgloss.Height(body)-minAvail, bodyFloor)); s != "" {
 			body = s
 		}
 	}
@@ -486,7 +488,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		gap = ""
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
-		if s := shrink(max(avail()+lipgloss.Height(body), bodyFloor)); s != "" {
+		if s := shrink(max(avail()+lipgloss.Height(body)-minAvail, bodyFloor)); s != "" {
 			body = s
 		}
 	}
@@ -625,6 +627,43 @@ func TestLayoutDegradationParity(t *testing.T) {
 			}
 		}
 	}
+
+	// Regression: when the restart prompt is open over an active job, Checks
+	// must shrink by the 5-row job reservation instead of overflowing and
+	// disappearing when both regions can fit together.
+	pj := promptJob
+	pj.width, pj.height = 120, 28
+	out, kept := (&pj).layout(true)
+	if !kept || !strings.Contains(out, "Checks") || !strings.Contains(out, "ping example.com") {
+		t.Fatalf("prompt_job 120x28 dropped Checks or job pane: kept=%v\n%s", kept, out)
+	}
+
+	// Regression: an advertised label with an empty domain suffix ("Kitchen.")
+	// must suppress commonDomain regardless of host order.
+	for _, hosts := range [][]string{
+		{"Kitchen.", "printer.home.arpa"},
+		{"printer.home.arpa", "Kitchen."},
+	} {
+		lm := parityChecksModel(t, 12)
+		setLANBenchN(&lm, 2)
+		lm.cur.lanNames = map[string]lanName{
+			lm.cur.lanHosts[0].IP.String(): {label: hosts[0]},
+			lm.cur.lanHosts[1].IP.String(): {label: hosts[1]},
+		}
+		got := ansi.Strip((&lm).networkMapViewRows(0))
+		if strings.Contains(got, "Domain: home.arpa") {
+			t.Fatalf("order %v unexpectedly set common domain:\n%s", hosts, got)
+		}
+	}
+	lmSame := parityChecksModel(t, 12)
+	setLANBenchN(&lmSame, 2)
+	lmSame.cur.lanNames = map[string]lanName{
+		lmSame.cur.lanHosts[0].IP.String(): {label: "printer.home.arpa"},
+		lmSame.cur.lanHosts[1].IP.String(): {label: "nas.home.arpa"},
+	}
+	if got := ansi.Strip((&lmSame).networkMapViewRows(0)); !strings.Contains(got, "Domain: home.arpa") {
+		t.Fatalf("shared nonempty suffix lost common domain:\n%s", got)
+	}
 }
 
 func TestJoinChipsParity(t *testing.T) {
@@ -693,20 +732,24 @@ func TestViewDoesNotMutateOrServeStaleState(t *testing.T) {
 		t.Fatalf("View() served stale output after direct result mutation:\n%s", ansi.Strip(second))
 	}
 
-	// Verify LAN map reflects newly added hosts and fresh clock ticks immediately.
+	// Verify LAN map reflects clock ticks and newly added hosts independently.
 	lm := parityChecksModel(t, 12)
 	setLANBenchN(&lm, 2)
-	t0 := time.Date(2026, 4, 15, 12, 0, 10, 0, time.UTC)
+	t0 := lm.cur.start.Add(lm.cur.dur + 10*time.Second)
 	lm.now = func() time.Time { return t0 }
 	v0 := ansi.Strip(lm.View())
+	lm.now = func() time.Time { return t0.Add(45 * time.Second) }
+	vClock := ansi.Strip(lm.View())
+	if vClock == v0 || !strings.Contains(vClock, "55s ago") {
+		t.Fatalf("LAN map View() did not update snapshot age on clock-only tick:\n%s", vClock)
+	}
 	lm.cur.lanHosts = append(lm.cur.lanHosts, diagnostic.LANObservation{
 		IP:       netip.MustParseAddr("192.168.1.99"),
 		Evidence: diagnostic.LANTCP,
 	})
-	lm.now = func() time.Time { return t0.Add(45 * time.Second) }
-	v1 := ansi.Strip(lm.View())
-	if !strings.Contains(v1, "192.168.1.99") || v0 == v1 {
-		t.Fatalf("LAN map View() did not reflect updated host and clock:\n%s", v1)
+	vHost := ansi.Strip(lm.View())
+	if !strings.Contains(vHost, "192.168.1.99") || vHost == vClock {
+		t.Fatalf("LAN map View() did not reflect newly added host:\n%s", vHost)
 	}
 }
 
@@ -784,23 +827,7 @@ func TestAdversarialANSIAndUnicodeParity(t *testing.T) {
 		}
 		return strings.Join(lines, "\n")
 	}
-	refColumn := func(width int, rows []string) string {
-		style := lipgloss.NewStyle().Width(width)
-		lines := make([]string, 0, len(rows))
-		for _, r := range rows {
-			for l := range strings.SplitSeq(style.Render(r), "\n") {
-				l = strings.TrimRight(l, " ")
-				if ansi.StringWidth(l) > width {
-					l = ansi.Cut(l, 0, width)
-				}
-				if pad := width - ansi.StringWidth(l); pad > 0 {
-					l += strings.Repeat(" ", pad)
-				}
-				lines = append(lines, l)
-			}
-		}
-		return strings.Join(lines, "\n")
-	}
+	refColumn := refColumnLines
 	refLabelRight := func(row, label string, width int) string {
 		if gap := width - lipgloss.Width(row) - lipgloss.Width(label); gap > 0 {
 			return row + strings.Repeat(" ", gap) + label
@@ -1033,12 +1060,22 @@ func TestResizeAndClipLinesClearingParity(t *testing.T) {
 					t.Fatalf("%s at %dx%d line %d width=%d > %d: %q", mode.name, w, h, li, lw, w, ansi.Strip(line))
 				}
 			}
-			// Compare clipLines(out, h) against Lip Gloss MaxHeight(h): line text
-			// must be identical after removing Lip Gloss's trailing space padding.
+			// Compare clipLines against Lip Gloss MaxHeight on both the frame
+			// and genuinely over-height input so dropping an extra visible line
+			// is caught at every height.
 			if mode.name != "output_viewer" {
 				maxHOut := lipgloss.NewStyle().MaxHeight(h).Render(out)
 				if trimLines(out) != trimLines(maxHOut) {
 					t.Fatalf("%s at %dx%d: clipLines diverged from MaxHeight after trimming trailing spaces", mode.name, w, h)
+				}
+				overHeight := out
+				for lipgloss.Height(overHeight) <= h+2 {
+					overHeight += "\nextra overflow line"
+				}
+				gotClip := clipLines(overHeight, h)
+				wantClip := lipgloss.NewStyle().MaxHeight(h).Render(overHeight)
+				if lipgloss.Height(gotClip) != h || trimLines(gotClip) != trimLines(wantClip) {
+					t.Fatalf("%s at %dx%d: clipLines diverged from MaxHeight on over-height input (gotH=%d)", mode.name, w, h, lipgloss.Height(gotClip))
 				}
 			}
 			// LAN map panel borders must remain aligned at uniform panelWidth.

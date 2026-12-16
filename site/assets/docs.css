@@ -121,3 +121,6 @@
   .docs-page .prose h2 { margin-block-start: 1.85rem; }
   .docs-page .prose h1 { text-wrap: initial; }
 }
+
+/* Keep long table notes legible without constraining short columns. */
+.docs-page .prose .table-wrap td { max-inline-size: 66ch; }

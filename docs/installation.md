@@ -15,7 +15,8 @@ or [check that the command starts](#check-your-installation).
    choose the ZIP ending in `_windows_amd64.zip` for an **x64-based processor**
    (Intel or AMD), or `_windows_arm64.zip` for an **ARM-based processor**.
    Neither ZIP runs on 32-bit Windows.
-3. Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`,
+3. If you already use GitHub CLI, you can [verify the ZIP](#verify-a-windows-zip-in-powershell) before extracting it.
+   Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`,
    type `powershell` in the address bar, and press Enter. Then run:
 
    ```powershell
@@ -254,12 +255,24 @@ gh attestation verify "./netdoc_${VERSION}_linux_amd64" \
   --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-This proves the bytes were built from the tagged commit by the release workflow.
+This checks that the downloaded bytes match an attestation signed by the
+project’s release workflow. Use GitHub CLI 2.102.0 or newer for exact workflow
+matching.
 The source tarball, the `.deb`/`.rpm`/`.apk` packages, and the Windows `.zip`
 are attested too, so pass whichever filename you downloaded. The
 vendored-dependency tarball (`*-vendor.tar.gz`) is attested as well. It
 supports optional offline source builds using the RPM spec, but is not
 needed when installing a prebuilt release RPM.
+
+### Verify a Windows ZIP in PowerShell
+
+This is optional and requires GitHub CLI 2.102.0 or newer and a GitHub sign-in.
+In the download folder, replace `DOWNLOADED_FILE.zip` with the filename you downloaded.
+Verify the ZIP itself, before extracting it:
+
+```powershell
+gh attestation verify ".\DOWNLOADED_FILE.zip" --repo heymaikol/network-doctor --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
+```
 
 ### Verify the standalone Mac file
 

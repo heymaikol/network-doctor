@@ -464,7 +464,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// single connectivity endpoint's answer was the whole warning and
 			// every dial succeeded, so the impaired-path sentence would be
 			// describing a path this run measured as healthy.
-			summary := "Online but degraded: direct egress is impaired (see the ! row for details)."
+			summary := "Online but degraded: direct egress was impaired during this run (see the ! row for details)."
 			if res[ProbeInternet].Cause == ConnectivityCauseUnexpectedResponse {
 				summary = "Online but degraded: one connectivity check returned an unexpected response (see the ! row for details)."
 			}
@@ -793,7 +793,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// The same split as the generic arm, for the same reason: the recorded
 		// cause is the run saying the reference dials all worked and one
 		// connectivity endpoint's answer did not.
-		summary := "The target works but direct egress to the egress check's reference endpoints is degraded (see the ! row for details)."
+		summary := "The target works but direct egress to the egress check's reference endpoints was degraded during this run (see the ! row for details)."
 		if res[ProbeInternet].Cause == ConnectivityCauseUnexpectedResponse {
 			summary = "The target works but one of the egress check's connectivity endpoints returned an unexpected response (see the ! row for details)."
 		}

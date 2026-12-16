@@ -267,7 +267,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online but degraded: direct egress is impaired (see the ! row for details).",
+			summary: "Online but degraded: direct egress was impaired during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeDNS},
 		},
@@ -280,7 +280,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeInternet: {Status: StatusWarn, Cause: FamilyCauseIPv6Unreachable, causeFamily: counterfactualIPv6,
 					Families: &FamilyConnectivity{IPv4: FamilyReachable, IPv6: FamilyUnreachable}},
 			},
-			summary: "Online but degraded: direct egress is impaired (see the ! row for details).",
+			summary: "Online but degraded: direct egress was impaired during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeDNS},
 		},
@@ -856,7 +856,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target works, direct egress degraded", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusWarn)}),
-			summary: "The target works but direct egress to the egress check's reference endpoints is degraded (see the ! row for details).",
+			summary: "The target works but direct egress to the egress check's reference endpoints was degraded during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeHTTP, ProbeHTTPS},
 		},

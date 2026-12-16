@@ -33,13 +33,6 @@
 
 .docs-page .page main { max-width: 53rem; }
 
-.docs-context {
-  margin: 0 0 0.5rem;
-  color: var(--doc-accent);
-  font-size: 0.875rem;
-  font-weight: 700;
-}
-
 .docs-page .sidebar {
   margin: 0;
   padding-inline-end: 0.75rem;
@@ -68,7 +61,7 @@
 .docs-page .sidebar a:hover { text-decoration: underline; }
 .docs-page .sidebar a[aria-current="page"] {
   background: var(--doc-wash);
-  box-shadow: inset 3px 0 var(--doc-accent);
+  font-weight: 700;
   color: var(--doc-accent);
 }
 
@@ -125,7 +118,6 @@
   .docs-page .docs-navigation > summary { padding-inline: 0.25rem; color: var(--doc-accent); }
   .docs-page .sidebar { border-inline-end: 0; padding-inline-end: 0; }
   .docs-page .sidebar :is(summary, a) { min-height: 2.75rem; align-content: center; }
-  .docs-context { display: none; }
   .docs-page .prose h2 { margin-block-start: 1.85rem; }
   .docs-page .prose h1 { text-wrap: initial; }
 }

@@ -87,9 +87,6 @@
     </details>
 
     <main id="content" tabindex="-1">
-      {%- if docs_page and current_group != '' %}
-      <p class="docs-context">{{ current_group | escape }}</p>
-      {%- endif %}
       {{ content }}
     </main>
   </div>

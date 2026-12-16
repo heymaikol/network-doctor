@@ -1,5 +1,6 @@
-// Rendering: the View tree and its helpers. Nothing here mutates the
-// model; every function takes a value receiver and returns a string.
+// Rendering: the View tree and its helpers. View takes a value receiver so
+// rendering works on a private copy and cannot mutate the caller's model;
+// internal helpers take a read-only *model to avoid copying the struct per call.
 
 package ui
 
@@ -11,17 +12,170 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
+const spacePool = "                                                                                                                                                                                                                                                                "
+
+const rulePool = "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+
+func padSpaces(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n <= len(spacePool) {
+		return spacePool[:n]
+	}
+	return strings.Repeat(" ", n)
+}
+
+func repeatRule(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n*3 <= len(rulePool) {
+		return rulePool[:n*3]
+	}
+	return strings.Repeat("─", n)
+}
+
+// isNarrowUIRune reports whether r is one of the fixed single-cell symbols
+// emitted by Network Doctor's own chrome and status glyphs.
+func isNarrowUIRune(r rune) bool {
+	if r >= '\u2800' && r <= '\u28ff' { // Braille spinner frames (spinner.MiniDot)
+		return true
+	}
+	switch r {
+	case '\u00a0', '·', '–', '…', '›',
+		'←', '↑', '→', '↓', '⊘',
+		'─', '│', '├', '└', '╭', '╮', '╰', '╯',
+		'▸', '▹', '◆', '○', '●', '✓', '✗':
+		return true
+	}
+	return false
+}
+
+// fastTextMetrics scans s in a single pass when s contains only printable
+// ASCII, newlines, valid ECMA-48 CSI sequences, and known single-cell UI
+// runes. ok is false for any other byte or rune (tabs, CR, VT/FF, C0 controls,
+// CJK, emoji, combining marks, OSC/DCS, malformed CSI) so callers fall back to
+// Lip Gloss / x/ansi for full Unicode and terminal semantics.
+func fastTextMetrics(s string) (maxW, lines int, hasTrailingSpace, unclosedSGR, ok bool) {
+	lines = 1
+	curW := 0
+	sgrOpen := false
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b >= 0x20 && b <= 0x7e {
+			curW++
+			i++
+			continue
+		}
+		if b == '\n' {
+			if i > 0 && s[i-1] == ' ' {
+				hasTrailingSpace = true
+			}
+			if sgrOpen {
+				unclosedSGR = true
+			}
+			if curW > maxW {
+				maxW = curW
+			}
+			curW = 0
+			lines++
+			i++
+			continue
+		}
+		if b == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			pStart := i + 2
+			j := pStart
+			for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
+				j++
+			}
+			pEnd := j
+			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+				j++
+			}
+			if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+				if s[j] == 'm' && pEnd == j {
+					params := s[pStart:pEnd]
+					sgrOpen = params != "" && params != "0"
+				}
+				i = j + 1
+				continue
+			}
+		}
+		if b >= utf8.RuneSelf {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r != utf8.RuneError && isNarrowUIRune(r) {
+				curW++
+				i += size
+				continue
+			}
+		}
+		return 0, 0, false, false, false
+	}
+	if len(s) > 0 && s[len(s)-1] == ' ' {
+		hasTrailingSpace = true
+	}
+	if sgrOpen {
+		unclosedSGR = true
+	}
+	if curW > maxW {
+		maxW = curW
+	}
+	return maxW, lines, hasTrailingSpace, unclosedSGR, true
+}
+
+// textWidth matches lipgloss.Width while avoiding strings.Split and UAX#29
+// grapheme segmentation on ASCII, standard CSI sequences and known single-cell
+// UI glyphs. Any other rune or control sequence falls back to lipgloss.Width.
+func textWidth(s string) int {
+	if w, _, _, _, ok := fastTextMetrics(s); ok {
+		return w
+	}
+	return lipgloss.Width(s)
+}
+
+func truncateText(s string, width int, tail string) string {
+	if textWidth(s) <= width {
+		return s
+	}
+	return ansi.Truncate(s, width, tail)
+}
+
+// clipLines keeps at most maxLines lines from the top of s without padding
+// widths or re-scanning ANSI widths.
+func clipLines(s string, maxLines int) string {
+	if maxLines <= 0 {
+		return s
+	}
+	seen := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			seen++
+			if seen == maxLines {
+				return s[:i]
+			}
+		}
+	}
+	return s
+}
+
 // wrapText is ansi.Wrap without the trailing space it leaves on a line it
 // breaks after a word that exactly fills the width. That space costs the line a
 // column it was never given, and a block padded out to it spills past the
 // terminal it was wrapped for.
 func wrapText(s string, width int) string {
+	if width > 0 {
+		if maxW, _, trailingSpace, _, ok := fastTextMetrics(s); ok && !trailingSpace && maxW <= width {
+			return s
+		}
+	}
 	lines := strings.Split(ansi.Wrap(s, width, ""), "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(line, " ")
@@ -32,7 +186,7 @@ func wrapText(s string, width int) string {
 // wrap reflows a full-width block that no panel is wrapping for us. Without
 // it the terminal hard-wraps mid-word, and the extra display rows aren't in
 // View's newline budget, so the renderer eats the top of the screen.
-func (m model) wrap(s string) string {
+func (m *model) wrap(s string) string {
 	if m.width <= 0 {
 		return s
 	}
@@ -47,13 +201,13 @@ func (m model) wrap(s string) string {
 //
 // A line that already fits is returned exactly as it is, which is what keeps
 // the pre-clipped evidence quote to the single row it was clipped to.
-func (m model) answerWrap(block string) string {
-	if m.width <= 0 {
+func (m *model) answerWrap(block string) string {
+	if m.width <= 0 || textWidth(block) <= m.width {
 		return block
 	}
 	lines := strings.Split(block, "\n")
 	for i, line := range lines {
-		if lipgloss.Width(line) <= m.width {
+		if textWidth(line) <= m.width {
 			continue
 		}
 		// The answer block writes its indent outside the styling, so it can be
@@ -67,7 +221,7 @@ func (m model) answerWrap(block string) string {
 			lines[i] = wrapText(line, m.width)
 			continue
 		}
-		pad := strings.Repeat(" ", indent)
+		pad := padSpaces(indent)
 		lines[i] = pad + strings.ReplaceAll(wrapText(body, m.width-indent), "\n", "\n"+pad)
 	}
 	return strings.Join(lines, "\n")
@@ -83,31 +237,31 @@ func (m model) answerWrap(block string) string {
 // hand the evidence to someone else. View drops them only when keeping them
 // would push the results block off the screen, and the headline and the
 // technical lines stay either way.
-func (m model) answerBlock() string { return m.answerBlockFor(true) }
+func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
-func (m model) answerBlockFor(elaborate bool) string {
+func (m *model) answerBlockFor(elaborate bool) string {
 	block := m.bannerFor(elaborate)
 	if rem := m.answerRemediation(); len(rem) > 0 {
 		block += "\n" + strings.Join(rem, "\n")
 	}
 	if elaborate && m.allDone() && m.chainRan() && m.keys.bound(ctxList, actSave) && m.actionAvailable(actSave) {
 		if _, verdict := m.diagnose(); verdict != diagnostic.VerdictOK {
-			block += "\n  " + m.st.faint.Render("Need help? Press ") + m.st.sel.Render(m.keys.label(ctxList, actSave)) +
-				m.st.faint.Render(" to save a report you can send to someone technical")
+			block += "\n  " + m.st.renderFaint("Need help? Press ") + m.st.renderSel(m.keys.label(ctxList, actSave)) +
+				m.st.renderFaint(" to save a report you can send to someone technical")
 		}
 	}
 	return m.answerWrap(block)
 }
 
-func (m model) glyph(id diagnostic.ProbeID) string {
+func (m *model) glyph(id diagnostic.ProbeID) string {
 	r, ok := m.results[id]
 	if !ok {
 		if !m.started[id] {
-			return m.st.faint.Render("·")
+			return m.st.renderFaint("·")
 		}
 		return m.spinner.View()
 	}
-	return m.st.status[r.Status].Render(probeGlyph(r.Status))
+	return m.st.renderStatusGlyph(r.Status)
 }
 
 func probeGlyph(s diagnostic.Status) string {
@@ -120,7 +274,7 @@ func probeGlyph(s diagnostic.Status) string {
 // networkLine is the connected-network label shown under the title: the Wi-Fi
 // SSID when wireless, else the wired interface name. Empty until the interface
 // and display-only SSID probes have completed.
-func (m model) networkLine() string {
+func (m *model) networkLine() string {
 	r, ok := m.results[diagnostic.ProbeIface]
 	if !ok || r.Status != diagnostic.StatusPass {
 		return ""
@@ -139,6 +293,7 @@ func (m model) networkLine() string {
 }
 
 func (m model) View() string {
+	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()
 	}
@@ -174,19 +329,24 @@ func (m model) View() string {
 
 // layout is the main screen with the answer block elaborated or not, and
 // whether the results block survived the height it was given.
-func (m model) layout(elaborate bool) (string, bool) {
+func (m *model) layout(elaborate bool) (string, bool) {
 	deferred := m.toolbox && !m.chainRan()
+
+	var shown []int
+	var hiddenPass, hiddenNA int
+	if !m.networkMap {
+		shown, hiddenPass, hiddenNA = m.compactRows()
+	}
 
 	// shrink re-renders the selected supporting region inside a row budget.
 	// Both regions follow their existing cursor, so moving through a short
 	// window never leaves the selection outside it.
-	shrink := func(rows int) string { return m.bodyView(deferred, rows) }
+	shrink := func(rows int) string { return m.bodyViewRows(deferred, rows, shown, hiddenPass, hiddenNA) }
 	bodyFloor := bodyMinRows
 	if m.networkMap {
 		shrink = m.networkMapViewRows
 		bodyFloor = mapMinRows
 	}
-	body := shrink(0)
 	answer := m.answerBlockFor(elaborate) + "\n"
 	// The blank row under a multi-line answer is the boundary between what the
 	// run concluded and everything that merely supports it: the context strip,
@@ -209,7 +369,7 @@ func (m model) layout(elaborate bool) (string, bool) {
 	if p := m.pathView(); p != "" {
 		path = p + "\n"
 	}
-	help := m.helpView(deferred)
+	help := m.renderHelpView(deferred)
 	if m.entering {
 		help = m.promptView(true)
 	}
@@ -235,10 +395,7 @@ func (m model) layout(elaborate bool) (string, bool) {
 			// The summary takes only the rows left once the answer, the Checks section
 			// at its floor and the footer are placed. The footer is counted as it
 			// renders: a retest notice or a wrapped help bar takes more than one row.
-			floor := 0
-			if body != "" {
-				floor = strings.Count("\n"+shrink(bodyFloor)+"\n\n", "\n")
-			}
+			floor := strings.Count("\n"+shrink(bodyFloor)+"\n\n", "\n")
 			footer := strings.Count(help+"\n", "\n")
 			room = min(room, m.height-strings.Count(answer+gap+header+path, "\n")-floor-footer-1)
 		}
@@ -252,105 +409,206 @@ func (m model) layout(elaborate bool) (string, bool) {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
 	tail := help + "\n"
-	// Adaptive tail: the job pane gets whatever rows the rest doesn't use.
-	// avail is a budget in newlines: jobView's output must add at most avail
-	// of them, or the view exceeds the terminal and the renderer cuts the top.
-	var fixed string
-	var avail int
-	budget := func() {
-		fixed = answer + gap + header + path + inline
-		if body != "" {
-			if m.networkMap {
-				// The panel border already separates the map from its context. It
-				// does not need the two blank rows the unboxed Checks body uses.
-				fixed += body + "\n"
-			} else {
-				// Blank rows above and below: with no border around the sections,
-				// the space is what holds the block off the context strip over it
-				// and off the job pane under it.
-				fixed += "\n" + body + "\n\n"
-			}
-		}
-		avail = m.height - strings.Count(fixed, "\n") - strings.Count(tail, "\n") - 1
+	bodyExtra := 2
+	if m.networkMap {
+		bodyExtra = 0
 	}
-	budget()
-	if m.entering && m.confirmTool == nil && m.height > 0 {
-		// The forms cheatsheet yields first: drop it when the view would
-		// overflow, or when it would starve a live job pane below jobView's
-		// 5-row minimum. m.height == 0 means size unknown, so keep the forms.
-		if avail < 0 || (m.hasJob() && avail < 5) {
-			tail = m.promptView(false) + "\n"
-			budget()
-		}
-	}
+	topLines := strings.Count(answer, "\n") + strings.Count(gap, "\n") +
+		strings.Count(header, "\n") + strings.Count(path, "\n") + strings.Count(inline, "\n")
+	tailLines := strings.Count(tail, "\n")
+
 	minAvail := 0
 	if m.entering && m.hasJob() {
 		minAvail = 5
 	}
-	// Short-terminal degradation contract: the answer and essential target
-	// context stay pinned; full help chrome compacts first; substantial regions
-	// window around their cursor; the causal strip and visual separator yield
-	// before the selected evidence; and the final height clamp can only cut from
-	// the bottom. The Check details view keeps the complete selected evidence
-	// reachable when even the smallest body cannot share the screen.
-	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-	if m.height > 0 && avail < minAvail && ordinaryHelp {
-		tail = m.compactHelpView(deferred) + "\n"
-		budget()
-	}
-	shrinkBody := func() {
-		shrunken := shrink(max(lipgloss.Height(body)+avail-minAvail, bodyFloor))
-		if shrunken != "" {
-			body = shrunken
-			budget()
-		}
-	}
-	if m.height > 0 && avail < minAvail && body != "" {
-		shrinkBody()
-	}
-	// The inline summary of a retest is supporting detail. It yields once the
-	// Checks section is at its floor, so it never costs the section its heading
-	// and its first row.
-	if m.height > 0 && avail < minAvail && inline != "" {
-		inline = ""
-		budget()
-	}
-	// The path summarizes the answer, so it yields before selected evidence.
-	if m.height > 0 && avail < minAvail && path != "" {
-		path = ""
-		budget()
-	}
-	if m.height > 0 && avail < minAvail && body != "" {
-		shrinkBody()
-	}
-	// The blank separator carries hierarchy but no information, so it yields
-	// before a selected check or map row does.
-	if m.height > 0 && avail < minAvail && gap != "" {
-		gap = ""
-		budget()
-	}
-	if m.height > 0 && avail < minAvail && body != "" {
-		shrinkBody()
-	}
+
+	var body string
+	bodyH := 0
 	bodyKept := true
-	if m.height > 0 && avail < minAvail && body != "" {
-		body, bodyKept = "", false
-		if ordinaryHelp {
-			tail = m.hiddenRegionHelp(deferred) + "\n"
+
+	if m.height <= 0 {
+		body = shrink(0)
+		if body != "" {
+			bodyH = lipgloss.Height(body)
 		}
-		budget()
+	} else {
+		// Lower bound on the unconstrained body's display height. When it
+		// already exceeds the available rows, skip the unconstrained render
+		// and jump straight to the budgeted render.
+		minFull, hasFloor := 0, false
+		if m.networkMap {
+			if !m.st.panel.GetInline() && m.st.panel.GetMaxHeight() == 0 && m.st.panel.GetTransform() == nil {
+				vFrame := m.st.panel.GetVerticalFrameSize()
+				if m.svc.host != "" {
+					n := len(m.svc.scan.Open)
+					minFull = vFrame + 2 + n
+					hasFloor = n > 0 && vFrame+3 >= bodyFloor
+				} else {
+					n := len(m.cur.lanHosts)
+					minFull = vFrame + 3 + n
+					hasFloor = n > 0 && vFrame+3 >= bodyFloor
+				}
+			}
+		} else {
+			n := len(shown)
+			if hiddenPass+hiddenNA > 0 {
+				n++
+			}
+			minFull = 2 + n
+			hasFloor = n > 0
+		}
+
+		shrinkTarget := func() int { return m.height - topLines - tailLines - 1 - bodyExtra }
+		maxBody := func() int { return shrinkTarget() - minAvail }
+		availWith := func(h int) int { return shrinkTarget() - h }
+		rendered := false
+		tryFull := func() {
+			if !rendered && minFull <= maxBody() {
+				body = shrink(0)
+				rendered = true
+				if body != "" {
+					bodyH = lipgloss.Height(body)
+				}
+			}
+		}
+		tryFull()
+		overflows := func() bool {
+			if !rendered {
+				return true
+			}
+			if body == "" {
+				return m.height-topLines-tailLines-1 < minAvail
+			}
+			return availWith(bodyH) < minAvail
+		}
+		if m.entering && m.confirmTool == nil && overflows() {
+			// The forms cheatsheet yields first: drop it when the view would
+			// overflow, or when it would starve a live job pane below jobView's
+			// 5-row minimum. m.height == 0 means size unknown, so keep the forms.
+			tail = m.promptView(false) + "\n"
+			tailLines = strings.Count(tail, "\n")
+			tryFull()
+		}
+		// Short-terminal degradation contract: the answer and essential target
+		// context stay pinned; full help chrome compacts first; substantial regions
+		// window around their cursor; the causal strip and visual separator yield
+		// before the selected evidence; and the final height clamp can only cut from
+		// the bottom. The Check details view keeps the complete selected evidence
+		// reachable when even the smallest body cannot share the screen.
+		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+		if ordinaryHelp && overflows() {
+			tail = m.compactHelpView(deferred) + "\n"
+			tailLines = strings.Count(tail, "\n")
+			tryFull()
+		}
+		needsBodyFit := func() bool {
+			if !rendered {
+				return true
+			}
+			return body != "" && availWith(bodyH) < minAvail
+		}
+		applyShrink := func(target int) {
+			if s := shrink(target); s != "" {
+				body, bodyH, rendered = s, lipgloss.Height(s), true
+			}
+		}
+		// Step A: shrink body to the available budget (at least bodyFloor).
+		// Skip doomed bodyFloor renders while shrinkTarget() < bodyFloor; if
+		// dropping inline or a 2-row path crosses past bodyFloor, evaluate
+		// bodyFloor first to keep exact layout parity with the eager sequence.
+		deferredFloor := false
+		if needsBodyFit() {
+			if hasFloor && shrinkTarget() < bodyFloor {
+				deferredFloor = true
+			} else {
+				applyShrink(max(shrinkTarget(), bodyFloor))
+			}
+		}
+		// The inline summary of a retest is supporting detail. It yields once the
+		// Checks section is at its floor, so it never costs the section its heading
+		// and its first row.
+		if needsBodyFit() && inline != "" {
+			topLines -= strings.Count(inline, "\n")
+			inline = ""
+			if deferredFloor && maxBody() >= bodyFloor {
+				deferredFloor = false
+				applyShrink(bodyFloor)
+			}
+		}
+		// The path summarizes the answer, so it yields before selected evidence.
+		if needsBodyFit() && path != "" {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			if deferredFloor && maxBody() > bodyFloor {
+				deferredFloor = false
+				applyShrink(bodyFloor)
+			}
+		}
+		if needsBodyFit() && !(hasFloor && shrinkTarget() < bodyFloor) {
+			deferredFloor = false
+			applyShrink(max(shrinkTarget(), bodyFloor))
+		}
+		// The blank separator carries hierarchy but no information, so it yields
+		// before a selected check or map row does.
+		if needsBodyFit() && gap != "" {
+			topLines -= strings.Count(gap, "\n")
+			gap = ""
+		}
+		if needsBodyFit() && !(hasFloor && shrinkTarget() < bodyFloor) {
+			applyShrink(max(shrinkTarget(), bodyFloor))
+		}
+		if needsBodyFit() {
+			body, bodyH, bodyKept = "", 0, false
+			if ordinaryHelp {
+				tail = m.hiddenRegionHelp(deferred) + "\n"
+				tailLines = strings.Count(tail, "\n")
+			}
+		}
 	}
+
+	// Adaptive tail: the job pane gets whatever rows the rest doesn't use.
+	// avail is a budget in newlines: jobView's output must add at most avail
+	// of them, or the view exceeds the terminal and the renderer cuts the top.
+	fixedLines := topLines
+	if body != "" {
+		fixedLines += bodyH + bodyExtra
+	}
+	avail := m.height - fixedLines - tailLines - 1
 	job := m.jobView(avail)
 	if m.networkMap && m.cur.name == lanDiscoveryName {
 		job = ""
 	}
-	out := fixed + job + tail
+	var b strings.Builder
+	b.Grow(len(answer) + len(gap) + len(header) + len(path) + len(inline) + len(body) + len(job) + len(tail) + 4)
+	b.WriteString(answer)
+	b.WriteString(gap)
+	b.WriteString(header)
+	b.WriteString(path)
+	b.WriteString(inline)
+	if body != "" {
+		if m.networkMap {
+			// The panel border already separates the map from its context. It
+			// does not need the two blank rows the unboxed Checks body uses.
+			b.WriteString(body)
+			b.WriteByte('\n')
+		} else {
+			// Blank rows above and below: with no border around the sections,
+			// the space is what holds the block off the context strip over it
+			// and off the job pane under it.
+			b.WriteByte('\n')
+			b.WriteString(body)
+			b.WriteString("\n\n")
+		}
+	}
+	b.WriteString(job)
+	b.WriteString(tail)
+	out := b.String()
 	if m.height > 0 {
 		// Last resort: a terminal too short for the banner, the header and the
 		// help bar together. Clip from the bottom: losing the help bar beats
 		// the renderer eating the top of the screen, which is where the
 		// verdict and the guidance under it live.
-		out = lipgloss.NewStyle().MaxHeight(m.height).Render(out)
+		out = clipLines(out, m.height)
 	}
 	return out, bodyKept
 }
@@ -364,7 +622,7 @@ const bodyMinRows = 3
 // answer elaboration that yields to it. The retest's own run must be on screen,
 // the run must be finished, and the Network Map must not be open. On the map the
 // summary is never drawn, so the elaboration stays.
-func (m model) summaryOnScreen() bool {
+func (m *model) summaryOnScreen() bool {
 	return m.retestInlineShown() && m.allDone() && !m.networkMap
 }
 
@@ -430,13 +688,13 @@ const (
 // is drawn without a panel border to hang a title on, and it is the region
 // most easily mistaken for the full-output viewer, which opens with the same
 // command row.
-func (m model) ruleTitle(name string) string {
-	label := m.st.panelTitle.Render(name)
-	gap := m.width - lipgloss.Width(label) - 1
+func (m *model) ruleTitle(name string) string {
+	label := m.st.renderPanelTitle(name)
+	gap := m.width - textWidth(label) - 1
 	if m.width <= 0 || gap < 1 {
 		return label
 	}
-	return label + " " + m.st.faint.Render(strings.Repeat("─", gap))
+	return label + " " + m.st.renderFaint(repeatRule(gap))
 }
 
 // labelRight sets label against the right edge of a row in a section width
@@ -446,15 +704,21 @@ func (m model) ruleTitle(name string) string {
 // The pair stays one row as far as the section is concerned, so it scrolls as
 // one and the block's budget prices both of its display rows.
 func labelRight(row, label string, width int) string {
-	if gap := width - lipgloss.Width(row) - lipgloss.Width(label); gap > 0 {
-		return row + strings.Repeat(" ", gap) + label
+	labelW := textWidth(label)
+	if gap := width - textWidth(row) - labelW; gap > 0 {
+		return row + padSpaces(gap) + label
+	}
+	if width > 0 {
+		if w, lines, _, unclosedSGR, ok := fastTextMetrics(label); ok && lines == 1 && !unclosedSGR && w <= width {
+			return row + "\n" + padSpaces(width-w) + label
+		}
 	}
 	return row + "\n" + lipgloss.NewStyle().Width(width).Align(lipgloss.Right).Render(label)
 }
 
 // targetHP is the target endpoint as host:port; JoinHostPort brackets IPv6
 // literals so the rendered endpoint reads back as the same target.
-func (m model) targetHP() string {
+func (m *model) targetHP() string {
 	return net.JoinHostPort(m.target.ScopedHost(), strconv.Itoa(m.target.Port))
 }
 
@@ -462,7 +726,7 @@ func (m model) targetHP() string {
 // current session/event and active-pass groups always remain. Recovered state,
 // incident count and network identity follow in that priority order only while
 // the strip stays within three rows. Groups wrap only at their boundaries.
-func (m model) headerView() string {
+func (m *model) headerView() string {
 	var groups, optional []string
 	if m.target != nil {
 		groups = append(groups, m.targetHP())
@@ -499,23 +763,23 @@ func (m model) headerView() string {
 		return ""
 	}
 	if m.width <= 0 {
-		return m.st.faint.Render(strings.Join(append(groups, optional...), "  │  "))
+		return m.st.renderFaint(strings.Join(append(groups, optional...), "  │  "))
 	}
-	render := func(parts []string) string {
-		styled := make([]string, len(parts))
-		for i, part := range parts {
-			styled[i] = m.st.faint.Render(part)
-		}
-		return joinChips(m.width, m.st.faint.Render("  │  "), styled)
+	sep := m.st.renderFaint("  │  ")
+	styled := make([]string, len(groups), len(groups)+len(optional))
+	for i, part := range groups {
+		styled[i] = m.st.renderFaint(part)
 	}
+	out := joinChips(m.width, sep, styled)
 	for _, part := range optional {
-		candidate := append(groups, part)
-		if lipgloss.Height(render(candidate)) > 3 {
+		styled = append(styled, m.st.renderFaint(part))
+		candidate := joinChips(m.width, sep, styled)
+		if lipgloss.Height(candidate) > 3 {
 			break
 		}
-		groups = candidate
+		out = candidate
 	}
-	return render(groups)
+	return out
 }
 
 // bodyView renders the Checks section and, beside it, the Details section when
@@ -526,8 +790,12 @@ func (m model) headerView() string {
 //
 // Neither section is padded out to the other's height: each is as tall as its
 // own content, and the block is as tall as the taller of the two.
-func (m model) bodyView(deferred bool, rows int) string {
+func (m *model) bodyView(deferred bool, rows int) string {
 	shown, hiddenPass, hiddenNA := m.compactRows()
+	return m.bodyViewRows(deferred, rows, shown, hiddenPass, hiddenNA)
+}
+
+func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
 	// The cursor row is always in shown, so the windowed section still scrolls
 	// to the row the Details section is describing.
 	sel := max(slices.Index(shown, m.selected), 0)
@@ -535,67 +803,21 @@ func (m model) bodyView(deferred bool, rows int) string {
 	// downstream of another one, from the analysis of this result revision.
 	collateral := m.currentAnalysis().collateral
 
-	// The rows are built before the section has a width, because what the rows
-	// come to is what decides that width, so the labels are placed in a second
-	// pass. A row can carry both of them: a check that changed this pass and
-	// is also downstream of another failure is two separate things worth
-	// saying.
-	changed, consequence := m.st.faint.Render(changedLabel), m.st.faint.Render(consequenceLabel)
-	checks := make([]string, 0, len(shown))
-	labels := make([]string, 0, len(shown))
-	// want is the width the widest Checks row would need to stay on one line,
-	// measured from the row as it will be drawn: marker, glyph, probe name and
-	// watch sparkline are all in it already, and a label is a gap and a word
-	// more. Measuring the whole row is the point. A width taken from the label
-	// alone leaves every unlabelled row to wrap against the section's usual
-	// width while the Details section beside it still has columns to spare.
-	want := 0
-	wantRow := func(row, label string) {
-		w := lipgloss.Width(row)
-		if label != "" {
-			w += 1 + lipgloss.Width(label)
-		}
-		want = max(want, w)
+	changed := m.st.renderFaint(changedLabel)
+	consequence := m.st.renderFaint(consequenceLabel)
+	bothLabels := changed + "  " + consequence
+	selMarker := m.st.renderSel("› ")
+	collateralGlyph := m.st.renderFaint(probeGlyph(diagnostic.StatusFail))
+	hasCollapsed := hiddenPass+hiddenNA > 0
+	collapsedRow := ""
+	if hasCollapsed {
+		collapsedRow = m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
 	}
-	for _, i := range shown {
-		probe := m.probes[i]
-		if deferred {
-			row := m.st.faint.Render("  · " + probe.Name)
-			checks = append(checks, row)
-			labels = append(labels, "")
-			wantRow(row, "")
-			continue
-		}
-		marker, name := "  ", probe.Name
-		if i == m.selected {
-			marker, name = m.st.sel.Render("› "), m.st.sel.Render(name)
-		}
-		// A collateral failure keeps its glyph and its Fail status; only the
-		// red comes off it, so the row still carrying red is the one the
-		// reader has something to do about.
-		glyph := m.glyph(probe.ID)
-		if collateral[probe.ID] {
-			glyph = m.st.faint.Render(probeGlyph(diagnostic.StatusFail))
-		}
-		row := marker + glyph + " " + name
-		if m.watch && len(m.runHistory[probe.ID]) > 0 {
-			row += "  " + m.statusSparkline(probe.ID, 8)
-		}
-		var label []string
-		if m.changedRow(probe.ID) {
-			label = append(label, changed)
-		}
-		if collateral[probe.ID] {
-			label = append(label, consequence)
-		}
-		text := strings.Join(label, "  ")
-		checks = append(checks, row)
-		labels = append(labels, text)
-		wantRow(row, text)
+	totalItems := len(shown)
+	if hasCollapsed {
+		totalItems++
 	}
-	if hiddenPass+hiddenNA > 0 {
-		wantRow(m.collapsedChecksRow(hiddenPass, hiddenNA), "")
-	}
+
 	// hangIndent is the marker and glyph a probe row opens with, so a
 	// continuation indented by it lands under the probe name.
 	const hangIndent = 4
@@ -607,55 +829,69 @@ func (m model) bodyView(deferred bool, rows int) string {
 	// the indent is dropped rather than eating the whole column when the
 	// section is narrower than the indent itself.
 	hang := func(row string, width int) string {
-		if width <= hangIndent*2 || lipgloss.Width(row) <= width {
+		if width <= hangIndent*2 || textWidth(row) <= width {
 			return row
 		}
-		indent := strings.Repeat(" ", hangIndent)
+		indent := padSpaces(hangIndent)
 		return strings.ReplaceAll(wrapText(row, width-hangIndent), "\n", "\n"+indent)
 	}
-	// checksSection is the Checks rows under their heading once the section
-	// width is settled: the labels are placed against that width, so they land
-	// at its right edge.
-	checksSection := func(width int) []string {
-		out := make([]string, 0, len(checks)+2)
-		out = append(out, m.st.panelTitle.Render("Checks"))
-		for j, row := range checks {
-			row = hang(row, width)
-			if labels[j] != "" {
-				row = labelRight(row, labels[j], width)
-			}
-			out = append(out, row)
+	formatItem := func(j, width int) string {
+		if j == len(shown) {
+			return hang(collapsedRow, width)
 		}
-		if hiddenPass+hiddenNA > 0 {
-			out = append(out, hang(m.collapsedChecksRow(hiddenPass, hiddenNA), width))
+		i := shown[j]
+		probe := m.probes[i]
+		if deferred {
+			return hang(m.st.renderFaint("  · "+probe.Name), width)
 		}
-		return sectionHead(m.st, out, width)
+		marker, name := "  ", probe.Name
+		if i == m.selected {
+			marker, name = selMarker, m.st.renderSel(name)
+		}
+		// A collateral failure keeps its glyph and its Fail status; only the
+		// red comes off it, so the row still carrying red is the one the
+		// reader has something to do about.
+		glyph := m.glyph(probe.ID)
+		if collateral[probe.ID] {
+			glyph = collateralGlyph
+		}
+		row := marker + glyph + " " + name
+		if m.watch && len(m.runHistory[probe.ID]) > 0 {
+			row += "  " + m.statusSparkline(probe.ID, 8)
+		}
+		row = hang(row, width)
+		isChanged := m.changedRow(probe.ID)
+		isCollateral := collateral[probe.ID]
+		switch {
+		case isChanged && isCollateral:
+			row = labelRight(row, bothLabels, width)
+		case isChanged:
+			row = labelRight(row, changed, width)
+		case isCollateral:
+			row = labelRight(row, consequence, width)
+		}
+		return row
+	}
+	checksRowsAt := func(width, budget int) []string {
+		head := sectionHeadRow(&m.st, m.st.renderPanelTitle("Checks"), width)
+		if budget > 0 {
+			return windowItems(&m.st, head, totalItems, sel, budget, width, func(j int) string {
+				return formatItem(j, width)
+			})
+		}
+		out := make([]string, 0, totalItems+1)
+		out = append(out, head)
+		for j := range totalItems {
+			out = append(out, formatItem(j, width))
+		}
+		return out
 	}
 
 	// detailsSection is the Details rows once the section width is settled.
-	// Like checksSection above it is called from inside each layout branch
+	// Like checksRowsAt above it is called from inside each layout branch
 	// rather than before them, because the evidence packs its grouped
 	// measurement lists against the column it actually landed in.
 	detailsSection := func(width int) []string { return m.detailRows(deferred, width) }
-	// column lays a section out in its own width, which is what wraps the rows
-	// and what squares the block off for a side-by-side join.
-	column := func(width int, rows []string) string {
-		out := lipgloss.NewStyle().Width(width).Render(strings.Join(rows, "\n"))
-		// cellbuf.Wrap can leave a trailing space on the line that breaks at a
-		// hyphen, and lipgloss then pads the whole block out to that over-wide
-		// line, so a "Run: ifconfig -a" row would spill a column past the
-		// section at any width. Trim and cap that edge, then pad to the requested
-		// width so layout geometry does not depend on visible section chrome.
-		lines := strings.Split(out, "\n")
-		for i, l := range lines {
-			l = strings.TrimRight(l, " ")
-			if lipgloss.Width(l) > width {
-				l = ansi.Cut(l, 0, width)
-			}
-			lines[i] = l + strings.Repeat(" ", width-lipgloss.Width(l))
-		}
-		return strings.Join(lines, "\n")
-	}
 
 	if m.width < 80 { // too narrow for two columns, so stack
 		// Full bleed: with no frame to pay for, the section is the terminal.
@@ -664,18 +900,18 @@ func (m model) bodyView(deferred bool, rows int) string {
 		if w <= 0 {
 			w = 24
 		}
-		leftRows := checksSection(w)
-		rightRows := sectionHead(m.st, detailsSection(w), w)
+		rightRows := sectionHeadInPlace(&m.st, detailsSection(w), w)
 		stack := func(left, right []string) string {
+			leftStr := strings.Join(columnLines(w, left), "\n")
 			if len(right) == 0 {
-				return column(w, left)
+				return leftStr
 			}
 			// A blank row between them: stacked, the gap is what says where
 			// one section ends and the next begins.
-			return column(w, left) + "\n\n" + column(w, right)
+			return leftStr + "\n\n" + strings.Join(columnLines(w, right), "\n")
 		}
 		if rows <= 0 {
-			return stack(leftRows, rightRows)
+			return stack(checksRowsAt(w, 0), rightRows)
 		}
 		// Stacked, the gap row is the only chrome to pay for. Details keeps at
 		// most half of what is left, so a long attempt list cannot squeeze the
@@ -685,15 +921,72 @@ func (m model) bodyView(deferred bool, rows int) string {
 		// coming.
 		inner := rows - 1
 		if right := sectionBody(fitRows(rightRows, max(inner/2, 1), w)); len(right) > 0 {
-			both := stack(windowRows(m.st, leftRows, sel, inner-displayRows(right, w), w), right)
+			both := stack(checksRowsAt(w, inner-displayRows(right, w)), right)
 			if lipgloss.Height(both) <= rows {
 				return both
 			}
 		}
 		// Checks on its own, so there is no gap row to pay for.
-		return fitBlock(stack(windowRows(m.st, leftRows, sel, rows, w), nil), rows)
+		return fitBlock(stack(checksRowsAt(w, rows), nil), rows)
 	}
+
+	// want is the width the widest Checks row would need to stay on one line,
+	// measured from the row as it will be drawn: marker, glyph, probe name and
+	// watch sparkline are all in it already, and a label is a gap and a word
+	// more. Measuring the whole row is the point. A width taken from the label
+	// alone leaves every unlabelled row to wrap against the section's usual
+	// width while the Details section beside it still has columns to spare.
 	leftW := checksWidth
+	maxLeftW := max(m.width-detailsMinWidth-bodyGutter, checksWidth)
+	want := 0
+	spinnerW := -1
+	for _, i := range shown {
+		probe := m.probes[i]
+		var w int
+		if deferred {
+			w = 4 + textWidth(probe.Name)
+		} else {
+			gw := 1
+			if !collateral[probe.ID] {
+				if _, ok := m.results[probe.ID]; !ok && m.started[probe.ID] {
+					if spinnerW < 0 {
+						spinnerW = textWidth(m.spinner.View())
+					}
+					gw = spinnerW
+				}
+			}
+			w = 2 + gw + 1 + textWidth(probe.Name)
+			if m.watch {
+				if n := len(m.runHistory[probe.ID]); n > 0 {
+					w += 2 + min(n, 8)
+				}
+			}
+			lblW := 0
+			if m.changedRow(probe.ID) {
+				lblW = len(changedLabel)
+			}
+			if collateral[probe.ID] {
+				if lblW > 0 {
+					lblW += 2 + len(consequenceLabel)
+				} else {
+					lblW = len(consequenceLabel)
+				}
+			}
+			if lblW > 0 {
+				w += 1 + lblW
+			}
+		}
+		if w > want {
+			want = w
+			if want >= maxLeftW {
+				want = maxLeftW
+				break
+			}
+		}
+	}
+	if want < maxLeftW && hasCollapsed {
+		want = max(want, textWidth(collapsedRow))
+	}
 	if want > leftW {
 		// A long target name, a watch sparkline or a label pushes the widest
 		// row past the section's usual width, and a row that wraps costs the
@@ -701,21 +994,94 @@ func (m model) bodyView(deferred bool, rows int) string {
 		// those rows ask for, but never out of the width the Details section
 		// is guaranteed beside them: a terminal with nothing to spare takes
 		// the wrap instead.
-		leftW = min(want, max(m.width-detailsMinWidth-bodyGutter, leftW))
+		leftW = min(want, maxLeftW)
 	}
-	leftRows := checksSection(leftW)
+	leftRows := checksRowsAt(leftW, rows)
 	rightW := max(m.width-leftW-bodyGutter, detailsMinWidth)
-	rightRows := sectionHead(m.st, detailsSection(rightW), rightW)
+	rightRows := sectionHeadInPlace(&m.st, detailsSection(rightW), rightW)
 	if rows > 0 {
-		leftRows = windowRows(m.st, leftRows, sel, rows, leftW)
 		rightRows = sectionBody(fitRows(rightRows, rows, rightW))
 	}
-	left := column(leftW, leftRows)
+	left := columnLines(leftW, leftRows)
 	if len(rightRows) == 0 {
-		return fitBlock(left, rows)
+		return fitBlock(strings.Join(left, "\n"), rows)
 	}
-	return fitBlock(lipgloss.JoinHorizontal(lipgloss.Top, left,
-		strings.Repeat(" ", bodyGutter), column(rightW, rightRows)), rows)
+	right := columnLines(rightW, rightRows)
+	return fitBlock(joinColumns(left, leftW, padSpaces(bodyGutter), right, rightW), rows)
+}
+
+// columnLines lays a section out in its own width, wrapping rows that exceed
+// width and padding every display line to exactly width columns.
+func columnLines(width int, rows []string) []string {
+	if width <= 0 {
+		return rows
+	}
+	out := make([]string, 0, len(rows)+2)
+	for _, r := range rows {
+		if maxW, lines, _, unclosedSGR, ok := fastTextMetrics(r); ok && !unclosedSGR && maxW <= width {
+			if lines == 1 {
+				out = append(out, r+padSpaces(width-maxW))
+				continue
+			}
+			for part := range strings.SplitSeq(r, "\n") {
+				out = append(out, part+padSpaces(width-textWidth(part)))
+			}
+			continue
+		}
+		// cellbuf.Wrap can leave a trailing space on the line that breaks at a
+		// hyphen, and lipgloss then pads the whole block out to that over-wide
+		// line, so a "Run: ifconfig -a" row would spill a column past the
+		// section at any width. Trim and cap that edge, then pad to the requested
+		// width so layout geometry does not depend on visible section chrome.
+		wrapped := lipgloss.NewStyle().Width(width).Render(r)
+		for l := range strings.SplitSeq(wrapped, "\n") {
+			l = strings.TrimRight(l, " ")
+			w := textWidth(l)
+			if w > width {
+				l = ansi.Cut(l, 0, width)
+				w = textWidth(l)
+			}
+			out = append(out, l+padSpaces(width-w))
+		}
+	}
+	return out
+}
+
+// joinColumns joins two already width-padded line slices side by side with a
+// top-aligned gutter, matching lipgloss.JoinHorizontal(lipgloss.Top, ...).
+func joinColumns(left []string, leftW int, gutter string, right []string, rightW int) string {
+	n := max(len(left), len(right))
+	if n == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(n * (leftW + len(gutter) + rightW + 16))
+	leftBlank := padSpaces(leftW)
+	rightBlank := padSpaces(rightW)
+	for i := range n {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		if i < len(left) {
+			b.WriteString(left[i])
+		} else {
+			b.WriteString(leftBlank)
+		}
+		b.WriteString(gutter)
+		if i < len(right) {
+			b.WriteString(right[i])
+		} else {
+			b.WriteString(rightBlank)
+		}
+	}
+	return b.String()
+}
+
+func sectionHeadRow(st *styles, title string, width int) string {
+	if width <= 0 {
+		return title
+	}
+	return truncateText(title, width, "…") + "\n" + st.renderFaint(repeatRule(min(width, sectionRuleMaxWidth)))
 }
 
 // sectionHead pins a section's title over a short rule. The rule is a
@@ -731,19 +1097,27 @@ func sectionHead(st styles, rows []string, width int) []string {
 		return rows
 	}
 	out := slices.Clone(rows)
-	out[0] = ansi.Truncate(out[0], width, "…") + "\n" + st.faint.Render(strings.Repeat("─", min(width, sectionRuleMaxWidth)))
+	out[0] = sectionHeadRow(&st, out[0], width)
 	return out
+}
+
+func sectionHeadInPlace(st *styles, rows []string, width int) []string {
+	if len(rows) == 0 || width <= 0 {
+		return rows
+	}
+	rows[0] = sectionHeadRow(st, rows[0], width)
+	return rows
 }
 
 // detailRows is the Details section: its title row followed by the evidence for
 // the cursor row, or nil when there is no evidence to show. A heading with
 // nothing under it is left out rather than drawn empty, and it comes back the
 // moment the cursor row has something to say.
-func (m model) detailRows(deferred bool, width int) []string {
+func (m *model) detailRows(deferred bool, width int) []string {
 	if deferred {
 		return []string{
-			m.st.panelTitle.Render("Details"),
-			m.st.faint.Render("Nothing to show yet: the checks haven't run."),
+			m.st.renderPanelTitle("Details"),
+			m.st.renderFaint("Nothing to show yet: the checks haven't run."),
 		}
 	}
 	// No row to describe: --check and --skip can between them select nothing
@@ -755,7 +1129,7 @@ func (m model) detailRows(deferred bool, width int) []string {
 	if m.explaining && m.selected == m.answerRow() {
 		why := m.whyLines()
 		if len(why) > 1 {
-			rows := append([]string{m.st.panelTitle.Render("Why: " + probe.Name)}, why[1:]...)
+			rows := append([]string{m.st.renderPanelTitle("Why: " + probe.Name)}, why[1:]...)
 			return sectionBody(rows)
 		}
 	}
@@ -785,9 +1159,9 @@ func (m model) detailRows(deferred bool, width int) []string {
 		// the diagnosis's action instead of it, which is the one thing the
 		// quote above did leave out.
 		answered := m.selected == m.answerRow()
-		_, advised := m.remediation()
+		rem, advised := m.remediation()
 		if (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
-			body.WriteString(m.st.skip.Render("Fix: ") + r.Fix + "\n")
+			body.WriteString(m.st.renderSkip("Fix: ") + r.Fix + "\n")
 		}
 		// The remediation belongs to the diagnosis rather than to any one row,
 		// so it is shown on the row the diagnosis focuses and nowhere else:
@@ -795,8 +1169,8 @@ func (m model) detailRows(deferred bool, width int) []string {
 		// whatever row the reader happened to land on. It goes here, above the
 		// per-attempt evidence, because a run with sixteen connection attempts
 		// must not push the one actionable block off the section.
-		if answered {
-			body.WriteString(m.remediationBlock())
+		if answered && advised {
+			body.WriteString(m.formatRemediationBlock(rem))
 		}
 		// The mechanics last, under a word that says what they are. Nothing is
 		// dropped: measurements a probe reported the same outcome for are said
@@ -807,15 +1181,15 @@ func (m model) detailRows(deferred bool, width int) []string {
 		// attempts still reads as one block of measurements rather than as the
 		// section itself.
 		for _, line := range observedLines(r, width) {
-			body.WriteString(m.st.faint.Render(line) + "\n")
+			body.WriteString(m.st.renderFaint(line) + "\n")
 		}
 	} else {
-		body.WriteString(m.spinner.View() + m.st.faint.Render(" checking…") + "\n")
+		body.WriteString(m.spinner.View() + m.st.renderFaint(" checking…") + "\n")
 	}
 	if history := m.historyLine(probe.ID); history != "" {
 		body.WriteString(history + "\n")
 	}
-	rows := append([]string{m.st.panelTitle.Render("Details: " + probe.Name)},
+	rows := append([]string{m.st.renderPanelTitle("Details: " + probe.Name)},
 		strings.Split(strings.TrimRight(body.String(), "\n"), "\n")...)
 	return sectionBody(rows)
 }
@@ -830,8 +1204,8 @@ const observedTitle = "Observed"
 // status word stands alone when a probe recorded no prose, which is what a
 // replayed or synthetic result can look like; "PASS:" with nothing after the
 // colon is a line that promises a sentence it does not have.
-func (m model) outcomeLine(r diagnostic.ProbeResult) string {
-	line := m.st.status[r.Status].Render(r.Status.String())
+func (m *model) outcomeLine(r diagnostic.ProbeResult) string {
+	line := m.st.renderStatus(r.Status, r.Status.String())
 	if r.Detail == "" {
 		return line
 	}
@@ -847,7 +1221,7 @@ func (m model) outcomeLine(r diagnostic.ProbeResult) string {
 //
 // It states the relation and stops. Which check to fix, and how, belong to the
 // answer block, and repeating either here would be a second diagnosis.
-func (m model) consequenceLine(id diagnostic.ProbeID, status diagnostic.Status) string {
+func (m *model) consequenceLine(id diagnostic.ProbeID, status diagnostic.Status) string {
 	// Only a failure is ever downstream of another one.
 	if status != diagnostic.StatusFail {
 		return ""
@@ -857,9 +1231,9 @@ func (m model) consequenceLine(id diagnostic.ProbeID, status diagnostic.Status) 
 	}
 	blamed := m.diagnosis().Blamed
 	if blamed == "" {
-		return m.st.faint.Render("Consequence of another failing check, not a separate problem.")
+		return m.st.renderFaint("Consequence of another failing check, not a separate problem.")
 	}
-	return m.st.faint.Render("Consequence of " + m.probeLabel(blamed) + " failing, not a separate problem.")
+	return m.st.renderFaint("Consequence of " + m.probeLabel(blamed) + " failing, not a separate problem.")
 }
 
 // observedLines is everything a probe measured, as the Observed block: the
@@ -1036,7 +1410,7 @@ func packEntries(entries []string, width int, indent string) []string {
 	return append(out, line)
 }
 
-func (m model) whyLines() []string {
+func (m *model) whyLines() []string {
 	d := m.diagnosis()
 	if len(d.Findings) == 0 || len(d.Findings[0].Evidence) == 0 {
 		return nil
@@ -1094,7 +1468,7 @@ func confidenceLine(c diagnostic.Confidence) string {
 	return ""
 }
 
-func (m model) causalEvidenceLine(e diagnostic.CausalEvidence) string {
+func (m *model) causalEvidenceLine(e diagnostic.CausalEvidence) string {
 	observation := m.observationLine(e)
 	switch e.Kind {
 	case diagnostic.EvidenceRuledOut:
@@ -1139,7 +1513,7 @@ func routeTunnelNamed(r diagnostic.ProbeResult, iface string) bool {
 	})
 }
 
-func (m model) observationLine(e diagnostic.CausalEvidence) string {
+func (m *model) observationLine(e diagnostic.CausalEvidence) string {
 	name := m.probeLabel(e.Check)
 	r, ok := m.results[e.Check]
 	switch e.Observation {
@@ -1261,7 +1635,7 @@ func addressFamilyLabel(value string) string {
 	return value
 }
 
-func (m model) probeLabel(id diagnostic.ProbeID) string {
+func (m *model) probeLabel(id diagnostic.ProbeID) string {
 	for _, probe := range m.probes {
 		if probe.ID == id {
 			return probe.Name
@@ -1332,7 +1706,7 @@ func notEvaluatedLabel(reason diagnostic.NotEvaluatedReason) string {
 // diagnosis supports none: an unfinished run, a healthy one, or a verdict
 // about no single conclusion. It reads the model's one diagnosis, so the
 // advice cannot point somewhere the banner and the cursor do not.
-func (m model) remediation() (diagnostic.Remediation, bool) {
+func (m *model) remediation() (diagnostic.Remediation, bool) {
 	return diagnostic.Remediate(m.diagnosis(), m.results, runtime.GOOS)
 }
 
@@ -1350,7 +1724,7 @@ func (m model) remediation() (diagnostic.Remediation, bool) {
 // The command is shown, never run. netdoc is a diagnostic tool, and a
 // remediation command is a thing to read and decide about, which is also why
 // it is only ever a read-only inspection of local state.
-func (m model) answerRemediation() []string {
+func (m *model) answerRemediation() []string {
 	rem, ok := m.remediation()
 	if !ok {
 		return nil
@@ -1358,16 +1732,16 @@ func (m model) answerRemediation() []string {
 	// Indented by the same two columns as Fix and Next: everything under the
 	// verdict sentence is subordinate to it, and the indent is what says so on
 	// a terminal that renders no colour and no weight at all.
-	lines := []string{"  " + m.st.skip.Render("Do: ") + rem.Action}
+	lines := []string{"  " + m.st.renderSkip("Do: ") + rem.Action}
 	if line := rem.CommandLine(); line != "" {
-		lines = append(lines, "  "+m.st.faint.Render("Run: ")+line)
+		lines = append(lines, "  "+m.st.renderFaint("Run: ")+line)
 	}
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
 	// custom keymap is free to leave it unbound.
 	if m.keys.bound(ctxList, actRetest) {
-		lines = append(lines, "  "+m.st.faint.Render("Then press ")+m.st.sel.Render(m.keys.label(ctxList, actRetest))+
-			m.st.faint.Render(" to retest"))
+		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
+			m.st.renderFaint(" to retest"))
 	}
 	return lines
 }
@@ -1379,20 +1753,24 @@ func (m model) answerRemediation() []string {
 // repeats none of the three lines the answer block is already showing at the
 // top of the screen, because a section that says again what the answer said
 // reads as a second, competing answer.
-func (m model) remediationBlock() string {
+func (m *model) remediationBlock() string {
 	rem, ok := m.remediation()
 	if !ok {
 		return ""
 	}
+	return m.formatRemediationBlock(rem)
+}
+
+func (m *model) formatRemediationBlock(rem diagnostic.Remediation) string {
 	var b strings.Builder
 	if rem.Why != "" {
-		b.WriteString(m.st.faint.Render(rem.Why) + "\n")
+		b.WriteString(m.st.renderFaint(rem.Why) + "\n")
 	}
 	for _, step := range rem.Steps {
 		b.WriteString("· " + step + "\n")
 	}
 	if rem.Expect != "" {
-		b.WriteString(m.st.faint.Render("Expect: "+rem.Expect) + "\n")
+		b.WriteString(m.st.renderFaint("Expect: "+rem.Expect) + "\n")
 	}
 	return b.String()
 }
@@ -1434,13 +1812,15 @@ func displayRows(rows []string, width int) int {
 }
 
 // rowCost is what one row costs on screen once a section width columns wide has
-// wrapped it. Lip Gloss breaks on word boundaries, so dividing the row's width
-// by the section's undercounts every row that has to break early at a space.
-// Render it at that width and count instead: the renderer is the only oracle
-// that cannot drift from what actually lands on screen.
+// wrapped it. A single line (or newline-separated lines) without tabs or
+// carriage returns whose display width fits in width never wraps; anything else
+// renders through Lip Gloss so wrapping stays pinned to the renderer itself.
 func rowCost(row string, width int) int {
 	if width <= 0 {
 		return 1
+	}
+	if maxW, lines, _, _, ok := fastTextMetrics(row); ok && maxW <= width {
+		return lines
 	}
 	return lipgloss.Height(lipgloss.NewStyle().Width(width).Render(row))
 }
@@ -1462,32 +1842,66 @@ func fitRows(rows []string, n, width int) []string {
 // truncated list spends its last row saying how many it hid, since nothing
 // else in the section admits that it goes on.
 func windowRows(st styles, rows []string, sel, n, width int) []string {
-	if len(rows) < 2 || displayRows(rows, width) <= n {
+	if len(rows) < 2 {
 		return rows // a bare title has nothing to scroll
 	}
-	list := rows[1:]
-	sel = min(max(sel, 0), len(list)-1)
+	return windowItems(&st, rows[0], len(rows)-1, sel, n, width, func(i int) string { return rows[i+1] })
+}
+
+// windowItems applies windowRows over total lazy items produced by itemAt,
+// formatting only items that can fit around sel when total exceeds n.
+func windowItems(st *styles, head string, total, sel, n, width int, itemAt func(int) string) []string {
+	if total <= 0 {
+		return []string{head}
+	}
+	headCost := rowCost(head, width)
+	// Every item costs at least 1 display row. Only materialize all items when
+	// the entire list might still fit inside n.
+	if headCost+total <= n {
+		all := make([]string, 0, total+1)
+		all = append(all, head)
+		spent := headCost
+		fits := true
+		for i := range total {
+			item := itemAt(i)
+			all = append(all, item)
+			spent += rowCost(item, width)
+			if spent > n {
+				fits = false
+				break
+			}
+		}
+		if fits {
+			return all
+		}
+	}
+	sel = min(max(sel, 0), total-1)
+	selRow := itemAt(sel)
 	// The cursor row is not optional: a window that drops it to keep inside the
 	// budget shows the reader a row they did not select, or no rows at all. So
 	// it is spent first and the rest grows outward from it, downward first. A
 	// cursor row that overruns the budget on its own leaves fitBlock to drop
 	// the block, which beats a section pointing at the wrong row.
-	budget := n - rowCost(rows[0], width) - rowCost(list[sel], width)
+	budget := n - headCost - rowCost(selRow, width)
 	lo, hi := sel, sel+1
 	// The "… N more" line costs rows of its own, priced at the widest count it
 	// could carry, and it yields to the last row the list can still show: a
 	// section with the cursor in it beats one that only says how much it is
 	// hiding.
-	cost := rowCost(st.faint.Render(fmt.Sprintf("… %d more", len(list))), width)
+	cost := rowCost(st.renderFaint(fmt.Sprintf("… %d more", total)), width)
 	marker := budget >= cost
 	if marker {
 		budget -= cost
 	}
+	var above []string
+	below := []string{selRow}
 	for grow := true; grow; {
 		grow = false
-		if hi < len(list) {
-			if c := rowCost(list[hi], width); c <= budget {
+		if hi < total {
+			item := itemAt(hi)
+			if c := rowCost(item, width); c <= budget {
 				budget -= c
+				below = append(below, item)
 				hi++
 				grow = true
 			}
@@ -1495,20 +1909,27 @@ func windowRows(st styles, rows []string, sel, n, width int) []string {
 		if lo == 0 {
 			continue
 		}
-		if c := rowCost(list[lo-1], width); c <= budget {
+		item := itemAt(lo - 1)
+		if c := rowCost(item, width); c <= budget {
 			budget -= c
+			above = append(above, item)
 			lo--
 			grow = true
 		}
 	}
-	shown := append([]string{rows[0]}, list[lo:hi]...)
-	if hidden := len(list) - (hi - lo); marker && hidden > 0 {
-		shown = append(shown, st.faint.Render(fmt.Sprintf("… %d more", hidden)))
+	shown := make([]string, 0, 1+len(above)+len(below)+1)
+	shown = append(shown, head)
+	for i := len(above) - 1; i >= 0; i-- {
+		shown = append(shown, above[i])
+	}
+	shown = append(shown, below...)
+	if hidden := total - (hi - lo); marker && hidden > 0 {
+		shown = append(shown, st.renderFaint(fmt.Sprintf("… %d more", hidden)))
 	}
 	return shown
 }
 
-func (m model) historyLine(id diagnostic.ProbeID) string {
+func (m *model) historyLine(id diagnostic.ProbeID) string {
 	history := m.runHistory[id]
 	if len(history) == 0 {
 		return ""
@@ -1519,23 +1940,24 @@ func (m model) historyLine(id diagnostic.ProbeID) string {
 			failed++
 		}
 	}
-	return m.st.faint.Render("History: ") + m.statusSparkline(id, 0) +
-		m.st.faint.Render(fmt.Sprintf("  ·  failed %d of %d runs", failed, len(history)))
+	return m.st.renderFaint("History: ") + m.statusSparkline(id, 0) +
+		m.st.renderFaint(fmt.Sprintf("  ·  failed %d of %d runs", failed, len(history)))
 }
 
-func (m model) statusSparkline(id diagnostic.ProbeID, limit int) string {
+func (m *model) statusSparkline(id diagnostic.ProbeID, limit int) string {
 	history := m.runHistory[id]
 	if limit > 0 && len(history) > limit {
 		history = history[len(history)-limit:]
 	}
 	var spark strings.Builder
+	spark.Grow(len(history) * 16)
 	for _, status := range history {
-		spark.WriteString(m.st.status[status].Render(probeGlyph(status)))
+		spark.WriteString(m.st.renderStatusGlyph(status))
 	}
 	return spark.String()
 }
 
-func (m model) selectedPortalURL() string {
+func (m *model) selectedPortalURL() string {
 	if m.selected < 0 || m.selected >= len(m.probes) {
 		return ""
 	}
@@ -1546,7 +1968,7 @@ func (m model) selectedPortalURL() string {
 	return r.Portal.RedirectURL
 }
 
-func (m model) networkHosts() []string {
+func (m *model) networkHosts() []string {
 	hosts := make([]string, 0, len(m.cur.lanHosts))
 	for _, observation := range m.cur.lanHosts {
 		host := observation.IP.String()
@@ -1561,16 +1983,16 @@ func (m model) networkHosts() []string {
 	return hosts
 }
 
-func (m model) namePending(address string) bool {
+func (m *model) namePending(address string) bool {
 	return m.cur.lanNames[address].label == "" && (m.cur.lanPending[address] || m.cur.active != nil)
 }
 
 // serviceChooserView renders observed connection attempts on common service
 // ports. Only successful connections offer an endpoint to diagnose.
-func (m model) serviceChooserView() string { return m.serviceChooserViewRows(0) }
+func (m *model) serviceChooserView() string { return m.serviceChooserViewRows(0) }
 
-func (m model) serviceChooserViewRows(rows int) string {
-	fixed := []string{m.st.panelTitle.Render(mapTitle + " · Services on " + m.svc.name)}
+func (m *model) serviceChooserViewRows(rows int) string {
+	fixed := []string{m.st.renderPanelTitle(mapTitle + " · Services on " + m.svc.name)}
 	scan := m.svc.scan
 	// Two things a reader cannot see from the list itself: the device is a row
 	// of the snapshot rather than a live connection, and enter here does not
@@ -1582,26 +2004,15 @@ func (m model) serviceChooserViewRows(rows int) string {
 	if m.svc.done && len(scan.Open) > 0 {
 		origin += " · " + m.keys.label(ctxList, actOpen) + " restarts the checks against the selected service"
 	}
-	fixed = append(fixed, m.st.faint.Render(origin))
-	var items []string
+	fixed = append(fixed, m.st.renderFaint(origin))
+	openCount := 0
 	switch {
 	case !m.svc.done:
-		fixed = append(fixed, m.spinner.View()+m.st.faint.Render(" checking common service ports…"))
+		fixed = append(fixed, m.spinner.View()+m.st.renderFaint(" checking common service ports…"))
 	case m.svc.err != "":
 		fixed = append(fixed, m.svc.err)
 	case len(scan.Open) > 0:
-		for i, svc := range scan.Open {
-			branch := "├─ "
-			if i == len(scan.Open)-1 {
-				branch = "└─ "
-			}
-			row := fmt.Sprintf("%-5d %s", svc.Port, svc.Name)
-			marker := "  "
-			if i == m.svc.sel {
-				marker, row = m.st.sel.Render("› "), m.st.sel.Render(row)
-			}
-			items = append(items, marker+m.st.faint.Render(branch)+m.st.pass.Render("●")+" "+row)
-		}
+		openCount = len(scan.Open)
 	default:
 		summary := "No service connection attempts were recorded."
 		switch {
@@ -1611,10 +2022,26 @@ func (m model) serviceChooserViewRows(rows int) string {
 			summary = fmt.Sprintf("None of the %d ports checked accepted or explicitly refused a connection.", scan.Checked())
 		}
 		fixed = append(fixed,
-			m.st.faint.Render("└─ "+summary),
-			m.st.faint.Render("Press "+m.keys.label(ctxList, actRestart)+" to name a port yourself."))
+			m.st.renderFaint("└─ "+summary),
+			m.st.renderFaint("Press "+m.keys.label(ctxList, actRestart)+" to name a port yourself."))
 	}
-	return m.mapPanel(fixed, fixed, items, m.svc.sel, rows)
+	branchMid, branchEnd := m.st.renderFaint("├─ "), m.st.renderFaint("└─ ")
+	dot := m.st.renderPass("●")
+	selMarker := m.st.renderSel("› ")
+	itemAt := func(i int) string {
+		svc := scan.Open[i]
+		branch := branchMid
+		if i == openCount-1 {
+			branch = branchEnd
+		}
+		row := fmt.Sprintf("%-5d %s", svc.Port, svc.Name)
+		marker := "  "
+		if i == m.svc.sel {
+			marker, row = selMarker, m.st.renderSel(row)
+		}
+		return marker + branch + dot + " " + row
+	}
+	return m.mapPanelItems(fixed, fixed, openCount, m.svc.sel, rows, itemAt)
 }
 
 // snapshotLine says what the device list under it is: a scan running now, or
@@ -1622,7 +2049,7 @@ func (m model) serviceChooserViewRows(rows int) string {
 // and how the scan ended. The first two words carry the live-or-cached answer
 // on their own, so a monochrome terminal and a reader who has never met the
 // job model are told the same thing as everyone else.
-func (m model) snapshotLine(hosts bool) string {
+func (m *model) snapshotLine(hosts bool) string {
 	if m.cur.active != nil {
 		return "Live scan · started " + durationText(m.mapAge(m.cur.start)) + " ago"
 	}
@@ -1649,7 +2076,7 @@ func (m model) snapshotLine(hosts bool) string {
 
 // mapAge is how long ago t was, floored at zero: a clock that stepped backwards
 // must not report a capture from the future.
-func (m model) mapAge(t time.Time) time.Duration { return max(m.incidentNow().Sub(t), 0) }
+func (m *model) mapAge(t time.Time) time.Duration { return max(m.incidentNow().Sub(t), 0) }
 
 // lastSuccessfulScan is the newest completed LAN scan other than the one on
 // screen. It exists for the states where the displayed scan is not one: while a
@@ -1674,48 +2101,47 @@ func (m *model) lastSuccessfulScan() *jobState {
 
 // networkMapView renders hosts found by the LAN scan, or the services of the
 // device opened from it.
-func (m model) networkMapView() string { return m.networkMapViewRows(0) }
+func (m *model) networkMapView() string { return m.networkMapViewRows(0) }
 
-func (m model) networkMapViewRows(rows int) string {
+func (m *model) networkMapViewRows(rows int) string {
 	if m.svc.host != "" {
 		return m.serviceChooserViewRows(rows)
 	}
-	hosts := m.networkHosts()
+	lanHosts := m.cur.lanHosts
 	// SSH aliases are user labels, even when they contain dots.
-	domains := map[string]int{}
-	domainedHosts := 0
-	for _, host := range hosts {
-		if address, name, ok := strings.Cut(host, " ("); ok && !m.namePending(address) && !m.cur.lanNames[address].sshAlias {
-			if _, domain, ok := strings.Cut(strings.TrimSuffix(name, ")"), "."); ok {
-				domainedHosts++
-				domains[strings.ToLower(domain)]++
-			}
-		}
-	}
 	commonDomain := ""
-	for domain, count := range domains {
-		if count == domainedHosts {
-			commonDomain = domain
+	if len(m.cur.lanNames) > 0 {
+		for _, obs := range lanHosts {
+			addr := obs.IP.String()
+			name := m.cur.lanNames[addr]
+			if name.label == "" || name.sshAlias {
+				continue
+			}
+			if _, domain, ok := strings.Cut(name.label, "."); ok {
+				lower := strings.ToLower(domain)
+				if commonDomain == "" {
+					commonDomain = lower
+				} else if commonDomain != lower {
+					commonDomain = ""
+					break
+				}
+			}
 		}
 	}
 
 	panelWidth := fitPanelWidth(m.st.panel, m.width)
-	title := m.st.panelTitle.Render(mapTitle + ": " + lanDiscoveryName + " · " + m.cur.networkCIDR)
+	title := m.st.renderPanelTitle(mapTitle + ": " + lanDiscoveryName + " · " + m.cur.networkCIDR)
 	if commonDomain != "" {
-		domain := m.st.faint.Render("Domain: " + commonDomain)
+		domain := m.st.renderFaint("Domain: " + commonDomain)
 		contentWidth := panelWidth - m.st.panel.GetHorizontalPadding()
-		if gap := contentWidth - lipgloss.Width(title) - lipgloss.Width(domain); gap > 0 {
-			title += strings.Repeat(" ", gap) + domain
-		} else {
-			title += "\n" + lipgloss.NewStyle().Width(contentWidth).Align(lipgloss.Right).Render(domain)
-		}
+		title = labelRight(title, domain, contentWidth)
 	}
-	fixed := []string{title, m.st.faint.Render(m.snapshotLine(len(hosts) > 0))}
+	fixed := []string{title, m.st.renderFaint(m.snapshotLine(len(lanHosts) > 0))}
 	full := slices.Clone(fixed)
-	if prev := (&m).lastSuccessfulScan(); prev != nil {
-		full = append(full, m.st.faint.Render("Earlier successful scan from "+durationText(m.mapAge(prev.start.Add(prev.dur)))+" ago is still in the job list ("+m.keys.label(ctxList, actSwitchJob)+")"))
+	if prev := m.lastSuccessfulScan(); prev != nil {
+		full = append(full, m.st.renderFaint("Earlier successful scan from "+durationText(m.mapAge(prev.start.Add(prev.dur)))+" ago is still in the job list ("+m.keys.label(ctxList, actSwitchJob)+")"))
 	}
-	thisDevice := m.st.sel.Render("◆") + " This device"
+	thisDevice := m.st.renderSel("◆") + " This device"
 	if m.watch {
 		thisDevice += " now"
 		if current, _ := m.discoveryNetwork(); current != nil {
@@ -1726,85 +2152,115 @@ func (m model) networkMapViewRows(rows int) string {
 	}
 	full = append(full, thisDevice)
 
-	var items []string
-	for i, host := range hosts {
-		address, name, named := strings.Cut(host, " (")
-		if named && !m.cur.lanNames[address].sshAlias {
-			name = strings.TrimSuffix(name, ")")
-			if short, domain, ok := strings.Cut(name, "."); ok && strings.EqualFold(domain, commonDomain) {
-				host = address + " (" + short + ")"
+	if len(lanHosts) == 0 {
+		switch {
+		case m.cur.active != nil:
+			full = append(full, m.spinner.View()+m.st.renderFaint(" discovering devices…"))
+		case m.cur.status != JobDone:
+			full = append(full, m.st.renderFail("└─ Discovery "+m.cur.status.String()))
+		default:
+			full = append(full, m.st.renderFaint("└─ No device evidence recorded"))
+		}
+	}
+	branchMid, branchEnd := m.st.renderFaint("├─ "), m.st.renderFaint("└─ ")
+	evConfirmed := m.st.renderPass("●") + " reachable"
+	evCached := m.st.renderFaint("○ cached neighbor")
+	selMarker := m.st.renderSel("› ")
+	spinnerView := ""
+	itemAt := func(i int) string {
+		obs := lanHosts[i]
+		address := obs.IP.String()
+		name := m.cur.lanNames[address]
+		host := address
+		switch {
+		case name.sshAlias:
+			host = address + " (SSH alias: " + name.label + ")"
+		case name.label != "":
+			label := name.label
+			if commonDomain != "" {
+				if short, domain, ok := strings.Cut(label, "."); ok && strings.EqualFold(domain, commonDomain) {
+					label = short
+				}
 			}
+			host = address + " (" + label + ")"
+		case m.cur.lanPending[address] || m.cur.active != nil:
+			if spinnerView == "" {
+				spinnerView = m.spinner.View()
+			}
+			host = address + " " + spinnerView
 		}
-		if m.namePending(address) {
-			host = address + " " + m.spinner.View()
-		}
-		branch := "├─ "
-		if i == len(hosts)-1 {
-			branch = "└─ "
+		branch := branchMid
+		if i == len(lanHosts)-1 {
+			branch = branchEnd
 		}
 		marker := "  "
 		if i == m.mapSelected {
-			marker = m.st.sel.Render("› ")
-			host = m.st.sel.Render(host)
+			marker = selMarker
+			host = m.st.renderSel(host)
 		}
-		evidence := m.st.faint.Render("○ cached neighbor")
-		if m.cur.lanHosts[i].Evidence.Confirmed() {
-			evidence = m.st.pass.Render("●") + " reachable"
+		evidence := evCached
+		if obs.Evidence.Confirmed() {
+			evidence = evConfirmed
 		}
-		items = append(items, marker+m.st.faint.Render(branch)+evidence+" "+host)
+		return marker + branch + evidence + " " + host
 	}
-	if len(hosts) == 0 {
-		switch {
-		case m.cur.active != nil:
-			full = append(full, m.spinner.View()+m.st.faint.Render(" discovering devices…"))
-		case m.cur.status != JobDone:
-			full = append(full, m.st.fail.Render("└─ Discovery "+m.cur.status.String()))
-		default:
-			full = append(full, m.st.faint.Render("└─ No device evidence recorded"))
-		}
-	}
-	return m.mapPanel(full, fixed, items, m.mapSelected, rows)
+	return m.mapPanelItems(full, fixed, len(lanHosts), m.mapSelected, rows, itemAt)
 }
 
 // mapPanel renders a full device or service panel when it fits. Under a row
 // budget it pins the orientation and freshness/context lines, then windows the
 // selectable rows around the existing cursor. The cursor remains the source of
 // truth; moving the window never changes selection.
-func (m model) mapPanel(full, fixed, items []string, sel, rows int) string {
+func (m *model) mapPanel(full, fixed, items []string, sel, rows int) string {
+	return m.mapPanelItems(full, fixed, len(items), sel, rows, func(i int) string { return items[i] })
+}
+
+func (m *model) mapPanelItems(full, fixed []string, itemCount, sel, rows int, itemAt func(int) string) string {
 	panelWidth := fitPanelWidth(m.st.panel, m.width)
 	contentWidth := max(panelWidth-m.st.panel.GetHorizontalPadding(), 1)
 	render := func(content []string) string {
-		return m.st.panel.Width(panelWidth).Render(strings.Join(content, "\n"))
+		return m.st.renderPanel(panelWidth, content)
 	}
 	// Joined rows keep their explicit line breaks; skip the full render
 	// when even the count of entries exceeds the viewport.
 	preservesRows := !m.st.panel.GetInline() && m.st.panel.GetMaxHeight() == 0 && m.st.panel.GetTransform() == nil
-	if rows <= 0 || !preservesRows || len(full)+len(items) <= rows {
-		complete := append(slices.Clone(full), items...)
+	if rows <= 0 || !preservesRows || len(full)+itemCount <= rows {
+		complete := make([]string, len(full), len(full)+itemCount)
+		copy(complete, full)
+		for i := range itemCount {
+			complete = append(complete, itemAt(i))
+		}
 		if view := render(complete); rows <= 0 || lipgloss.Height(view) <= rows {
 			return view
 		}
 	}
 	budget := rows - m.st.panel.GetVerticalFrameSize()
-	if len(items) == 0 {
+	if itemCount == 0 {
 		return fitBlock(render(fitRows(full, budget, contentWidth)), rows)
 	}
-	if displayRows(fixed, contentWidth) >= budget {
+	fixedRows := displayRows(fixed, contentWidth)
+	if fixedRows >= budget {
 		return ""
 	}
-	items = slices.Clone(items)
-	sel = min(max(sel, 0), len(items)-1)
-	items[sel] = labelRight(items[sel], fmt.Sprintf("%d of %d", sel+1, len(items)), contentWidth)
-	itemBudget := budget - displayRows(fixed, contentWidth)
+	sel = min(max(sel, 0), itemCount-1)
+	itemBudget := budget - fixedRows
 	// Reuse the Checks windowing rule with an empty pinned row. Charging and
 	// then removing that row lets the same display-width accounting keep the
 	// selected map item and the textual hidden-count marker inside itemBudget.
-	window := windowRows(m.st, append([]string{""}, items...), sel, itemBudget+1, contentWidth)
-	content := append(slices.Clone(fixed), window[1:]...)
+	window := windowItems(&m.st, "", itemCount, sel, itemBudget+1, contentWidth, func(i int) string {
+		row := itemAt(i)
+		if i == sel {
+			row = labelRight(row, fmt.Sprintf("%d of %d", sel+1, itemCount), contentWidth)
+		}
+		return row
+	})
+	content := make([]string, 0, len(fixed)+len(window)-1)
+	content = append(content, fixed...)
+	content = append(content, window[1:]...)
 	return fitBlock(render(content), rows)
 }
 
-func (m model) discoveryNetwork() (net.IP, string) {
+func (m *model) discoveryNetwork() (net.IP, string) {
 	for _, id := range []diagnostic.ProbeID{diagnostic.ProbeInternet, diagnostic.ProbeProxy, diagnostic.ProbeTargetTCP} {
 		ip := m.results[id].Source
 		if v4 := ip.To4(); v4 != nil && ip.IsPrivate() {
@@ -1821,29 +2277,53 @@ func (m model) discoveryNetwork() (net.IP, string) {
 // joinChips joins styled chips with sep, normally wrapping at chip boundaries.
 // A chip wider than the terminal wraps on its own rather than overrunning it.
 func joinChips(width int, sep string, chips []string) string {
-	var lines []string
-	cur := ""
+	if len(chips) == 0 {
+		return ""
+	}
+	sepW := textWidth(sep)
+	var b strings.Builder
+	curW := 0
+	curHasNL := false
+	curEmpty := true
+	hasLine := false
 	for _, c := range chips {
 		if width > 0 {
 			c = wrapText(c, width)
 		}
+		cHasNL := strings.ContainsRune(c, '\n')
+		cW := textWidth(c)
 		switch {
-		case cur == "":
-			cur = c
-		case strings.Contains(cur, "\n") || strings.Contains(c, "\n"):
-			lines = append(lines, cur)
-			cur = c
-		case lipgloss.Width(cur)+lipgloss.Width(sep)+lipgloss.Width(c) <= width:
-			cur += sep + c
+		case curEmpty:
+			if c != "" {
+				if hasLine {
+					b.WriteByte('\n')
+				}
+				b.WriteString(c)
+				curW, curHasNL, curEmpty, hasLine = cW, cHasNL, false, true
+			}
+		case curHasNL || cHasNL:
+			if c != "" {
+				b.WriteByte('\n')
+				b.WriteString(c)
+				curW, curHasNL, curEmpty = cW, cHasNL, false
+			} else {
+				curW, curHasNL, curEmpty = 0, false, true
+			}
+		case curW+sepW+cW <= width:
+			b.WriteString(sep)
+			b.WriteString(c)
+			curW += sepW + cW
 		default:
-			lines = append(lines, cur)
-			cur = c
+			if c != "" {
+				b.WriteByte('\n')
+				b.WriteString(c)
+				curW, curHasNL, curEmpty = cW, cHasNL, false
+			} else {
+				curW, curHasNL, curEmpty = 0, false, true
+			}
 		}
 	}
-	if cur != "" {
-		lines = append(lines, cur)
-	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }
 
 // fitPanelWidth returns the Lip Gloss width that fits a bordered style in the
@@ -1855,16 +2335,20 @@ func fitPanelWidth(style lipgloss.Style, terminalWidth int) int {
 // helpKeys renders key/description pairs as a dim help bar with the keys
 // highlighted, e.g. "r restart  ·  q quit", wrapped at pair boundaries.
 func helpKeys(st styles, width int, kv ...string) string {
+	return renderHelpKeys(&st, width, kv...)
+}
+
+func renderHelpKeys(st *styles, width int, kv ...string) string {
 	parts := make([]string, 0, len(kv)/2)
 	for i := 0; i+1 < len(kv); i += 2 {
-		parts = append(parts, st.key.Render(kv[i])+" "+st.faint.Render(kv[i+1]))
+		parts = append(parts, st.renderKey(kv[i])+" "+st.renderFaint(kv[i+1]))
 	}
-	return joinChips(width, st.faint.Render("  ·  "), parts)
+	return joinChips(width, st.renderFaint("  ·  "), parts)
 }
 
 // confirmView replaces the help bar with the pending advanced tool's exact
 // command and a run/cancel gate, so the scan is always shown before it runs.
-func (m model) confirmView() string {
+func (m *model) confirmView() string {
 	_, _, display := m.confirmTool.Build(m.target, m.selectedIP())
 	if m.confirmTool.Bin != "" {
 		display = "$ " + display
@@ -1873,13 +2357,13 @@ func (m model) confirmView() string {
 		m.st.faint.Render("Actively probes the shown scope, and may trip intrusion detection.") + "\n" +
 		display
 	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + helpKeys(m.st, m.width, "y", "run", "esc", "cancel")
+	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
 // promptView is the restart prompt panel, shown in place of the help bar.
 // withForms includes the target-grammar cheatsheet; View drops it when the
 // terminal is too short (the input and any job pane always outrank it).
-func (m model) promptView(withForms bool) string {
+func (m *model) promptView(withForms bool) string {
 	body := m.st.panelTitle.Render("Restart") + "\n" + m.input.View()
 	if withForms {
 		// Dedent the shared const: the two-space indent reads right under
@@ -1893,7 +2377,7 @@ func (m model) promptView(withForms bool) string {
 	// 88, not 76: the longest target-form line needs ~86 content cols to
 	// render unwrapped on wide terminals.
 	w := min(fitPanelWidth(m.st.focusPanel, m.width), 88)
-	footer := m.quitNoticeFooter(helpKeys(m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
+	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
 }
 
@@ -1901,7 +2385,7 @@ func (m model) promptView(withForms bool) string {
 // confirm gate, rather than as a full-screen overlay: the
 // checks, banner and panels stay visible, and moving the cursor repaints them
 // in the highlighted theme, which is the whole point of previewing one.
-func (m model) themeView() string {
+func (m *model) themeView() string {
 	names := 0
 	for _, t := range themes {
 		names = max(names, lipgloss.Width(t.Name))
@@ -1918,7 +2402,7 @@ func (m model) themeView() string {
 	}
 	w := fitPanelWidth(m.st.focusPanel, m.width)
 	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
-		m.quitNoticeFooter(helpKeys(m.st, m.width, "\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel"))
+		m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel"))
 }
 
 // menuHeadings is how many group labels the window items[first:first+n) draws:
@@ -1941,14 +2425,14 @@ func menuHeadings(items []actionItem, first, n int) int {
 // the terminal rather than allowed to push the verdict off the top of it, and
 // the cursor row is marked as well as coloured, since colour alone is not a
 // distinction every terminal or every reader has.
-func (m model) actionsView(avail int) string {
+func (m *model) actionsView(avail int) string {
 	items := m.actionItems()
 	sel := m.actionsRow(items)
 	keyWidth := 0
 	for _, item := range items {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
-	footer := m.quitNoticeFooter(helpKeys(m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
+	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
 	// The window always starts far enough back that the selected row is the
 	// last one in it, which is the rule that keeps the cursor on screen.
 	windowStart := func(n int) int {
@@ -2020,13 +2504,12 @@ func (m model) actionsView(avail int) string {
 // The rule is what stops the bar growing back: an action is never added here
 // because it is useful, only because the region on screen cannot be operated
 // without knowing it.
-func (m model) helpView(deferred bool) string {
-	// Only the device-list branch cares how many devices there are, and
-	// networkHosts walks the whole job line buffer, so don't pay for it on
-	// every checks frame or while the services of one device are on screen.
+func (m model) helpView(deferred bool) string { return m.renderHelpView(deferred) }
+
+func (m *model) renderHelpView(deferred bool) string {
 	hosts := 0
 	if m.networkMap && m.svc.host == "" {
-		hosts = len(m.networkHosts())
+		hosts = len(m.cur.lanHosts)
 	}
 	// Every chip is looked up in the selected preset.
 	var kv []string
@@ -2114,7 +2597,7 @@ func (m model) helpView(deferred bool) string {
 	addActions()
 	addAction(actHelp)
 	addAction(actQuit)
-	help := m.chordHint(helpKeys(m.st, m.width, kv...))
+	help := m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
@@ -2125,7 +2608,7 @@ func (m model) helpView(deferred bool) string {
 // screen and reach the Actions menu. It replaces the full help bar only under
 // height pressure, so convenience commands spend no rows that could carry
 // selected evidence.
-func (m model) compactHelpView(deferred bool) string {
+func (m *model) compactHelpView(deferred bool) string {
 	var kv []string
 	add := func(label, desc string) {
 		if label != "" {
@@ -2141,8 +2624,7 @@ func (m model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actCancelJob), "devices")
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case m.networkMap:
-		hosts := m.networkHosts()
-		if len(hosts) > 0 {
+		if len(m.cur.lanHosts) > 0 {
 			add(m.keys.pairLabel(ctxList, actUp, actDown), "select device")
 			add(m.keys.label(ctxList, actOpen), "open device")
 		}
@@ -2162,7 +2644,7 @@ func (m model) compactHelpView(deferred bool) string {
 			add(m.keys.label(ctxList, actActions), "actions")
 		}
 	}
-	help := m.chordHint(helpKeys(m.st, m.width, kv...))
+	help := m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
@@ -2172,7 +2654,7 @@ func (m model) compactHelpView(deferred bool) string {
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
-func (m model) hiddenRegionHelp(deferred bool) string {
+func (m *model) hiddenRegionHelp(deferred bool) string {
 	if deferred {
 		return m.compactHelpView(true)
 	}
@@ -2196,11 +2678,10 @@ func (m model) hiddenRegionHelp(deferred bool) string {
 			}
 			back = m.keys.label(ctxList, actCancelJob) + " back"
 		} else {
-			hosts := m.networkHosts()
-			if len(hosts) > 0 {
-				sel := min(max(m.mapSelected, 0), len(hosts)-1)
-				prefix = fmt.Sprintf("%s · Device %d/%d: ", mapTitle, sel+1, len(hosts))
-				item = strings.SplitN(hosts[sel], " (", 2)[0]
+			if n := len(m.cur.lanHosts); n > 0 {
+				sel := min(max(m.mapSelected, 0), n-1)
+				prefix = fmt.Sprintf("%s · Device %d/%d: ", mapTitle, sel+1, n)
+				item = m.cur.lanHosts[sel].IP.String()
 			} else {
 				prefix = mapTitle
 			}
@@ -2209,7 +2690,7 @@ func (m model) hiddenRegionHelp(deferred bool) string {
 		sep := " · "
 		suffix := strings.Join([]string{state, m.keys.pairLabel(ctxList, actUp, actDown) + " move", back}, sep)
 		if m.width > 0 {
-			item = ansi.Truncate(item, max(m.width-lipgloss.Width(prefix)-lipgloss.Width(suffix)-2*lipgloss.Width(sep), 1), "…")
+			item = truncateText(item, max(m.width-textWidth(prefix)-textWidth(suffix)-2*textWidth(sep), 1), "…")
 		}
 		help := prefix + item + sep + suffix
 		if notice := m.noticeView(); notice != "" {
@@ -2217,7 +2698,7 @@ func (m model) hiddenRegionHelp(deferred bool) string {
 		}
 		help = m.chordHint(help)
 		if m.width > 0 {
-			help = ansi.Truncate(help, m.width, "…")
+			help = truncateText(help, m.width, "…")
 		}
 		return help
 	}
@@ -2243,12 +2724,12 @@ func (m model) hiddenRegionHelp(deferred bool) string {
 	} else {
 		add(m.keys.label(ctxList, actActions), "actions")
 	}
-	nav := helpKeys(m.st, m.width, kv...)
-	sep := m.st.faint.Render("  ·  ")
+	nav := renderHelpKeys(&m.st, m.width, kv...)
+	sep := m.st.renderFaint("  ·  ")
 	if m.width > 0 {
-		context = ansi.Truncate(context, max(m.width-lipgloss.Width(nav)-lipgloss.Width(sep), 8), "…")
+		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
 	}
-	help := joinChips(m.width, sep, []string{m.st.faint.Render(context), nav})
+	help := joinChips(m.width, sep, []string{m.st.renderFaint(context), nav})
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
@@ -2257,16 +2738,16 @@ func (m model) hiddenRegionHelp(deferred bool) string {
 
 // chordHint prefixes the help bar with a half-typed chord, as vim's showcmd
 // does, so the first key of one does not look like a dropped keypress.
-func (m model) chordHint(help string) string {
+func (m *model) chordHint(help string) string {
 	if len(m.pendingKeys) == 0 {
 		return help
 	}
-	return m.st.key.Render(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.faint.Render("  ·  ") + help
+	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
 }
 
 // helpBound reports whether a key in this mode resolves to act. A binding that
 // only one mode answers, such as pause in Watch Mode, is not listed elsewhere.
-func (m model) helpBound(ctx keyContext, act keyAction) bool {
+func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 	// Pause is listed only once a check can be paused, so the sheet never names a
 	// key that the session would refuse.
 	if act == actPause && !m.pauseAvailable() {
@@ -2281,7 +2762,7 @@ func (m model) helpBound(ctx keyContext, act keyAction) bool {
 }
 
 // helpContent is generated from the same actions and bindings used by dispatch.
-func (m model) helpContent() string {
+func (m *model) helpContent() string {
 	keyWidth := 8
 	for _, def := range actionDefs {
 		for ctx := range def.help {
@@ -2352,7 +2833,7 @@ func (m model) helpContent() string {
 	return b.String()
 }
 
-func (m model) helpScrollFooter() string {
+func (m *model) helpScrollFooter() string {
 	var kv []string
 	addPair := func(a, b keyAction, desc string) {
 		if label := m.keys.pairLabel(ctxViewer, a, b); label != "" {
@@ -2363,14 +2844,14 @@ func (m model) helpScrollFooter() string {
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actHalfPageUp, actHalfPageDown, "half page")
 	addPair(actTop, actBottom, "top/bottom")
-	return helpKeys(m.st, m.width, append(kv, "other key", "close")...)
+	return renderHelpKeys(&m.st, m.width, append(kv, "other key", "close")...)
 }
 
-func (m model) helpFullView() string {
-	return m.helpContent() + "\n" + helpKeys(m.st, m.width, "any key", "close")
+func (m *model) helpFullView() string {
+	return m.helpContent() + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
 }
 
-func (m model) helpScrolls() bool {
+func (m *model) helpScrolls() bool {
 	return m.height > 0 && lipgloss.Height(m.helpFullView()) > m.height
 }
 
@@ -2408,7 +2889,7 @@ func (m model) helpOverlay() string {
 	return m.helpVP.View() + "\n" + m.st.faint.Render(context) + "\n" + m.helpScrollFooter()
 }
 
-func (m model) detailsHeader() string {
+func (m *model) detailsHeader() string {
 	name, at, total := "selected check", 0, len(m.checkRows())
 	if m.selected >= 0 && m.selected < len(m.probes) {
 		name = m.probes[m.selected].Name
@@ -2417,7 +2898,7 @@ func (m model) detailsHeader() string {
 	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
 }
 
-func (m model) detailsContent() string {
+func (m *model) detailsContent() string {
 	rows := m.detailRows(false, max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
@@ -2432,7 +2913,7 @@ func (m model) detailsContent() string {
 	return lipgloss.NewStyle().Width(max(m.width, 1)).Render(strings.Join(rows, "\n"))
 }
 
-func (m model) detailsFooter() string {
+func (m *model) detailsFooter() string {
 	var kv []string
 	addPair := func(a, b keyAction, desc string) {
 		if label := m.keys.pairLabel(ctxViewer, a, b); label != "" {
@@ -2443,7 +2924,7 @@ func (m model) detailsFooter() string {
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actTop, actBottom, "top/bottom")
 	addPair(actClearFilter, actBack, "back")
-	return m.chordHint(helpKeys(m.st, m.width, kv...))
+	return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 }
 
 func (m *model) refreshDetailsViewport(reset bool) {
@@ -2462,7 +2943,7 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	}
 }
 
-func (m model) detailsView() string {
+func (m *model) detailsView() string {
 	total := m.detailsVP.TotalLineCount()
 	top := min(m.detailsVP.YOffset+1, total)
 	bottom := min(m.detailsVP.YOffset+m.detailsVP.Height, total)
@@ -2474,7 +2955,7 @@ func (m model) detailsView() string {
 		m.st.faint.Render(context) + "\n" + m.detailsFooter()
 }
 
-func (m model) noticeView() string {
+func (m *model) noticeView() string {
 	if m.notice == "" {
 		return ""
 	}
@@ -2492,7 +2973,7 @@ func (m model) noticeView() string {
 // be the reason an armed Ctrl+C goes unseen: the next one quits the whole
 // program. Only the Ctrl+C notice takes the slot, so an overlay's keys are
 // still on screen for every other notice, and they come back as it clears.
-func (m model) quitNoticeFooter(footer string) string {
+func (m *model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
 		return m.noticeView()
 	}
@@ -2504,7 +2985,7 @@ func (m model) quitNoticeFooter(footer string) string {
 // which tool to reach for next.
 func (m model) banner() string { return m.bannerFor(true) }
 
-func (m model) bannerFor(elaborate bool) string {
+func (m *model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
 		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
 	}
@@ -2523,8 +3004,9 @@ func (m model) bannerFor(elaborate bool) string {
 			if !m.confirmedPlan() {
 				return finishing
 			}
-			done := m
+			done := *m
 			done.results = m.published
+			done.analysisReady = false
 			done.refreshAnalysis()
 			return finishing + "\n" + done.verdictBanner(elaborate, w)
 		}
@@ -2538,7 +3020,7 @@ func (m model) bannerFor(elaborate bool) string {
 // verdictBanner is the banner for a run whose verdict is shown: the answer, the
 // note that qualifies it while paused, and the guidance under it. w is the pause
 // state the note is drawn from.
-func (m model) verdictBanner(elaborate bool, w watchPause) string {
+func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	summary, verdict := m.diagnose()
 	st := verdictStatus(verdict)
 	plain := m.currentAnalysis().explanation
@@ -2570,11 +3052,11 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	// The plain-language answer leads, for a reader with no networking
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
-	lines := []string{m.st.status[st].Bold(true).Render(probeGlyph(st) + " " + plain.Headline)}
+	lines := []string{m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)}
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {
-		lines = append(lines, "  "+m.st.faint.Render(note))
+		lines = append(lines, "  "+m.st.renderFaint(note))
 	}
 	if elaborate {
 		meaning := plain.Meaning
@@ -2588,10 +3070,10 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
 		}
 		if plain.TryFirst != "" {
-			lines = append(lines, "  "+m.st.sel.Render("Try first: ")+plain.TryFirst)
+			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
 		}
 	}
-	lines = append(lines, "  "+m.st.faint.Render("Technical: "+summary))
+	lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
 	// All three lines under the verdict follow the row the diagnosis blames
 	// rather than the first failing row: a path MTU black hole fails TLS but
 	// the evidence and the remedy are both on the Path MTU row, and a "Fix:"
@@ -2620,7 +3102,7 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	// so the pair appears together or not at all.
 	_, advised := m.remediation()
 	if fix := m.results[blamed].Fix; fix != "" && !advised {
-		lines = append(lines, "  "+m.st.faint.Render("Fix: "+fix))
+		lines = append(lines, "  "+m.st.renderFaint("Fix: "+fix))
 	}
 	if next := m.nextStep(blamed); next != "" {
 		lines = append(lines, "  "+next)
@@ -2631,7 +3113,7 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 	// the panel, and the cursor is already parked on the row that holds the
 	// whole of it.
 	if line, _ := m.evidenceLine(m.results[blamed].Detail); line != "" {
-		lines = append(lines, m.st.faint.Render(line))
+		lines = append(lines, m.st.renderFaint(line))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -2639,7 +3121,7 @@ func (m model) verdictBanner(elaborate bool, w watchPause) string {
 // activity is what the run is doing now, in words that need no networking
 // vocabulary: the first probe in chain order that has started and not
 // reported. Empty between probes and for a probe with no phrase of its own.
-func (m model) activity() string {
+func (m *model) activity() string {
 	for _, p := range m.probes {
 		if _, done := m.results[p.ID]; done || !m.started[p.ID] {
 			continue
@@ -2676,7 +3158,7 @@ func (m model) activity() string {
 // least likely to be stumbled upon. Empty everywhere else, including on a
 // machine with no private IPv4 network to sweep, where the key would only
 // answer that there is nothing to map.
-func (m model) localDeviceHint() string {
+func (m *model) localDeviceHint() string {
 	if m.target != nil || m.networkMap || !m.keys.bound(ctxList, actNetworkMap) {
 		return ""
 	}
@@ -2694,7 +3176,7 @@ func (m model) localDeviceHint() string {
 // return to decide whether it still has the rest of that finding to add. Empty
 // detail yields an empty line, and the caller drops it rather than labelling
 // nothing.
-func (m model) evidenceLine(detail string) (line string, whole bool) {
+func (m *model) evidenceLine(detail string) (line string, whole bool) {
 	if detail == "" {
 		return "", true
 	}
@@ -2702,7 +3184,7 @@ func (m model) evidenceLine(detail string) (line string, whole bool) {
 	if m.width <= 0 {
 		return line, true
 	}
-	clipped := ansi.Truncate(line, m.width, "…")
+	clipped := truncateText(line, m.width, "…")
 	return clipped, clipped == line
 }
 
@@ -2710,7 +3192,7 @@ func (m model) evidenceLine(detail string) (line string, whole bool) {
 // row the finished diagnosis blames, and -1 when the run is unfinished or the
 // diagnosis blames no row. The Details panel reads it to avoid printing the
 // same finding twice, a few rows apart, in two different places.
-func (m model) answerRow() int {
+func (m *model) answerRow() int {
 	if !m.allDone() {
 		return -1
 	}
@@ -2720,7 +3202,7 @@ func (m model) answerRow() int {
 // probeOrder is the run's probe IDs in DAG order, which is what the diagnosis
 // reads. It deliberately reports nothing about which row failed: the blamed
 // row is the diagnosis's call alone, and focusRow is the only place that asks.
-func (m model) probeOrder() []diagnostic.ProbeID {
+func (m *model) probeOrder() []diagnostic.ProbeID {
 	return m.currentAnalysis().order
 }
 
@@ -2748,7 +3230,7 @@ func verdictStatus(verdict string) diagnostic.Status {
 // row and only maps it to a list index. The first-failure scan that remains is
 // about the list rather than the diagnosis, for the case where the blamed probe
 // has no row to put a cursor on.
-func (m model) focusRow() int {
+func (m *model) focusRow() int {
 	blamed := m.diagnosis().Blamed
 	first := -1
 	for i, probe := range m.probes {
@@ -2780,7 +3262,7 @@ func (m model) focusRow() int {
 // The history is the single source of truth: recordRun already appends one
 // status per probe per pass, so the previous pass is the entry before the last
 // one and there is no second copy of it to keep in step.
-func (m model) changedRow(id diagnostic.ProbeID) bool {
+func (m *model) changedRow(id diagnostic.ProbeID) bool {
 	if !m.watch || !m.allDone() {
 		return false
 	}
@@ -2801,7 +3283,7 @@ func (m model) changedRow(id diagnostic.ProbeID) bool {
 // a rung that went down is already ahead of everything that never got to run
 // behind it. That is what puts the cursor on DNS rather than on the target
 // connect DNS took down with it.
-func (m model) changedFocus() int {
+func (m *model) changedFocus() int {
 	collateral := m.currentAnalysis().collateral
 	first := -1
 	for i, probe := range m.probes {
@@ -2828,7 +3310,7 @@ func (m model) changedFocus() int {
 // recordRun appends one status per probe per pass, so any row's history length
 // says whether there is a baseline at all, and a target switch clears the map
 // so the first pass after it starts over without one.
-func (m model) focusTarget() int {
+func (m *model) focusTarget() int {
 	if !m.watch || len(m.probes) == 0 || len(m.runHistory[m.probes[0].ID]) < 2 {
 		return m.focusRow()
 	}
@@ -2857,7 +3339,7 @@ func (m model) focusTarget() int {
 // also a Warn, so that clause currently keeps nothing the severity test would
 // have dropped; it stays because the row worth reading is the diagnosis's
 // call, not a severity comparison made over here.
-func (m model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
+func (m *model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
 	all := m.checkRows()
 	if m.expanded || !m.allDone() || !m.keys.bound(ctxList, actExpand) {
 		return all, 0, 0
@@ -2902,7 +3384,7 @@ func hasCheckRow(id diagnostic.ProbeID) bool { return id != diagnostic.ProbeSSID
 // order. It is also the list the cursor walks: an index that is not in here is
 // a cursor position with no row under it and a Details panel describing
 // something the reader cannot see.
-func (m model) checkRows() []int {
+func (m *model) checkRows() []int {
 	rows := make([]int, 0, len(m.probes))
 	for i, probe := range m.probes {
 		if hasCheckRow(probe.ID) {
@@ -2924,6 +3406,10 @@ func (m model) checkRows() []int {
 // a row budget to stay inside. That budget is why the mixed wording is the
 // terse one and why "N/A" is not spelled out.
 func (m model) collapsedChecksRow(hiddenPass, hiddenNA int) string {
+	return m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
+}
+
+func (m *model) renderCollapsedChecksRow(hiddenPass, hiddenNA int) string {
 	checks := func(n int) string {
 		if n == 1 {
 			return "check"
@@ -2939,7 +3425,7 @@ func (m model) collapsedChecksRow(hiddenPass, hiddenNA int) string {
 	default:
 		summary = fmt.Sprintf("%d passed, %d N/A", hiddenPass, hiddenNA)
 	}
-	return m.st.faint.Render(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
+	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
 }
 
 // probeNextTool maps a blamed probe to the tool hotkey that best
@@ -2961,7 +3447,7 @@ var probeNextTool = map[diagnostic.ProbeID]string{
 // key in this mode, the key cannot run the tool: in Watch Mode p pauses, so the
 // hint names the Actions menu instead. Empty when no tool applies, the binary
 // is missing, or the menu has no key to name.
-func (m model) nextStep(id diagnostic.ProbeID) string {
+func (m *model) nextStep(id diagnostic.ProbeID) string {
 	key, ok := probeNextTool[id]
 	if !ok {
 		return ""
@@ -2975,9 +3461,9 @@ func (m model) nextStep(id diagnostic.ProbeID) string {
 			if menu == "" {
 				return ""
 			}
-			return "Next: press " + m.st.sel.Render(menu) + " for the Actions menu, then run " + t.Name + " (" + t.Bin + ")"
+			return "Next: press " + m.st.renderSel(menu) + " for the Actions menu, then run " + t.Name + " (" + t.Bin + ")"
 		}
-		return "Next: press " + m.st.sel.Render(key) + " for " + t.Name + " (" + t.Bin + ")"
+		return "Next: press " + m.st.renderSel(key) + " for " + t.Name + " (" + t.Bin + ")"
 	}
 	return ""
 }
@@ -2986,15 +3472,15 @@ func (m model) nextStep(id diagnostic.ProbeID) string {
 // spinner + timer while running, the total duration once it has finished. It
 // is the selected run's tab in the strip below, and the strip is what the job
 // pane and the output viewer both draw.
-func (m model) jobStatusLine() string {
-	s := m.st.faint.Render(m.cur.name+": ") + m.st.status[m.cur.status].Render(m.cur.status.String())
+func (m *model) jobStatusLine() string {
+	s := m.st.renderFaint(m.cur.name+": ") + m.st.renderJobStatus(m.cur.status, m.cur.status.String())
 	if m.cur.active != nil {
-		return s + " " + m.spinner.View() + m.st.faint.Render(fmt.Sprintf(" %.0fs", time.Since(m.cur.start).Seconds()))
+		return s + " " + m.spinner.View() + m.st.renderFaint(fmt.Sprintf(" %.0fs", time.Since(m.cur.start).Seconds()))
 	}
 	if m.cur.dur > 0 && m.cur.dur < time.Second {
-		s += m.st.faint.Render(fmt.Sprintf(" · %dms", m.cur.dur.Milliseconds()))
+		s += m.st.renderFaint(fmt.Sprintf(" · %dms", m.cur.dur.Milliseconds()))
 	} else if m.cur.dur >= time.Second {
-		s += m.st.faint.Render(fmt.Sprintf(" · %.0fs", m.cur.dur.Seconds()))
+		s += m.st.renderFaint(fmt.Sprintf(" · %.0fs", m.cur.dur.Seconds()))
 	}
 	return s
 }
@@ -3014,14 +3500,14 @@ var jobGlyphs = [...]string{"·", "…", "✓", "✗", "⊘", "!"}
 
 // jobGlyph is how far a run got: the shared spinner while it is still
 // streaming, else its terminal glyph in that status's colour.
-func (m model) jobGlyph(j *jobState) string {
+func (m *model) jobGlyph(j *jobState) string {
 	if j.active != nil {
 		return m.spinner.View()
 	}
 	if j.status < 0 || int(j.status) >= len(jobGlyphs) {
 		return "?"
 	}
-	return m.st.status[j.status].Render(jobGlyphs[j.status])
+	return m.st.renderJobStatus(j.status, jobGlyphs[j.status])
 }
 
 // jobStrip is the row of runs the job pane and the output viewer share, in the
@@ -3031,20 +3517,20 @@ func (m model) jobGlyph(j *jobState) string {
 // A lone run is the status line and nothing else, which leaves the "›" marker
 // as the sign that there is anywhere to switch to. Only the selected run
 // spells its status out, so no run's state is written twice on one row.
-func (m model) jobStrip() string {
+func (m *model) jobStrip() string {
 	line := m.jobStatusLine()
 	if !m.hasJob() || len(m.otherJobs) == 0 {
 		return line
 	}
-	line = m.st.sel.Render("› ") + line
+	line = m.st.renderSel("› ") + line
 
 	chips := make([]string, len(m.otherJobs))
 	for i := range m.otherJobs {
-		chips[i] = m.st.faint.Render(ansi.Truncate(m.otherJobs[i].name, jobTabNameWidth, "…")) +
+		chips[i] = m.st.renderFaint(truncateText(m.otherJobs[i].name, jobTabNameWidth, "…")) +
 			" " + m.jobGlyph(&m.otherJobs[i])
 	}
-	sep := m.st.faint.Render("  ·  ")
-	used, sepW := lipgloss.Width(line), lipgloss.Width(sep)
+	sep := m.st.renderFaint("  ·  ")
+	used, sepW := textWidth(line), textWidth(sep)
 
 	// Fill from the left in ring order, so the chips a narrow terminal keeps
 	// are the ones tab reaches first, dropping one at a time until the row
@@ -3061,7 +3547,7 @@ func (m model) jobStrip() string {
 	// The counter is the only sign the ring carries on past the last chip, so
 	// it yields only to a terminal too narrow for the selected run itself.
 	if hidden := len(chips) - n; hidden > 0 && (m.width <= 0 || jobStripWidth(used, sepW, chips, n) <= m.width) {
-		line += sep + m.st.faint.Render(fmt.Sprintf("+%d", hidden))
+		line += sep + m.st.renderFaint(fmt.Sprintf("+%d", hidden))
 	}
 	return line
 }
@@ -3071,10 +3557,10 @@ func (m model) jobStrip() string {
 func jobStripWidth(used, sepW int, chips []string, n int) int {
 	total := used
 	for _, c := range chips[:n] {
-		total += sepW + lipgloss.Width(c)
+		total += sepW + textWidth(c)
 	}
 	if hidden := len(chips) - n; hidden > 0 {
-		total += sepW + lipgloss.Width(fmt.Sprintf("+%d", hidden))
+		total += sepW + textWidth(fmt.Sprintf("+%d", hidden))
 	}
 	return total
 }
@@ -3087,13 +3573,13 @@ func jobStripWidth(used, sepW int, chips []string, n int) int {
 // on the same "$ command" row the job pane on the main screen opens with, and
 // the two are then told apart only by what is missing from one of them, which
 // is not something a reader can check before pressing a key.
-func (m model) viewerHeader() string {
-	return m.wrap(m.st.panelTitle.Render(viewerTitle)) + "\n" +
-		m.wrap(m.st.title.Render("$ "+m.cur.display)) + "\n" + m.wrap(m.jobStrip())
+func (m *model) viewerHeader() string {
+	return m.wrap(m.st.renderPanelTitle(viewerTitle)) + "\n" +
+		m.wrap(m.st.renderTitle("$ "+m.cur.display)) + "\n" + m.wrap(m.jobStrip())
 }
 
 // outputView is the full-screen scrollable output viewer (Enter).
-func (m model) outputView() string {
+func (m *model) outputView() string {
 	var b strings.Builder
 	b.WriteString(m.viewerHeader() + "\n")
 	b.WriteString(m.vp.View() + "\n")
@@ -3101,16 +3587,16 @@ func (m model) outputView() string {
 	// wrap it, since a long filter is the usual way it outgrows the terminal.
 	ctx := m.vpContext()
 	if m.width > 0 {
-		ctx = ansi.Truncate(ctx, m.width, "")
+		ctx = truncateText(ctx, m.width, "")
 	}
-	b.WriteString(m.st.faint.Render(ctx) + "\n")
+	b.WriteString(m.st.renderFaint(ctx) + "\n")
 	b.WriteString(m.viewerFooter())
 	return b.String()
 }
 
-func (m model) viewerFooter() string {
+func (m *model) viewerFooter() string {
 	if m.filtering {
-		return m.filterInput.View() + "\n" + m.quitNoticeFooter(helpKeys(m.st, m.width, "enter", "apply", "esc", "clear"))
+		return m.filterInput.View() + "\n" + m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
 	}
 	if notice := m.noticeView(); notice != "" {
 		return notice
@@ -3146,15 +3632,15 @@ func (m model) viewerFooter() string {
 	if m.filter != "" {
 		addAction(actClearFilter)
 		addAction(actBack)
-		return m.chordHint(helpKeys(m.st, m.width, kv...))
+		return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 	}
 	addPair(actClearFilter, actBack)
-	return m.chordHint(helpKeys(m.st, m.width, kv...))
+	return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 }
 
 // vpContext is the viewport position line, in wrapped display-line numbers:
 // "lines 420–450 of 500 · 37 older lines discarded · following".
-func (m model) vpContext() string {
+func (m *model) vpContext() string {
 	total := m.vp.TotalLineCount()
 	top := m.vp.YOffset + 1
 	bot := m.vp.YOffset + m.vp.Height
@@ -3186,14 +3672,14 @@ func (m model) vpContext() string {
 
 // jobView renders the job pane with an adaptive tail: avail is the screen
 // height left over for this pane; unknown height falls back to jobTailLines.
-func (m model) jobView(avail int) string {
+func (m *model) jobView(avail int) string {
 	if !m.hasJob() {
 		return ""
 	}
 	if m.height > 0 && avail < 5 {
 		return "" // not even rule+title+status+note fit, so drop the pane
 	}
-	title := m.wrap(m.st.title.Render("$ " + m.cur.display))
+	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
 	status := m.wrap(m.jobStrip())
 	tailN := jobTailLines
 	if m.height > 0 {
@@ -3205,9 +3691,12 @@ func (m model) jobView(avail int) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(m.ruleTitle(jobPaneTitle) + "\n")
-	b.WriteString(title + "\n")
-	b.WriteString(status + "\n")
+	b.WriteString(m.ruleTitle(jobPaneTitle))
+	b.WriteByte('\n')
+	b.WriteString(title)
+	b.WriteByte('\n')
+	b.WriteString(status)
+	b.WriteByte('\n')
 
 	shown := m.cur.lines
 	if len(shown) > tailN {
@@ -3218,9 +3707,10 @@ func (m model) jobView(avail int) string {
 		// terminal, and every extra display row is a row tailN never budgeted
 		// for. The pane already offers enter to scroll for the whole line.
 		if m.width > 0 {
-			ln = ansi.Truncate(ln, m.width, "")
+			ln = truncateText(ln, m.width, "")
 		}
-		b.WriteString(ln + "\n")
+		b.WriteString(ln)
+		b.WriteByte('\n')
 	}
 	older := len(m.cur.lines) - len(shown) + m.cur.evicted
 	if older > 0 || m.cur.dropped > 0 {
@@ -3231,7 +3721,9 @@ func (m model) jobView(avail int) string {
 		if m.cur.dropped > 0 {
 			notes = append(notes, fmt.Sprintf("%d dropped (channel overflow)", m.cur.dropped))
 		}
-		b.WriteString(m.st.faint.Render("("+strings.Join(notes, " · ")+")") + "\n")
+		b.WriteString(m.st.renderFaint("(" + strings.Join(notes, " · ") + ")"))
+		b.WriteByte('\n')
 	}
-	return b.String() + "\n"
+	b.WriteByte('\n')
+	return b.String()
 }

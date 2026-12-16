@@ -60,7 +60,7 @@ Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but de
 | **QUIC / UDP 443** | A certificate-validated QUIC handshake negotiates HTTP/3 with the fixed connectivity endpoint | A timeout says only that this endpoint did not complete the UDP/443 exchange; browsers and applications normally fall back to TCP |
 | **Internet (env proxy)** | The HTTPS proxy from the environment, `HTTPS_PROXY` or else `ALL_PROXY`, grants a tunnel | HTTP `CONNECT`; `socks5` resolves locally and sends an address, while `socks5h` sends the hostname for proxy-side DNS; `HTTP_PROXY` alone is N/A because this probe follows Go HTTPS proxy selection and does not fall back to the plain-HTTP proxy setting; N/A also when no HTTPS proxy is configured or `NO_PROXY` exempts the probe host |
 | **DNS** | The host resolves to an IPv4 or IPv6 address (system resolution) | IP-literal targets are N/A; all A/AAAA records are retained |
-| **DNS (public)** | A direct query to Google Public DNS provides a second opinion | Queries `8.8.8.8`, and `2001:4860:4860::8888` when the first cannot be reached, so an IPv6-only host still gets a second opinion; the row names the resolver that answered. N/A when outbound DNS is unavailable, and when this machine answers the name without DNS at all, since a hosts-file entry is a local override rather than a second opinion; disagreement is Warn, not Fail, and the warning names the comparison prefix (the /16 for IPv4, /32 for IPv6, the same masking `answersAgree` uses, and no claim about allocation or ownership) each side's answers masked to, so a reader can see which prefixes the comparison actually found disjoint; `--public-dns` pins one resolver or removes the row |
+| **DNS (public)** | A direct query to Google Public DNS provides a second opinion | Names the resolver that answered. Disagreement warns without failing. [Public DNS details](#reading-the-public-dns-result). |
 | **DNS (encrypted DoH/DoT)** | A correlated DNS response arrives over DoH **or** over DoT | `NOERROR` or `NXDOMAIN` passes; a standard-query resolver error warns without claiming the transport is blocked; it never falls back to port 53 |
 | **TCP** | A TCP connect to the target port succeeds | races A/AAAA records Happy-Eyeballs style (RFC 8305), pins the winner |
 | **Path MTU** | the peer acknowledges some of a 24 KiB write | finds evidence consistent with an MTU/PMTU black hole, never a Fail, see below |
@@ -68,6 +68,19 @@ Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but de
 | **HTTP** | Port 80 returns any HTTP response (incl. 3xx/4xx/5xx) | Independent HEAD after DNS, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
 | **HTTPS** | The selected TLS port returns any HTTP response | HEAD against the TLS-validated IP, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
 | **SSH/SMTP banner** | TCP connects (banner read best-effort) | bounded read; connected but silent → Warn (not a failure); an SMTP target on port 465 is implicit TLS (RFC 8314), so it adds the TLS row and reads the greeting over a verified TLS connection |
+
+### Reading the public DNS result
+
+The default resolver is `8.8.8.8`. If it
+cannot be reached, the check tries `2001:4860:4860::8888` so IPv6-only hosts
+still get a second opinion. Use `--public-dns` to pin one resolver or set it to
+an empty value to remove the row. Outbound DNS being unavailable is N/A. So is
+an answer from this machine without DNS, such as a hosts-file override.
+
+When answers disagree, the warning shows which masked prefixes did not
+overlap. It compares a /16 for IPv4 or a /32 for IPv6, using the same masks as
+`answersAgree`. Those prefixes do not imply anything about address allocation
+or ownership.
 
 ### Path MTU without root
 

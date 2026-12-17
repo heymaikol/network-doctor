@@ -224,7 +224,7 @@ func TestRemedyWordingDescribesTheRunNotThePolicy(t *testing.T) {
 			want: DiagnosisProxyOnlyNetwork,
 			text: map[string]string{
 				"action": "Try the environment proxy for this traffic",
-				"why":    "Direct connections failed during this run, but the configured proxy carried a test connection during the same run.",
+				"why":    "Direct connections failed during this run, but the configured proxy carried a test connection.",
 			},
 		},
 	}

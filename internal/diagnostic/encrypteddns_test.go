@@ -1570,7 +1570,7 @@ func TestEncryptedDNSLocalizesTheObservedSource(t *testing.T) {
 // ---- diagnosis ----
 
 func TestDiagnoseEncryptedDNSBlockedWhilePlainDNSWorks(t *testing.T) {
-	wantSummary := "Plain DNS works, but encrypted DNS could not complete a verified exchange. The resolver may be unavailable, or the network may be blocking or interfering with DoH/DoT."
+	wantSummary := "Encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved in the same run. The resolver may be unavailable, the network may block or interfere with DoH/DoT, or the path may have been slow or briefly interrupted while that check ran: run the check again to see whether it persists."
 	if encryptedDNSSummary != wantSummary {
 		t.Fatalf("encrypted DNS summary = %q, want %q", encryptedDNSSummary, wantSummary)
 	}

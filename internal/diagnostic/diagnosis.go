@@ -863,12 +863,14 @@ func endedHow(cause string) string {
 	return "closed"
 }
 
-// encryptedDNSSummary is what the probes can actually support: plaintext
-// resolution demonstrably works and encrypted resolution demonstrably does not.
-// It stops there. Nothing here proves the network *forced* anything: an
-// operator's intent is not observable from a client, and neither is whatever a
-// browser did next about it.
-const encryptedDNSSummary = "Plain DNS works, but encrypted DNS could not complete a verified exchange. The resolver may be unavailable, or the network may be blocking or interfering with DoH/DoT."
+// encryptedDNSSummary is what the probes can actually support: during this run
+// the encrypted exchange failed and plaintext resolution succeeded. The two rows
+// run concurrently, not as one sample, so a slow or briefly interrupted path can
+// fail the longer encrypted exchange while the shorter plain lookup gets through.
+// The summary names that beside the lasting causes and asserts none of them.
+// Nothing here proves the network *forced* anything: an operator's intent is not
+// observable from a client, and neither is whatever a browser did next about it.
+const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved in the same run. The resolver may be unavailable, the network may block or interfere with DoH/DoT, or the path may have been slow or briefly interrupted while that check ran: run the check again to see whether it persists."
 
 // localTarget reports whether the endpoint under test sits on a local network
 // rather than out on the internet. That distinction is what decides whether

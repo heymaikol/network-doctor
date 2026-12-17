@@ -7,7 +7,9 @@ permalink: /personal-network-diagnosis/
 
 # Personal Network Diagnosis
 
-Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }})? Get a written assessment and practical next steps for one issue on a home network you’re allowed to troubleshoot. **$25 USD once for the first five cases.** This includes one follow-up reply about the same issue.
+Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }})? Get a written assessment and practical next steps for one issue on a home network you’re allowed to troubleshoot.
+
+<p class="diagnosis-price" markdown="1">**Check eligibility for free.** **$25 USD once** if you proceed (first five cases). Includes one follow-up reply about the same issue.</p>
 
 ## How it works
 
@@ -17,7 +19,7 @@ Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshoo
 
 We may not be able to identify the cause or fix the problem. This service does not include remote access, ongoing administration, malware removal, security testing or priority GitHub support.
 
-<details markdown="1">
+<details class="diagnosis-sample" markdown="1">
 <summary>See a sample diagnosis</summary>
 
 **Example: Websites stop loading, then recover.** This simulated case is not a customer report.
@@ -50,6 +52,6 @@ You can cancel before paying. If you’ve already paid and we haven’t started 
 
 No installation needed to check eligibility. No payment is taken and no order is started. The form opens on Tally. Don’t send reports, logs, screenshots, passwords, or identifying network details.
 
-[Request a free eligibility check](https://tally.so/r/NqA15j)
+[Request a free eligibility check](https://tally.so/r/NqA15j){: .intake-link }
 
 Prefer to keep troubleshooting on your own? [Use the free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}).

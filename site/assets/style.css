@@ -464,15 +464,15 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 }
 
 .watch-video button {
-  background: linear-gradient(145deg, #0d1724, #123047);
-  color: #f0f6fc;
+  background: var(--bay, var(--surface));
+  color: var(--bay-text, var(--fg));
   font: inherit;
   cursor: pointer;
   padding: 1rem;
 }
 
 .watch-video button:hover {
-  background: #173b53;
+  border-color: var(--bay-accent, var(--link));
 }
 
 .watch-video button:focus-visible {
@@ -482,7 +482,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 .watch-video .play-symbol {
   display: block;
-  color: #55d9ed;
+  color: var(--bay-accent, var(--link));
   font-size: 2.5rem;
 }
 

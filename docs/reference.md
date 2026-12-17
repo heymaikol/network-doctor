@@ -1,9 +1,14 @@
 # Network Doctor reference
 
-Find [commands and flags](#usage-details) or [support reports](#support-snapshots).
-You can also [compare saved snapshots](#comparing-two-snapshots),
-[explain a route](#route-path-explanation), or
-[run a diagnosis over SSH](#remote-diagnosis-over-ssh).
+<nav class="reference-tasks" aria-label="Common reference tasks">
+  <ul>
+    <li><a href="#usage-details">Commands and flags</a></li>
+    <li><a href="#support-snapshots">Support reports</a></li>
+    <li><a href="#comparing-two-snapshots">Compare snapshots</a></li>
+    <li><a href="#route-path-explanation">Explain a route</a></li>
+    <li><a href="#remote-diagnosis-over-ssh">Diagnose over SSH</a></li>
+  </ul>
+</nav>
 
 This file is the authoritative reference for `netdoc`'s probes, flags, and
 output contracts, the detail that changes in the same commit as the code
@@ -53,21 +58,84 @@ the second opinion when that is unwanted.
 
 Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
 
-| Probe | Passes when | Notes |
-|-------|-------------|-------|
-| **Interface** | A non-loopback interface is up and running | |
-| **Internet (TCP egress)** | A TCP connect to a fixed pair of well-known anycast `:443` reference endpoints succeeds | IPv4 and IPv6 probed independently in parallel; either family passes, both are reported. This row samples those reference destinations rather than the internet: a failure is evidence about the paths to them, and the diagnosis only widens it where nothing else in the run reached a public destination directly. It is one sample: this row dials each endpoint at most once, early in the run, so the diagnosis reads the same for a failure that cleared later in the run as for a lasting one, and the target's rows passing do not show that these endpoints recovered. `--watch` dials them again on every pass |
-| **QUIC / UDP 443** | A certificate-validated QUIC handshake negotiates HTTP/3 with the fixed connectivity endpoint | A timeout says only that this endpoint did not complete the UDP/443 exchange; browsers and applications normally fall back to TCP |
-| **Internet (env proxy)** | The HTTPS proxy from the environment, `HTTPS_PROXY` or else `ALL_PROXY`, grants a tunnel | HTTP `CONNECT`; `socks5` resolves locally and sends an address, while `socks5h` sends the hostname for proxy-side DNS; `HTTP_PROXY` alone is N/A because this probe follows Go HTTPS proxy selection and does not fall back to the plain-HTTP proxy setting; N/A also when no HTTPS proxy is configured or `NO_PROXY` exempts the probe host |
-| **DNS** | The host resolves to an IPv4 or IPv6 address (system resolution) | IP-literal targets are N/A; all A/AAAA records are retained |
-| **DNS (public)** | A direct query to Google Public DNS provides a second opinion | Names the resolver that answered. Disagreement warns without failing. [Public DNS details](#reading-the-public-dns-result). |
-| **DNS (encrypted DoH/DoT)** | A correlated DNS response arrives over DoH **or** over DoT | `NOERROR` or `NXDOMAIN` passes; a standard-query resolver error warns without claiming the transport is blocked; it never falls back to port 53 |
-| **TCP** | A TCP connect to the target port succeeds | races A/AAAA records Happy-Eyeballs style (RFC 8305), pins the winner |
-| **Path MTU** | the peer acknowledges some of a 24 KiB write | finds evidence consistent with an MTU/PMTU black hole, never a Fail, see below |
-| **TLS** | The TLS handshake (SNI + cert verification) succeeds | certificate time, hostname, issuer, protocol, timeout, early-close, and TCP failures receive stable JSON causes |
-| **HTTP** | Port 80 returns any HTTP response (incl. 3xx/4xx/5xx) | Independent HEAD after DNS, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
-| **HTTPS** | The selected TLS port returns any HTTP response | HEAD against the TLS-validated IP, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
-| **SSH/SMTP banner** | TCP connects (banner read best-effort) | bounded read; connected but silent → Warn (not a failure); an SMTP target on port 465 is implicit TLS (RFC 8314), so it adds the TLS row and reads the greeting over a verified TLS connection |
+<p class="probe-ledger-hint">On narrow screens, scroll the table to read the probe notes.</p>
+
+<table class="probe-ledger" role="table">
+  <thead role="rowgroup">
+    <tr role="row">
+      <th scope="col" role="columnheader">Probe</th>
+      <th scope="col" role="columnheader">Passes when</th>
+      <th scope="col" role="columnheader">Notes</th>
+    </tr>
+  </thead>
+  <tbody role="rowgroup">
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>Interface</strong></th>
+      <td role="cell">A non-loopback interface is up and running</td>
+      <td role="cell"></td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>Internet (TCP egress)</strong></th>
+      <td role="cell">A TCP connect to a fixed pair of well-known anycast <code class="language-plaintext highlighter-rouge">:443</code> reference endpoints succeeds</td>
+      <td role="cell">IPv4 and IPv6 probed independently in parallel; either family passes, both are reported. This row samples those reference destinations rather than the internet: a failure is evidence about the paths to them, and the diagnosis only widens it where nothing else in the run reached a public destination directly. It is one sample: this row dials each endpoint at most once, early in the run, so the diagnosis reads the same for a failure that cleared later in the run as for a lasting one, and the target’s rows passing do not show that these endpoints recovered. <code class="language-plaintext highlighter-rouge">--watch</code> dials them again on every pass</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>QUIC / UDP 443</strong></th>
+      <td role="cell">A certificate-validated QUIC handshake negotiates HTTP/3 with the fixed connectivity endpoint</td>
+      <td role="cell">A timeout says only that this endpoint did not complete the UDP/443 exchange; browsers and applications normally fall back to TCP</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>Internet (env proxy)</strong></th>
+      <td role="cell">The HTTPS proxy from the environment, <code class="language-plaintext highlighter-rouge">HTTPS_PROXY</code> or else <code class="language-plaintext highlighter-rouge">ALL_PROXY</code>, grants a tunnel</td>
+      <td role="cell">HTTP <code class="language-plaintext highlighter-rouge">CONNECT</code>; <code class="language-plaintext highlighter-rouge">socks5</code> resolves locally and sends an address, while <code class="language-plaintext highlighter-rouge">socks5h</code> sends the hostname for proxy-side DNS; <code class="language-plaintext highlighter-rouge">HTTP_PROXY</code> alone is N/A because this probe follows Go HTTPS proxy selection and does not fall back to the plain-HTTP proxy setting; N/A also when no HTTPS proxy is configured or <code class="language-plaintext highlighter-rouge">NO_PROXY</code> exempts the probe host</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>DNS</strong></th>
+      <td role="cell">The host resolves to an IPv4 or IPv6 address (system resolution)</td>
+      <td role="cell">IP-literal targets are N/A; all A/AAAA records are retained</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>DNS (public)</strong></th>
+      <td role="cell">A direct query to Google Public DNS provides a second opinion</td>
+      <td role="cell">Names the resolver that answered. Disagreement warns without failing. <a href="#reading-the-public-dns-result">Public DNS details</a>.</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>DNS (encrypted DoH/DoT)</strong></th>
+      <td role="cell">A correlated DNS response arrives over DoH <strong>or</strong> over DoT</td>
+      <td role="cell"><code class="language-plaintext highlighter-rouge">NOERROR</code> or <code class="language-plaintext highlighter-rouge">NXDOMAIN</code> passes; a standard-query resolver error warns without claiming the transport is blocked; it never falls back to port 53</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>TCP</strong></th>
+      <td role="cell">A TCP connect to the target port succeeds</td>
+      <td role="cell">races A/AAAA records Happy-Eyeballs style (RFC 8305), pins the winner</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>Path MTU</strong></th>
+      <td role="cell">the peer acknowledges some of a 24 KiB write</td>
+      <td role="cell">finds evidence consistent with an MTU/PMTU black hole, never a Fail, see below</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>TLS</strong></th>
+      <td role="cell">The TLS handshake (SNI + cert verification) succeeds</td>
+      <td role="cell">certificate time, hostname, issuer, protocol, timeout, early-close, and TCP failures receive stable JSON causes</td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>HTTP</strong></th>
+      <td role="cell">Port 80 returns any HTTP response (incl. 3xx/4xx/5xx)</td>
+      <td role="cell">Independent HEAD after DNS, redirects off, proxy off; a close or reset before any response fails with cause <code class="language-plaintext highlighter-rouge">connection_closed</code> or <code class="language-plaintext highlighter-rouge">connection_reset</code>, and response bytes that cannot be read as HTTP fail with cause <code class="language-plaintext highlighter-rouge">invalid_response</code></td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>HTTPS</strong></th>
+      <td role="cell">The selected TLS port returns any HTTP response</td>
+      <td role="cell">HEAD against the TLS-validated IP, redirects off, proxy off; a close or reset before any response fails with cause <code class="language-plaintext highlighter-rouge">connection_closed</code> or <code class="language-plaintext highlighter-rouge">connection_reset</code>, and response bytes that cannot be read as HTTP fail with cause <code class="language-plaintext highlighter-rouge">invalid_response</code></td>
+    </tr>
+    <tr role="row">
+      <th scope="row" role="rowheader"><strong>SSH/SMTP banner</strong></th>
+      <td role="cell">TCP connects (banner read best-effort)</td>
+      <td role="cell">bounded read; connected but silent → Warn (not a failure); an SMTP target on port 465 is implicit TLS (RFC 8314), so it adds the TLS row and reads the greeting over a verified TLS connection</td>
+    </tr>
+  </tbody>
+</table>
 
 ### Reading the public DNS result
 
@@ -133,27 +201,46 @@ anywhere.
 ## Usage details
 
 [Choose another reference task](#network-doctor-reference).
+For command examples, jump to [reports and Watch Mode](#reports-snapshots-and-watch-mode),
+[profiles and probe selection](#profiles-and-probe-selection), or [exit codes](#exit-codes).
 
-The command forms, in one place:
+### Target and port examples
+
+- **This computer and its internet connection:** `netdoc`
+- **A single host (HTTP, TLS, and HTTPS):** `netdoc github.com`
+- **The SSH banner on port 22:** `netdoc github.com:22`
+- **TLS and HTTPS on port 80:** `netdoc https://host:80`
+- **SSH on a nonstandard port:** `netdoc ssh://host:2222`
+
+### Reports, snapshots, and Watch Mode
+
+- **Print one JSON report for scripts, CI, or bug reports:**<br />
+  `netdoc --json host`
+- **Save the finished command-line run as a snapshot:**<br />
+  `netdoc --save incident.ndoc host`
+- **Save a partially redacted snapshot (review before sharing):**<br />
+  `netdoc --support support.ndoc host`
+- **Compare two saved snapshots in the terminal:**<br />
+  `netdoc --compare good.ndoc bad.ndoc`
+- **Run Watch Mode in the terminal interface:**<br />
+  `netdoc --watch host`
+- **Stream one JSON report per line until interrupted:**<br />
+  `netdoc --json --watch host`
+
+### Profiles and probe selection
 
 ```sh
-netdoc                  # generic local + internet diagnosis
-netdoc github.com       # diagnose the path to a host (HTTP + TLS + HTTPS)
-netdoc github.com:22    # port selects the protocol rows (SSH banner)
-netdoc https://host:80  # explicit scheme selects the protocol (TLS + HTTPS on :80)
-netdoc ssh://host:2222  # explicit scheme keeps SSH on a nonstandard port
-netdoc --json host      # headless: one JSON report on stdout (scripts, CI, bug reports)
-netdoc --save incident.ndoc host  # headless: save the finished run as a snapshot file
-netdoc --support support.ndoc host  # save a partially redacted snapshot; review before sharing
-netdoc --compare good.ndoc bad.ndoc  # headless: report what changed between two snapshots
-netdoc --watch host     # TUI: re-run continuously and track intermittent failures
-netdoc --json --watch host  # headless: one JSON report per line, until interrupted
 netdoc --profile list   # describe the built-in service profiles
 netdoc --profile github # GitHub web, API, and both SSH paths
 netdoc --profile ssh server.example.com  # SSH path, route, MTU, and banner evidence
 netdoc --list-checks        # list the stable IDs accepted by --check and --skip
 netdoc --check dns,target_tcp,tls example.com  # run only these IDs and their prerequisites
 netdoc --skip internet_tcp,quic_udp_443 example.com  # omit these probe branches
+```
+
+### Connection scope and remote runs
+
+```sh
 netdoc --no-reference-egress host  # reach only the target and this machine's own network config
 netdoc --via server host  # run the checks on an SSH host and show the result here
 netdoc --two-sided --via server host  # run here and there, then localize the difference
@@ -161,6 +248,11 @@ netdoc --two-sided here.ndoc there.ndoc  # two saved runs: which machine a failu
 netdoc --iface wg0 host # bind probe traffic to wg0's source address
 netdoc --public-dns 9.9.9.9 host  # take the second opinion from Quad9 instead
 netdoc --no-history host          # don't read or save the target history file
+```
+
+### Peer pairing and SSH verification
+
+```sh
 netdoc --peer-listen 192.168.1.20:4242  # wait for one directly reachable peer
 netdoc --peer-connect             # paste its temporary pairing string when prompted
 netdoc -verify-ssh tester@host  # list the SSH methods the server offers; sends no credential
@@ -930,6 +1022,7 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 | `t` | `traceroute -w 2 -q 1 -m 20` | same | `tracert -w 2000 -h 20` |
 | `m` | `mtr --report --report-cycles 5` | same (via brew) | `pathping -h 20 -q 5 -p 100 -w 500` (own 90 s budget) |
 | `n` | `nmap -sT -Pn --host-timeout 110s` (the explicit target port, else nmap's default top 1000) | same | same |
+{: aria-label="Drill-down tools by operating system" }
 
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 
@@ -1227,12 +1320,38 @@ exists, its typed identity in `observation`. The value itself remains on the
 referenced check. This keeps a measured fact separate from what that fact means
 for a diagnosis.
 
-| `kind` | Meaning | Additional field |
-| --- | --- | --- |
-| `support` | The observation directly supports the selected diagnosis | none |
-| `contradiction` | The observation weakens a named alternative but does not exclude it | `candidate` diagnosis ID |
-| `ruled_out` | Independent positive evidence excludes a named alternative | `candidate` diagnosis ID |
-| `not_evaluated` | The check supplied no observation and remains unknown for this run | `reason` |
+<table>
+  <caption>Causal evidence kinds</caption>
+  <thead>
+    <tr>
+      <th><code class="language-plaintext highlighter-rouge">kind</code></th>
+      <th>Meaning</th>
+      <th>Additional field</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">support</code></td>
+      <td>The observation directly supports the selected diagnosis</td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">contradiction</code></td>
+      <td>The observation weakens a named alternative but does not exclude it</td>
+      <td><code class="language-plaintext highlighter-rouge">candidate</code> diagnosis ID</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">ruled_out</code></td>
+      <td>Independent positive evidence excludes a named alternative</td>
+      <td><code class="language-plaintext highlighter-rouge">candidate</code> diagnosis ID</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">not_evaluated</code></td>
+      <td>The check supplied no observation and remains unknown for this run</td>
+      <td><code class="language-plaintext highlighter-rouge">reason</code></td>
+    </tr>
+  </tbody>
+</table>
 
 The observation vocabulary is `status_pass`, `status_warn`, `status_fail`,
 `status_skip`, `status_not_applicable`, `cause`, `dns_answers`,
@@ -2486,12 +2605,38 @@ With LSDB captures, the import compares one router's OSPF link-state database wi
 
 Each router needs four captures, taken in this order:
 
-| Role | Command | Holds |
-|---|---|---|
-| A | `show ip ospf json` | Process state before the bracket: router ID, timers, SPF counters, and per-area LSA counts and checksums. |
-| B | `show ip ospf database detail json` | The link-state database, one entry per LSA. |
-| E | `show ip ospf route json` | The calculated OSPF routes. |
-| D | `show ip ospf json` | Process state after the bracket. |
+<table>
+  <caption>OSPF link-state database captures</caption>
+  <thead>
+    <tr>
+      <th>Role</th>
+      <th>Command</th>
+      <th>Holds</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A</td>
+      <td><code class="language-plaintext highlighter-rouge">show ip ospf json</code></td>
+      <td>Process state before the bracket: router ID, timers, SPF counters, and per-area LSA counts and checksums.</td>
+    </tr>
+    <tr>
+      <td>B</td>
+      <td><code class="language-plaintext highlighter-rouge">show ip ospf database detail json</code></td>
+      <td>The link-state database, one entry per LSA.</td>
+    </tr>
+    <tr>
+      <td>E</td>
+      <td><code class="language-plaintext highlighter-rouge">show ip ospf route json</code></td>
+      <td>The calculated OSPF routes.</td>
+    </tr>
+    <tr>
+      <td>D</td>
+      <td><code class="language-plaintext highlighter-rouge">show ip ospf json</code></td>
+      <td>Process state after the bracket.</td>
+    </tr>
+  </tbody>
+</table>
 
 A and D bracket B and E. The comparison runs only when the checks below show OSPF unchanged between A and D.
 

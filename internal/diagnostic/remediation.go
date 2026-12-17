@@ -534,7 +534,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisEncryptedDNSUnavailable}: {
 		id:     RemedyEncryptedDNSChoice,
 		action: "Decide whether encrypted DNS has to work here",
-		why:    "Ordinary DNS resolves while DoH or DoT cannot complete a verified exchange. The resolver may be down, or this network may block or intercept encrypted DNS, and nothing observable from a client proves which.",
+		why:    "Plain DNS resolved during this run, but DoH or DoT could not complete a verified exchange. The resolver may be down, this network may block or intercept encrypted DNS, or the path may have been slow or briefly interrupted. Running the check again tells a temporary problem from a lasting one, and nothing observable from a client proves which lasting cause it is.",
 		steps: []string{
 			"Try another DoH or DoT provider, which tells a broken resolver from a blocked transport.",
 			"Where the network requires its own resolver, expect encrypted DNS to keep failing here.",

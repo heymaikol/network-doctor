@@ -1,6 +1,6 @@
 @font-face {
   font-family: "Signal Serif";
-  src: url("{{ "/assets/signal-serif.woff2" | relative_url }}") format("woff2");
+  src: url("/assets/signal-serif.woff2") format("woff2");
   font-style: normal;
   font-weight: 700;
   font-display: optional;

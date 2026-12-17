@@ -258,7 +258,7 @@ tell you if the connection works.
   standalone instructions above in place of `netdoc`.
 - **Command not found:** Reopen your terminal. If that does not help,
   [find the binary after a Go install](#install-from-source) or
-  [return to your operating system’s install steps](#choose-your-os).
+  [return to your operating system’s install steps](#installation-details).
 
 ## Verify your download
 

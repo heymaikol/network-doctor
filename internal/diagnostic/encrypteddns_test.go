@@ -12,6 +12,8 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1593,6 +1595,94 @@ func TestDiagnoseEncryptedDNSBlockedWhilePlainDNSWorks(t *testing.T) {
 	for _, overclaim := range []string{"forc", "downgrad", "Firefox", "browser chose"} {
 		if strings.Contains(strings.ToLower(d.Summary), strings.ToLower(overclaim)) {
 			t.Errorf("summary %q claims %q, which the probes cannot show", d.Summary, overclaim)
+		}
+	}
+}
+
+// Issue 706: the encrypted and plain DNS rows run concurrently, not as one
+// sample. In nightly Hunt runs a gateway flap of under a second, often with
+// added latency, failed the encrypted exchange while plain DNS and direct egress
+// succeeded afterwards. Every text for the finding says what this run observed,
+// names a slow or interrupted path beside the lasting causes, and offers a
+// rerun, while the guidance for a genuine block stays.
+func TestEncryptedDNSWordingDescribesTheRun(t *testing.T) {
+	order := []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSPublic, ProbeDNSEncrypted}
+	res := map[ProbeID]ProbeResult{
+		ProbeIface:        {Status: StatusPass},
+		ProbeInternet:     {Status: StatusPass},
+		ProbeQUIC:         {Status: StatusPass},
+		ProbeProxy:        {Status: StatusNA},
+		ProbeDNS:          {Status: StatusPass},
+		ProbeDNSPublic:    {DNSNameScope: "absolute", Status: StatusPass},
+		ProbeDNSEncrypted: {Status: StatusFail, Cause: EncryptedDNSCauseUnavailable, Detail: "no encrypted DNS via resolver.test"},
+	}
+	Finalize(res)
+	d := Interpret(nil, order, res)
+	if len(d.Findings) == 0 || d.Findings[0].ID != DiagnosisEncryptedDNSUnavailable || d.Verdict != VerdictDegraded {
+		t.Fatalf("lead %+v, verdict %q: want %s, degraded", d.Findings, d.Verdict, DiagnosisEncryptedDNSUnavailable)
+	}
+	e := Explain(nil, order, res)
+	rem, ok := Remediate(d, res, "linux")
+	if !ok {
+		t.Fatal("no remediation for the encrypted DNS finding")
+	}
+	docs, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := ""
+	for _, line := range strings.Split(string(docs), "\n") {
+		if strings.HasPrefix(line, "| `encrypted_dns_unavailable` |") {
+			row = line
+		}
+	}
+	texts := map[string]string{
+		"summary":         d.Summary,
+		"row hint":        res[ProbeDNSEncrypted].Fix,
+		"remedy why":      rem.Why,
+		"plain headline":  e.Headline,
+		"plain meaning":   e.Meaning,
+		"plain next step": e.TryFirst,
+		"reference row":   row,
+	}
+	for label, text := range texts {
+		if text == "" {
+			t.Errorf("%s is empty", label)
+		}
+		for _, standing := range []string{"DNS works", "DNS resolves while", "lookups work.", "not available", "cannot complete", "same time"} {
+			if strings.Contains(text, standing) {
+				t.Errorf("%s %q states a standing condition or one moment: contains %q", label, text, standing)
+			}
+		}
+	}
+	for _, label := range []string{"summary", "row hint", "remedy why", "reference row"} {
+		if !strings.Contains(texts[label], "during this run") {
+			t.Errorf("%s %q is not scoped to the run", label, texts[label])
+		}
+	}
+	for _, label := range []string{"plain headline", "plain meaning"} {
+		if !strings.Contains(texts[label], "during this check") {
+			t.Errorf("%s %q is not scoped to the check", label, texts[label])
+		}
+	}
+	for _, label := range []string{"summary", "row hint", "remedy why", "plain meaning"} {
+		if !strings.Contains(texts[label], "briefly interrupted") {
+			t.Errorf("%s %q does not name a slow or interrupted path", label, texts[label])
+		}
+	}
+	for _, label := range []string{"summary", "row hint", "remedy why", "plain next step"} {
+		if !strings.Contains(strings.ToLower(texts[label]), "run the check again") && !strings.Contains(texts[label], "Running the check again") {
+			t.Errorf("%s %q does not offer a rerun", label, texts[label])
+		}
+	}
+	// A genuine block stays a named possibility, with its own next steps.
+	if !strings.Contains(d.Summary, "block or interfere with DoH/DoT") || !strings.Contains(texts["row hint"], "block or intercept DoH/DoT") {
+		t.Errorf("summary %q or hint %q no longer names a block", d.Summary, texts["row hint"])
+	}
+	steps := strings.Join(rem.Steps, " ")
+	for _, want := range []string{"Try another DoH or DoT provider", "expect encrypted DNS to keep failing here"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("remedy steps %q lost %q", rem.Steps, want)
 		}
 	}
 }

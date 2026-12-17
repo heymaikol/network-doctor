@@ -64,6 +64,16 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 				scheduler.Complete(res)
 				continue
 			}
+			// Reused Watch rows answer from in-memory observations without
+			// spawning a worker, timer, or dependency snapshot map.
+			if p.watchPass != nil && p.Run != nil && ctx.Err() == nil {
+				if res, ok := p.watchPass.tryReuse(int(p.watchIdx), p.ID); ok {
+					res.ID = p.ID
+					results[p.ID] = res
+					scheduler.Complete(res)
+					continue
+				}
+			}
 			// Workers never touch the scheduling loop's live results map.
 			deps := make(map[ProbeID]ProbeResult, len(p.Deps))
 			for _, d := range p.Deps {

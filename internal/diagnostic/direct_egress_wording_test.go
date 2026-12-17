@@ -1,10 +1,12 @@
 package diagnostic
 
 import (
+	"context"
 	"net"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Issue 438: the reference dials failed, the link recovered, and later checks
@@ -224,7 +226,7 @@ func TestRemedyWordingDescribesTheRunNotThePolicy(t *testing.T) {
 			want: DiagnosisProxyOnlyNetwork,
 			text: map[string]string{
 				"action": "Try the environment proxy for this traffic",
-				"why":    "Direct connections failed during this run, but the configured proxy carried a test connection at the same time.",
+				"why":    "Direct connections failed during this run, but the configured proxy carried a test connection.",
 			},
 		},
 	}
@@ -291,5 +293,50 @@ func TestProxyOnlyShapesKeepTheirRemedyAndRunScopedHeadline(t *testing.T) {
 				t.Errorf("headline %q does not say the observation is run-scoped", e.Headline)
 			}
 		})
+	}
+}
+
+// Watch may answer the proxy row from an earlier pass. A generic proxy-only pass
+// fails no row, so it settles, and the next pass with the same verdicts is
+// published with the proxy observation it reused. The remedy must not place that
+// connection inside the pass that shows it.
+func TestProxyOnlyRemedyDoesNotDateAReusedWatchProxy(t *testing.T) {
+	clock := newWatchClock()
+	n := newWatchNet()
+	n.broken = ProbeInternet
+	plan := ProbePlan(nil, DefaultPublicDNS, true)
+	var order []ProbeID
+	for i := range plan {
+		id := plan[i].ID
+		order = append(order, id)
+		plan[i].Run = func(context.Context, map[ProbeID]ProbeResult) ProbeResult { return n.result(id) }
+	}
+	s := NewWatchSession(clock.Now)
+	sampled := clock.Now()
+	if pass := s.Begin(plan, time.Second); !pass.Publish(RunAll(context.Background(), pass.Probes(), time.Second)) {
+		t.Fatal("first pass was not published")
+	}
+	clock.Advance(5 * time.Second)
+	pass := s.Begin(plan, time.Second)
+	res := RunAll(context.Background(), pass.Probes(), time.Second)
+	if !pass.Publish(res) {
+		t.Fatal("second pass was not published")
+	}
+	if when, reused := res[ProbeProxy].ReusedFrom(); !reused || !when.Equal(sampled) {
+		t.Fatalf("proxy row reused=%v from %v, want the first pass at %v", reused, when, sampled)
+	}
+	d := Interpret(nil, order, res)
+	if len(d.Findings) == 0 || d.Findings[0].ID != DiagnosisProxyOnlyNetwork {
+		t.Fatalf("lead finding: got %+v, want %s", d.Findings, DiagnosisProxyOnlyNetwork)
+	}
+	rem, ok := Remediate(d, res, "linux")
+	if !ok {
+		t.Fatal("no remediation for the proxy-only pass")
+	}
+	proxy := rem.Why[strings.Index(rem.Why, "proxy"):]
+	for _, dated := range []string{"during", "this run", "same run", "same time"} {
+		if strings.Contains(proxy, dated) {
+			t.Errorf("remedy why %q dates the reused proxy observation with %q", rem.Why, dated)
+		}
 	}
 }

@@ -2689,7 +2689,7 @@ func TestEncryptedDNSBlockedScenario(t *testing.T) {
 	if !strings.HasPrefix(summary, "Plain DNS works, but encrypted DNS") {
 		t.Errorf("summary = %q, want the encrypted-DNS-specific one", summary)
 	}
-	if !strings.Contains(encrypted.Detail, "specific to encrypted DNS") {
+	if !strings.Contains(encrypted.Detail, "plain DNS resolved during this run") {
 		t.Errorf("dns_encrypted detail does not reconcile against plain DNS: %q", encrypted.Detail)
 	}
 	assertCleanedUp(t, rep)

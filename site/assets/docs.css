@@ -4,6 +4,10 @@
   --doc-wash: #edf8f7;
   --doc-code-keyword: #6042a6;
   --doc-code-string: #126052;
+  --doc-code-muted: var(--muted);
+  --doc-command-bg: var(--bay, #122826);
+  --doc-command-border: var(--bay-rule, #46635c);
+  --doc-command-ink: var(--bay-text, #eef7ec);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -12,6 +16,7 @@
     --doc-wash: #142627;
     --doc-code-keyword: #d2b7ff;
     --doc-code-string: #91dfc4;
+    --doc-command-bg: var(--bay, #101b19);
   }
 }
 
@@ -89,14 +94,45 @@
 
 .docs-page .prose pre {
   margin-block: 1rem 1.25rem;
-  padding: 0.95rem clamp(0.75rem, 2vw, 1.15rem);
+  padding: 0.75rem clamp(0.75rem, 2vw, 1rem);
   line-height: 1.55;
   tab-size: 4;
+  scrollbar-color: var(--doc-code-muted) var(--surface);
 }
+.docs-page .prose pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-.docs-page .prose .highlight :is(.k, .kd, .kn, .nt) { color: var(--doc-code-keyword); }
-.docs-page .prose .highlight :is(.s, .s1, .s2, .sb) { color: var(--doc-code-string); }
-.docs-page .prose .highlight :is(.c, .c1, .cm) { color: var(--muted); }
+/* A terminal surface marks commands to run; examples and output stay on paper. */
+.docs-page .prose :is(.language-sh, .language-powershell) pre {
+  --doc-code-keyword: #d9c5fb;
+  --doc-code-string: #a9dec8;
+  --doc-code-muted: var(--bay-muted, #b4c8bc);
+  background: var(--doc-command-bg);
+  border-color: var(--doc-command-border);
+  color: var(--doc-command-ink);
+  font-size: 0.875rem;
+  scrollbar-color: var(--doc-code-muted) var(--doc-command-bg);
+}
+.docs-page .prose :is(.language-sh, .language-powershell) pre code { font-size: inherit; }
+.docs-page .prose pre :is(.k, .kd, .kn, .kc, .nt, .nb, .mi, .mf) { color: var(--doc-code-keyword); }
+.docs-page .prose pre :is(.s, .s1, .s2, .sb, .se) { color: var(--doc-code-string); }
+.docs-page .prose pre :is(.c, .c1, .cm) { color: var(--doc-code-muted); }
+
+.docs-page .prose .command-title {
+  max-width: none;
+  margin: 1rem 0 0;
+  padding: 0.36rem 0.8rem;
+  border: 1px solid var(--doc-command-border);
+  border-radius: 0.35rem 0.35rem 0 0;
+  background: var(--doc-wash);
+  color: var(--fg);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.docs-page .prose .command-title + :is(.language-sh, .language-powershell) pre {
+  margin-block-start: 0;
+  border-block-start: 0;
+  border-radius: 0 0 0.35rem 0.35rem;
+}
 
 .docs-page .prose blockquote {
   margin-block: 1.35rem;

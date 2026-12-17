@@ -9,44 +9,54 @@ description: >-
 permalink: /
 ---
 
-<section class="home-hero" aria-labelledby="home-title">
+<section class="home-hero signal-v2" aria-labelledby="home-title">
   <div class="hero-copy">
     <div>
-      <h1 id="home-title">Find where your connection breaks.</h1>
-      <p class="hero-lead">Free, open-source terminal diagnostics for DNS, network paths, and services.</p>
+      <h1 id="home-title"><span>Find where your</span> <span>connection breaks.</span></h1>
+      <p class="hero-lead">Free and open source. See what worked, what failed, and what to try next.</p>
     </div>
-    <div>
-      <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install Network Doctor</a>
-      <p class="home-platforms">Linux, macOS, and Windows. Install, then run <code>netdoc</code>.</p>
-      <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read or download the demo</a>
+    <div class="hero-start">
+      <div class="home-run">
+        <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install<span class="install-product-name"> Network Doctor</span></a>
+        <p>In a terminal: <code>netdoc</code></p>
+      </div>
+      <p class="home-platforms">Linux, macOS, and Windows.</p>
+      <div class="hero-secondary">
+        <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Troubleshooting guide</a>
+        <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a>
+      </div>
     </div>
   </div>
 
   <figure class="home-demo" id="see-a-diagnosis">
     <figcaption class="recording-rail" id="demo-caption">
+      <div class="signal-label"><span aria-hidden="true"></span> Recorded diagnosis</div>
       <p><span>Example</span> <code>netdoc printer.invalid</code></p>
-      <p><span>Finding</span> In this run, the internet was reachable. The deliberately invalid name didn’t resolve.</p>
-      <p class="recording-next"><strong>Try first:</strong> For a real name that fails, check the spelling and try a site that normally works on this network.</p>
+      <dl class="recording-observations" aria-label="Observations from this recording">
+        <div><dt>Internet</dt><dd><span aria-hidden="true">✓</span> Reachable</dd></div>
+        <div><dt>Name lookup</dt><dd><span aria-hidden="true">×</span> Didn’t resolve</dd></div>
+      </dl>
+      <p class="recording-context">The example uses a deliberately invalid name.</p>
     </figcaption>
+    <p class="recording-next" id="demo-next"><strong>Try first:</strong> Check the spelling, then try a site that normally works on this network.</p>
     <video controls playsinline preload="none" width="1100" height="640"
-      poster="{{ '/assets/hero-poster.png' | relative_url }}"
-      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption">
+      poster="{{ '/assets/hero-poster.webp' | relative_url }}"
+      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption demo-next">
       <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
     </video>
   </figure>
 </section>
 
-<div class="home-options">
-  <nav class="home-resources" id="start-here" aria-label="Learn and troubleshoot">
-    <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Troubleshooting guide</a>
-    <a id="can-you-beat-network-doctor" href="{{ '/wiki/Challenge-Mode/' | relative_url }}">{% include icon.html name="target" %} Challenge Mode</a>
-  </nav>
-
-  <section class="home-help" aria-labelledby="still-stuck">
-    <div>
-      <h2 id="still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</h2>
-      <p>Get written next steps for one home-network problem. $25 USD once, for the first five cases. No report upload or remote access.</p>
-    </div>
-    <a class="home-button" href="{{ '/personal-network-diagnosis/' | relative_url }}">See what’s included</a>
-  </section>
-</div>
+<section class="home-options signal-v2-options" aria-labelledby="start-here">
+  <h2 id="start-here">Practice or get help</h2>
+  <div class="signal-next">
+    <section class="signal-lane" aria-labelledby="challenge-next">
+      <h3 id="challenge-next"><a id="can-you-beat-network-doctor" href="{{ '/wiki/Challenge-Mode/' | relative_url }}">{% include icon.html name="target" %} Challenge Mode <span aria-hidden="true">→</span></a></h3>
+      <p>Practice in a simulated network. Investigate, choose your diagnosis, and compare it with Network Doctor’s.</p>
+    </section>
+    <section class="signal-lane" aria-labelledby="still-stuck">
+      <h3 id="still-stuck"><a href="{{ '/personal-network-diagnosis/' | relative_url }}">{% include icon.html name="messages-square" %} Personal Network Diagnosis <span aria-hidden="true">→</span></a></h3>
+      <p>Get written next steps for one home-network problem. Check eligibility for free. $25 USD once if you proceed (first five cases). No report upload or remote access.</p>
+    </section>
+  </div>
+</section>

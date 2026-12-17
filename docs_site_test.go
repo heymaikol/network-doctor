@@ -86,15 +86,35 @@ func TestHomepageDemoCompanionIsOutsidePlayer(t *testing.T) {
 	}
 	found := 0
 	for node := range page.Descendants() {
-		if node.Type != html.ElementNode || node.Data != "a" || node.FirstChild == nil || node.FirstChild.Data != "Read or download the demo" {
+		if node.Type != html.ElementNode || node.Data != "a" {
+			continue
+		}
+		var companion bool
+		var href string
+		for _, attr := range node.Attr {
+			switch attr.Key {
+			case "class":
+				for _, class := range strings.Fields(attr.Val) {
+					if class == "terminal-transcript" {
+						companion = true
+					}
+				}
+			case "href":
+				href = attr.Val
+			}
+		}
+		if !companion {
 			continue
 		}
 		found++
-		href := ""
-		for _, attr := range node.Attr {
-			if attr.Key == "href" {
-				href = attr.Val
+		var label strings.Builder
+		for child := range node.Descendants() {
+			if child.Type == html.TextNode {
+				label.WriteString(child.Data)
 			}
+		}
+		if strings.TrimSpace(label.String()) == "" {
+			t.Error("the demo companion link has no label")
 		}
 		if want := "{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo"; href != want {
 			t.Errorf("demo companion URL = %q, want %q", href, want)

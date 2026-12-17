@@ -1,10 +1,21 @@
 # Installation details
 
-Choose your operating system: [Windows](#windows),
-[macOS](#macos-and-linux-homebrew), or [Linux](#linux).
+Choose your operating system:
 
-Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it)
-or [check that the command starts](#check-your-installation).
+<nav id="choose-your-os" class="reference-tasks" aria-label="Choose your operating system">
+  <ul>
+    <li><a href="#windows">Windows</a></li>
+    <li><a href="#macos-and-linux-homebrew">macOS</a></li>
+    <li><a href="#linux">Linux</a></li>
+  </ul>
+</nav>
+
+<nav class="reference-tasks" aria-label="Already installed?">
+  <ul>
+    <li><a href="https://networkdoctor.dev/wiki/Getting-Started/#2-run-it">Run your first diagnosis</a></li>
+    <li><a href="#check-your-installation">Check installation</a></li>
+  </ul>
+</nav>
 
 ## Windows
 
@@ -12,8 +23,10 @@ or [check that the command starts](#check-your-installation).
 
 1. Open **Settings → System → About** and find **System type** under Device specifications.
 2. In the [latest release](https://github.com/heymaikol/network-doctor/releases/latest),
-   choose the ZIP ending in `_windows_amd64.zip` for an **x64-based processor**
-   (Intel or AMD), or `_windows_arm64.zip` for an **ARM-based processor**.
+   match **System type** to the ZIP filename:
+   - **x64-based processor (Intel or AMD):** `_windows_amd64.zip`
+   - **ARM-based processor:** `_windows_arm64.zip`
+
    Neither ZIP runs on 32-bit Windows.
 3. If you already use GitHub CLI, you can [verify the ZIP](#verify-a-windows-zip-in-powershell) before extracting it.
    Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`,
@@ -67,6 +80,9 @@ For `netdoc-sim` as well, take a Linux package below or use
 Select [Fedora](#fedora-stable-and-rawhide-prebuilt-release-rpm),
 [Arch Linux (community AUR)](#arch-linux-community-aur), or
 [another distribution](#other-linux-distributions).
+
+If you can't install a package but are allowed to run downloaded software, [run the standalone Linux binary](#run-the-standalone-linux-binary).
+If you can't run downloaded software, [start with the free troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ).
 
 Every prebuilt Linux package (`.deb`, `.rpm`, `.apk`) installs two commands at the
 same version: `netdoc`, and `netdoc-sim`, the simulator behind Challenge Mode.
@@ -149,6 +165,8 @@ dpkg-query -W network-doctor
 
 ## Prebuilt binaries, `go install`, and building from a clone
 
+### Run the standalone Linux binary
+
 To run on Linux without installing a package, choose the standalone file from
 the [latest release](https://github.com/heymaikol/network-doctor/releases/latest).
 Pick a filename starting with `netdoc_`, not `netdoc-sim_`. Choose
@@ -161,7 +179,7 @@ chmod +x ./netdoc_VERSION_linux_ARCH
 ./netdoc_VERSION_linux_ARCH --version
 ```
 
-Use the same `./` path in place of `netdoc` when you run your first diagnosis.
+Use the same `./` path in place of `netdoc` when you [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
 ### Run the standalone Mac download
 
@@ -239,8 +257,8 @@ tell you if the connection works.
 - **Standalone macOS or Linux download:** Use `./` and the filename from the
   standalone instructions above in place of `netdoc`.
 - **Command not found:** Reopen your terminal. If that does not help,
-  [find the binary after a Go install](#install-from-source) or follow the
-  steps for your operating system again.
+  [find the binary after a Go install](#install-from-source) or
+  [return to your operating system’s install steps](#installation-details).
 
 ## Verify your download
 

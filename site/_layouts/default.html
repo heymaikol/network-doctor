@@ -3,6 +3,10 @@
 {%- if section == 'docs' or section == 'wiki' -%}
   {%- assign docs_page = true -%}
 {%- endif -%}
+{%- assign field_docs = false -%}
+{%- if page.url == '/wiki/Getting-Started/' or page.url == '/docs/reference/' or page.url == '/wiki/Challenge-Mode/' -%}
+  {%- assign field_docs = true -%}
+{%- endif -%}
 <!doctype html>
 <html lang="{{ site.lang | default: 'en' }}">
 <head>
@@ -18,14 +22,29 @@
   {%- if docs_page %}
   <link rel="stylesheet" href="{{ '/assets/docs.css' | relative_url }}">
   {%- endif %}
+  {%- if page.home or docs_page %}
+  <style>{% include signal-paper.css %}</style>
+  {%- elsif page.url == '/personal-network-diagnosis/' %}
+  <style>{% include signal-paper-common.css %}
+    .service-page .prose h1 { font: 700 clamp(2rem, 4.5vw, 2.9rem)/1.08 "Signal Serif", Georgia, serif; letter-spacing: -.028em; max-inline-size: none; }
+    .diagnosis-price { padding-block: .45rem; border-block: 1px solid var(--rule); }
+    .diagnosis-sample > summary { padding-block: .65rem; cursor: pointer; font-weight: 700; }
+    .diagnosis-sample > summary:focus-visible { outline: 2px solid var(--link); outline-offset: .15rem; }
+    @media (max-width: 48rem) {
+      .service-page .topbar { padding-inline: 1rem; min-height: 3.65rem; }
+      .service-page .sidebar summary, .service-page .sidebar a { min-block-size: 44px; align-content: center; }
+      .service-page .sidebar a { display: block; }
+    }
+  </style>
+  {%- endif %}
   <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon.ico' | relative_url }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ '/assets/network-doctor-logo-32.png' | relative_url }}">
 </head>
-<body{% if page.home %} class="home-page"{% elsif docs_page %} class="docs-page"{% endif %}>
+<body{% if page.home %} class="home-page"{% elsif docs_page %} class="docs-page{% if field_docs %} docs-fieldwork{% endif %}"{% elsif page.url == '/personal-network-diagnosis/' %} class="service-page"{% endif %}>
   <a class="skip" href="#content">Skip to content</a>
 
   <header class="topbar">
-    <a class="brand" href="{{ '/' | relative_url }}">
+    <a class="brand" href="{{ '/' | relative_url }}"{% if page.home %} aria-current="page"{% endif %}>
       <picture class="brand-image">
         <source srcset="{{ '/assets/network-doctor-header.webp' | relative_url }}" type="image/webp">
         <img src="{{ '/assets/network-doctor-logo-128.png' | relative_url }}" alt="" width="28" height="28">
@@ -33,8 +52,8 @@
       <span>Network Doctor</span>
     </a>
     <nav class="topnav" aria-label="Project">
-      {% unless page.home %}<a href="{{ '/docs/installation/' | relative_url }}">Install</a>{% endunless %}
-      <a{% if page.home %} id="where-the-documentation-lives"{% endif %} href="{{ '/wiki/Getting-Started/' | relative_url }}">Docs</a>
+      {% unless page.home %}<a{% if page.url == '/docs/installation/' %} aria-current="page"{% endif %} href="{{ '/docs/installation/' | relative_url }}">Install</a>{% endunless %}
+      <a{% if page.home %} id="where-the-documentation-lives"{% elsif page.url == '/wiki/Getting-Started/' %} aria-current="page"{% elsif docs_page and page.url != '/docs/installation/' %} aria-current="location"{% endif %} href="{{ '/wiki/Getting-Started/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
   </header>
@@ -54,7 +73,7 @@
           {%- break %}
         {%- endif %}
       {%- endfor %}
-      <summary>{% if current_group == '' %}Browse documentation{% else %}Browse docs: {{ current_group | escape }}{% endif %}</summary>
+      <summary>{% if page.url == '/docs/installation/' %}Browse docs: Installation{% elsif current_group == '' %}Browse documentation{% else %}Browse docs: {{ current_group | escape }}{% endif %}</summary>
       <script>
         (() => {
           const disclosure = document.currentScript.parentElement;

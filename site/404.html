@@ -11,13 +11,22 @@ sitemap: false
   <meta name="robots" content="noindex">
   <title>Page not found | Network Doctor</title>
   <link rel="stylesheet" href="/assets/style.css">
+  <style>{% include signal-paper-common.css %}
+    .error-heading { font-family: "Signal Serif", Georgia, serif; letter-spacing: -.03em; }
+  </style>
 </head>
 <body class="home-page">
+  <header class="topbar">
+    <a class="brand" href="/">
+      <img src="/assets/network-doctor-logo-128.png" alt="" width="28" height="28">
+      <span>Network Doctor homepage</span>
+    </a>
+  </header>
   <main class="home home-hero hero-copy">
-    <h1>Page not found</h1>
-    <p class="hero-lead">The link may be out of date.</p>
+    <h1 class="error-heading">Page not found</h1>
+    <p class="hero-lead">The link may have moved. If you came here to fix a connection, start with the symptom you see.</p>
+    <p><a class="home-button primary" href="/wiki/Troubleshooting-and-FAQ/">Find a troubleshooting guide</a></p>
     <p><a class="home-button" href="/wiki/Getting-Started/">Open the Network Doctor docs</a></p>
-    <p><a href="/">Network Doctor homepage</a></p>
   </main>
 </body>
 </html>

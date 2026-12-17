@@ -101,7 +101,7 @@ netdoc
 
 If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
 
-If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **Ctrl+C** to stop. Very brief drops can happen between checks and go unnoticed.
+If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
 
 **Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 

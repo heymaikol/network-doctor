@@ -13,7 +13,7 @@ permalink: /
   <div class="hero-copy">
     <div>
       <h1 id="home-title"><span>Find where your</span> <span>connection breaks.</span></h1>
-      <p class="hero-lead">Free, open-source terminal diagnostics for DNS, network paths, and services.</p>
+      <p class="hero-lead">Free and open source. See what worked, what failed, and what to try next.</p>
     </div>
     <div class="hero-start">
       <div class="home-run">

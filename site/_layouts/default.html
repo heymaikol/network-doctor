@@ -73,7 +73,7 @@
           {%- break %}
         {%- endif %}
       {%- endfor %}
-      <summary>{% if current_group == '' %}Browse documentation{% else %}Browse docs: {{ current_group | escape }}{% endif %}</summary>
+      <summary>{% if page.url == '/docs/installation/' %}Browse docs: Installation{% elsif current_group == '' %}Browse documentation{% else %}Browse docs: {{ current_group | escape }}{% endif %}</summary>
       <script>
         (() => {
           const disclosure = document.currentScript.parentElement;

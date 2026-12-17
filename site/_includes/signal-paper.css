@@ -143,8 +143,10 @@
   font: 700 clamp(2.45rem, 4.25vw, 4.5rem)/1.08 "Signal Serif", Georgia, serif;
   letter-spacing: -.03em;
   max-width: 21ch;
+  overflow-wrap: anywhere;
 }
 .docs-page .prose h2 { max-width: 67ch; }
+.docs-page .prose code.highlighter-rouge:not(pre code):not(table code) { overflow-wrap: anywhere; }
 .docs-page .prose pre {
   border-radius: .35rem;
   border-color: var(--rule);
@@ -175,9 +177,10 @@
   #content.home .hero-copy .home-platforms { margin-top: .48rem; }
   .home-page .home-demo figcaption { padding: .8rem .85rem; }
   .docs-page .guide-sequence ol { column-gap: .85rem; }
+  .docs-page .prose details > summary { min-block-size: 2.75rem; }
 }
 
-/* Let the recording's evidence, not empty ornament, balance the headline. */
+{% if page.home %}/* Let the recording's evidence, not empty ornament, balance the headline. */
 #content.home > .signal-v2 { gap: clamp(1.5rem, 3.5vw, 3.45rem); padding-block-start: clamp(1.65rem, 3.5vw, 3.3rem); }
 #content.home > .signal-v2 .hero-copy { gap: clamp(.95rem, 2vw, 1.3rem); }
 #content.home .signal-v2 .hero-copy h1 {
@@ -319,7 +322,7 @@
   #content.home .signal-v2 .recording-observations div + div { border-inline-start: 0; border-block-start: 1px solid var(--bay-rule); }
   #content.home .signal-v2 .recording-observations dt { font-size: .89em; }
   #content.home .signal-v2 .recording-observations dd { margin: 0; text-align: end; }
-}
+}{% endif %}
 
 /* A wordmark and wayfinding system shared by the product and field guide. */
 :is(.home-page, .docs-page) .brand img { inline-size: 2.13rem; block-size: 2.13rem; }
@@ -375,7 +378,7 @@
   #content.home .signal-v2 .home-demo figcaption { gap: .32rem; padding: .58rem .75rem; }
 }
 
-/* Field guide and Reference prototype; the other reading surfaces keep v1. */
+{% if docs_page %}/* Field guide and Reference prototype; the other reading surfaces keep v1. */
 .docs-fieldwork {
   --docs-line: #b9c8bf;
   --docs-panel: #eeeee3;
@@ -452,6 +455,14 @@
   line-height: 1.25;
 }
 .docs-page .reference-tasks a:hover, .docs-fieldwork .guide-sequence a:hover { background: var(--docs-panel, var(--surface)); }
+
+.docs-page .reference-tasks a.reference-primary {
+  border-radius: .24rem;
+  background: var(--docs-action);
+  color: var(--docs-on-action);
+  text-decoration: none;
+}
+.docs-page .reference-tasks a.reference-primary:hover { text-decoration: underline; }
 
 .docs-fieldwork .prose .table-wrap {
   border: 1px solid var(--docs-line);
@@ -565,4 +576,4 @@
 @media(max-width: 42rem) {
   .docs-page .challenge-brief ol { grid-template-columns: minmax(0, 1fr); }
   .docs-page .challenge-brief li { padding: .3rem .65rem; border-block-start: none; border-inline-start: 2px solid var(--doc-accent); }
-}
+}{% endif %}

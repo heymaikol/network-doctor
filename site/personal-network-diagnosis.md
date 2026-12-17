@@ -24,7 +24,7 @@ We may not be able to identify the cause or fix the problem. This service does n
 
 **Example: Websites stop loading, then recover.** This simulated case is not a customer report.
 
-**What we observed:** The usual DNS lookup timed out. A separate TCP connection to a reference endpoint worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
+**What we observed:** The usual DNS lookup timed out. A separate connection to a test server worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
 
 **Possible causes:** The resolver may have stopped answering, the path to it may have been interrupted, or local settings may have affected the lookup. The evidence doesn’t identify the cause or establish a router or internet provider fault.
 

@@ -2,7 +2,7 @@
 
 <nav class="reference-tasks" aria-label="Common reference tasks">
   <ul>
-    <li><a href="#usage-details">Commands and flags</a></li>
+    <li><a class="reference-primary" href="#usage-details">Find a command or flag</a></li>
     <li><a href="#support-snapshots">Support reports</a></li>
     <li><a href="#comparing-two-snapshots">Compare snapshots</a></li>
     <li><a href="#route-path-explanation">Explain a route</a></li>

@@ -505,6 +505,7 @@ func (p *WatchPass) Probes() []Probe {
 	return p.probes
 }
 
+//go:noinline
 func (p *WatchPass) wrap(idx int, probe Probe) Probe {
 	run := probe.Run
 	if run == nil {
@@ -561,6 +562,9 @@ func (p *WatchPass) matchesRunAll(probes []Probe) bool {
 // replaced by the caller.
 func (p *WatchPass) tryReuse(idx int, probe Probe) (ProbeResult, bool) {
 	if p == nil || p.dag == nil || p.force || idx < 0 || idx >= len(p.dag.reusable) || !p.dag.reusable[idx] || p.dag.ids[idx] != probe.ID {
+		return ProbeResult{}, false
+	}
+	if idx < 64 && p.reuseMissed.Load()&(1<<uint(idx)) != 0 {
 		return ProbeResult{}, false
 	}
 	if funcPC(probe.Run) != watchWrapRunPC {
@@ -836,6 +840,10 @@ func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 	pathBytes := appendPathKey(pathScratch[:0], results)
 	samePath := string(pathBytes) == s.path
 	p.mu.Lock()
+	if p.sealed {
+		p.mu.Unlock()
+		return false
+	}
 	reused := len(p.reused)
 	if !p.force && reused > 0 && (!sameVerdicts || !samePath) {
 		p.mu.Unlock()

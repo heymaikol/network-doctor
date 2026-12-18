@@ -315,8 +315,8 @@ func TestWatchCacheStructuralImmutabilityAndOverlappingPasses(t *testing.T) {
 		t.Fatal("stable pass did not retain identical watchCache pointer")
 	}
 
-	// Overlapping cancelled pass A whose worker completes late while pass B
-	// starts and publishes a fresh failing pass (clearing s.cache to nil).
+	// Overlapping pass A whose reusable probes read cache1 concurrently while
+	// pass B starts and publishes an empty failing cache (nil).
 	started := make(chan struct{})
 	release := make(chan struct{})
 	slowGraph := n.graph()
@@ -332,19 +332,21 @@ func TestWatchCacheStructuralImmutabilityAndOverlappingPasses(t *testing.T) {
 	}
 	clock.Advance(5 * time.Second)
 	pSlow := s.Begin(slowGraph, time.Second)
+	var slowRes map[ProbeID]ProbeResult
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		RunAll(context.Background(), pSlow.Probes(), time.Second)
+		slowRes = RunAll(context.Background(), pSlow.Probes(), time.Second)
 	}()
 	<-started
 
-	// Pass B runs with iface down, publishes an empty fresh cache (nil), and
-	// must not race with pSlow reading cache1.
-	n.ifaceDown = true
+	// Pass B uses a separate failing network so pSlow's ProbeIface still passes
+	// and its reusable probes actually consult cache1 while s.cache becomes nil.
+	downNet := newWatchNet()
+	downNet.ifaceDown = true
 	clock.Advance(5 * time.Second)
 	s.Force()
-	pDown := s.Begin(n.graph(), time.Second)
+	pDown := s.Begin(downNet.graph(), time.Second)
 	resDown := RunAll(context.Background(), pDown.Probes(), time.Second)
 	if !pDown.Publish(resDown) {
 		t.Fatal("forced failing pass was not published")
@@ -352,11 +354,17 @@ func TestWatchCacheStructuralImmutabilityAndOverlappingPasses(t *testing.T) {
 	if s.cache != nil {
 		t.Fatalf("cache after failing fresh pass = %v, want nil", s.cache)
 	}
+	// A duplicate Publish on an already-sealed pass must be refused without mutating s.cache.
+	if pDown.Publish(resDown) {
+		t.Fatal("duplicate Publish on sealed pass succeeded, want false")
+	}
 	close(release)
 	wg.Wait()
+	if _, reused := slowRes[ProbeQUIC].ReusedFrom(); !reused {
+		t.Fatal("overlapping pass did not read shared cache1 concurrently")
+	}
 
 	// Recovery pass after nil cache must succeed and repopulate cleanly.
-	n.ifaceDown = false
 	clock.Advance(5 * time.Second)
 	pRecover := s.Begin(n.graph(), time.Second)
 	resRecover := RunAll(context.Background(), pRecover.Probes(), time.Second)
@@ -557,6 +565,9 @@ func TestWatchSingleReuseDecisionOnMiss(t *testing.T) {
 	}
 	if got := quicRuns.Load(); got != 1 {
 		t.Fatalf("QUIC runs = %d, want 1 after tryReuse miss", got)
+	}
+	if got := callNum.Load(); got != 4 {
+		t.Fatalf("clock calls = %d, want 4 (Begin, Iface.wrap, QUIC.tryReuse, QUIC.wrap)", got)
 	}
 }
 

@@ -116,9 +116,8 @@ _netdoc_sim() {
             COMPREPLY=($(compgen -W "$(netdoc-sim scenarios 2>/dev/null)" -- "$cur"))
             ;;
         hunt)
-            words="dual-stack-healthy healthy healthy-routed-network socks5h-remote-dns-succeeds tls-valid two-path-healthy two-path-ipv6-healthy two-router-healthy"
-            if ((COMP_CWORD == 2)); then words+=" merge"; fi
-            COMPREPLY=($(compgen -W "$words" -- "$cur"))
+            COMPREPLY=($(compgen -W "dual-stack-healthy healthy healthy-routed-network socks5h-remote-dns-succeeds tls-valid two-path-healthy two-path-ipv6-healthy two-router-healthy" -- "$cur"))
+            if ((COMP_CWORD == 2)) && [[ merge == "$cur"* ]]; then COMPREPLY+=(merge); fi
             ;;
         starters)
             COMPREPLY=($(compgen -W "fundamentals dns service tls paths routing" -- "$cur"))

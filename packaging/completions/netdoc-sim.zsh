@@ -90,6 +90,12 @@ case $state in
         ':scenario:_netdoc_sim_scenarios'
       ;;
     hunt)
+      if (( CURRENT > 2 )) && [[ $words[2] == merge ]]; then
+        _files
+        return
+      fi
+      local merge_candidate
+      (( CURRENT == 2 )) && merge_candidate='merge '
       _arguments \
         '(--json -json)'{--json,-json}'[print the machine-readable hunt report]' \
         '(--cases -cases)'{--cases,-cases}'[logical unique cases before sharding (default 50, max 500)]:count:' \
@@ -104,7 +110,7 @@ case $state in
         '(--netdoc -netdoc)'{--netdoc,-netdoc}'[the netdoc binary to run]:netdoc:_files' \
         '(--timeout -timeout)'{--timeout,-timeout}'[netdoc per-probe timeout (default 4s)]:duration:' \
         '(--v -v)'{--v,-v}'[log each privileged command as it runs]' \
-        ':base scenario:(dual-stack-healthy healthy healthy-routed-network socks5h-remote-dns-succeeds tls-valid two-path-healthy two-path-ipv6-healthy two-router-healthy)'
+        ":base scenario:(${merge_candidate}dual-stack-healthy healthy healthy-routed-network socks5h-remote-dns-succeeds tls-valid two-path-healthy two-path-ipv6-healthy two-router-healthy)"
       ;;
     triage)
       _arguments \

@@ -97,6 +97,10 @@ var reportProjection = map[string]decision{
 		"report is built."},
 	"diagnostic.Probe.fresh": {category: transient, why: "whether Watch must execute this row before publishing " +
 		"evidence. The report contains the result and its reuse provenance."},
+	"diagnostic.Probe.watchIdx": {category: transient, why: "position of this row inside its WatchPass during a run; " +
+		"consumed by scheduling and reuse before a report exists."},
+	"diagnostic.Probe.watchPass": {category: transient, why: "the owning WatchPass during a run, carrying compiled DAG " +
+		"metadata for scheduling and synchronous reuse before a report exists."},
 	"diagnostic.Probe.Reference": {category: absent, why: "whether this node dials Network Doctor's own reference " +
 		"infrastructure. It decides which probes the graph builds, so what it concluded is already visible as the " +
 		"set of rows the document carries."},

@@ -69,8 +69,9 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 				continue
 			}
 			// Reused Watch rows answer from in-memory observations without
-			// spawning a worker, timer, or dependency snapshot map when the
-			// pass slice and probe wrapper are intact.
+			// spawning a worker, timer, or dependency snapshot map when
+			// WatchPass.matchesRunAll and tryReuse confirm the pass slice and
+			// WatchPass.wrap closure are unmodified.
 			if syncPass != nil && ctx.Err() == nil {
 				if res, ok := syncPass.tryReuse(i, p); ok {
 					res.ID = p.ID

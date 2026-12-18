@@ -475,9 +475,16 @@ type WatchPass struct {
 	hasUnbiased bool
 	probes      []Probe
 	cache       *watchCache
+	// reuseMissed tracks probe indices (0..63) where RunAll's synchronous
+	// tryReuse missed, so WatchPass.wrap skips a redundant reuse check and
+	// cannot reverse a miss across a backward clock step. Indices >= 64 bypass
+	// the bitmask safely and fall back to wrap re-evaluating reuse (shipped
+	// graphs have at most 15 probes).
 	reuseMissed atomic.Uint64
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// sealed is set by Publish before detaching ran into an immutable
+	// *watchCache, blocking late worker writes and duplicate Publish calls.
 	sealed bool
 	ran    map[ProbeID]watchObservation
 	reused map[ProbeID]bool
@@ -486,6 +493,13 @@ type WatchPass struct {
 	fps []watchFP
 }
 
+// watchWrapRunPC is the code entry point shared by closures created in
+// WatchPass.wrap. funcPC uses reflect.Value.Pointer rather than unsafe, so it
+// checks the closure code PC rather than per-closure heap identity: it detects
+// caller-wrapped, replaced, or post-Begin-assigned Probe.Run functions, while
+// matchesRunAll validates per-element (watchPass, watchIdx) and topology.
+// Splicing a WatchPass.wrap closure from another pass or probe onto an intact
+// Probe shares this PC; no production path does so.
 var watchWrapRunPC = funcPC((&WatchPass{
 	dag: &watchDAG{reusable: []bool{true}, fpSlot: []int{-1}},
 }).wrap(0, Probe{
@@ -505,6 +519,9 @@ func (p *WatchPass) Probes() []Probe {
 	return p.probes
 }
 
+// Prevent inlining so watchWrapRunPC and Begin instantiate closures with the
+// exact same underlying code PC across compiler optimizations.
+//
 //go:noinline
 func (p *WatchPass) wrap(idx int, probe Probe) Probe {
 	run := probe.Run
@@ -830,18 +847,21 @@ func (p *WatchPass) setFingerprint(slot int, fp string) {
 // Fresh tells a caller which of the two a published pass was.
 func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 	s := p.session
-	if !p.current(s.now()) {
-		s.force = true
-		s.requests++
-		return false
-	}
 	sameVerdicts := verdictsMatch(s.last, results)
 	var pathScratch [512]byte
 	pathBytes := appendPathKey(pathScratch[:0], results)
 	samePath := string(pathBytes) == s.path
+	now := s.now()
+	timesOK := p.currentTimes(now)
 	p.mu.Lock()
 	if p.sealed {
 		p.mu.Unlock()
+		return false
+	}
+	if !timesOK || !p.reusedCurrentLocked(now) {
+		p.mu.Unlock()
+		s.force = true
+		s.requests++
 		return false
 	}
 	reused := len(p.reused)
@@ -851,6 +871,10 @@ func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 		s.requests++
 		return false
 	}
+	// Sealing and detaching p.ran under p.mu ensures exclusive ownership of
+	// any map transferred to *watchCache with zero copy. When nothing ran and
+	// reused == p.cache.len(), p.reused is strictly a subset of p.cache, so
+	// p.cache already holds the exact published observation set.
 	p.sealed = true
 	var nextCache *watchCache
 	switch {
@@ -909,13 +933,10 @@ func verdictsMatch(last map[ProbeID]watchVerdict, results map[ProbeID]ProbeResul
 	return true
 }
 
-// current reports whether everything this pass publishes is still inside its
-// window at now. The pass must have begun within its window, which covers the
-// rows it ran. Every reused observation must have been sampled within
-// watchMaxAge. A suspend or clock step during the pass fails one of these, and
-// the evidence it would publish has aged out. Where the platform has an unbiased
-// count, the pass also checks it, and a count that cannot be read now refuses.
-func (p *WatchPass) current(now time.Time) bool {
+// currentTimes reports whether the pass window and platform unbiased clock are
+// still current at now. Publish checks reused observations' watchMaxAge under
+// p.mu via reusedCurrentLocked.
+func (p *WatchPass) currentTimes(now time.Time) bool {
 	mono, wall := elapsed(now, p.at)
 	if !passCurrent(mono, wall, p.window) {
 		return false
@@ -926,8 +947,10 @@ func (p *WatchPass) current(now time.Time) bool {
 			return false
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	return true
+}
+
+func (p *WatchPass) reusedCurrentLocked(now time.Time) bool {
 	for id := range p.reused {
 		ob, ok := p.cache.get(id)
 		if !ok || !within(now, ob.sampled) {

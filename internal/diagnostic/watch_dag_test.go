@@ -354,10 +354,18 @@ func TestWatchCacheStructuralImmutabilityAndOverlappingPasses(t *testing.T) {
 	if s.cache != nil {
 		t.Fatalf("cache after failing fresh pass = %v, want nil", s.cache)
 	}
-	// A duplicate Publish on an already-sealed pass must be refused without mutating s.cache.
+	// A duplicate Publish on an already-sealed pass (even after it expires)
+	// must be refused without mutating s.cache, s.force, or s.requests.
+	requestsBeforeDup := s.requests
+	forceBeforeDup := s.force
+	clock.Advance(2 * time.Hour)
 	if pDown.Publish(resDown) {
-		t.Fatal("duplicate Publish on sealed pass succeeded, want false")
+		t.Fatal("duplicate Publish on expired sealed pass succeeded, want false")
 	}
+	if s.requests != requestsBeforeDup || s.force != forceBeforeDup {
+		t.Fatalf("duplicate Publish on expired sealed pass mutated session state: force=%v/%v requests=%d/%d", s.force, forceBeforeDup, s.requests, requestsBeforeDup)
+	}
+	clock.Advance(-2 * time.Hour)
 	close(release)
 	wg.Wait()
 	if _, reused := slowRes[ProbeQUIC].ReusedFrom(); !reused {
@@ -475,11 +483,15 @@ func TestWatchResultNestedMutationIsolationAcrossReuse(t *testing.T) {
 		t.Fatal("first pass was not published")
 	}
 
-	// Pass 2 reuses ProbeQUIC; aggressively mutate every nested slice/pointer/map.
+	// Pass 2 reuses ProbeQUIC; verify reuse, then aggressively mutate every nested slice/pointer/map.
 	clock.Advance(5 * time.Second)
 	p2 := s.Begin(base, time.Second)
 	res2 := RunAll(context.Background(), p2.Probes(), time.Second)
 	q2 := res2[ProbeQUIC]
+	sampled2, reused2 := q2.ReusedFrom()
+	if !reused2 {
+		t.Fatal("pass 2 did not reuse ProbeQUIC")
+	}
 	q2.Addrs[0][0] = 255
 	q2.SelectedIP[0] = 255
 	q2.Source[0] = 255
@@ -494,11 +506,15 @@ func TestWatchResultNestedMutationIsolationAcrossReuse(t *testing.T) {
 		t.Fatal("second pass was not published")
 	}
 
-	// Pass 3 must still observe untouched nested fields.
+	// Pass 3 must still reuse the same sample and observe untouched nested fields.
 	clock.Advance(5 * time.Second)
 	p3 := s.Begin(base, time.Second)
 	res3 := RunAll(context.Background(), p3.Probes(), time.Second)
 	q3 := res3[ProbeQUIC]
+	sampled3, reused3 := q3.ReusedFrom()
+	if !reused3 || !sampled3.Equal(sampled2) {
+		t.Fatalf("pass 3 reuse = (%v, %v), want reused from %v", sampled3, reused3, sampled2)
+	}
 	if !q3.Addrs[0].Equal(net.ParseIP("198.51.100.7")) ||
 		!q3.SelectedIP.Equal(net.ParseIP("198.51.100.7")) ||
 		!q3.Source.Equal(net.ParseIP("192.0.2.10")) ||

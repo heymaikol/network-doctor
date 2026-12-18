@@ -563,6 +563,7 @@ func TestRedactionMarkerIsNeverReadAsAnAddressByEvidence(t *testing.T) {
 	}
 	// A sanitized artifact still validates: the redactor assigns one pseudonym
 	// per address, so evidence and the row it cites stay one address.
+	pinLocalIdentity(t)
 	s := SanitizeForSupport(addressEvidenceSnapshot(compressedV6, expandedV6))
 	if _, err := Encode(s); err != nil {
 		t.Errorf("a sanitized artifact carrying address-valued evidence was refused: %v", err)

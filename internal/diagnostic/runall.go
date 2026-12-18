@@ -43,6 +43,10 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 	}
 	results := make(map[ProbeID]ProbeResult, len(probes))
 	scheduler := NewProbeScheduler(probes, nil, nil)
+	var syncPass *WatchPass
+	if len(probes) > 0 && probes[0].watchPass != nil && probes[0].watchPass.matchesRunAll(probes) {
+		syncPass = probes[0].watchPass
+	}
 	done := make(chan ProbeResult)
 	running := 0
 	// Runs on every return, after the loop below has received every worker's
@@ -65,9 +69,10 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 				continue
 			}
 			// Reused Watch rows answer from in-memory observations without
-			// spawning a worker, timer, or dependency snapshot map.
-			if p.watchPass != nil && p.Run != nil && ctx.Err() == nil {
-				if res, ok := p.watchPass.tryReuse(int(p.watchIdx), p.ID); ok {
+			// spawning a worker, timer, or dependency snapshot map when the
+			// pass slice and probe wrapper are intact.
+			if syncPass != nil && ctx.Err() == nil {
+				if res, ok := syncPass.tryReuse(i, p); ok {
 					res.ID = p.ID
 					results[p.ID] = res
 					scheduler.Complete(res)

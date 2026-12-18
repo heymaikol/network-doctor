@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -51,7 +52,7 @@ type WatchSession struct {
 	// advance. It is nil where the monotonic clock already stops in a suspend;
 	// see SystemUnbiasedClock.
 	unbiased func() (uint64, bool)
-	cache    map[ProbeID]watchObservation
+	cache    *watchCache
 	// last is the verdict of every row in the last published pass.
 	last map[ProbeID]watchVerdict
 	// path names the routes the rows that run on every pass measured in the last
@@ -86,6 +87,48 @@ type WatchSession struct {
 	// dag caches immutable topology metadata for the last probe graph passed to
 	// Begin. Rebuilt automatically whenever IDs, dependencies, or fresh flags change.
 	dag *watchDAG
+}
+
+// watchCache is an immutable snapshot of reusable probe observations shared
+// read-only between WatchSession and in-flight WatchPass instances. Callers
+// must never mutate entries after construction; every change constructs a new
+// *watchCache so overlapping passes cannot race on a shared map.
+type watchCache struct {
+	entries map[ProbeID]watchObservation
+}
+
+func (c *watchCache) get(id ProbeID) (watchObservation, bool) {
+	if c == nil {
+		return watchObservation{}, false
+	}
+	ob, ok := c.entries[id]
+	return ob, ok
+}
+
+func (c *watchCache) len() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.entries)
+}
+
+func (c *watchCache) without(id ProbeID) *watchCache {
+	if c == nil {
+		return nil
+	}
+	if _, ok := c.entries[id]; !ok {
+		return c
+	}
+	if len(c.entries) == 1 {
+		return nil
+	}
+	next := make(map[ProbeID]watchObservation, len(c.entries)-1)
+	for k, v := range c.entries {
+		if k != id {
+			next[k] = v
+		}
+	}
+	return &watchCache{entries: next}
 }
 
 // ancestorRef identifies one transitive ancestor of a reusable probe and its
@@ -164,7 +207,7 @@ func compileWatchDAG(base []Probe) *watchDAG {
 		deps = append(deps, p.Deps...)
 		depRanges[i] = [2]int{start, len(deps)}
 		slot := sched.slotOf(i)
-		direct[slot] = deps[start:len(deps)]
+		direct[slot] = deps[start:]
 		inBase[slot] = true
 		if watchReusable[p.ID] && !p.fresh {
 			reusable[i] = true
@@ -283,7 +326,7 @@ func NewWatchSession(now func() time.Time) *WatchSession {
 	if now == nil {
 		now = time.Now
 	}
-	return &WatchSession{now: now, unbiased: SystemUnbiasedClock, cache: map[ProbeID]watchObservation{}, force: true}
+	return &WatchSession{now: now, unbiased: SystemUnbiasedClock, force: true}
 }
 
 // Force makes the next pass acquire every row fresh. A user-requested retest
@@ -431,14 +474,29 @@ type WatchPass struct {
 	start       uint64
 	hasUnbiased bool
 	probes      []Probe
-	cache       map[ProbeID]watchObservation
+	cache       *watchCache
+	reuseMissed atomic.Uint64
 
 	mu     sync.Mutex
+	sealed bool
 	ran    map[ProbeID]watchObservation
 	reused map[ProbeID]bool
 	// fps holds each ancestor row's fingerprint, indexed by dag.fpSlot, so a row
 	// computes its own once however many rows depend on it.
 	fps []watchFP
+}
+
+var watchWrapRunPC = funcPC((&WatchPass{
+	dag: &watchDAG{reusable: []bool{true}, fpSlot: []int{-1}},
+}).wrap(0, Probe{
+	Run: func(context.Context, map[ProbeID]ProbeResult) ProbeResult { return ProbeResult{} },
+}).Run)
+
+func funcPC(fn func(context.Context, map[ProbeID]ProbeResult) ProbeResult) uintptr {
+	if fn == nil {
+		return 0
+	}
+	return reflect.ValueOf(fn).Pointer()
 }
 
 // Probes returns the graph to run. The probes are the same rows as the graph
@@ -460,7 +518,7 @@ func (p *WatchPass) wrap(idx int, probe Probe) Probe {
 	id := probe.ID
 	probe.Run = func(ctx context.Context, in map[ProbeID]ProbeResult) ProbeResult {
 		sampled := p.session.now()
-		if reusable {
+		if reusable && ctx.Err() == nil && (idx >= 64 || p.reuseMissed.Load()&(1<<uint(idx)) == 0) {
 			if r, fp, ok := p.reuse(idx, id, sampled); ok {
 				if fpSlot >= 0 {
 					p.setFingerprint(fpSlot, fp)
@@ -483,18 +541,43 @@ func (p *WatchPass) wrap(idx int, probe Probe) Probe {
 	return probe
 }
 
+// matchesRunAll reports whether probes is an intact slice produced by this
+// pass whose topology and fresh flags still match p.dag.
+func (p *WatchPass) matchesRunAll(probes []Probe) bool {
+	if p == nil || p.dag == nil || !p.dag.matches(probes, true) {
+		return false
+	}
+	for i := range probes {
+		if probes[i].watchPass != p || int(probes[i].watchIdx) != i {
+			return false
+		}
+	}
+	return true
+}
+
 // tryReuse answers a reusable row synchronously for RunAll once all its
 // prerequisites have completed, avoiding worker goroutine, timer, and deps map
-// overhead when a cached observation is valid.
-func (p *WatchPass) tryReuse(idx int, id ProbeID) (ProbeResult, bool) {
-	if p.force || idx < 0 || idx >= len(p.dag.reusable) || !p.dag.reusable[idx] || p.dag.ids[idx] != id {
+// overhead when a cached observation is valid and probe.Run was not wrapped or
+// replaced by the caller.
+func (p *WatchPass) tryReuse(idx int, probe Probe) (ProbeResult, bool) {
+	if p == nil || p.dag == nil || p.force || idx < 0 || idx >= len(p.dag.reusable) || !p.dag.reusable[idx] || p.dag.ids[idx] != probe.ID {
 		return ProbeResult{}, false
 	}
-	if p.probes[idx].Run == nil {
+	if funcPC(probe.Run) != watchWrapRunPC {
 		return ProbeResult{}, false
 	}
-	r, fp, ok := p.reuse(idx, id, p.session.now())
+	ob, ok := p.cache.get(probe.ID)
+	if !ok || ob.generation != p.session.generation.Load() {
+		if idx < 64 {
+			p.reuseMissed.Or(1 << uint(idx))
+		}
+		return ProbeResult{}, false
+	}
+	r, fp, ok := p.reuse(idx, probe.ID, p.session.now())
 	if !ok {
+		if idx < 64 {
+			p.reuseMissed.Or(1 << uint(idx))
+		}
 		return ProbeResult{}, false
 	}
 	if fpSlot := p.dag.fpSlot[idx]; fpSlot >= 0 {
@@ -611,7 +694,7 @@ func (p *WatchPass) reuse(idx int, id ProbeID, now time.Time) (ProbeResult, stri
 	if p.force {
 		return ProbeResult{}, "", false
 	}
-	ob, ok := p.cache[id]
+	ob, ok := p.cache.get(id)
 	if !ok {
 		return ProbeResult{}, "", false
 	}
@@ -628,6 +711,10 @@ func (p *WatchPass) reuse(idx int, id ProbeID, now time.Time) (ProbeResult, stri
 		return ProbeResult{}, "", false
 	}
 	p.mu.Lock()
+	if p.sealed {
+		p.mu.Unlock()
+		return ProbeResult{}, "", false
+	}
 	for k, a := range anc {
 		if a.slot < 0 {
 			p.mu.Unlock()
@@ -700,6 +787,10 @@ func (p *WatchPass) record(idx int, id ProbeID, fp string, sampled time.Time, r 
 		inputs:      inputs,
 	}
 	p.mu.Lock()
+	if p.sealed {
+		p.mu.Unlock()
+		return
+	}
 	if p.ran == nil {
 		p.ran = make(map[ProbeID]watchObservation, p.dag.reusableCount)
 	}
@@ -709,7 +800,9 @@ func (p *WatchPass) record(idx int, id ProbeID, fp string, sampled time.Time, r 
 
 func (p *WatchPass) setFingerprint(slot int, fp string) {
 	p.mu.Lock()
-	p.fps[slot] = watchFP{fp: fp, ok: true}
+	if !p.sealed {
+		p.fps[slot] = watchFP{fp: fp, ok: true}
+	}
 	p.mu.Unlock()
 }
 
@@ -738,32 +831,43 @@ func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 		s.requests++
 		return false
 	}
-	p.mu.Lock()
-	reused := len(p.reused)
-	p.mu.Unlock()
 	sameVerdicts := verdictsMatch(s.last, results)
 	var pathScratch [512]byte
 	pathBytes := appendPathKey(pathScratch[:0], results)
 	samePath := string(pathBytes) == s.path
+	p.mu.Lock()
+	reused := len(p.reused)
 	if !p.force && reused > 0 && (!sameVerdicts || !samePath) {
+		p.mu.Unlock()
 		s.force = true
 		s.requests++
 		return false
 	}
-	if len(p.ran) == 0 && reused == len(p.cache) {
-		s.cache = p.cache
-	} else if reused == 0 {
-		s.cache = p.ran
-	} else {
+	p.sealed = true
+	var nextCache *watchCache
+	switch {
+	case len(p.ran) == 0 && reused == p.cache.len():
+		nextCache = p.cache
+	case reused == 0:
+		if len(p.ran) > 0 {
+			nextCache = &watchCache{entries: p.ran}
+			p.ran = nil
+		}
+	default:
 		next := make(map[ProbeID]watchObservation, len(p.ran)+reused)
 		for id, ob := range p.ran {
 			next[id] = ob
 		}
 		for id := range p.reused {
-			next[id] = p.cache[id]
+			if ob, ok := p.cache.get(id); ok {
+				next[id] = ob
+			}
 		}
-		s.cache = next
+		nextCache = &watchCache{entries: next}
+		p.ran = nil
 	}
+	p.mu.Unlock()
+	s.cache = nextCache
 	if !sameVerdicts {
 		verdicts := make(map[ProbeID]watchVerdict, len(results))
 		for id, r := range results {
@@ -817,7 +921,8 @@ func (p *WatchPass) current(now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for id := range p.reused {
-		if !within(now, p.cache[id].sampled) {
+		ob, ok := p.cache.get(id)
+		if !ok || !within(now, ob.sampled) {
 			return false
 		}
 	}

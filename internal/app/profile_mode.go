@@ -162,19 +162,30 @@ func runProfilePass(ctx context.Context, base headless, plan profile.Plan) (prof
 	switch {
 	case base.via == "":
 		together(0, false)
+	case ctx.Err() != nil:
+		return profile.Result{}, nil, nil, ctx.Err()
 	case len(plan.Runs) < 2:
 		// Nothing to overlap, so nothing to gain by asking the destination
 		// whether it would let us.
 		sequential()
-	case !remoteDirect(ctx, base.via):
-		// The destination is reached through a ProxyJump or a ProxyCommand, or
-		// ssh would not say. That proxy is the user's configured path to the
-		// host, so netdoc keeps it and gives up the overlap instead: a jump
-		// child is a separate ssh that can ask the bastion's own questions, and
-		// connecting around it would be a different connection than the one the
-		// configuration asks for.
-		sequential()
 	default:
+		passRoute, direct := remotePassRoute(ctx, base.via)
+		if ctx.Err() != nil {
+			return profile.Result{}, nil, nil, ctx.Err()
+		}
+		if passRoute.Verified() {
+			base.viaRoute = &passRoute
+		}
+		if !direct {
+			// The destination is reached through a ProxyJump or a ProxyCommand, or
+			// ssh would not say. That proxy is the user's configured path to the
+			// host, so netdoc keeps it and gives up the overlap instead: a jump
+			// child is a separate ssh that can ask the bastion's own questions, and
+			// connecting around it would be a different connection than the one the
+			// configuration asks for.
+			sequential()
+			break
+		}
 		// The first component is alone, and it is acquired over the transport
 		// that cannot ask anything. It is a real component rather than a
 		// preflight: either this destination authenticates without a question,

@@ -114,7 +114,7 @@ var writeRequest = func(w io.Writer, p []byte) (int, error) {
 // inside the Response, because "the remote network is broken" and "the SSH
 // connection is broken" are different answers and must not share a code path.
 func Run(ctx context.Context, dest, command string, req Request) (Response, error) {
-	return run(ctx, dest, command, req, false)
+	return runValidated(ctx, dest, command, req, false, nil)
 }
 
 // batchOptions is the fixed set of ssh options that makes one acquisition
@@ -235,7 +235,66 @@ var batchOptions = []string{
 // whole invocation, which is a refusal like any other and fails the acquisition. The
 // caller does not retry it over Run.
 func RunBatch(ctx context.Context, dest, command string, req Request) (Response, error) {
-	return run(ctx, dest, command, req, true)
+	return runValidated(ctx, dest, command, req, true, nil)
+}
+
+// PassRoute is a single verified route read for one destination during one
+// profile pass. Its fields are unexported so a caller cannot forge a direct
+// route, reuse a route established for a different destination, or carry a
+// terminal-only classification across into headless mode.
+type PassRoute struct {
+	dest     string
+	route    sshverify.Route
+	headless bool
+	verified bool
+}
+
+// ReadPassRoute reads and classifies dest's SSH route once for one pass.
+// Headless classification state comes directly from sshverify.Route.Headless,
+// matching the exact rule set classify enforced.
+func ReadPassRoute(ctx context.Context, dest string) PassRoute {
+	route := Route(ctx, dest)
+	return PassRoute{
+		dest:     dest,
+		route:    route,
+		headless: route.Headless,
+		verified: true,
+	}
+}
+
+// Direct reports whether this pass route is established as direct.
+func (p PassRoute) Direct() bool { return p.verified && p.route.Kind == sshverify.RouteDirect }
+
+// Verified reports whether this PassRoute came from ReadPassRoute.
+func (p PassRoute) Verified() bool { return p.verified }
+
+// RunForPass runs a remote acquisition using a PassRoute already read for dest
+// in this pass. It validates dest and command identically to Run and RunBatch.
+// Batch calls fail closed unless pr was verified as direct for dest. When no
+// terminal is available, pr is reused only if it was also classified under
+// headless rules; otherwise a fresh Route read runs.
+func RunForPass(ctx context.Context, dest, command string, req Request, batch bool, pr PassRoute) (Response, error) {
+	if err := validateDestination(dest); err != nil {
+		return Response{}, err
+	}
+	if command == "" {
+		command = DefaultCommand
+	} else if err := validateCommand(command); err != nil {
+		return Response{}, err
+	}
+	if batch {
+		if !pr.verified || pr.dest != dest {
+			return Response{}, errors.New("cannot run batch acquisition without a verified pass route for this destination; nothing was sent")
+		}
+		if pr.route.Kind != sshverify.RouteDirect {
+			return Response{}, headlessRefusal(pr.route)
+		}
+	}
+	var verified *sshverify.Route
+	if pr.verified && pr.dest == dest && pr.headless {
+		verified = &pr.route
+	}
+	return runWithValidatedInputs(ctx, dest, command, req, batch, verified)
 }
 
 // sshConfigTimeout bounds reading the effective configuration. That read is
@@ -297,7 +356,7 @@ func Route(ctx context.Context, dest string) sshverify.Route {
 	return route
 }
 
-func run(ctx context.Context, dest, command string, req Request, batch bool) (Response, error) {
+func runValidated(ctx context.Context, dest, command string, req Request, batch bool, verified *sshverify.Route) (Response, error) {
 	if err := validateDestination(dest); err != nil {
 		return Response{}, err
 	}
@@ -306,6 +365,10 @@ func run(ctx context.Context, dest, command string, req Request, batch bool) (Re
 	} else if err := validateCommand(command); err != nil {
 		return Response{}, err
 	}
+	return runWithValidatedInputs(ctx, dest, command, req, batch, verified)
+}
+
+func runWithValidatedInputs(ctx context.Context, dest, command string, req Request, batch bool, verified *sshverify.Route) (Response, error) {
 	var endpoint []string
 	if !sshverify.TerminalAvailable() {
 		// A run with no terminal of its own cannot answer a prompt, so it connects only
@@ -313,7 +376,12 @@ func run(ctx context.Context, dest, command string, req Request, batch bool) (Re
 		// route it cannot establish fails here, before any ssh starts, rather than
 		// falling back to an interactive client that could ask for a password, a
 		// passphrase or a host key.
-		route := Route(ctx, dest)
+		var route sshverify.Route
+		if verified != nil {
+			route = *verified
+		} else {
+			route = Route(ctx, dest)
+		}
 		if route.Kind != sshverify.RouteDirect {
 			return Response{}, headlessRefusal(route)
 		}

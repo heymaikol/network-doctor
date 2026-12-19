@@ -14,6 +14,7 @@ import (
 
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/heymaikol/network-doctor/v2/internal/remote"
 	"github.com/heymaikol/network-doctor/v2/internal/report"
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
@@ -85,6 +86,9 @@ type headless struct {
 	// today is a profile whose components overlap; an ordinary --via run has a
 	// user in front of it and leaves it false.
 	viaBatch bool
+	// viaRoute holds a single profile pass's verified direct route so headless
+	// components pin its endpoint without re-reading ssh_config per component.
+	viaRoute *remote.PassRoute
 	// profilePass belongs to one local profile refresh; remote runs ignore it.
 	profilePass *diagnostic.ProfilePass
 }
@@ -259,7 +263,15 @@ type diagnosisOutput struct {
 // snapshot does not pay to project it.
 func diagnoseHeadless(ctx context.Context, h headless, wantSnapshot bool) diagnosisOutput {
 	if h.via != "" {
-		resp, err := remoteRun(ctx, h.via, h.viaCommand, requestForRemote(h), h.viaBatch)
+		var (
+			resp remote.Response
+			err  error
+		)
+		if h.viaRoute != nil && h.viaRoute.Verified() {
+			resp, err = remoteRunPass(ctx, h.via, h.viaCommand, requestForRemote(h), h.viaBatch, *h.viaRoute)
+		} else {
+			resp, err = remoteRun(ctx, h.via, h.viaCommand, requestForRemote(h), h.viaBatch)
+		}
 		if err != nil {
 			return diagnosisOutput{err: err}
 		}

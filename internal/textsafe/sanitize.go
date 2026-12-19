@@ -33,9 +33,22 @@ var escapeRe = regexp.MustCompile(`\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07\x1
 // Indic shaping lose their joiners here; that is a rendering nit in a
 // banner, and worth less than the reordering it buys off.
 func Clean(s string) string {
+	// Printable ASCII has no ESC, control, format, or invalid UTF-8 bytes.
+	asciiClean := true
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			asciiClean = false
+			break
+		}
+	}
+	if asciiClean {
+		return s
+	}
 	// Whole sequences first; the rune filter would strip the ESC and
-	// leave "[31m" behind looking innocent.
-	s = escapeRe.ReplaceAllString(s, "")
+	// leave "[31m" behind looking innocent. Every branch of escapeRe starts with ESC.
+	if strings.IndexByte(s, '\x1b') >= 0 {
+		s = escapeRe.ReplaceAllString(s, "")
+	}
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\t':

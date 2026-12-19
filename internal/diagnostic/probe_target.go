@@ -534,6 +534,12 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 				r.Detail = tried + " closed the connection before any " + protocol + " response: " + err.Error()
 				r.Fix = "the endpoint aborted the request: another service on this port, or a server or intermediary rejecting it?"
 			}
+			if scheme == "https" && r.Cause != HTTPCauseInvalidResponse {
+				if r.Cause == ConnectionCauseClosed || r.Cause == ConnectionCauseReset {
+					r.Detail = "HTTPS connection to " + tried + " was " + endedHow(r.Cause) + " before an HTTP response: " + err.Error()
+				}
+				r.Fix = "Check the address and port, then read the HTTPS error before changing settings."
+			}
 			return r
 		}
 		_ = resp.Body.Close()

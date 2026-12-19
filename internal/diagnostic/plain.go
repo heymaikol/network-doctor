@@ -232,8 +232,12 @@ var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisTLSTCPUnreachable:   plainTLS,
 	DiagnosisTLSHandshakeFailure: plainTLS,
 
-	DiagnosisHTTPSNoResponse: plainNoReply,
-	DiagnosisHTTPNoResponse:  plainNoReply,
+	DiagnosisHTTPSNoResponse: {
+		"The secure web check for {host} got no reply",
+		"This run does not show where the secure web attempt failed.",
+		"Check the exact address and read the HTTPS check's details before changing settings.",
+	},
+	DiagnosisHTTPNoResponse: plainNoReply,
 	DiagnosisHTTPConnectionClosed: {
 		"{host} hung up without replying",
 		"The connection worked, but the service at {host} ended it before sending a web response. That points to the service itself, or to something in front of it, rather than to your internet connection.",
@@ -304,6 +308,18 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		e = Explanation{
 			Headline: "A faster connection method could not be tested fairly",
 			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but Network Doctor could try it over only one of the two kinds of internet address (IPv4 and IPv6), and its own test connections of that kind did not get through from this network either. The problem may be that kind of address here and not QUIC.",
+		}
+	}
+	// These findings share an ID with plain HTTP, but HTTPS can fail on
+	// its own connection, independently of the separate TLS check.
+	if f.Focus == ProbeHTTPS {
+		switch f.ID {
+		case DiagnosisHTTPConnectionClosed:
+			e.Headline = "The secure web connection to {host} ended"
+			e.Meaning = "The connection closed or was reset before a web response arrived. This run does not show where that happened."
+		case DiagnosisInvalidHTTPResponse:
+			e.Headline = "The secure web check for {host} got an unreadable reply"
+			e.Meaning = "Something answered the secure web check, but the reply could not be read as a web response. This run does not identify the responder or the cause."
 		}
 	}
 	// Plain HTTP failing beside working HTTPS is the old address alone.

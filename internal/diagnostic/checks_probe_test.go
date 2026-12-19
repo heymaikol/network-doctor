@@ -3843,6 +3843,18 @@ func TestHTTPSProbeDistinguishesFailuresBeforeAResponse(t *testing.T) {
 			if r.Status != StatusFail || r.Cause != tc.cause || r.timedOut != tc.stall {
 				t.Fatalf("HTTPS %s = %+v, want FAIL with %q", tc.name, r, tc.cause)
 			}
+			if tc.cause == HTTPCauseInvalidResponse {
+				if !strings.Contains(r.Fix, "not with a readable HTTPS response") {
+					t.Errorf("lost the observed unreadable response: %q", r.Fix)
+				}
+			} else {
+				if !strings.HasPrefix(r.Detail, "HTTPS connection to 192.0.2.10 was closed before an HTTP response:") {
+					t.Errorf("detail = %q, want address and close without identifying an actor", r.Detail)
+				}
+				if !strings.Contains(r.Fix, "read the HTTPS error") {
+					t.Errorf("the check has no response and its stage is not known: %q", r.Fix)
+				}
+			}
 		})
 	}
 }
@@ -3987,8 +3999,12 @@ func TestHTTP2ProbeSeparatesResponseFramesFromSilence(t *testing.T) {
 					ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass}, ProbeTLS: {Status: StatusPass}, ProbeHTTPS: r}
 				d := Interpret(target, order, res)
 				rem, _ := Remediate(d, res, "linux")
-				if d.Findings[0].ID != DiagnosisHTTPConnectionClosed || !strings.Contains(d.Summary, "closed the connection") {
-					t.Errorf("finding %s %q, want %s describing a close", d.Findings[0].ID, d.Summary, DiagnosisHTTPConnectionClosed)
+				if d.Findings[0].ID != DiagnosisHTTPConnectionClosed ||
+					!strings.Contains(d.Summary, "was closed before an HTTP response") {
+					t.Errorf("finding %s %q, want %s describing a close without identifying an actor", d.Findings[0].ID, d.Summary, DiagnosisHTTPConnectionClosed)
+				}
+				if !strings.HasPrefix(r.Detail, "HTTPS connection to 192.0.2.10 was closed before an HTTP response:") {
+					t.Errorf("detail = %q, want address and close without identifying an actor", r.Detail)
 				}
 				for _, s := range []string{d.Summary, rem.Why} {
 					if s = strings.ToLower(s); strings.Contains(s, "no http response") || strings.Contains(s, "holding") {
@@ -4216,6 +4232,13 @@ func TestHTTPTimeoutJoinsPathMTUCorrelationOnlyAfterConnecting(t *testing.T) {
 			}
 			if r.Status != StatusFail || r.Cause != "" || r.timedOut != tc.stalled {
 				t.Fatalf("result = %+v (timedOut %v), want FAIL with no cause and timedOut %v", r, r.timedOut, tc.stalled)
+			}
+			wantFix := "HTTP blocked: proxy or firewall?"
+			if tc.scheme == "https" {
+				wantFix = "Check the address and port, then read the HTTPS error before changing settings."
+			}
+			if r.Fix != wantFix {
+				t.Errorf("fix = %q, want %q", r.Fix, wantFix)
 			}
 			res[id] = r
 			res[ProbePMTU] = ProbeResult{Status: StatusPass}

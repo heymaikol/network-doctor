@@ -132,6 +132,15 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			return Remediation{}, false
 		}
 	}
+	if f.Focus == ProbeHTTPS {
+		switch f.ID {
+		case DiagnosisHTTPConnectionClosed:
+			r = noHTTPSResponse
+			r.why = "The HTTPS connection closed or was reset before an HTTP response. The separate TLS result does not show where this attempt ended."
+		case DiagnosisInvalidHTTPResponse:
+			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
+		}
+	}
 	out := Remediation{
 		ID:      r.id,
 		Action:  r.action,
@@ -264,6 +273,16 @@ var (
 		},
 		command: showRoutes,
 		expect:  "A measured comparison showing whether either route carries traffic.",
+	}
+	noHTTPSResponse = remedy{
+		id:     RemedyCheckApplication,
+		action: "Read the HTTPS check's details",
+		why:    "No HTTPS response was recorded. The separate TLS result does not show whether this attempt failed while connecting, during TLS, or during the request.",
+		steps: []string{
+			"Confirm the address and port the app uses.",
+			"Read the HTTPS check's details before changing network or service settings.",
+		},
+		expect: "An HTTP status from the HTTPS check, or detail that narrows where the attempt stopped.",
 	}
 	noHTTPResponse = remedy{
 		id:     RemedyCheckApplication,
@@ -746,8 +765,8 @@ var remedies = map[remedyKey]remedy{
 		expect:  "Enough evidence to tell a non-TLS service, an interception, and a certificate problem apart.",
 	},
 
-	// The application on top of a working connection.
-	{id: DiagnosisHTTPSNoResponse}: noHTTPResponse,
+	// The HTTP and HTTPS exchanges, with different connection evidence.
+	{id: DiagnosisHTTPSNoResponse}: noHTTPSResponse,
 	{id: DiagnosisHTTPNoResponse}:  noHTTPResponse,
 	{id: DiagnosisHTTPConnectionClosed}: {
 		id:     RemedyCheckApplication,

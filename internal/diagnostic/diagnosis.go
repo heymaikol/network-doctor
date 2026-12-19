@@ -716,15 +716,15 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		return withEvidence(id, tlsRow, tlsSummary(tlsFailureSummary(res[tlsRow].Cause, hp, false)), VerdictService, evidence)
 	case has(ProbeHTTPS) && fail(ProbeHTTPS):
-		evidence := addEvidence(supportRows(ProbeHTTPS, ProbeTLS),
-			rulesOut(DiagnosisTLSHandshakeFailure, ProbeTLS, ObservationStatusPass))
+		// The separate TLS result does not establish how the HTTPS attempt ended.
+		evidence := supportRows(ProbeHTTPS, ProbeTLS)
 		switch res[ProbeHTTPS].Cause {
 		case HTTPCauseInvalidResponse:
-			return withEvidence(DiagnosisInvalidHTTPResponse, ProbeHTTPS, "TLS is fine and "+hp+" answered, but the response could not be read as HTTP.", VerdictService, evidence)
+			return withEvidence(DiagnosisInvalidHTTPResponse, ProbeHTTPS, "The HTTPS check for "+hp+" received a reply that could not be read as HTTP.", VerdictService, evidence)
 		case ConnectionCauseClosed, ConnectionCauseReset:
-			return withEvidence(DiagnosisHTTPConnectionClosed, ProbeHTTPS, "TLS is fine, but "+hp+" "+endedHow(res[ProbeHTTPS].Cause)+" the connection before sending an HTTP response.", VerdictService, evidence)
+			return withEvidence(DiagnosisHTTPConnectionClosed, ProbeHTTPS, "The HTTPS connection to "+hp+" was "+endedHow(res[ProbeHTTPS].Cause)+" before an HTTP response arrived.", VerdictService, evidence)
 		}
-		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "TLS is fine but no HTTPS response from "+hp+": application-layer or proxy block.", VerdictService, evidence)
+		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "There was no HTTPS response from "+hp+". This run does not show where that attempt failed.", VerdictService, evidence)
 	case has(ProbeHTTP) && fail(ProbeHTTP):
 		// A secure target's HTTP row depends only on DNS. A full chain gets
 		// here only past a working HTTPS row, which is what lets the summaries

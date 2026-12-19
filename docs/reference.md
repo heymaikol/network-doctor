@@ -176,7 +176,9 @@ recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
 latest incident, left/right to select another retained incident, and `w` there
-to save the selected incident as `.ndoc`. A target restart clears the incident
+to save the selected incident as `.ndoc`. Press `Esc` to return to the results
+without stopping Watch Mode. With the default keys, press `q` on the results
+screen to stop Watch Mode. A target restart clears the incident
 timeline because the new endpoint is a new Watch session. Retest (`R`) does not:
 it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across

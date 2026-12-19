@@ -311,10 +311,12 @@ type Probe struct {
 	// the shape of the run the graph was built for, and ProbeSelection drops
 	// the marked nodes when the run asked for no reference egress.
 	Reference bool
+	fresh     bool  // the row must run on every Watch pass
+	watchIdx  int32 // index in watchPass.probes when watchPass != nil
 	// link is the socket chain shared by the TCP, TLS and HTTPS rows of one target,
 	// nil everywhere else. armLinks decides which handoffs this graph will use.
-	link  *targetLink
-	fresh bool // the row must run on every Watch pass
+	link      *targetLink
+	watchPass *WatchPass // owning WatchPass when produced by WatchSession.Begin
 }
 
 // DefaultProbeTimeout bounds a single probe when the caller names no other

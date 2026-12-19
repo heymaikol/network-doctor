@@ -59,7 +59,9 @@ func TestViewerDoesNotExportEmptyPayload(t *testing.T) {
 			os.Stderr = sandboxedStderr
 			u, _ := m.Update(keyPress("y"))
 			os.Stderr = old
-			sandboxedStderr.Close()
+			if err := sandboxedStderr.Close(); err != nil {
+				t.Fatal(err)
+			}
 			out, err := os.ReadFile(sandboxedStderr.Name())
 			if err != nil {
 				t.Fatal(err)

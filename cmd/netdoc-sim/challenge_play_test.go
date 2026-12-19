@@ -203,3 +203,14 @@ func TestPickAnswerTakesNumbersAndNames(t *testing.T) {
 		}
 	}
 }
+
+// Only an explicit quit or a closed input stream gives up. A stray Return is
+// not a diagnosis and must not reveal the answer before the player chooses.
+func TestBlankAnswerDoesNotGiveUp(t *testing.T) {
+	for _, blank := range []string{"", "  "} {
+		submission, _ := playChallenge(t, "V3-8F42C1", nil, blank, "dns", "")
+		if submission.GaveUp || submission.Answer != simulation.AnswerDNSFailure {
+			t.Errorf("input %q then dns: answer=%q gaveUp=%v", blank, submission.Answer, submission.GaveUp)
+		}
+	}
+}

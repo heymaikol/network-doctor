@@ -1,7 +1,7 @@
 # Installation details
 
 Choose your operating system: [Windows](#windows),
-[macOS](#macos-and-linux-homebrew), or [Linux](#linux).
+[macOS](#choose-a-macos-install), or [Linux](#linux).
 
 Already installed? [Run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it)
 or [check that the command starts](#check-your-installation).
@@ -42,6 +42,12 @@ scoop install network-doctor
 ```
 
 To update, run `scoop update network-doctor`.
+
+## Choose a macOS install
+
+- [Install with Homebrew](#macos-and-linux-homebrew) if you already use it.
+- [Run the standalone Mac download](#run-the-standalone-mac-download) if you want
+  to install without a package manager.
 
 ## macOS and Linux (Homebrew)
 

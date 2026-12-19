@@ -41,24 +41,29 @@ guides.
 The [prebuilt Linux packages](../README.md#linux-packages) (`.deb`, `.rpm`,
 and `.apk`) install matching versions of `netdoc` and `netdoc-sim`. Homebrew
 Core installs only `netdoc`. On Linux, use one of the packages above or
-[run the simulator in a container](#running-it-in-a-container). On macOS, use
-the container.
-
-Once you have `netdoc-sim`, try:
-
-```sh
-netdoc-sim help
-netdoc-sim capabilities
-netdoc-sim scenarios
-netdoc-sim validate broken-dns
-netdoc-sim run broken-dns
-```
+[run the simulator in a container](#running-it-in-a-container).
 
 The namespace backend is Linux only. The binary is not in the macOS or Windows
 downloads. Contributors can build the offline Scenario Lab on either platform; see
 [Limitations](#limitations). On macOS and Windows, run the published image
 through a Linux container runtime instead; see [Running it in a
 container](#running-it-in-a-container).
+
+Once you have `netdoc-sim`, check support and validate a scenario first:
+
+```sh
+netdoc-sim help
+netdoc-sim capabilities
+netdoc-sim scenarios
+netdoc-sim validate broken-dns
+```
+
+If capabilities reports that the backend is supported, read the
+[requirements and safety notes](#requirements-and-safety) before starting a scenario:
+
+```sh
+netdoc-sim run broken-dns
+```
 
 Contributors building from a clone still want the pair, so a run grades the
 netdoc that was just changed rather than the installed one, which is what step 2
@@ -159,9 +164,9 @@ this is it running on the Linux kernel your container runtime already provides.
 
 The portability boundary is therefore the runtime, not the simulator. Docker
 Desktop, Podman Desktop, Rancher Desktop or `podman machine` on macOS and
-Windows, Docker or Podman on Linux. Anything that runs a Linux container will
-do, and nothing else is needed. No clone, no Go toolchain, no knowledge of
-namespaces.
+Windows, Docker or Podman on Linux. The published image supports Linux amd64
+and arm64. Your runtime must allow the namespace and scenario operations
+described below. No source checkout or Go toolchain is required.
 
 ```text
 macOS / Windows / Linux host

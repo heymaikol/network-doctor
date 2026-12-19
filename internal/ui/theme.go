@@ -110,14 +110,274 @@ func themeIndex(name string) int {
 
 func resolveTheme(name string) Theme { return themes[themeIndex(name)] }
 
+// textStyle caches the SGR prefix and suffix of a plain text lipgloss.Style so
+// single-line spans avoid lipgloss's per-call margin/width/grapheme pipeline.
+type textStyle struct {
+	prefix, suffix string
+}
+
+func newTextStyle(s lipgloss.Style) textStyle {
+	const sentinel = "x"
+	prefix, suffix, ok := strings.Cut(s.Render(sentinel), sentinel)
+	if !ok {
+		return textStyle{}
+	}
+	return textStyle{prefix: prefix, suffix: suffix}
+}
+
+func (ts textStyle) render(text string, fallback *lipgloss.Style) string {
+	if strings.ContainsAny(text, "\n\r\t") {
+		return fallback.Render(text)
+	}
+	if ts.prefix == "" && ts.suffix == "" {
+		return text
+	}
+	return ts.prefix + text + ts.suffix
+}
+
+func isAdaptiveColor(c lipgloss.TerminalColor) bool {
+	switch c.(type) {
+	case lipgloss.AdaptiveColor, lipgloss.CompleteAdaptiveColor:
+		return true
+	}
+	return false
+}
+
+func themeHasAdaptive(t Theme) bool {
+	return isAdaptiveColor(t.Accent) || isAdaptiveColor(t.Border) ||
+		isAdaptiveColor(t.Pass) || isAdaptiveColor(t.Fail) ||
+		isAdaptiveColor(t.Warn) || isAdaptiveColor(t.Skip) ||
+		isAdaptiveColor(t.Muted)
+}
+
 // styles is one theme rendered into the styles the views draw with, built once
-// per theme change rather than per frame.
+// per theme change rather than per frame. Style fields are treated as immutable
+// after newStyles; cached SGR spans validate the active Lip Gloss renderer,
+// color profile, and (for adaptive themes) light/dark background before use.
 type styles struct {
 	pass, fail, skip, warn, faint lipgloss.Style
 	title, sel, key               lipgloss.Style
 	panel, focusPanel, panelTitle lipgloss.Style
 	spinner                       lipgloss.Style
 	status                        map[fmt.Stringer]lipgloss.Style
+
+	passSpan, failSpan, skipSpan, warnSpan, faintSpan textStyle
+	titleSpan, selSpan, keySpan, panelTitleSpan       textStyle
+	panelBorder                                       textStyle
+	panelBorderV                                      string
+	panelBorderFG                                     lipgloss.TerminalColor
+	spanRenderer                                      *lipgloss.Renderer
+	spanProfile                                       int
+	spanDarkBg                                        bool
+	spanAdaptive                                      bool
+	initialized                                       bool
+	statusSpan, statusBoldSpan                        [5]textStyle
+	statusGlyph                                       [5]string
+	jobStatusSpan                                     [6]textStyle
+}
+
+// matchesRenderer reports whether the cached SGR prefixes match the active
+// Lip Gloss default renderer, color profile, and (for adaptive themes)
+// light/dark background. Pure read-only so shared styles values stay race-free.
+func (s *styles) matchesRenderer() bool {
+	if !s.initialized {
+		return false
+	}
+	r := lipgloss.DefaultRenderer()
+	if s.spanRenderer != r || s.spanProfile != int(r.ColorProfile()) {
+		return false
+	}
+	if s.spanAdaptive && s.spanDarkBg != r.HasDarkBackground() {
+		return false
+	}
+	return true
+}
+
+// syncRenderer refreshes cached SGR prefixes on a private styles copy (such as
+// View's value copy) whenever the global Lip Gloss renderer, color profile, or
+// background changed after newStyles ran.
+func (s *styles) syncRenderer() {
+	if !s.initialized || s.matchesRenderer() {
+		return
+	}
+	s.populateSpans()
+}
+
+func (s *styles) populateSpans() {
+	r := lipgloss.DefaultRenderer()
+	s.spanRenderer = r
+	s.spanProfile = int(r.ColorProfile())
+	if s.spanAdaptive {
+		s.spanDarkBg = r.HasDarkBackground()
+	}
+	s.passSpan = newTextStyle(s.pass)
+	s.failSpan = newTextStyle(s.fail)
+	s.skipSpan = newTextStyle(s.skip)
+	s.warnSpan = newTextStyle(s.warn)
+	s.faintSpan = newTextStyle(s.faint)
+	s.titleSpan = newTextStyle(s.title)
+	s.selSpan = newTextStyle(s.sel)
+	s.keySpan = newTextStyle(s.key)
+	s.panelTitleSpan = newTextStyle(s.panelTitle)
+	s.panelBorder = newTextStyle(lipgloss.NewStyle().Foreground(s.panelBorderFG))
+	s.panelBorderV = s.panelBorder.render("│", nil)
+	for st := diagnostic.StatusPass; st <= diagnostic.StatusNA; st++ {
+		base := s.status[st]
+		s.statusSpan[st] = newTextStyle(base)
+		s.statusBoldSpan[st] = newTextStyle(base.Bold(true))
+		s.statusGlyph[st] = s.statusSpan[st].render(probeGlyph(st), &base)
+	}
+	for st := JobQueued; st <= JobTimedOut; st++ {
+		if base, ok := s.status[st]; ok {
+			s.jobStatusSpan[st] = newTextStyle(base)
+		}
+	}
+	s.initialized = true
+}
+
+func (s *styles) isDefaultPanel() bool {
+	noCol := lipgloss.NoColor{}
+	return s.matchesRenderer() &&
+		s.panel.Value() == "" &&
+		s.panel.GetBorderStyle() == lipgloss.RoundedBorder() &&
+		s.panel.GetVerticalBorderSize() == 2 &&
+		s.panel.GetHorizontalBorderSize() == 2 &&
+		s.panel.GetBorderTopForeground() == s.panelBorderFG &&
+		s.panel.GetBorderRightForeground() == s.panelBorderFG &&
+		s.panel.GetBorderBottomForeground() == s.panelBorderFG &&
+		s.panel.GetBorderLeftForeground() == s.panelBorderFG &&
+		s.panel.GetBorderTopBackground() == noCol &&
+		s.panel.GetBorderRightBackground() == noCol &&
+		s.panel.GetBorderBottomBackground() == noCol &&
+		s.panel.GetBorderLeftBackground() == noCol &&
+		s.panel.GetForeground() == noCol &&
+		s.panel.GetBackground() == noCol &&
+		!s.panel.GetBold() &&
+		!s.panel.GetFaint() &&
+		!s.panel.GetItalic() &&
+		!s.panel.GetUnderline() &&
+		!s.panel.GetStrikethrough() &&
+		!s.panel.GetReverse() &&
+		!s.panel.GetBlink() &&
+		!s.panel.GetInline() &&
+		s.panel.GetMaxHeight() == 0 &&
+		s.panel.GetMaxWidth() == 0 &&
+		s.panel.GetHeight() == 0 &&
+		s.panel.GetTransform() == nil &&
+		s.panel.GetAlignHorizontal() == lipgloss.Left &&
+		s.panel.GetHorizontalMargins() == 0 &&
+		s.panel.GetVerticalMargins() == 0 &&
+		s.panel.GetPaddingTop() == 0 &&
+		s.panel.GetPaddingBottom() == 0 &&
+		s.panel.GetPaddingLeft() == 1 &&
+		s.panel.GetPaddingRight() == 1
+}
+
+// renderPanel matches s.panel.Width(panelWidth).Render(strings.Join(content, "\n"))
+// for the standard RoundedBorder + Padding(0, 1) panel when every line fits
+// inside the panel's inner width. Profiling showed Lip Gloss's applyBorder and
+// repeated per-line grapheme scans dominated LAN map renders; any non-default
+// style property or overflowing/exotic line falls back to Lip Gloss, and byte
+// parity across all themes and color profiles is pinned in render_parity_test.go.
+func (s *styles) renderPanel(panelWidth int, content []string) string {
+	if panelWidth >= 3 && len(content) > 0 && s.isDefaultPanel() {
+		contentWidth := panelWidth - 2
+		var b strings.Builder
+		b.Grow((len(content) + 2) * (panelWidth + 16))
+		b.WriteString(s.panelBorder.prefix)
+		b.WriteString("╭")
+		b.WriteString(repeatRule(panelWidth))
+		b.WriteString("╮")
+		b.WriteString(s.panelBorder.suffix)
+		ok := true
+		for _, row := range content {
+			maxW, lines, _, unclosedSGR, fastOK := fastTextMetrics(row)
+			if !fastOK || unclosedSGR || maxW > contentWidth {
+				ok = false
+				break
+			}
+			if lines == 1 {
+				b.WriteByte('\n')
+				b.WriteString(s.panelBorderV)
+				b.WriteByte(' ')
+				b.WriteString(row)
+				b.WriteString(padSpaces(contentWidth - maxW + 1))
+				b.WriteString(s.panelBorderV)
+				continue
+			}
+			for line := range strings.SplitSeq(row, "\n") {
+				w := textWidth(line)
+				b.WriteByte('\n')
+				b.WriteString(s.panelBorderV)
+				b.WriteByte(' ')
+				b.WriteString(line)
+				b.WriteString(padSpaces(contentWidth - w + 1))
+				b.WriteString(s.panelBorderV)
+			}
+		}
+		if ok {
+			b.WriteByte('\n')
+			b.WriteString(s.panelBorder.prefix)
+			b.WriteString("╰")
+			b.WriteString(repeatRule(panelWidth))
+			b.WriteString("╯")
+			b.WriteString(s.panelBorder.suffix)
+			return b.String()
+		}
+	}
+	return s.panel.Width(panelWidth).Render(strings.Join(content, "\n"))
+}
+
+func (s *styles) renderSpan(ts textStyle, text string, fallback *lipgloss.Style) string {
+	if !s.matchesRenderer() {
+		return fallback.Render(text)
+	}
+	return ts.render(text, fallback)
+}
+
+func (s *styles) renderPass(text string) string  { return s.renderSpan(s.passSpan, text, &s.pass) }
+func (s *styles) renderFail(text string) string  { return s.renderSpan(s.failSpan, text, &s.fail) }
+func (s *styles) renderSkip(text string) string  { return s.renderSpan(s.skipSpan, text, &s.skip) }
+func (s *styles) renderWarn(text string) string  { return s.renderSpan(s.warnSpan, text, &s.warn) }
+func (s *styles) renderFaint(text string) string { return s.renderSpan(s.faintSpan, text, &s.faint) }
+func (s *styles) renderTitle(text string) string { return s.renderSpan(s.titleSpan, text, &s.title) }
+func (s *styles) renderSel(text string) string   { return s.renderSpan(s.selSpan, text, &s.sel) }
+func (s *styles) renderKey(text string) string   { return s.renderSpan(s.keySpan, text, &s.key) }
+func (s *styles) renderPanelTitle(text string) string {
+	return s.renderSpan(s.panelTitleSpan, text, &s.panelTitle)
+}
+
+func (s *styles) renderStatus(st diagnostic.Status, text string) string {
+	if s.matchesRenderer() && st >= diagnostic.StatusPass && st <= diagnostic.StatusNA && !strings.ContainsAny(text, "\n\r\t") {
+		return s.statusSpan[st].render(text, nil)
+	}
+	return s.status[st].Render(text)
+}
+
+func (s *styles) renderStatusBold(st diagnostic.Status, text string) string {
+	if s.matchesRenderer() && st >= diagnostic.StatusPass && st <= diagnostic.StatusNA && !strings.ContainsAny(text, "\n\r\t") {
+		return s.statusBoldSpan[st].render(text, nil)
+	}
+	return s.status[st].Bold(true).Render(text)
+}
+
+func (s *styles) renderStatusGlyph(st diagnostic.Status) string {
+	if st < diagnostic.StatusPass || st > diagnostic.StatusNA {
+		return "?"
+	}
+	if s.matchesRenderer() {
+		if g := s.statusGlyph[st]; g != "" {
+			return g
+		}
+	}
+	return s.status[st].Render(probeGlyph(st))
+}
+
+func (s *styles) renderJobStatus(st JobStatus, text string) string {
+	if s.matchesRenderer() && st >= 0 && int(st) < len(s.jobStatusSpan) && !strings.ContainsAny(text, "\n\r\t") {
+		return s.jobStatusSpan[st].render(text, nil)
+	}
+	return s.status[st].Render(text)
 }
 
 func newStyles(t Theme) styles {
@@ -144,6 +404,9 @@ func newStyles(t Theme) styles {
 		diagnostic.StatusFail: s.fail, diagnostic.StatusSkip: s.skip, diagnostic.StatusNA: s.faint,
 		JobDone: s.pass, JobFailed: s.fail, JobTimedOut: s.fail, JobCanceled: s.skip,
 	}
+	s.panelBorderFG = t.Border
+	s.spanAdaptive = themeHasAdaptive(t)
+	s.populateSpans()
 	return s
 }
 

@@ -32,7 +32,7 @@ func (m *model) pruneUnobservedSpans() {
 // unobservedSpans is every unobserved stretch the session holds, the closed ones
 // and the one in progress. While paused the span runs from the last published
 // pass to now, since nothing after that pass was observed.
-func (m model) unobservedSpans() []unobservedSpan {
+func (m *model) unobservedSpans() []unobservedSpan {
 	spans := append([]unobservedSpan(nil), m.unobserved...)
 	if m.paused {
 		from := m.lastPassAt

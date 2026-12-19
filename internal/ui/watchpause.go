@@ -16,7 +16,7 @@ import (
 // observedNow is the clock an open incident's duration is measured on. While
 // paused, nothing past the last published pass was observed, so the duration
 // stops there rather than claiming the failure is still going on.
-func (m model) observedNow() time.Time {
+func (m *model) observedNow() time.Time {
 	if m.paused && !m.lastPassAt.IsZero() {
 		return m.lastPassAt
 	}
@@ -55,14 +55,14 @@ func (m *model) refusePaused() tea.Cmd {
 // chainStarted reports whether the diagnostic chain has been started this
 // session. A scheduleMsg has run, or a pass has dispatched probes. A toolbox
 // session is not started until r starts it, and a tick must not start it.
-func (m model) chainStarted() bool {
+func (m *model) chainStarted() bool {
 	return m.begun || len(m.started) > 0
 }
 
 // pauseAvailable reports whether p can pause this session now. A session that is
 // paused can always resume. Otherwise a check must be started or queued, so the
 // pause has a pass to hold rather than a chain nobody has started.
-func (m model) pauseAvailable() bool {
+func (m *model) pauseAvailable() bool {
 	return m.paused || m.starting || m.chainStarted()
 }
 
@@ -70,14 +70,14 @@ func (m model) pauseAvailable() bool {
 // not yet scheduled, or a pass that has dispatched probes and not finished them.
 // A finished pass waiting to be confirmed is not running, and neither is an idle
 // run that a held pass left behind.
-func (m model) passRunning() bool {
+func (m *model) passRunning() bool {
 	return !m.allDone() && (m.starting || len(m.started) > 0)
 }
 
 // confirmedPlan reports whether the last confirmed results cover exactly the
 // checks of the plan now set up. A count alone is not enough, because a rebuilt
 // plan could name different checks.
-func (m model) confirmedPlan() bool {
+func (m *model) confirmedPlan() bool {
 	if len(m.published) != len(m.probes) {
 		return false
 	}

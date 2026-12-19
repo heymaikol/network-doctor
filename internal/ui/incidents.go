@@ -12,7 +12,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -82,7 +81,7 @@ func (m *model) recordIncident(at time.Time) tea.Cmd {
 	return nil
 }
 
-func (m model) incidentNow() time.Time {
+func (m *model) incidentNow() time.Time {
 	if m.now != nil {
 		return m.now()
 	}
@@ -97,7 +96,7 @@ func (m *model) openIncidentViewer() {
 	m.refreshIncidentViewport(true)
 }
 
-func (m model) selectedIncident() (incident.Incident, bool) {
+func (m *model) selectedIncident() (incident.Incident, bool) {
 	items := m.incidents.Incidents()
 	if len(items) == 0 {
 		return incident.Incident{}, false
@@ -126,11 +125,11 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	}
 }
 
-func (m model) incidentFooter() string {
+func (m *model) incidentFooter() string {
 	if notice := m.noticeView(); notice != "" {
 		return m.wrap(notice)
 	}
-	return helpKeys(m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
+	return renderHelpKeys(&m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
 }
 
 func (m *model) fitIncidentViewport(footer string) {
@@ -154,12 +153,12 @@ func (m model) incidentView() string {
 	footer := m.incidentFooter()
 	m.fitIncidentViewport(footer)
 	total := len(m.incidents.Incidents())
-	header := m.st.title.Render(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
+	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
 	if dropped := m.incidents.Dropped(); dropped > 0 {
-		header += m.st.faint.Render(fmt.Sprintf("  ·  %d older discarded", dropped))
+		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
 	}
 	if m.width > 0 {
-		header = ansi.Truncate(header, m.width, "")
+		header = truncateText(header, m.width, "")
 	}
 	top, bottom, lines := m.incidentVP.YOffset+1, m.incidentVP.YOffset+m.incidentVP.Height, m.incidentVP.TotalLineCount()
 	if bottom > lines {
@@ -168,9 +167,9 @@ func (m model) incidentView() string {
 	if top > bottom {
 		top = bottom
 	}
-	context := m.st.faint.Render(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
+	context := m.st.renderFaint(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
 	if m.width > 0 {
-		context = ansi.Truncate(context, m.width, "")
+		context = truncateText(context, m.width, "")
 	}
 	return header + "\n" + m.incidentVP.View() + "\n" + context + "\n" + footer
 }

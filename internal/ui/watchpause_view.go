@@ -57,15 +57,19 @@ func (w watchPause) unobserved() (from, to time.Time) {
 
 // watchPauseState reads the presentation state off the model. Durations use
 // observedNow, which stops at the last published pass while paused.
-func (m model) watchPauseState() watchPause {
-	_, running := m.runProgress()
+func (m *model) watchPauseState() watchPause {
+	finishing := false
+	if m.paused {
+		_, running := m.runProgress()
+		finishing = running > 0
+	}
 	return watchPause{
 		paused:     m.paused,
 		pausedAt:   m.pausedAt,
 		lastPassAt: m.lastPassAt,
 		gapFrom:    m.gapFrom,
 		gapTo:      m.gapTo,
-		finishing:  m.paused && running > 0,
+		finishing:  finishing,
 		asOf:       m.observedNow(),
 		now:        m.incidentNow(),
 		spans:      m.unobservedSpans(),

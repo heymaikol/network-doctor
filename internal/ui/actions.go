@@ -96,7 +96,7 @@ func (i actionItem) id() actionID {
 // action the reader aimed at. The remembered row is only the fallback for when
 // that action genuinely stops applying, clamped so it cannot point past the
 // end.
-func (m model) actionsRow(items []actionItem) int {
+func (m *model) actionsRow(items []actionItem) int {
 	if m.actionsSelID != (actionID{}) {
 		for i, item := range items {
 			if item.id() == m.actionsSelID {
@@ -120,7 +120,7 @@ func (m *model) selectRow(items []actionItem, i int) {
 // actionAvailable reports whether act would do something in the current state.
 // It is the single answer both the help bar and the Actions menu ask, so what
 // a reader is offered cannot drift from what the key actually does.
-func (m model) actionAvailable(act keyAction) bool {
+func (m *model) actionAvailable(act keyAction) bool {
 	switch act {
 	case actOpen:
 		// Mirrors the dispatch: on the map enter opens a device or diagnoses a
@@ -129,7 +129,7 @@ func (m model) actionAvailable(act keyAction) bool {
 			if m.svc.host != "" {
 				return len(m.svc.scan.Open) > 0
 			}
-			if len(m.networkHosts()) > 0 {
+			if len(m.cur.lanHosts) > 0 {
 				return true
 			}
 		}
@@ -142,7 +142,7 @@ func (m model) actionAvailable(act keyAction) bool {
 		d := m.diagnosis()
 		return m.allDone() && len(d.Findings) > 0 && len(d.Findings[0].Evidence) > 0
 	case actCheckDetails:
-		return !m.networkMap && slices.Contains(m.checkRows(), m.selected)
+		return !m.networkMap && m.selected >= 0 && m.selected < len(m.probes) && hasCheckRow(m.probes[m.selected].ID)
 	case actIncidents:
 		return m.watch && len(m.incidents.Incidents()) > 0
 	case actPause:
@@ -157,7 +157,7 @@ func (m model) actionAvailable(act keyAction) bool {
 		// way to start it would only be a second name for restart.
 		return m.allDone() && m.chainRan()
 	case actRescanNetwork:
-		j, _ := (&m).newestJob(lanDiscoveryName)
+		j, _ := m.newestJob(lanDiscoveryName)
 		return j != nil && j.active == nil
 	case actCompareRetest:
 		return m.retestResult != nil
@@ -177,14 +177,14 @@ func (m model) actionAvailable(act keyAction) bool {
 
 // actionName is the menu's wording for a built-in action: the table's name,
 // specialised where the action itself changes with what is on screen.
-func (m model) actionName(def actionDef) string {
+func (m *model) actionName(def actionDef) string {
 	switch def.act {
 	case actOpen:
 		if m.networkMap {
 			if m.svc.host != "" {
 				return "Diagnose service"
 			}
-			if len(m.networkHosts()) > 0 {
+			if len(m.cur.lanHosts) > 0 {
 				return "Open device"
 			}
 		}
@@ -219,10 +219,10 @@ func (m model) actionName(def actionDef) string {
 // actionName does: on the network map, enter walks the device list and esc
 // steps back through it, which makes both of them map actions rather than
 // actions on this run's own job pane.
-func (m model) actionGroupFor(act keyAction) actionGroup {
+func (m *model) actionGroupFor(act keyAction) actionGroup {
 	switch act {
 	case actOpen:
-		if m.networkMap && (m.svc.host != "" || len(m.networkHosts()) > 0) {
+		if m.networkMap && (m.svc.host != "" || len(m.cur.lanHosts) > 0) {
 			return groupNetwork
 		}
 	case actCancelJob:
@@ -241,7 +241,7 @@ func (m model) actionGroupFor(act keyAction) actionGroup {
 // keep the order the cheatsheet and help bar give them. That is what stops an
 // action sliding around relative to its neighbours as other rows come and go:
 // state can move a row between groups, never inside one.
-func (m model) actionItems() []actionItem {
+func (m *model) actionItems() []actionItem {
 	var items []actionItem
 	for _, def := range actionDefs {
 		// Rescan is intentionally menu-only. Every other built-in menu row
@@ -274,7 +274,7 @@ func (m model) actionItems() []actionItem {
 
 // toolLabel is the key a drill-down row shows. A built-in that owns the key in
 // this mode runs first, so the row shows none, and enter still runs the tool.
-func (m model) toolLabel(key string) string {
+func (m *model) toolLabel(key string) string {
 	if _, taken := m.lookupKey(ctxList, []string{key}); taken {
 		return ""
 	}

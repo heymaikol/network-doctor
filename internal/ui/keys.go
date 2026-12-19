@@ -539,10 +539,18 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, textinput.Blink
 	case actCopy:
-		notice, ok := requestCopy(strings.Join(m.visibleJobLines(), "\n"), "output", m.keys.label(ctxViewer, actSave), "a file")
+		payload := strings.Join(m.visibleJobLines(), "\n")
+		if payload == "" {
+			return m, m.setNotice("No visible output to copy", false)
+		}
+		notice, ok := requestCopy(payload, "output", m.keys.label(ctxViewer, actSave), "a file")
 		return m, m.setNotice(notice, ok)
 	case actSave:
-		notice, ok := exportReport(strings.Join(m.visibleJobLines(), "\n"), true, "")
+		payload := strings.Join(m.visibleJobLines(), "\n")
+		if payload == "" {
+			return m, m.setNotice("No visible output to save", false)
+		}
+		notice, ok := exportReport(payload, true, "")
 		notice = strings.Replace(notice, "report saved", "output saved", 1)
 		return m, m.setNotice(notice, ok)
 	case actTop:

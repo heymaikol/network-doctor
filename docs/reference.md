@@ -1373,7 +1373,7 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `dns_name_not_found` | Neither resolver has A/AAAA records for the name |
 | `dns_failure` | Name resolution is failing, with no second opinion separating the two above |
 | `dns_disagreement` | System and public DNS answer with different networks |
-| `encrypted_dns_unavailable` | DoH/DoT cannot complete a verified exchange while plain DNS works |
+| `encrypted_dns_unavailable` | DoH/DoT could not complete a verified exchange during this run, though plain DNS resolved |
 | `quic_unavailable` | UDP/443 fails while TCP/443 works, so applications fall back |
 | `proxy_failure` | The configured environment proxy check failed |
 | `tcp_connection_refused` | Every connection attempt was explicitly refused |

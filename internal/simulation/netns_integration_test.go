@@ -2686,7 +2686,7 @@ func TestEncryptedDNSBlockedScenario(t *testing.T) {
 		t.Errorf("verdict = %q, want degraded", out.ActualVerdict)
 	}
 	summary := out.Diagnosis.Summary
-	if !strings.HasPrefix(summary, "Plain DNS works, but encrypted DNS") {
+	if !strings.HasPrefix(summary, "Encrypted DNS could not complete a verified exchange during this run") {
 		t.Errorf("summary = %q, want the encrypted-DNS-specific one", summary)
 	}
 	if !strings.Contains(encrypted.Detail, "plain DNS resolved during this run") {

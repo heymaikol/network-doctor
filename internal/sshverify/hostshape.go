@@ -3,6 +3,7 @@ package sshverify
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // A probe transcript is trusted only when all of it has OpenSSH's shape. The shape is a whole
@@ -23,9 +24,103 @@ type shapeRule struct {
 	min, max int // max < 0 means no limit
 }
 
-// The configuration section: the lines OpenSSH prints while it reads the configuration and
-// connects, before the key exchange. Command output is not among them, so a Match exec line fails.
-var shapeConfig = []shapeRule{{regexp.MustCompile(`^debug1: (?:OpenSSH_\S+(?: [A-Za-z]+-[A-Za-z0-9._+~]+)?(?:, (?:OpenSSL|LibreSSL) [^\x00-\x1f\x7f]+)?|Reading configuration data .*|configuration requests final Match pass|re-parsing configuration|(?:[^"\x00-\x1f\x7f:]+ )?line \d+: Applying options for [^"\x00-\x1f\x7f]*|Applying options for [^"]*|(?:no pubkey loaded from|identity file|no identity pubkey loaded from) [^"]*|loaded (?:identity )?pubkey from [^\x00-\x1f\x7f]+: [A-Za-z0-9@._-]+ SHA256:[A-Za-z0-9+/]+|load_hostkeys: fopen [^\x00-\x1f\x7f]+: [^\x00-\x1f\x7f]+|Connecting to [^"]*|Connection established\.|Local version string SSH-2\.0-[^"]*|Remote protocol version 2\.0, remote software version [^"]*|compat_banner: [^"]*|Authenticating to [^"]*|using hostkeyalias: [^"]*)$`), 0, -1}}
+type compiledHostShapes struct {
+	config              []shapeRule
+	kexHostKeyAlg       shapeRule
+	kexRules            []shapeRule
+	keyLine             *regexp.Regexp
+	certLine            *regexp.Regexp
+	certPrefix          *regexp.Regexp
+	authMethods         shapeRule
+	permission          shapeRule
+	afterKey            []shapeRule
+	changedDecision     *regexp.Regexp
+	revokedDecision     *regexp.Regexp
+	revokedFileDecision *regexp.Regexp
+	unknownDecision     *regexp.Regexp
+}
+
+// hostShapes compiles the OpenSSH transcript grammar lazily on first SSH host
+// verification so ordinary netdoc commands pay no regex compilation at startup.
+var hostShapes = sync.OnceValue(compileHostShapes)
+
+func compileHostShapes() *compiledHostShapes {
+	// The configuration section: the lines OpenSSH prints while it reads the configuration and
+	// connects, before the key exchange. Command output is not among them, so a Match exec line fails.
+	shapeConfig := []shapeRule{{regexp.MustCompile(`^debug1: (?:OpenSSH_\S+(?: [A-Za-z]+-[A-Za-z0-9._+~]+)?(?:, (?:OpenSSL|LibreSSL) [^\x00-\x1f\x7f]+)?|Reading configuration data .*|configuration requests final Match pass|re-parsing configuration|(?:[^"\x00-\x1f\x7f:]+ )?line \d+: Applying options for [^"\x00-\x1f\x7f]*|Applying options for [^"]*|(?:no pubkey loaded from|identity file|no identity pubkey loaded from) [^"]*|loaded (?:identity )?pubkey from [^\x00-\x1f\x7f]+: [A-Za-z0-9@._-]+ SHA256:[A-Za-z0-9+/]+|load_hostkeys: fopen [^\x00-\x1f\x7f]+: [^\x00-\x1f\x7f]+|Connecting to [^"]*|Connection established\.|Local version string SSH-2\.0-[^"]*|Remote protocol version 2\.0, remote software version [^"]*|compat_banner: [^"]*|Authenticating to [^"]*|using hostkeyalias: [^"]*)$`), 0, -1}}
+
+	// The key exchange, from the first KEXINIT line to the line before the host-key record. The host
+	// key algorithm is the one line that is taken for the decision, so it appears exactly once.
+	shapeKexInitSent := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEXINIT sent$`), 1, 1}
+	shapeKexInitRecv := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEXINIT received$`), 1, 1}
+	shapeKexAlgorithm := shapeRule{regexp.MustCompile(`^debug1: kex: algorithm: [A-Za-z0-9@._+-]+$`), 1, 1}
+	shapeKexHostKeyAlg := shapeRule{regexp.MustCompile(`^debug1: kex: host key algorithm: ([A-Za-z0-9@._+-]+)$`), 1, 1}
+	shapeKexS2C := shapeRule{regexp.MustCompile(`^debug1: kex: server->client cipher: \S+ MAC: .*compression: \S+$`), 1, 1}
+	shapeKexC2S := shapeRule{regexp.MustCompile(`^debug1: kex: client->server cipher: \S+ MAC: .*compression: \S+$`), 1, 1}
+	shapeKexNeed := shapeRule{regexp.MustCompile(`^debug1: kex: \S+ need=\d+ dh_need=\d+$`), 0, 2}
+	shapeKexGexRequest := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_REQUEST\(\d+<\d+<\d+\) sent$`), 0, 1}
+	shapeKexGexExpGroup := shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_KEX_DH_GEX_GROUP$`), 0, 1}
+	shapeKexGexGotGroup := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_GROUP received$`), 0, 1}
+	shapeKexGexInit := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_INIT sent$`), 0, 1}
+	shapeKexExpect := shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_KEX[A-Z0-9_]*_REPLY$`), 1, 1}
+	shapeKexReply := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX[A-Z0-9_]*_REPLY received$`), 1, 1}
+
+	// The lookup lines OpenSSH prints while it finds the key: optional missing known_hosts files,
+	// the name it tries without the port, a fallback to the plain key when the CA is not known,
+	// and the alias it uses.
+	shapeLookup := shapeRule{regexp.MustCompile(`^debug1: (?:load_hostkeys: fopen [^\x00-\x1f\x7f]+: [^\x00-\x1f\x7f]+|checking without port identifier|No matching CA found\. Retry with plain key|using hostkeyalias: [^"]*)$`), 0, -1}
+	shapeMatched := shapeRule{regexp.MustCompile(`^debug1: Host '[^']*' is known and matches the [A-Z0-9-]+ host (?:key|certificate)\.$`), 1, 1}
+	shapeFoundKey := shapeRule{regexp.MustCompile(`^debug1: Found (?:CA )?key in [^"]*:\d+$`), 0, 1}
+	shapeSeqnrSend := shapeRule{regexp.MustCompile(`^debug1: ssh_packet_send2_wrapped: resetting send seqnr \d+$`), 0, 1}
+	shapeRekeyOut := shapeRule{regexp.MustCompile(`^debug1: rekey out after \d+ blocks$`), 0, 1}
+	shapeNewkeysSent := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_NEWKEYS sent$`), 1, 1}
+	shapeExtSend := shapeRule{regexp.MustCompile(`^debug1: Sending SSH2_MSG_EXT_INFO$`), 0, 1}
+	shapeExpectNewkeys := shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_NEWKEYS$`), 1, 1}
+	shapeSeqnrRead := shapeRule{regexp.MustCompile(`^debug1: ssh_packet_read_poll2: resetting read seqnr \d+$`), 0, 1}
+	shapeNewkeysRecv := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_NEWKEYS received$`), 1, 1}
+	shapeRekeyIn := shapeRule{regexp.MustCompile(`^debug1: rekey in after \d+ blocks$`), 0, 1}
+	shapePQWarn1 := shapeRule{regexp.MustCompile(`^\*\* WARNING: connection is not using a post-quantum key exchange algorithm\.$`), 0, 1}
+	shapePQWarn2 := shapeRule{regexp.MustCompile(`^\*\* This session may be vulnerable to "store now, decrypt later" attacks\.$`), 0, 1}
+	shapePQWarn3 := shapeRule{regexp.MustCompile(`^\*\* The server may need to be upgraded\. See https://openssh\.com/pq\.html$`), 0, 1}
+	shapeExt := shapeRule{regexp.MustCompile(`^debug1: (?:SSH2_MSG_EXT_INFO received|kex_ext_info_[a-z_]+: [^"]*)$`), 0, -1}
+	shapeServiceAccept := shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_SERVICE_ACCEPT received$`), 1, 1}
+	shapeAuthMethods := shapeRule{regexp.MustCompile(`^debug1: Authentications that can continue: ([a-z0-9-]+(?:,[a-z0-9-]+)*)$`), 1, 1}
+	shapeNoMore := shapeRule{regexp.MustCompile(`^debug1: No more authentication methods to try\.$`), 1, 1}
+	shapePermission := shapeRule{regexp.MustCompile(`^[^"\s]+@\S+: Permission denied \(([a-z0-9-]+(?:,[a-z0-9-]+)*)\)\.$`), 1, 1}
+
+	return &compiledHostShapes{
+		config:        shapeConfig,
+		kexHostKeyAlg: shapeKexHostKeyAlg,
+		kexRules: []shapeRule{
+			shapeKexInitSent, shapeKexInitRecv, shapeKexAlgorithm, shapeKexHostKeyAlg,
+			shapeKexS2C, shapeKexC2S, shapeKexNeed,
+			shapeKexGexRequest, shapeKexGexExpGroup, shapeKexGexGotGroup, shapeKexGexInit,
+			shapeKexExpect, shapeKexReply,
+		},
+		// The host-key record: exactly one, in one of OpenSSH's two forms, matched in full. A certificate's
+		// line carries its key ID, which the server chose, and ends with the authority and validity text.
+		keyLine:  regexp.MustCompile(`^debug1: Server host key: (\S+) (SHA256:\S+)$`),
+		certLine: regexp.MustCompile(`^debug1: Server host certificate: (\S+) (SHA256:\S+), serial (\d+) ID "([^"\x00-\x1f\x7f]*)" CA (\S+) (SHA256:\S+) valid (?:forever|after \S+|before \S+|from \S+ to \S+)$`),
+		// certPrefix matches the client-written head of a certificate record before the server's
+		// key ID begins, so refusal reporting extracts the presented key even if the key ID spans lines.
+		certPrefix:  regexp.MustCompile(`^debug1: Server host certificate: \S+ (SHA256:\S+), serial \d+ ID "`),
+		authMethods: shapeAuthMethods,
+		permission:  shapePermission,
+		// afterKey is the list of rules after the host-key record, in the order OpenSSH prints them.
+		// The extension lines are allowed on both sides of SERVICE_ACCEPT, so they are listed twice.
+		afterKey: []shapeRule{
+			shapeLookup, shapeMatched, shapeFoundKey, shapeSeqnrSend, shapeRekeyOut, shapeNewkeysSent, shapeExtSend,
+			shapeExpectNewkeys, shapeSeqnrRead, shapeNewkeysRecv, shapeRekeyIn,
+			shapePQWarn1, shapePQWarn2, shapePQWarn3, shapeExt,
+			shapeServiceAccept, shapeExt, shapeAuthMethods, shapeNoMore, shapePermission,
+		},
+		// The decision lines OpenSSH prints for a refused host key, as the client prints them.
+		changedDecision:     regexp.MustCompile(`^Host key for \S+ has changed and you have requested strict checking\.$`),
+		revokedDecision:     regexp.MustCompile(`^[A-Z0-9-]+ host key for \S+ was revoked and you have requested strict checking\.$`),
+		revokedFileDecision: regexp.MustCompile(`^Host key [A-Z0-9-]+ SHA256:\S+ revoked by file .+$`),
+		unknownDecision:     regexp.MustCompile(`^No [A-Z0-9-]+ host key is known for \S+ and you have requested strict checking\.$`),
+	}
+}
 
 // OpenSSH can read configuration twice for Match final. Accept the
 // two exact diagnostic lines only as one ordered pair, between an initial
@@ -68,83 +163,9 @@ func validFinalMatchPass(lines []string) bool {
 	return initialRead
 }
 
-// The key exchange, from the first KEXINIT line to the line before the host-key record. The host
-// key algorithm is the one line that is taken for the decision, so it appears exactly once.
-var (
-	shapeKexInitSent    = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEXINIT sent$`), 1, 1}
-	shapeKexInitRecv    = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEXINIT received$`), 1, 1}
-	shapeKexAlgorithm   = shapeRule{regexp.MustCompile(`^debug1: kex: algorithm: [A-Za-z0-9@._+-]+$`), 1, 1}
-	shapeKexHostKeyAlg  = shapeRule{regexp.MustCompile(`^debug1: kex: host key algorithm: ([A-Za-z0-9@._+-]+)$`), 1, 1}
-	shapeKexS2C         = shapeRule{regexp.MustCompile(`^debug1: kex: server->client cipher: \S+ MAC: .*compression: \S+$`), 1, 1}
-	shapeKexC2S         = shapeRule{regexp.MustCompile(`^debug1: kex: client->server cipher: \S+ MAC: .*compression: \S+$`), 1, 1}
-	shapeKexNeed        = shapeRule{regexp.MustCompile(`^debug1: kex: \S+ need=\d+ dh_need=\d+$`), 0, 2}
-	shapeKexGexRequest  = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_REQUEST\(\d+<\d+<\d+\) sent$`), 0, 1}
-	shapeKexGexExpGroup = shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_KEX_DH_GEX_GROUP$`), 0, 1}
-	shapeKexGexGotGroup = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_GROUP received$`), 0, 1}
-	shapeKexGexInit     = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX_DH_GEX_INIT sent$`), 0, 1}
-	shapeKexExpect      = shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_KEX[A-Z0-9_]*_REPLY$`), 1, 1}
-	shapeKexReply       = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_KEX[A-Z0-9_]*_REPLY received$`), 1, 1}
-)
-
-var shapeKexRules = []shapeRule{
-	shapeKexInitSent, shapeKexInitRecv, shapeKexAlgorithm, shapeKexHostKeyAlg,
-	shapeKexS2C, shapeKexC2S, shapeKexNeed,
-	shapeKexGexRequest, shapeKexGexExpGroup, shapeKexGexGotGroup, shapeKexGexInit,
-	shapeKexExpect, shapeKexReply,
-}
-
-// The host-key record: exactly one, in one of OpenSSH's two forms, matched in full. A certificate's
-// line carries its key ID, which the server chose, and ends with the authority and validity text.
-var (
-	shapeKeyLine  = regexp.MustCompile(`^debug1: Server host key: (\S+) (SHA256:\S+)$`)
-	shapeCertLine = regexp.MustCompile(`^debug1: Server host certificate: (\S+) (SHA256:\S+), serial (\d+) ID "([^"\x00-\x1f\x7f]*)" CA (\S+) (SHA256:\S+) valid (?:forever|after \S+|before \S+|from \S+ to \S+)$`)
-	// shapeCertPrefix matches the client-written head of a certificate record before the server's
-	// key ID begins, so refusal reporting extracts the presented key even if the key ID spans lines.
-	shapeCertPrefix = regexp.MustCompile(`^debug1: Server host certificate: \S+ (SHA256:\S+), serial \d+ ID "`)
-)
-
 // certRecordLimit is the length from which a host certificate record may have been cut. OpenSSH
 // prints records up to 1021 bytes, and a real record is far shorter than this.
 const certRecordLimit = 1000
-
-// The section after the host-key record, to the end of the output. Each marker that decides the
-// connection appears exactly once: the match, the NEWKEYS markers, SERVICE_ACCEPT, the method list
-// and the final refusal. The extension lines and the rekey notices may appear where OpenSSH prints
-// them. The last two lines are the authentication step and the refusal, and their method lists
-// must agree.
-var (
-	// The lookup lines OpenSSH prints while it finds the key: optional missing known_hosts files,
-	// the name it tries without the port, a fallback to the plain key when the CA is not known,
-	// and the alias it uses.
-	shapeLookup        = shapeRule{regexp.MustCompile(`^debug1: (?:load_hostkeys: fopen [^\x00-\x1f\x7f]+: [^\x00-\x1f\x7f]+|checking without port identifier|No matching CA found\. Retry with plain key|using hostkeyalias: [^"]*)$`), 0, -1}
-	shapeMatched       = shapeRule{regexp.MustCompile(`^debug1: Host '[^']*' is known and matches the [A-Z0-9-]+ host (?:key|certificate)\.$`), 1, 1}
-	shapeFoundKey      = shapeRule{regexp.MustCompile(`^debug1: Found (?:CA )?key in [^"]*:\d+$`), 0, 1}
-	shapeSeqnrSend     = shapeRule{regexp.MustCompile(`^debug1: ssh_packet_send2_wrapped: resetting send seqnr \d+$`), 0, 1}
-	shapeRekeyOut      = shapeRule{regexp.MustCompile(`^debug1: rekey out after \d+ blocks$`), 0, 1}
-	shapeNewkeysSent   = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_NEWKEYS sent$`), 1, 1}
-	shapeExtSend       = shapeRule{regexp.MustCompile(`^debug1: Sending SSH2_MSG_EXT_INFO$`), 0, 1}
-	shapeExpectNewkeys = shapeRule{regexp.MustCompile(`^debug1: expecting SSH2_MSG_NEWKEYS$`), 1, 1}
-	shapeSeqnrRead     = shapeRule{regexp.MustCompile(`^debug1: ssh_packet_read_poll2: resetting read seqnr \d+$`), 0, 1}
-	shapeNewkeysRecv   = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_NEWKEYS received$`), 1, 1}
-	shapeRekeyIn       = shapeRule{regexp.MustCompile(`^debug1: rekey in after \d+ blocks$`), 0, 1}
-	shapePQWarn1       = shapeRule{regexp.MustCompile(`^\*\* WARNING: connection is not using a post-quantum key exchange algorithm\.$`), 0, 1}
-	shapePQWarn2       = shapeRule{regexp.MustCompile(`^\*\* This session may be vulnerable to "store now, decrypt later" attacks\.$`), 0, 1}
-	shapePQWarn3       = shapeRule{regexp.MustCompile(`^\*\* The server may need to be upgraded\. See https://openssh\.com/pq\.html$`), 0, 1}
-	shapeExt           = shapeRule{regexp.MustCompile(`^debug1: (?:SSH2_MSG_EXT_INFO received|kex_ext_info_[a-z_]+: [^"]*)$`), 0, -1}
-	shapeServiceAccept = shapeRule{regexp.MustCompile(`^debug1: SSH2_MSG_SERVICE_ACCEPT received$`), 1, 1}
-	shapeAuthMethods   = shapeRule{regexp.MustCompile(`^debug1: Authentications that can continue: ([a-z0-9-]+(?:,[a-z0-9-]+)*)$`), 1, 1}
-	shapeNoMore        = shapeRule{regexp.MustCompile(`^debug1: No more authentication methods to try\.$`), 1, 1}
-	shapePermission    = shapeRule{regexp.MustCompile(`^[^"\s]+@\S+: Permission denied \(([a-z0-9-]+(?:,[a-z0-9-]+)*)\)\.$`), 1, 1}
-)
-
-// shapeAfterKey is the list of rules after the host-key record, in the order OpenSSH prints them.
-// The extension lines are allowed on both sides of SERVICE_ACCEPT, so they are listed twice.
-var shapeAfterKey = []shapeRule{
-	shapeLookup, shapeMatched, shapeFoundKey, shapeSeqnrSend, shapeRekeyOut, shapeNewkeysSent, shapeExtSend,
-	shapeExpectNewkeys, shapeSeqnrRead, shapeNewkeysRecv, shapeRekeyIn,
-	shapePQWarn1, shapePQWarn2, shapePQWarn3, shapeExt,
-	shapeServiceAccept, shapeExt, shapeAuthMethods, shapeNoMore, shapePermission,
-}
 
 // indexOfRule is the position of r in rules. The walk reports positions, so a rule is found by its
 // identity rather than by a fixed number.
@@ -182,7 +203,7 @@ func walkShape(lines []string, start int, rules []shapeRule) (int, []int, bool) 
 }
 
 func walkConfig(lines []string) (int, bool) {
-	pos, _, ok := walkShape(lines, 0, shapeConfig)
+	pos, _, ok := walkShape(lines, 0, hostShapes().config)
 	return pos, ok && validFinalMatchPass(lines[:pos])
 }
 
@@ -198,6 +219,7 @@ func splitTranscript(transcript []byte) []string {
 // acceptShape decides a transcript from its shape alone. It returns the trust it establishes and
 // an empty reason, or no trust and the reason the shape failed.
 func acceptShape(lines []string) (hostTrust, string) {
+	shapes := hostShapes()
 	for _, l := range lines {
 		if strings.HasPrefix(l, "debug1: Executing ") {
 			return hostTrust{}, "OpenSSH ran a configured command during the check"
@@ -207,7 +229,7 @@ func acceptShape(lines []string) (hostTrust, string) {
 	if !ok {
 		return hostTrust{}, "the configuration section has a line OpenSSH does not print there"
 	}
-	pos, kex, ok := walkShape(lines, pos, shapeKexRules)
+	pos, kex, ok := walkShape(lines, pos, shapes.kexRules)
 	if !ok {
 		return hostTrust{}, "the key exchange does not have OpenSSH's shape"
 	}
@@ -217,16 +239,16 @@ func acceptShape(lines []string) (hostTrust, string) {
 	var key hostTrust
 	var presentedType string
 	switch {
-	case shapeKeyLine.MatchString(lines[pos]):
-		m := shapeKeyLine.FindStringSubmatch(lines[pos])
+	case shapes.keyLine.MatchString(lines[pos]):
+		m := shapes.keyLine.FindStringSubmatch(lines[pos])
 		presentedType, key.fingerprint = m[1], m[2]
-	case shapeCertLine.MatchString(lines[pos]):
+	case shapes.certLine.MatchString(lines[pos]):
 		// OpenSSH cuts a record that is too long to print and prints nothing to say so, so a
 		// record near the limit may be truncated. Its tail would then be text the server chose.
 		if len(lines[pos]) >= certRecordLimit {
 			return hostTrust{}, "the host certificate record is at the length OpenSSH cuts, so it may be truncated"
 		}
-		m := shapeCertLine.FindStringSubmatch(lines[pos])
+		m := shapes.certLine.FindStringSubmatch(lines[pos])
 		presentedType, key.fingerprint, key.certificate, key.keyID = m[1], m[2], true, m[4]
 		key.serial, key.authority = m[3], m[6]
 		if !ValidFingerprint(key.authority) {
@@ -235,20 +257,20 @@ func acceptShape(lines []string) (hostTrust, string) {
 	default:
 		return hostTrust{}, "the host key record is not one of OpenSSH's two forms, in full"
 	}
-	pos, after, ok := walkShape(lines, pos+1, shapeAfterKey)
+	pos, after, ok := walkShape(lines, pos+1, shapes.afterKey)
 	if !ok {
 		return hostTrust{}, "the output after the host key does not have OpenSSH's shape"
 	}
 	if pos != len(lines) {
 		return hostTrust{}, "the output continues after the final refusal"
 	}
-	algorithm := shapeKexHostKeyAlg.re.FindStringSubmatch(lines[kex[indexOfRule(shapeKexRules, shapeKexHostKeyAlg)]])[1]
+	algorithm := shapes.kexHostKeyAlg.re.FindStringSubmatch(lines[kex[indexOfRule(shapes.kexRules, shapes.kexHostKeyAlg)]])[1]
 	// An RSA key or certificate is presented under its ssh-rsa key type and negotiated with an RSA SHA-2 signature algorithm.
 	if !presentedMatchesAlgorithm(presentedType, algorithm) {
 		return hostTrust{}, "the host key record and the negotiated algorithm name different keys"
 	}
-	methods := shapeAuthMethods.re.FindStringSubmatch(lines[after[indexOfRule(shapeAfterKey, shapeAuthMethods)]])[1]
-	refused := shapePermission.re.FindStringSubmatch(lines[after[indexOfRule(shapeAfterKey, shapePermission)]])[1]
+	methods := shapes.authMethods.re.FindStringSubmatch(lines[after[indexOfRule(shapes.afterKey, shapes.authMethods)]])[1]
+	refused := shapes.permission.re.FindStringSubmatch(lines[after[indexOfRule(shapes.afterKey, shapes.permission)]])[1]
 	if methods != refused {
 		return hostTrust{}, "the authentication methods and the final refusal name different methods"
 	}
@@ -290,18 +312,19 @@ func parseHostTrust(transcript []byte, exitStatus int) (hostTrust, bool, Result)
 // presentedKeyAtPrefix returns the validated host-key fingerprint OpenSSH printed immediately
 // after a clean configuration and key-exchange prefix, so server-injected lines cannot spoof it.
 func presentedKeyAtPrefix(lines []string) string {
+	shapes := hostShapes()
 	pos, ok := walkConfig(lines)
 	if !ok {
 		return ""
 	}
-	pos, _, ok = walkShape(lines, pos, shapeKexRules)
+	pos, _, ok = walkShape(lines, pos, shapes.kexRules)
 	if !ok || pos >= len(lines) {
 		return ""
 	}
 	var fp string
-	if m := shapeKeyLine.FindStringSubmatch(lines[pos]); m != nil {
+	if m := shapes.keyLine.FindStringSubmatch(lines[pos]); m != nil {
 		fp = m[2]
-	} else if m := shapeCertPrefix.FindStringSubmatch(lines[pos]); m != nil {
+	} else if m := shapes.certPrefix.FindStringSubmatch(lines[pos]); m != nil {
 		fp = m[1]
 	}
 	if !ValidFingerprint(fp) {
@@ -323,12 +346,13 @@ func refusal(lines []string, exitStatus int) Result {
 		return Result{Outcome: outcome, HostKey: fingerprint, Detail: detail + "; nothing was sent"}
 	}
 	if n := len(lines); exitStatus == 255 && n >= 2 && lines[n-1] == hostKeyVerificationFailed {
+		shapes := hostShapes()
 		switch decision := lines[n-2]; {
-		case shapeChangedDecision.MatchString(decision):
+		case shapes.changedDecision.MatchString(decision):
 			return out(HostKeyChanged, "OpenSSH reports that the host key has changed")
-		case shapeRevokedDecision.MatchString(decision), shapeRevokedFileDecision.MatchString(decision):
+		case shapes.revokedDecision.MatchString(decision), shapes.revokedFileDecision.MatchString(decision):
 			return out(HostKeyRevoked, "OpenSSH reports that the host key is revoked")
-		case shapeUnknownDecision.MatchString(decision):
+		case shapes.unknownDecision.MatchString(decision):
 			return out(HostKeyUnknown, "OpenSSH has no record of this host key; establish trust with your normal SSH client first")
 		}
 	}
@@ -352,14 +376,6 @@ func refusal(lines []string, exitStatus int) Result {
 
 // hostKeyVerificationFailed is OpenSSH's final line when it refuses a host key.
 const hostKeyVerificationFailed = "Host key verification failed."
-
-// The decision lines OpenSSH prints for a refused host key, as the client prints them.
-var (
-	shapeChangedDecision     = regexp.MustCompile(`^Host key for \S+ has changed and you have requested strict checking\.$`)
-	shapeRevokedDecision     = regexp.MustCompile(`^[A-Z0-9-]+ host key for \S+ was revoked and you have requested strict checking\.$`)
-	shapeRevokedFileDecision = regexp.MustCompile(`^Host key [A-Z0-9-]+ SHA256:\S+ revoked by file .+$`)
-	shapeUnknownDecision     = regexp.MustCompile(`^No [A-Z0-9-]+ host key is known for \S+ and you have requested strict checking\.$`)
-)
 
 // unreachable names why OpenSSH read no host key, from the client's own lines. The client prints
 // these lines itself, so the server cannot write them. It returns "" when none of them is there.

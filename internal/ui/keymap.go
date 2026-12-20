@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 )
 
 type keyAction int
@@ -238,14 +239,26 @@ func clonePreset(p keyPreset) keyPreset {
 	return out
 }
 
+var (
+	presetKeymapsOnce = make([]sync.Once, len(presets))
+	presetKeymaps     = make([]Keymap, len(presets))
+)
+
+func cachedPresetKeymap(i int) Keymap {
+	presetKeymapsOnce[i].Do(func() {
+		presetKeymaps[i] = newKeymap(presets[i].preset)
+	})
+	return presetKeymaps[i]
+}
+
 // PresetKeymap resolves one built-in preset. Empty selects the default.
 func PresetKeymap(name string) (Keymap, error) {
 	if name == "" {
-		name = presets[0].name
+		return cachedPresetKeymap(0), nil
 	}
-	for _, preset := range presets {
+	for i, preset := range presets {
 		if preset.name == name {
-			return newKeymap(preset.preset), nil
+			return cachedPresetKeymap(i), nil
 		}
 	}
 	return Keymap{}, fmt.Errorf("unknown key preset %q (have: %s)", name, strings.Join(KeyPresets(), ", "))
@@ -278,11 +291,9 @@ func newKeymap(bindings keyPreset) Keymap {
 	return km
 }
 
-var defaultKeymap = newKeymap(defaultPreset)
-
 func (k Keymap) resolved() Keymap {
 	if k.keys[ctxList] == nil {
-		return defaultKeymap
+		return cachedPresetKeymap(0)
 	}
 	return k
 }

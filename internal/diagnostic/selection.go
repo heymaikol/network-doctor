@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // ProbeSelection filters a built probe DAG by stable ID.
@@ -39,39 +40,16 @@ type StableProbe struct {
 	Name string
 }
 
-// Validate rejects IDs that are not stable nodes in any normal probe DAG.
-func (s ProbeSelection) Validate() error {
-	if len(s.Check) == 0 && len(s.Skip) == 0 {
-		return nil
-	}
-	probes := StableProbes()
-	known := make(map[ProbeID]struct{}, len(probes))
-	valid := make([]string, len(probes))
-	for i, probe := range probes {
-		known[probe.ID] = struct{}{}
-		valid[i] = string(probe.ID)
-	}
-	for _, group := range []struct {
-		name string
-		ids  map[ProbeID]struct{}
-	}{{"check", s.Check}, {"skip", s.Skip}} {
-		var unknown []string
-		for id := range group.ids {
-			if _, ok := known[id]; !ok {
-				unknown = append(unknown, string(id))
-			}
-		}
-		if len(unknown) > 0 {
-			sort.Strings(unknown)
-			return fmt.Errorf("--%s: unknown probe ID %q; valid IDs: %s", group.name, unknown[0], strings.Join(valid, ","))
-		}
-	}
-	return nil
+type stableInventory struct {
+	probes   []StableProbe
+	ids      []ProbeID
+	known    map[ProbeID]struct{}
+	validCSV string
 }
 
-// StableProbes derives the public inventory from the same descriptor builder
-// used for runs. Building descriptors performs no probe work.
-func StableProbes() []StableProbe {
+// stableProbeInventory builds the static inventory once lazily instead of
+// reconstructing a full probe DAG per protocol on every validation or flag check.
+var stableProbeInventory = sync.OnceValue(func() *stableInventory {
 	const host = "example.invalid"
 	target := &Target{Host: host, Port: 443}
 	hostPort := fmt.Sprintf("%s:%d", target.Host, target.Port)
@@ -94,81 +72,132 @@ func StableProbes() []StableProbe {
 		add(defaultOps.buildProbes(target, DefaultPublicDNS, true, ProbePMTU))
 	}
 	add(defaultOps.buildProbes(nil, DefaultPublicDNS, true))
-	return stable
+	ids := make([]ProbeID, len(stable))
+	valid := make([]string, len(stable))
+	for i, probe := range stable {
+		ids[i] = probe.ID
+		valid[i] = string(probe.ID)
+	}
+	return &stableInventory{
+		probes:   stable,
+		ids:      ids,
+		known:    seen,
+		validCSV: strings.Join(valid, ","),
+	}
+})
+
+// Validate rejects IDs that are not stable nodes in any normal probe DAG.
+func (s ProbeSelection) Validate() error {
+	if len(s.Check) == 0 && len(s.Skip) == 0 {
+		return nil
+	}
+	inv := stableProbeInventory()
+	for _, group := range [2]struct {
+		name string
+		ids  map[ProbeID]struct{}
+	}{{"check", s.Check}, {"skip", s.Skip}} {
+		var unknown []string
+		for id := range group.ids {
+			if _, ok := inv.known[id]; !ok {
+				unknown = append(unknown, string(id))
+			}
+		}
+		if len(unknown) > 0 {
+			sort.Strings(unknown)
+			return fmt.Errorf("--%s: unknown probe ID %q; valid IDs: %s", group.name, unknown[0], inv.validCSV)
+		}
+	}
+	return nil
+}
+
+// StableProbes derives the public inventory from the same descriptor builder
+// used for runs. Building descriptors performs no probe work.
+func StableProbes() []StableProbe {
+	return slices.Clone(stableProbeInventory().probes)
 }
 
 func selectableProbeIDs() []ProbeID {
-	probes := StableProbes()
-	ids := make([]ProbeID, len(probes))
-	for i, probe := range probes {
-		ids[i] = probe.ID
+	return stableProbeInventory().ids
+}
+
+func probeIndexOf(probes []Probe, id ProbeID) int {
+	for i := len(probes) - 1; i >= 0; i-- {
+		if probes[i].ID == id {
+			return i
+		}
 	}
-	return ids
+	return -1
 }
 
 // Apply returns the selected DAG in its original order. Check pulls in the
 // actual dependency closure; Skip removes a node and every node that can no
 // longer satisfy its dependencies.
 func (s ProbeSelection) Apply(probes []Probe) []Probe {
-	skip := s.Skip
-	// Folded into the skip set rather than filtered separately, so a reference
-	// row removes its dependents exactly the way an explicit --skip does.
-	if s.NoReferenceEgress {
-		skip = make(map[ProbeID]struct{}, len(s.Skip)+len(probes))
-		maps.Copy(skip, s.Skip)
+	hasSkip := len(s.Skip) > 0
+	if s.NoReferenceEgress && !hasSkip {
 		for _, p := range probes {
 			if p.Reference {
-				skip[p.ID] = struct{}{}
+				hasSkip = true
+				break
 			}
 		}
 	}
-	if len(s.Check) == 0 && len(skip) == 0 {
+	if len(s.Check) == 0 && !hasSkip {
 		return probes
 	}
-	byID := make(map[ProbeID]Probe, len(probes))
-	for _, p := range probes {
-		byID[p.ID] = p
+	n := len(probes)
+	var keepStack [32]bool
+	var keep []bool
+	if n <= len(keepStack) {
+		keep = keepStack[:n]
+	} else {
+		keep = make([]bool, n)
 	}
-
-	keep := make(map[ProbeID]struct{}, len(probes))
 	var add func(ProbeID)
 	add = func(id ProbeID) {
-		if _, ok := keep[id]; ok {
+		idx := probeIndexOf(probes, id)
+		if idx < 0 || keep[idx] {
 			return
 		}
-		p, ok := byID[id]
-		if !ok {
-			return
-		}
-		keep[id] = struct{}{}
-		for _, dep := range p.Deps {
+		keep[idx] = true
+		for _, dep := range probes[idx].Deps {
 			add(dep)
 		}
 	}
 	if len(s.Check) == 0 {
-		for _, p := range probes {
-			keep[p.ID] = struct{}{}
+		for i := range keep {
+			keep[i] = true
 		}
 	} else {
-		for _, p := range probes {
+		for i, p := range probes {
 			if _, ok := s.Check[p.ID]; ok {
-				add(p.ID)
+				add(probes[i].ID)
 			}
 		}
 	}
-	for id := range skip {
-		delete(keep, id)
+	for i, p := range probes {
+		if !keep[i] {
+			continue
+		}
+		if s.NoReferenceEgress && p.Reference {
+			keep[i] = false
+			continue
+		}
+		if _, skipped := s.Skip[p.ID]; skipped {
+			keep[i] = false
+		}
 	}
 
 	for changed := true; changed; {
 		changed = false
-		for _, p := range probes {
-			if _, ok := keep[p.ID]; !ok {
+		for i, p := range probes {
+			if !keep[i] {
 				continue
 			}
 			for _, dep := range p.Deps {
-				if _, ok := keep[dep]; !ok {
-					delete(keep, p.ID)
+				depIdx := probeIndexOf(probes, dep)
+				if depIdx < 0 || !keep[depIdx] {
+					keep[i] = false
 					changed = true
 					break
 				}
@@ -176,17 +205,21 @@ func (s ProbeSelection) Apply(probes []Probe) []Probe {
 		}
 	}
 	if len(s.Check) > 0 {
-		needed := make(map[ProbeID]struct{}, len(keep))
+		var neededStack [32]bool
+		var needed []bool
+		if n <= len(neededStack) {
+			needed = neededStack[:n]
+		} else {
+			needed = make([]bool, n)
+		}
 		var addNeeded func(ProbeID)
 		addNeeded = func(id ProbeID) {
-			if _, ok := keep[id]; !ok {
+			idx := probeIndexOf(probes, id)
+			if idx < 0 || !keep[idx] || needed[idx] {
 				return
 			}
-			if _, ok := needed[id]; ok {
-				return
-			}
-			needed[id] = struct{}{}
-			for _, dep := range byID[id].Deps {
+			needed[idx] = true
+			for _, dep := range probes[idx].Deps {
 				addNeeded(dep)
 			}
 		}
@@ -198,9 +231,15 @@ func (s ProbeSelection) Apply(probes []Probe) []Probe {
 		keep = needed
 	}
 
-	selected := make([]Probe, 0, len(keep))
-	for _, p := range probes {
-		if _, ok := keep[p.ID]; ok {
+	kept := 0
+	for _, k := range keep {
+		if k {
+			kept++
+		}
+	}
+	selected := make([]Probe, 0, kept)
+	for i, p := range probes {
+		if keep[i] {
 			selected = append(selected, p)
 		}
 	}

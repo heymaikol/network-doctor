@@ -66,7 +66,7 @@ func referenceEgress(id ProbeID, hasTarget, publicDNSNamed bool) bool {
 // still honors them, which a new request field would not have achieved.
 func ReferenceEgressProbes(hasTarget, publicDNSNamed bool) []ProbeID {
 	var ids []ProbeID
-	for _, id := range selectableProbeIDs() {
+	for _, id := range stableProbeInventory().ids {
 		if referenceEgress(id, hasTarget, publicDNSNamed) {
 			ids = append(ids, id)
 		}

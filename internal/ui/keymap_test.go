@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -291,6 +292,41 @@ func TestPresetKeymapRejectsUnknownName(t *testing.T) {
 	if _, err := PresetKeymap("emacs"); err == nil || err.Error() != want {
 		t.Fatalf("PresetKeymap(emacs) error = %v, want %q", err, want)
 	}
+}
+
+func TestPresetKeymapImmutabilityAndConcurrency(t *testing.T) {
+	for _, preset := range presets {
+		want := newKeymap(preset.preset)
+		got, err := PresetKeymap(preset.name)
+		if err != nil {
+			t.Fatalf("PresetKeymap(%q): %v", preset.name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("PresetKeymap(%q) differs from fresh newKeymap", preset.name)
+		}
+	}
+	var wg sync.WaitGroup
+	names := []string{"", "default", "vim"}
+	for i := range 18 {
+		name := names[i%len(names)]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			km, err := PresetKeymap(name)
+			if err != nil {
+				t.Errorf("concurrent PresetKeymap(%q): %v", name, err)
+				return
+			}
+			if _, ok := km.lookup(ctxList, []string{"?"}); !ok {
+				t.Errorf("PresetKeymap(%q) missing '?' binding", name)
+			}
+			var zero Keymap
+			if _, ok := zero.lookup(ctxList, []string{"?"}); !ok {
+				t.Errorf("zero Keymap resolved() missing '?' binding")
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func pressed(t *testing.T, m model, msg tea.KeyMsg) model {

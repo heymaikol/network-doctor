@@ -1,15 +1,19 @@
 ---
 layout: doc
 title: Personal Network Diagnosis
-description: Get a written assessment and specific next steps for one network problem with Network Doctor's personal diagnosis service.
+description: Personal Network Diagnosis eligibility requests are paused. Find free troubleshooting help and learn what the service covers.
 permalink: /personal-network-diagnosis/
 ---
 
 # Personal Network Diagnosis
 
-Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }})? Get a written assessment and practical next steps for one issue on a home network you’re allowed to troubleshoot. **$25 USD once for the first five cases.** This includes one follow-up reply about the same issue.
+Eligibility requests are paused. For help now, use the [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}). When intake reopens, the service offers a written assessment and practical next steps for one issue on a home network you’re allowed to troubleshoot.
+
+<p class="diagnosis-price" markdown="1">When requests are open, **eligibility checks are free.** A written assessment costs **$25 USD once** if you proceed (first five cases). Includes one follow-up reply about the same issue.</p>
 
 ## How it works
+
+When eligibility requests are open:
 
 1. Ask if your issue is a fit. We ask for your reply email, device type and what’s going wrong. There’s no payment or order at this step.
 2. We may ask a few simple questions, such as whether another device has the same problem. If we can help, we’ll confirm what we can assess and send a private Stripe payment link after you agree. If it’s not a fit, we’ll point you to free help without charging you.
@@ -17,12 +21,12 @@ Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshoo
 
 We may not be able to identify the cause or fix the problem. This service does not include remote access, ongoing administration, malware removal, security testing or priority GitHub support.
 
-<details markdown="1">
+<details class="diagnosis-sample" markdown="1">
 <summary>See a sample diagnosis</summary>
 
 **Example: Websites stop loading, then recover.** This simulated case is not a customer report.
 
-**What we observed:** The usual DNS lookup timed out. A separate TCP connection to a reference endpoint worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
+**What we observed:** The usual DNS lookup timed out. A separate connection to a test server worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
 
 **Possible causes:** The resolver may have stopped answering, the path to it may have been interrupted, or local settings may have affected the lookup. The evidence doesn’t identify the cause or establish a router or internet provider fault.
 
@@ -48,8 +52,6 @@ You can cancel before paying. If you’ve already paid and we haven’t started 
 ## Check eligibility
 {: #diagnosis-intake}
 
-No installation needed to check eligibility. No payment is taken and no order is started. The form opens on Tally. Don’t send reports, logs, screenshots, passwords, or identifying network details.
+We’re not accepting new eligibility requests. When requests reopen, the free eligibility check won’t require an installation, take payment, or start an order. Don’t send reports, logs, screenshots, passwords, or identifying network details by email.
 
-[Request a free eligibility check](https://tally.so/r/NqA15j)
-
-Prefer to keep troubleshooting on your own? [Use the free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}).
+[Use the free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}).

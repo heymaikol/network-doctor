@@ -141,9 +141,9 @@ var plainTexts = map[DiagnosisID]plainText{
 		"If you are not on a VPN or a work network, try the same site from a different network, such as a phone hotspot.",
 	},
 	DiagnosisEncryptedDNSUnavailable: {
-		"Private name lookups are not available",
-		"Ordinary name lookups work. The encrypted kind, which some browsers and apps prefer for privacy, could not be completed, and those apps normally fall back to the ordinary kind on their own.",
-		"",
+		"Private name lookups did not work during this check",
+		"Ordinary name lookups worked during this check. The encrypted kind, which some browsers and apps prefer for privacy, could not be completed, and those apps normally fall back to the ordinary kind on their own. A slow or briefly interrupted connection can cause this too.",
+		"Run the check again to see whether it keeps happening.",
 	},
 	DiagnosisQUICUnavailable: {
 		"A faster connection method is blocked",

@@ -18,7 +18,10 @@ import (
 // published shape must not follow a runtime struct by accident. Every field the
 // platform did not supply stays absent rather than becoming zero.
 func reportRoutes(routes []diagnostic.RouteDecision) []report.Route {
-	var out []report.Route
+	if len(routes) == 0 {
+		return nil
+	}
+	out := make([]report.Route, 0, len(routes))
 	for _, r := range routes {
 		item := report.Route{
 			Destination:  r.Destination.String(),
@@ -58,7 +61,7 @@ func buildReport(t *diagnostic.Target, probes []diagnostic.Probe, results map[di
 }
 
 func buildReportWithDiagnosis(t *diagnostic.Target, probes []diagnostic.Probe, results map[diagnostic.ProbeID]diagnostic.ProbeResult, d diagnostic.Diagnosis) report.Report {
-	rep := report.Report{Version: version, Checks: []report.Check{}, OK: true}
+	rep := report.Report{Version: version, Checks: make([]report.Check, 0, len(probes)), OK: true}
 	if t != nil {
 		rep.Target = &report.Target{Host: t.Host, Port: t.Port, Protocol: t.Proto.String(), Zone: t.Zone}
 	}
@@ -100,8 +103,11 @@ func buildReportWithDiagnosis(t *diagnostic.Target, probes []diagnostic.Probe, r
 		if r.Portal != nil {
 			c.Portal = &report.Portal{RedirectURL: r.Portal.RedirectURL}
 		}
-		for _, ip := range r.Addrs {
-			c.Addrs = append(c.Addrs, ip.String())
+		if len(r.Addrs) > 0 {
+			c.Addrs = make([]string, len(r.Addrs))
+			for i, ip := range r.Addrs {
+				c.Addrs[i] = ip.String()
+			}
 		}
 		if r.SelectedIP != nil {
 			c.SelectedIP = r.SelectedIP.String()
@@ -109,12 +115,15 @@ func buildReportWithDiagnosis(t *diagnostic.Target, probes []diagnostic.Probe, r
 		if r.Source != nil {
 			c.Source = r.Source.String()
 		}
-		for _, a := range r.Attempts {
-			ra := report.Attempt{IP: a.IP.String(), Ms: diagnostic.Ms(a.Dur), Cause: a.Cause, Aborted: a.Aborted}
-			if a.Err != nil {
-				ra.Err = a.Err.Error()
+		if len(r.Attempts) > 0 {
+			c.Attempts = make([]report.Attempt, len(r.Attempts))
+			for i, a := range r.Attempts {
+				ra := report.Attempt{IP: a.IP.String(), Ms: diagnostic.Ms(a.Dur), Cause: a.Cause, Aborted: a.Aborted}
+				if a.Err != nil {
+					ra.Err = a.Err.Error()
+				}
+				c.Attempts[i] = ra
 			}
-			c.Attempts = append(c.Attempts, ra)
 		}
 		c.Routes = reportRoutes(r.Routes)
 		rep.Checks = append(rep.Checks, c)

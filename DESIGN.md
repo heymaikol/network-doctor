@@ -2,11 +2,14 @@
 name: Network Doctor website
 description: Quiet product pages that let the real diagnostic session do the explaining.
 colors:
-  page: "#ffffff"
-  ink: "#1b1f24"
-  action: "#096567"
-  action-dark-theme: "#7ce2dc"
-  help-surface: "#edf8f7"
+  paper: "#f8f5ed"
+  ink: "#182a2c"
+  action: "#185c55"
+  help-surface: "#e8eeeb"
+  paper-dark-theme: "#111c1b"
+  ink-dark-theme: "#f1f3e9"
+  action-dark-theme: "#a1dbc6"
+  help-surface-dark-theme: "#203632"
 ---
 # Network Doctor website
 
@@ -16,11 +19,11 @@ A field guide with a working demonstration. The homepage persuades by showing wh
 
 ## Colors
 
-Preserve the light and dark palettes in `site/assets/style.css`. Teal signals the homepage's primary action and helps locate secondary resources. Do not replace labels or focus indicators with color alone.
+Use the Signal & Paper tokens in `site/_includes/signal-paper-common.css` for the homepage, documentation, and service page. Warm paper separates the reading surface from the darker terminal evidence; teal identifies actions in both themes. Preserve visible labels and focus indicators as well as color.
 
 ## Typography
 
-Use the existing system sans stack for native legibility without a font download. Set one large, tightly spaced heading and a short reading measure. Reserve monospace for terminal output and commands.
+Use local Signal Serif for prominent editorial headings, with Georgia and serif fallbacks. Keep the optional font load and its accompanying license; the design must remain readable if the font does not load. Use system sans for body text and monospace for terminal output and commands.
 
 ## Layout
 
@@ -28,7 +31,7 @@ Show the promise, Install, and the real terminal demonstration in that order. Gi
 
 ## Components
 
-Use native media controls without autoplay. Provide a plain-language caption and a download fallback. Make Install the only filled button. Use Lucide icons sparingly, with human-readable labels. Keep one quiet Personal Network Diagnosis link with the relevant privacy disclosure nearby.
+Use native media controls without autoplay. Provide a plain-language caption and a written transcript with its download link. Keep Install as the homepage's only filled primary action. Use Lucide icons sparingly, with human-readable labels. Keep one quiet Personal Network Diagnosis link with the relevant privacy disclosure nearby.
 
 ## Do's and Don'ts
 

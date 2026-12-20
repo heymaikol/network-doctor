@@ -223,6 +223,7 @@ func (o *netops) ifaceProbe(_ context.Context, _ map[ProbeID]ProbeResult) ProbeR
 		iface = routed
 	}
 	r.Status, r.Iface, r.Detail = StatusPass, iface, "interface "+iface+" is up"
+	r.Medium = o.interfaceMedium(iface)
 	return r
 }
 
@@ -285,11 +286,20 @@ func (o *netops) boundIfaceProbe(ifaces []net.Interface) ProbeResult {
 		return ProbeResult{Status: StatusFail, Cause: ifaceBoundLinkDown, Source: primary, Iface: m.Name,
 			Detail: "interface " + m.Name + " was not reported both up and running", Fix: ifaceFix(runtime.GOOS)}
 	}
-	r := ProbeResult{Status: StatusPass, Source: primary, Iface: m.Name, Detail: "using " + m.Name + " source " + primary.String()}
+	r := ProbeResult{Status: StatusPass, Source: primary, Iface: m.Name, Medium: o.interfaceMedium(m.Name), Detail: "using " + m.Name + " source " + primary.String()}
 	if src.IPv4 != nil && src.IPv6 != nil {
 		r.Detail = "using " + m.Name + " sources " + src.IPv4.String() + ", " + src.IPv6.String()
 	}
 	return r
+}
+
+// interfaceMedium asks only about the already-selected interface. Test netops
+// without a metadata reader remain hermetic rather than consulting host sysfs.
+func (o *netops) interfaceMedium(iface string) LinkMedium {
+	if o.linkMedium == nil {
+		return LinkMediumUnknown
+	}
+	return o.linkMedium(iface)
 }
 
 func (o *netops) ssidProbe(ctx context.Context, deps map[ProbeID]ProbeResult) ProbeResult {

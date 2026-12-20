@@ -81,18 +81,15 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 				}
 			}
 			// Workers never touch the scheduling loop's live results map.
-			deps := make(map[ProbeID]ProbeResult, len(p.Deps))
-			for _, d := range p.Deps {
-				deps[d] = results[d]
+			var deps map[ProbeID]ProbeResult
+			if len(p.Deps) > 0 {
+				deps = make(map[ProbeID]ProbeResult, len(p.Deps))
+				for _, d := range p.Deps {
+					deps[d] = results[d]
+				}
 			}
 			running++
-			go func(p Probe, deps map[ProbeID]ProbeResult) {
-				pctx, cancel := context.WithTimeout(ctx, timeout)
-				defer cancel()
-				res := p.Run(pctx, deps)
-				res.ID = p.ID
-				done <- res
-			}(p, deps)
+			go runProbeWorker(ctx, timeout, p, deps, done)
 		}
 	}
 
@@ -112,4 +109,12 @@ func RunAll(ctx context.Context, probes []Probe, timeout time.Duration) map[Prob
 	}
 	Finalize(results)
 	return results
+}
+
+func runProbeWorker(ctx context.Context, timeout time.Duration, p Probe, deps map[ProbeID]ProbeResult, done chan<- ProbeResult) {
+	pctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res := p.Run(pctx, deps)
+	res.ID = p.ID
+	done <- res
 }

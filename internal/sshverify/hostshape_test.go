@@ -280,19 +280,38 @@ func TestShapeAcceptsValidOpenSSHVariationsAndRejectsMalformedVariants(t *testin
 
 func TestHostShapesConcurrentInitialization(t *testing.T) {
 	base := []byte(fixture(t, "trust-plain"))
-	want := hostShapes()
+	const workers = 16
+
+	// Exercise cold concurrent initialization via a fresh OnceValue barrier.
+	lazy := sync.OnceValue(compileHostShapes)
+	gotLazy := make([]*compiledHostShapes, workers)
+	gotGlobal := make([]*compiledHostShapes, workers)
+	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for range 16 {
+	for i := range workers {
 		wg.Add(1)
-		go func() {
+		go func(idx int) {
 			defer wg.Done()
-			if got := hostShapes(); got != want {
-				t.Errorf("hostShapes() returned distinct instance")
-			}
+			<-start
+			gotLazy[idx] = lazy()
+			gotGlobal[idx] = hostShapes()
 			if _, ok, r := parseHostTrust(base, 255); !ok {
 				t.Errorf("concurrent parseHostTrust failed: %+v", r)
 			}
-		}()
+		}(i)
 	}
+	close(start)
 	wg.Wait()
+
+	if gotLazy[0] == nil {
+		t.Fatal("lazy compileHostShapes returned nil")
+	}
+	for i := 1; i < workers; i++ {
+		if gotLazy[i] != gotLazy[0] {
+			t.Fatalf("lazy hostShapes[%d] returned distinct instance", i)
+		}
+		if gotGlobal[i] != gotGlobal[0] {
+			t.Fatalf("hostShapes[%d] returned distinct instance", i)
+		}
+	}
 }

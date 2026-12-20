@@ -1,8 +1,6 @@
 # Network Doctor
 
-<img src="site/assets/network-doctor-logo-128.png" alt="" width="64" height="64">
-
-**Find out what stopped working when a site won’t load or your connection drops.**
+<a href="https://networkdoctor.dev/"><img src="site/assets/network-doctor-logo-128.png" alt="Network Doctor website" width="40" height="40"></a> **Find out what stopped working when a site won’t load or your connection drops.**
 
 Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows. It checks your connection, shows what it found, and tells you what to try next. If the evidence can’t explain the problem, it says so.
 
@@ -11,9 +9,9 @@ Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows
 
 ## See a diagnosis
 
-**The connection worked. The example name didn’t resolve.** In this recorded run, the checks that needed an address didn’t run. That’s not the same as those checks failing.
+**The connection worked. The example name didn’t resolve.** This recording uses the deliberately nonexistent `printer.invalid`. Checks that needed its address did not run, and this result alone does not establish a DNS outage.
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Network Doctor terminal showing an unsuccessful DNS lookup for printer.invalid; checks that needed an address did not run." width="760"></a>
+<img src="assets/hero-poster.png" alt="Network Doctor terminal showing an unsuccessful DNS lookup for printer.invalid; checks that needed an address did not run." width="760">
 
 [Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read the diagnosis and next steps](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
 
@@ -157,7 +155,7 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 
 ## Contributing
 
-If Network Doctor helped you, starring this repository is a simple way to support the project.
+If Network Doctor helped you, use **Star** at the top of this repository to help others discover it.
 
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 

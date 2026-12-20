@@ -1,16 +1,51 @@
-# Network Doctor
+<p align="center">
+  <a href="https://networkdoctor.dev/"><img src="assets/readme/field-signal.svg" width="800" alt="Network Doctor website"></a>
+</p>
 
-<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out what stopped working when a site won’t load or your connection drops.**
+<a name="network-doctor"></a>
+<h1 align="center">Network Doctor</h1>
 
-Network Doctor is a free, open-source tool for Linux, macOS and Windows. Run one command to check your connection, see what the checks found, and learn what to try next. If the checks can’t tell what’s wrong, it says so.
+<p align="center"><strong>Find out where your connection breaks and what to try next.</strong><br>Free, open-source network diagnostics for Linux, macOS, and Windows.</p>
 
-**[Install Network Doctor](#install)** · [Official website](https://networkdoctor.dev/)
+<p align="center"><strong>Install:</strong> <a href="#linux">Linux</a> · <a href="#macos-and-linux-homebrew">macOS</a> · <a href="#windows-zip-no-package-manager-needed">Windows</a><br><a href="#try-it">Run your first check</a> · <a href="#documentation">Docs</a></p>
 
 ## See a diagnosis
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><strong>Play the demo</strong><br><img src="assets/hero-poster.png" alt="Terminal preview showing a failed DNS lookup" width="320"></a>
+**The connection worked. This name didn’t resolve.** The example uses the deliberately nonexistent `printer.invalid`; checks that needed its address didn’t run. This result alone does not establish a DNS outage.
 
-[Read what happened and what to try](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo).
+[Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read what happened](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
+
+<img src="assets/hero-poster.png" width="760" alt="Network Doctor showing the failed name lookup, the checks that did not run, and the next step.">
+
+## Four ways to investigate
+
+### Watch a drop and recovery
+
+See what changed between checks and which observations returned to normal.
+
+<img src="https://github.com/user-attachments/assets/77a1ef30-721a-451e-a285-ca6f45fcfe2b" width="416" alt="Network Doctor Watch Mode shows observations from before, during, and after a simulated interruption.">
+
+[Watch the controlled interruption](https://www.youtube.com/watch?v=t8G7p20Nuxc)
+
+### Compare two runs
+
+See what changed on your retest without mistaking change for a verified fix.
+
+<img src="https://raw.githubusercontent.com/heymaikol/network-doctor/9f1cbd486689a2f3144e73c47045aa7add3b08aa/review-evidence/retest-40x20.png" width="660" alt="Network Doctor Retest comparison of two controlled diagnostic runs.">
+
+[How retest compares results](docs/reference.md#manual-retest-comparison)
+
+### See devices on your network
+
+Inspect a local discovery snapshot on a network you’re authorized to check.
+
+[Local network map controls](docs/reference.md#usage-details)
+
+### Test your instincts
+
+Diagnose a deliberately broken network in the simulator, away from your own connection.
+
+[How to play](https://networkdoctor.dev/wiki/Challenge-Mode/)
 
 ## Install
 
@@ -19,6 +54,9 @@ Network Doctor is a free, open-source tool for Linux, macOS and Windows. Run one
 <a name="linux"></a>
 
 ### Linux packages
+
+<details>
+<summary>Debian, Ubuntu, or Fedora: show package steps</summary>
 
 1. **Choose a package.** For Debian or Ubuntu, use the `.deb`. For Fedora, use the `.rpm`.
 2. **Choose a processor.** Run `uname -m` in Terminal. If it prints `x86_64` (Intel or AMD), choose `amd64`. If it prints `aarch64` (64-bit ARM), choose `arm64`.
@@ -36,7 +74,12 @@ The [other Linux installation methods](docs/installation.md#linux) cover Alpine�
 
 </details>
 
+</details>
+
 ### macOS and Linux (Homebrew)
+
+<details>
+<summary>macOS or Linux: show Homebrew and standalone options</summary>
 
 On a Mac, open Terminal. If you already use Homebrew, this installs `netdoc` on macOS or Linux:
 
@@ -61,7 +104,12 @@ Use `./FILENAME` instead of `netdoc` in every example below. If macOS blocks the
 
 </details>
 
+</details>
+
 ### Windows ZIP (no package manager needed)
+
+<details>
+<summary>Windows: show ZIP install steps</summary>
 
 In **Settings → System → About**, look for **System type**. From the release above, download the ZIP ending in `_windows_amd64.zip` for an x64-based PC or `_windows_arm64.zip` for an ARM-based PC. Neither ZIP works on 32-bit Windows.
 
@@ -71,7 +119,12 @@ Extract the ZIP. In File Explorer, open the extracted folder containing `netdoc.
 .\netdoc.exe --version
 ```
 
+</details>
+
 ### Windows (Scoop)
+
+<details>
+<summary>Already use Scoop? Show its install steps</summary>
 
 Already use Scoop? In PowerShell, run:
 
@@ -79,6 +132,8 @@ Already use Scoop? In PowerShell, run:
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
+
+</details>
 
 <a name="everywhere-else"></a>
 <a name="verify-your-download"></a>
@@ -89,7 +144,7 @@ scoop install network-doctor
 
 ## Try it
 
-Using the Windows ZIP? Open PowerShell in the extracted folder and run `.\netdoc.exe` instead of `netdoc` in the examples below.
+Windows ZIP: use `.\netdoc.exe` in PowerShell from the extracted folder.
 
 By default, Network Doctor can contact your chosen target and public services to compare results. If your network permits local checks only, run `netdoc --no-reference-egress --public-dns=` instead. This cannot tell whether the internet is reachable. If you’re not allowed to run diagnostic tools on this network, don’t run them.
 
@@ -99,11 +154,18 @@ Open Terminal (Linux or macOS) or PowerShell (Windows). To check your connection
 netdoc
 ```
 
-If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
+Read the summary first. Select a failed check for details; `?` shows controls.
+
+<details>
+<summary>Check one site, read skipped checks, or watch for drops</summary>
+
+If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name.
 
 **SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](docs/reference.md#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
 
 If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
+
+</details>
 
 **Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 
@@ -111,14 +173,14 @@ If the connection keeps dropping, run `netdoc --watch` to see when checks fail a
 
 ## Documentation
 
-Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result.
+[Getting Started](https://networkdoctor.dev/wiki/Getting-Started/) explains setup and first results.
 
 <a name="drill-down-tools"></a>
 <a name="json-output"></a>
 <a name="exit-codes"></a>
 <a name="how-it-diagnoses"></a>
 
-For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](docs/reference.md).
+[Technical reference](docs/reference.md)
 
 <details>
 <summary>Troubleshooting and advanced reference</summary>
@@ -133,7 +195,7 @@ For diagnostic behavior, extra tools, JSON and exit codes, see the [technical re
 
 ## Challenge Mode
 
-Practice on a deliberately broken network without changing your own. The [Challenge Mode guide](https://networkdoctor.dev/wiki/Challenge-Mode/) explains how to play.
+[Challenge Mode guide](https://networkdoctor.dev/wiki/Challenge-Mode/)
 
 <details>
 <summary>Simulator commands</summary>
@@ -146,11 +208,13 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 
 ## Contributing
 
+Help others find Network Doctor: **Star** this repository.
+
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 
 ## Support
 
-Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
+Still stuck? Start with the [free troubleshooting guides](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/). Personal Network Diagnosis is not accepting new requests.
 
 [Support development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
 

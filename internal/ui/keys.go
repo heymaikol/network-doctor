@@ -540,14 +540,14 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, textinput.Blink
 	case actCopy:
 		payload := strings.Join(m.visibleJobLines(), "\n")
-		if payload == "" {
+		if strings.TrimSpace(payload) == "" {
 			return m, m.setNotice("No visible output to copy", false)
 		}
 		notice, ok := requestCopy(payload, "output", m.keys.label(ctxViewer, actSave), "a file")
 		return m, m.setNotice(notice, ok)
 	case actSave:
 		payload := strings.Join(m.visibleJobLines(), "\n")
-		if payload == "" {
+		if strings.TrimSpace(payload) == "" {
 			return m, m.setNotice("No visible output to save", false)
 		}
 		notice, ok := exportReport(payload, true, "")

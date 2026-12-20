@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io/fs"
 	"os"
 	"strings"
@@ -28,10 +29,14 @@ func TestViewerDoesNotExportEmptyPayload(t *testing.T) {
 		name   string
 		lines  []string
 		filter string
+		want   string
 	}{
 		{name: "not yet", lines: nil}, {name: "zero match", lines: []string{"existing synthetic output"}, filter: "unmatched"},
 		{name: "one sanitized empty row", lines: sanitized},
-		{name: "visible", lines: []string{"existing synthetic output"}, filter: "synthetic"},
+		{name: "two sanitized empty rows", lines: []string{sanitized[0], sanitized[0]}},
+		{name: "whitespace only", lines: []string{"  ", "\t"}},
+		{name: "visible filtered", lines: []string{"existing synthetic output"}, filter: "synthetic", want: "existing synthetic output"},
+		{name: "visible with whitespace", lines: []string{"  padded output  ", "\t"}, want: "  padded output  \n\t"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newModel(nil, false)
@@ -69,8 +74,9 @@ func TestViewerDoesNotExportEmptyPayload(t *testing.T) {
 			y := asModel(t, u)
 			u, _ = m.Update(keyPress("w"))
 			w := asModel(t, u)
-			if tc.name == "visible" {
-				if saves != 1 || string(saved) != "existing synthetic output" || !bytes.Contains(out, []byte("52;c;")) {
+			if tc.want != "" {
+				encoded := base64.StdEncoding.EncodeToString([]byte(tc.want))
+				if saves != 1 || string(saved) != tc.want || !bytes.Contains(out, []byte("52;c;"+encoded)) {
 					t.Errorf("nonempty output changed: saves=%d bytes=%d copy bytes=%d", saves, len(saved), len(out))
 				}
 				return

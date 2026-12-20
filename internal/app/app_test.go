@@ -2524,6 +2524,62 @@ func TestRunCompareRejectsUnusableArtifacts(t *testing.T) {
 	}
 }
 
+func TestOfflineSnapshotReadersExplainSavedTextReport(t *testing.T) {
+	dir := t.TempDir()
+	root := openRoot(t, dir)
+	validJSON, err := snapshot.Encode(comparableSnapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, content []byte) string {
+		t.Helper()
+		if err := root.WriteFile(name, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, name)
+	}
+	good := write("good"+snapshot.Extension, validJSON)
+	report := write("report.txt", []byte("network-doctor report: 2026-12-20T04:00:00Z\n"))
+	malformed := write("malformed.ndoc", []byte("network-doctor report:missing-space\n"))
+	renamed := write("snapshot.txt", validJSON)
+
+	const recovery = "this is a plain-text report, not a diagnostic snapshot; use a .ndoc saved with --save"
+	for _, mode := range []string{"compare", "two-sided"} {
+		t.Run(mode+"/valid snapshot with text extension", func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			if got := run([]string{"--" + mode, good, renamed}, &stdout, &stderr); got != 0 || stdout.Len() == 0 || stderr.Len() != 0 {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q; want successful snapshot reading", got, stdout.String(), stderr.String())
+			}
+		})
+		for _, input := range []struct {
+			name, path, want string
+		}{
+			{"report", report, recovery},
+			{"malformed", malformed, "not a Network Doctor snapshot:"},
+		} {
+			for first := range 2 {
+				t.Run(fmt.Sprintf("%s/%s/operand%d", mode, input.name, first+1), func(t *testing.T) {
+					paths := [2]string{good, good}
+					paths[first] = input.path
+					var stdout, stderr bytes.Buffer
+					if got := run([]string{"--" + mode, paths[0], paths[1]}, &stdout, &stderr); got != 2 || stdout.Len() != 0 {
+						t.Fatalf("exit = %d, stdout = %q, stderr = %q; want exit 2 and no stdout", got, stdout.String(), stderr.String())
+					}
+					prefix := fmt.Sprintf("netdoc: -%s: %s: %s", mode, input.path, input.want)
+					got := stderr.String()
+					if input.name == "report" {
+						if got != prefix+"\n" {
+							t.Errorf("stderr = %q, want %q", got, prefix+"\n")
+						}
+					} else if !strings.HasPrefix(got, prefix) || strings.Contains(got, recovery) {
+						t.Errorf("stderr changed for malformed input: %q", got)
+					}
+				})
+			}
+		}
+	}
+}
+
 // Comparing two runs of different targets is allowed, because a snapshot keeps
 // the typed spelling next to the parsed host exactly so this question can be
 // answered. It is not allowed to be quiet about it.

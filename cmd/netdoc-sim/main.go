@@ -796,6 +796,14 @@ func huntOptions(f *huntFlags, log io.Writer, dry bool) simulation.HuntOptions {
 }
 
 func mergeHunts(paths []string, stdout, stderr io.Writer) int {
+	switch {
+	case slices.Equal(paths, []string{"-h"}),
+		slices.Equal(paths, []string{"-help"}),
+		slices.Equal(paths, []string{"--help"}):
+		fmt.Fprintln(stdout, "Usage: netdoc-sim hunt merge <shard.json> [<shard.json>...]")
+		fmt.Fprintln(stdout, "Merge a complete set of hunt shard JSON reports. File order does not matter.")
+		return exitOK
+	}
 	if len(paths) == 0 {
 		fmt.Fprintln(stderr, "netdoc-sim: hunt merge needs at least one shard JSON file")
 		return exitUsage

@@ -676,6 +676,26 @@ func TestHuntShardSyntaxIsStrict(t *testing.T) {
 	}
 }
 
+func TestHuntMergeCommandHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, arg := range []string{"-h", "-help", "--help"} {
+		t.Run(arg, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"hunt", "merge", arg}, &stdout, &stderr)
+			if code != exitOK || stderr.Len() != 0 ||
+				!strings.Contains(stdout.String(), "netdoc-sim hunt merge") ||
+				!strings.Contains(stdout.String(), "complete set of hunt shard JSON reports") {
+				t.Fatalf("with %q: exit=%d stdout=%q stderr=%q", arg, code, stdout.String(), stderr.String())
+			}
+		})
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"hunt", "merge", "./--help"}, &stdout, &stderr)
+	if code != exitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "read hunt result ./--help:") {
+		t.Fatalf("explicit path: exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
 func TestHuntMergeCommandReadsArbitraryFileOrder(t *testing.T) {
 	base, err := simulation.LibraryScenario("healthy-routed-network")
 	if err != nil {

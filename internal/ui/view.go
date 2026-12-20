@@ -117,25 +117,30 @@ func probeGlyph(s diagnostic.Status) string {
 	return [...]string{"✓", "!", "✗", "⊘", "–"}[s]
 }
 
-// networkLine is the connected-network label shown under the title: the Wi-Fi
-// SSID when wireless, else the wired interface name. Empty until the interface
-// and display-only SSID probes have completed.
+// networkLine shows the selected interface. An unavailable SSID is not
+// evidence of Ethernet, and a Wi-Fi interface alone does not prove association.
 func (m model) networkLine() string {
 	r, ok := m.results[diagnostic.ProbeIface]
 	if !ok || r.Status != diagnostic.StatusPass {
 		return ""
 	}
 	network, ok := m.results[diagnostic.ProbeSSID]
-	if !ok {
-		return ""
-	}
-	if network.Network != "" {
+	if ok && network.Status == diagnostic.StatusPass && network.Network != "" {
 		return "Wi-Fi: " + network.Network
 	}
-	if r.Iface != "" {
-		return "Wired: " + r.Iface
+	if r.Iface == "" || !ok && r.Medium == diagnostic.LinkMediumUnknown {
+		return ""
 	}
-	return ""
+	switch r.Medium {
+	case diagnostic.LinkMediumWiFi:
+		return "Wi-Fi interface: " + r.Iface
+	case diagnostic.LinkMediumEthernet:
+		return "Ethernet interface: " + r.Iface
+	case diagnostic.LinkMediumTunnel:
+		return "Tunnel interface: " + r.Iface
+	default:
+		return "Interface: " + r.Iface
+	}
 }
 
 func (m model) View() string {

@@ -204,8 +204,8 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		file, url string
 		count     int
 	}{
-		// Readers see the service scope and privacy guidance before eligibility.
-		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 1},
+		// Keep the README from leading readers to a closed eligibility form.
+		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 0},
 		{"README.md", "https://tally.so/", 0},
 		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
 		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},

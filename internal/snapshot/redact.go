@@ -21,6 +21,7 @@ var (
 	sharedIPv4Prefix    = netip.MustParsePrefix("100.64.0.0/10")
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
+	credentialMaskRE   = regexp.MustCompile(`<redacted>|<private-key-redacted>`)
 	credentialHeaderRE = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|cookie|set-cookie)\\?["']?\s*[:=]\s*[^\r\n]*`)
 	malformedStatusRE  = regexp.MustCompile(`(malformed HTTP status code )"(?:[^"\\]|\\.)*"`)
 	credentialKeyRE    = regexp.MustCompile(`(?i)\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*)\\?["']?\s*[:=][:=>]*\s*`)
@@ -1106,7 +1107,6 @@ func (r *redactor) text(value string) string {
 	// a typo. The word is dropped and the error kept, before any other pass
 	// can rewrite part of the quoted word.
 	value = malformedStatusRE.ReplaceAllString(value, "${1}<redacted>")
-	value = r.replaceKnown(value)
 	// A key block cut off before its END line is redacted to the end.
 	value = privateKeyRE.ReplaceAllString(value, "<private-key-redacted>")
 	// A header name still counts in quotes: "Cookie": in JSON, or \"Cookie\":
@@ -1116,6 +1116,7 @@ func (r *redactor) text(value string) string {
 	// "token=Bearer <credential>" as the whole value and leave the credential.
 	value = authValueRE.ReplaceAllString(value, "$1 <redacted>")
 	value = redactCredentialValues(value)
+	value = r.replaceKnown(value)
 	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
 	// leaves to the host pattern.
 	value = urlUserinfoRE.ReplaceAllString(value, "$1")
@@ -1291,13 +1292,25 @@ func (r *redactor) replaceKnown(value string) string {
 			}
 		}
 	}
+	// Copy each mask verbatim and limit identity matches to the text before it.
+	masks := credentialMaskRE.FindAllStringIndex(value, -1)
 	for i := 0; i < len(value); {
+		end := len(value)
+		if len(masks) > 0 {
+			end = masks[0][0]
+			if i == end {
+				b.WriteString(value[i:masks[0][1]])
+				i = masks[0][1]
+				masks = masks[1:]
+				continue
+			}
+		}
 		for len(scoped) > 0 && scoped[0][1] <= i {
 			scoped = scoped[1:]
 		}
 		replaced := false
 		for _, pair := range pairs {
-			if pair.from == "" || !strings.HasPrefix(value[i:], pair.from) ||
+			if pair.from == "" || !strings.HasPrefix(value[i:end], pair.from) ||
 				!standsAlone(value, i, len(pair.from)) {
 				continue
 			}

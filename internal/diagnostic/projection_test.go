@@ -329,6 +329,7 @@ func maximalResult() ProbeResult {
 		Source:            net.ParseIP("198.51.100.5"),
 		Iface:             "eth0",
 		Network:           "Example Wifi",
+		Medium:            LinkMediumWiFi,
 		Routes: []RouteDecision{{
 			Destination: net.ParseIP("192.0.2.10"), Family: counterfactualIPv4, Iface: "wg0",
 			Gateway: net.ParseIP("10.20.0.1"), Source: net.ParseIP("10.20.0.2"),
@@ -419,6 +420,9 @@ func TestReplayedEvidenceSurvivesTheRealArtifactPath(t *testing.T) {
 	assertNoZeroFields(t, "diagnostic.Target", reflect.ValueOf(*maximalTarget()))
 
 	data, _, back := projected(t)
+	if back.Medium != LinkMediumUnknown {
+		t.Fatal("replay invented a live interface medium")
+	}
 	if strings.Contains(string(data), lanBindingSentinel) {
 		t.Fatal("a live LAN selection binding reached the snapshot")
 	}

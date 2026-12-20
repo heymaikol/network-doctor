@@ -471,6 +471,73 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 	})
 }
 
+func TestRetestViewerLead(t *testing.T) {
+	dns := inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "FAIL", retestCauseChanged)
+	tcp := inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "PASS", "SKIP", retestNoLongerObservable)
+	tls := inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "PASS", retestUnchanged)
+	http := inlineRow(diagnostic.ProbeHTTP, "HTTP", "FAIL", "PASS", retestImproved)
+	quic := inlineRow(diagnostic.ProbeQUIC, "QUIC", "N/A", "SKIP", retestStatusChanged)
+
+	for _, tc := range []struct {
+		name string
+		rows []retestRow
+		want []string
+	}{
+		{"unchanged", []retestRow{tls}, []string{"No comparable check changes recorded."}},
+		{"recorded explanation only", []retestRow{dns}, []string{"Still FAIL; recorded explanation changed: DNS"}},
+		{"unmeasured transition", []retestRow{quic}, []string{"N/A (not applicable) -> SKIP (not run): QUIC"}},
+		{"status before detail", []retestRow{dns, tcp, tls}, []string{
+			"PASS -> SKIP (not run): Target TCP", "Other changed checks: 1",
+		}},
+		{"measured status before unmeasured transition", []retestRow{tcp, http, tls}, []string{
+			"FAIL -> PASS: HTTP", "Other changed checks: 1",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := retestViewerLead(tc.rows, 80); !slices.Equal(got, tc.want) {
+				t.Errorf("lead = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	want := []string{"N/A (not applicable) -> SKIP (not run)", "Check: QUIC"}
+	if got := retestViewerLead([]retestRow{quic}, 40); !slices.Equal(got, want) {
+		t.Errorf("40-column lead = %q, want %q", got, want)
+	}
+}
+
+func TestRetestViewerLongTargetKeepsTransitionOnOpeningLine(t *testing.T) {
+	host := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
+	target := mustTarget(t, net.JoinHostPort(host, "443"))
+	probes := diagnostic.ProbePlan(target, diagnostic.DefaultPublicDNS, true)
+	before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+	before[diagnostic.ProbeQUIC] = diagnostic.ProbeResult{Status: diagnostic.StatusSkip}
+	after[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+	b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+	b.at, a.at = viewerBeforeAt, viewerAfterAt
+	b.snap = diagnostic.BuildSnapshotWithDiagnosis(target, probes, before, diagnostic.Diagnosis{})
+	a.snap = diagnostic.BuildSnapshotWithDiagnosis(target, probes, after, diagnostic.Diagnosis{})
+	rows, ok := classifyRetest(b, a)
+	if !ok {
+		t.Fatal("long target runs did not compare")
+	}
+	if row := retestRowFor(t, rows, diagnostic.ProbeTargetTCP); !strings.Contains(row.Name, host) {
+		t.Fatalf("fixture did not preserve the long target in the real probe name: %q", row.Name)
+	}
+	base := completePlainRun(t, &tuiLink{})
+	base.retestResult = &retestPair{before: b, after: a, rows: rows}
+	open := openRetestAt(t, base, 40, 20)
+	assertViewFits(t, open)
+	screen := ansi.Strip(open.View())
+	lines := strings.Split(screen, "\n")
+	if len(lines) < 4 || !strings.HasPrefix(lines[2], "PASS -> FAIL: TCP ") ||
+		strings.TrimSpace(lines[3]) != "Other changed checks: 1" {
+		t.Fatalf("long target buried the measured change or remaining-check count:\n%s", screen)
+	}
+	if got := retestViewerOf(base.retestResult, 0); !strings.Contains(got, "TCP "+net.JoinHostPort(host, "443")) {
+		t.Fatal("long probe name missing from unabridged details")
+	}
+}
+
 func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 	t.Run("viewer content: timestamps, structured evidence, reuse-once, no overclaim, immutability, width fit", func(t *testing.T) {
 		var empty model
@@ -557,10 +624,16 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, sz := range [][2]int{{80, 20}, {120, 40}} {
+		for _, sz := range [][2]int{{40, 20}, {80, 20}, {120, 40}} {
 			m := model{retestResult: viewerFlipPair(t), width: sz[0], height: sz[1], keys: km}
 			open := asModel(t, must(m.openRetestCompare()))
 			view := open.View()
+			screen := ansi.Strip(view)
+			change := strings.Index(screen, "FAIL -> PASS: DNS")
+			details := strings.Index(screen, "before run:")
+			if change < 0 || details <= change {
+				t.Errorf("%dx%d should lead with DNS change before run details:\n%s", sz[0], sz[1], screen)
+			}
 			if lipgloss.Height(view) != sz[1] || strings.Count(ansi.Strip(view), retestViewerTitle) != 1 {
 				t.Errorf("%dx%d height=%d titleCount=%d", sz[0], sz[1], lipgloss.Height(view), strings.Count(ansi.Strip(view), retestViewerTitle))
 			}

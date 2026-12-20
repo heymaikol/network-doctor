@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	ndoc "github.com/heymaikol/network-doctor/v2/internal/snapshot"
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
@@ -46,6 +47,11 @@ func retestViewerOf(p *retestPair, width int) string {
 			out = append(out, textsafe.Clean(l))
 		}
 	}
+	// Lead with one recorded contrast, then leave the existing run and row
+	// details in their original order below it.
+	add("What changed between runs")
+	add(retestViewerLead(p.rows, width)...)
+	add("")
 	add(retestViewerRun("before", p.before)...)
 	add(retestViewerRun("after", p.after)...)
 	add("", retestViewerNote, "")
@@ -60,6 +66,71 @@ func retestViewerOf(p *retestPair, width int) string {
 		text = wrapText(text, width)
 	}
 	return text
+}
+
+// retestViewerLead prefers a transition between measured outcomes, then any
+// other status transition, then a change to recorded detail. Ties follow check
+// order. Status comes before a label that could contain a long hostname.
+func retestViewerLead(rows []retestRow, width int) []string {
+	var lead *retestRow
+	changed, priority := 0, -1
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind == retestUnchanged {
+			continue
+		}
+		changed++
+		rank := 0
+		if r.Before != r.After {
+			rank = 1
+			if observed(r.Before) && observed(r.After) {
+				rank = 2
+			}
+		}
+		if rank > priority {
+			lead, priority = r, rank
+		}
+	}
+	if lead == nil {
+		return []string{"No comparable check changes recorded."}
+	}
+
+	line := retestViewerStatus(lead.Before) + " -> " + retestViewerStatus(lead.After)
+	if lead.Before == lead.After {
+		kind := lead.Kind.String()
+		if lead.Kind == retestCauseChanged {
+			kind = "recorded explanation changed"
+		}
+		line = fmt.Sprintf("Still %s; %s", retestViewerStatus(lead.After), kind)
+	}
+	name := textsafe.Clean(lead.Name)
+	if width <= 0 {
+		width = 80
+	}
+	lines := []string{line}
+	if name != "" {
+		if room := width - ansi.StringWidth(line) - 2; room >= 4 {
+			lines[0] += ": " + ansi.Truncate(name, room, "…")
+		} else {
+			lines = append(lines, ansi.Truncate("Check: "+name, width, "…"))
+		}
+	}
+	if changed > 1 {
+		lines = append(lines, fmt.Sprintf("Other changed checks: %d", changed-1))
+	}
+	return lines
+}
+
+// retestViewerStatus explains non-results without interpreting their cause.
+func retestViewerStatus(status string) string {
+	switch status {
+	case ndoc.StatusSkip:
+		return "SKIP (not run)"
+	case ndoc.StatusNA:
+		return "N/A (not applicable)"
+	default:
+		return status
+	}
 }
 
 // retestViewerRun is the header of one side: when it was observed, the target it

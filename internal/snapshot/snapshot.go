@@ -1831,18 +1831,21 @@ func Decode(data []byte) (Snapshot, error) {
 	if err := checkArtifactSize(data); err != nil {
 		return Snapshot{}, err
 	}
-	var head struct {
-		Schema string `json:"schema"`
-	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return Snapshot{}, fmt.Errorf("not a Network Doctor snapshot: %w", err)
-	}
-	if head.Schema != Schema && head.Schema != SupportSnapshotSchemaV2 {
-		return Snapshot{}, UnsupportedSchemaError{Found: head.Schema}
-	}
 	var s Snapshot
 	if err := json.Unmarshal(data, &s); err != nil {
+		var head struct {
+			Schema string `json:"schema"`
+		}
+		if headErr := json.Unmarshal(data, &head); headErr != nil {
+			return Snapshot{}, fmt.Errorf("not a Network Doctor snapshot: %w", headErr)
+		}
+		if head.Schema != Schema && head.Schema != SupportSnapshotSchemaV2 {
+			return Snapshot{}, UnsupportedSchemaError{Found: head.Schema}
+		}
 		return Snapshot{}, err
+	}
+	if s.Schema != Schema && s.Schema != SupportSnapshotSchemaV2 {
+		return Snapshot{}, UnsupportedSchemaError{Found: s.Schema}
 	}
 	if err := validate(s); err != nil {
 		return Snapshot{}, err
@@ -1853,18 +1856,21 @@ func Decode(data []byte) (Snapshot, error) {
 // DecodeProfile reads a multi-run profile .ndoc artifact. Decode remains the
 // single-run reader, so old callers cannot silently discard profile components.
 func DecodeProfile(data []byte) (ProfileSnapshot, error) {
-	var head struct {
-		Schema string `json:"schema"`
-	}
-	if err := json.Unmarshal(data, &head); err != nil {
-		return ProfileSnapshot{}, fmt.Errorf("not a Network Doctor profile snapshot: %w", err)
-	}
-	if head.Schema != ProfileSchema && head.Schema != SupportProfileSchemaV2 {
-		return ProfileSnapshot{}, UnsupportedProfileSchemaError{Found: head.Schema}
-	}
 	var profile ProfileSnapshot
 	if err := json.Unmarshal(data, &profile); err != nil {
+		var head struct {
+			Schema string `json:"schema"`
+		}
+		if headErr := json.Unmarshal(data, &head); headErr != nil {
+			return ProfileSnapshot{}, fmt.Errorf("not a Network Doctor profile snapshot: %w", headErr)
+		}
+		if head.Schema != ProfileSchema && head.Schema != SupportProfileSchemaV2 {
+			return ProfileSnapshot{}, UnsupportedProfileSchemaError{Found: head.Schema}
+		}
 		return ProfileSnapshot{}, err
+	}
+	if profile.Schema != ProfileSchema && profile.Schema != SupportProfileSchemaV2 {
+		return ProfileSnapshot{}, UnsupportedProfileSchemaError{Found: profile.Schema}
 	}
 	if err := validateProfile(profile); err != nil {
 		return ProfileSnapshot{}, err

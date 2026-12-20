@@ -3155,7 +3155,7 @@ func (m model) viewerFooter() string {
 		addAction(actBack)
 		return m.chordHint(helpKeys(m.st, m.width, kv...))
 	}
-	addPair(actClearFilter, actBack)
+	add(m.keys.pairLabel(ctxViewer, actClearFilter, actBack), "back")
 	return m.chordHint(helpKeys(m.st, m.width, kv...))
 }
 

@@ -169,6 +169,32 @@ func TestFilteredOutputSaysItIsFiltered(t *testing.T) {
 	}
 }
 
+// Both viewer exits return to the checks when there is no filter to clear.
+func TestUnfilteredOutputLabelsBothKeysBack(t *testing.T) {
+	for _, preset := range KeyPresets() {
+		km, err := PresetKeymap(preset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, width := range []int{40, 80} {
+			m := jobModel(t, width, 24)
+			m.keys = km
+			viewer := openViewer(t, m)
+			bar := ansi.Strip(viewer.viewerFooter())
+			if !strings.Contains(bar, km.pairLabel(ctxViewer, actClearFilter, actBack)+" back") ||
+				strings.Contains(bar, "clear filter") {
+				t.Errorf("%s at %d columns should advertise back for both exits: %q", preset, width, bar)
+			}
+			for _, key := range []string{"esc", "q"} {
+				u, cmd := viewer.Update(keyPress(key))
+				if asModel(t, u).viewing || cmd != nil {
+					t.Errorf("%s %s should return without starting a command", preset, key)
+				}
+			}
+		}
+	}
+}
+
 // The words on the map's help bar are promises about the keys. Each one is
 // pressed here and the level it lands on is checked, so the wording cannot
 // drift away from what dispatch actually does.

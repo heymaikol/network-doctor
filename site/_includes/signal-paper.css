@@ -264,6 +264,13 @@
     outline-color: var(--bay-accent);
     outline-offset: -2px;
   }
+  .home-page .signal-v2 .home-demo:has(> video:focus-visible) {
+    outline: 3px solid var(--link);
+    outline-offset: 3px;
+  }
+  .home-page .signal-v2 .home-demo:has(> video:focus-visible) > video:focus-visible {
+    outline: none;
+  }
   .home-page .signal-v2 .home-demo figcaption {
     grid-column: 2;
     grid-row: 1;
@@ -272,6 +279,12 @@
     border: 0;
     border-inline-start: 1px solid var(--bay-rule);
     border-radius: 0;
+  }
+}
+
+@media (min-width: 48rem) and (forced-colors: active) {
+  .home-page .signal-v2 .home-demo:has(> video:focus-visible) {
+    outline-color: CanvasText;
   }
 }
 

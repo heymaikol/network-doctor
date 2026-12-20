@@ -255,6 +255,8 @@ netdoc --no-history host          # don't read or save the target history file
 ```sh
 netdoc --peer-listen 192.168.1.20:4242  # wait for one directly reachable peer
 netdoc --peer-connect             # paste its temporary pairing string when prompted
+netdoc --bluetooth                # Linux adapter power and radio blocks
+netdoc --bluetooth device         # private prompt for one known device
 netdoc -verify-ssh tester@host  # list the SSH methods the server offers; sends no credential
 ```
 
@@ -268,7 +270,9 @@ recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
 latest incident, left/right to select another retained incident, and `w` there
-to save the selected incident as `.ndoc`. A target restart clears the incident
+to save the selected incident as `.ndoc`. Press `Esc` to return to the results
+without stopping Watch Mode. With the default keys, press `q` on the results
+screen to stop Watch Mode. A target restart clears the incident
 timeline because the new endpoint is a new Watch session. Retest (`R`) does not:
 it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across
@@ -321,6 +325,7 @@ The TUI's default key bindings:
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
+| `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |
 | `enter` | open the selected map device, then diagnose one of the services it answers on, or open the current tool job's output |
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
@@ -1032,6 +1037,46 @@ The routes and sockets tools are target-independent; the rest need a host. Exter
 
 `--toolbox [<host>]` starts without auto-running the chain (press `space` for the Actions menu or `r` to run the checks). With no host, only the target-independent tools are offered.
 
+### Bluetooth on Linux
+
+Run `netdoc --bluetooth` to check each local controller once. In the Linux
+TUI press `B` or choose **Bluetooth adapters** from Actions. Press `q` or
+`esc` to return. To open the tools without starting regular checks or a
+version lookup, use `netdoc --toolbox --no-update-check`.
+
+For a peripheral or tether, run `netdoc --bluetooth device`. Type the literal
+word `device` in the command. At the hidden prompt enter the six-byte address
+from your saved device settings, with pairs separated by colons. Redirected
+standard input also accepts one line. Keep the address out of command lines
+and shell history. Netdoc asks the local system bus about only that address
+under each visible controller. It never lists nearby devices, scans, pairs,
+changes power or starts BlueZ. These readings stay out of reports and Watch.
+
+| Reading | What to check |
+| --- | --- |
+| No controller visible | Check the adapter and driver. A missing or unreadable sysfs inventory leaves presence unknown. |
+| Powered off or blocked | Compare BlueZ power with the controller's hardware switch and software block flags. If they disagree, retry after the radio settles. |
+| Paired but disconnected | Check power, range, and whether another host is using the device. A saved pairing can persist while the device is off. |
+| Incoming connections blocked | BlueZ rejects incoming connections from this device. Check its block setting separately from radio power. |
+| Connected | BlueZ reports a device connection. The combined flag cannot establish Classic versus BLE, audio readiness or IP connectivity. |
+| PAN connected | BlueZ reports a client personal area network link. Netdoc checks the exact interface BlueZ names, its running state and non-link-local addresses. A missing PAN reading leaves tethering unknown. |
+
+For each configured family the system route shows where the kernel would
+send traffic to one reference address without sending a packet. Other
+destinations and source-bound traffic can take different paths. To test a
+service separately, replace the example interface and destination in
+`netdoc --no-reference-egress --iface bnep0 example.com`. This sends normal
+target traffic and can use configured DNS. The interface selects source
+addresses. Check the reported route before attributing a result to PAN.
+
+Bluetooth mode takes no other flags. On Linux it uses the local system
+bus, BlueZ and sysfs as your current user, with a four-second observation
+budget after input. Exit `0` means the readings completed, even if the radio
+is off or no adapter is visible. Exit `1` means incomplete or conflicting
+evidence. An optional PAN profile can be unreported. Invalid input, an
+unsupported system (including macOS and Windows), or an output error exits
+`2`. A failed read never establishes a disconnection.
+
 ### Local devices
 
 With no earlier LAN scan, `v` confirms and runs built-in discovery on the private IPv4 source's interface. The sweep stays inside both the interface subnet and the source's `/24`. The map shows the `/24` cap. The first sweep and Actions menu **Rescan network** use the same confirmation. Later `v` presses show or hide the newest cached map. Use Retest after changing networks to refresh the diagnostic source and LAN context.
@@ -1469,10 +1514,10 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `tls_connection_closed` | The peer closed or reset during the handshake |
 | `tls_tcp_unreachable` | The TLS dial itself could not reach the port |
 | `tls_handshake_failure` | The handshake failed with no cause the client could classify |
-| `https_no_response` | TLS completes but no HTTPS response arrives |
+| `https_no_response` | The HTTPS attempt recorded no HTTP response. The separate TLS result does not establish where that attempt stopped. |
 | `http_no_response` | No HTTP response arrives |
-| `http_connection_closed` | The HTTP or HTTPS endpoint closed or reset the connection before sending any response |
-| `invalid_http_response` | The HTTP or HTTPS endpoint answered, but the response could not be read as HTTP |
+| `http_connection_closed` | For HTTP, the endpoint closed or reset the connection before sending any response. For HTTPS, the connection closed or was reset before an HTTP response arrived. |
+| `invalid_http_response` | For HTTP, the endpoint answered, but the response could not be read as HTTP. The HTTPS check received a reply that could not be read as HTTP. |
 | `service_banner_failure` | The port accepts TCP but the banner check failed |
 | `service_banner_missing` | The port accepts TCP and sent no banner |
 | `selected_dns_check_failed` | A `--check`/`--skip` selection left a failed DNS row no other case explains |
@@ -1645,7 +1690,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `check_tls_termination` | Check what is terminating the handshake |
 | `retry_tls_dial` | Retest, since the TLS check could not open its own connection |
 | `narrow_tls_failure` | Narrow the handshake failure down by hand |
-| `check_application_layer` | Check the service on top of a working connection |
+| `check_application_layer` | For plain HTTP, check the service on top of a working connection. For HTTPS, read the HTTPS check's details before changing settings. |
 | `check_banner_service` | Check the service behind the open port |
 | `identify_listener` | Confirm which service is on that port |
 | `rerun_full_chain` | Rerun with relevant, allowed checks |

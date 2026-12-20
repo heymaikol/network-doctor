@@ -5,7 +5,7 @@ Choose your operating system:
 <nav id="choose-your-os" class="reference-tasks" aria-label="Choose your operating system">
   <ul>
     <li><a href="#windows">Windows</a></li>
-    <li><a href="#macos-and-linux-homebrew">macOS</a></li>
+    <li><a href="#choose-a-macos-install">macOS</a></li>
     <li><a href="#linux">Linux</a></li>
   </ul>
 </nav>
@@ -55,6 +55,12 @@ scoop install network-doctor
 ```
 
 To update, run `scoop update network-doctor`.
+
+## Choose a macOS install
+
+- [Install with Homebrew](#macos-and-linux-homebrew) if you already use it.
+- [Run the standalone Mac download](#run-the-standalone-mac-download) if you want
+  to install without a package manager.
 
 ## macOS and Linux (Homebrew)
 

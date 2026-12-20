@@ -50,7 +50,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 // tool that owns it (ping on p), exactly as it did before the binding existed.
 func (m model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 	act, ok := m.keys.lookup(ctx, seq)
-	if act == actPause && !m.watch {
+	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
 		return actNone, false
 	}
 	return act, ok
@@ -176,6 +176,16 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case actBluetooth:
+		ctx, cancel := context.WithCancel(context.Background())
+		view := &bluetoothView{cancel: cancel, text: "Reading local Bluetooth state..."}
+		m.bluetooth = view
+		m.openDetailsViewer()
+		return m, func() tea.Msg {
+			defer cancel()
+			text, _ := diagnostic.Bluetooth(ctx, nil)
+			return bluetoothMsg{view, text}
+		}
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
 			return m, m.setNotice("no check details are available here", false)
@@ -539,10 +549,18 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, textinput.Blink
 	case actCopy:
-		notice, ok := requestCopy(strings.Join(m.visibleJobLines(), "\n"), "output", m.keys.label(ctxViewer, actSave), "a file")
+		payload := strings.Join(m.visibleJobLines(), "\n")
+		if strings.TrimSpace(payload) == "" {
+			return m, m.setNotice("No visible output to copy", false)
+		}
+		notice, ok := requestCopy(payload, "output", m.keys.label(ctxViewer, actSave), "a file")
 		return m, m.setNotice(notice, ok)
 	case actSave:
-		notice, ok := exportReport(strings.Join(m.visibleJobLines(), "\n"), true, "")
+		payload := strings.Join(m.visibleJobLines(), "\n")
+		if strings.TrimSpace(payload) == "" {
+			return m, m.setNotice("No visible output to save", false)
+		}
+		notice, ok := exportReport(payload, true, "")
 		notice = strings.Replace(notice, "report saved", "output saved", 1)
 		return m, m.setNotice(notice, ok)
 	case actTop:
@@ -588,7 +606,7 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch act {
 	case actClearFilter, actBack:
-		m.detailsViewing = false
+		m.closeDetailsViewer()
 	case actUp:
 		m.detailsVP.ScrollUp(1)
 	case actDown:
@@ -607,6 +625,14 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.detailsVP.HalfPageDown()
 	}
 	return m, nil
+}
+
+func (m *model) closeDetailsViewer() {
+	if m.bluetooth != nil {
+		m.bluetooth.cancel()
+		m.bluetooth = nil
+	}
+	m.detailsViewing = false
 }
 
 func (m *model) openDetailsViewer() {
@@ -883,7 +909,7 @@ func (m *model) resetPresentation() {
 	m.dropJobs()
 	m.networkMap, m.mapSelected = false, 0
 	m.svc = serviceChoice{}
-	m.detailsViewing = false
+	m.closeDetailsViewer()
 	m.retestResult = nil
 	m.retestView = nil
 	m.notice = ""

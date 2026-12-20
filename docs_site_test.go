@@ -224,14 +224,17 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		file, url string
 		count     int
 	}{
-		// Readers see the service scope and privacy guidance before eligibility.
+		// Keep help and information discoverable without linking to paused intake.
 		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 1},
 		{"README.md", "https://tally.so/", 0},
 		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
 		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/", 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/r/NqA15j", 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 0},
+		{"site/index.md", "Eligibility requests are paused.", 1},
+		{"site/personal-network-diagnosis.md", "Eligibility requests are paused.", 1},
+		{"site/personal-network-diagnosis.md", "{: #diagnosis-intake}", 1},
+		{"site/personal-network-diagnosis.md", `id="before-you-share-a-report"`, 1},
+		{"site/personal-network-diagnosis.md", `id="prepare-the-report"`, 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/", 0},
 		{"site/index.md", "https://tally.so/", 0},
 		{"README.md", "https://github.com/sponsors/heymaikol", 1},
 		// The shared layout has separate homepage and documentation footers.

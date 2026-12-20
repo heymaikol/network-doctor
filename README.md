@@ -123,6 +123,7 @@ For diagnostic behavior, extra tools, JSON and exit codes, see the [technical re
 
 - [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
 - [How it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
+- [Bluetooth diagnostics on Linux](docs/reference.md#bluetooth-on-linux).
 
 </details>
 

@@ -56,7 +56,7 @@ permalink: /
     </section>
     <section class="signal-lane" aria-labelledby="still-stuck">
       <h3 id="still-stuck"><a href="{{ '/personal-network-diagnosis/' | relative_url }}">{% include icon.html name="messages-square" %} Personal Network Diagnosis <span aria-hidden="true">→</span></a></h3>
-      <p>Get written next steps for one home-network problem. Check eligibility for free. $25 USD once if you proceed (first five cases). No report upload or remote access.</p>
+      <p>Eligibility requests are paused. When open, the eligibility check is free; written next steps cost $25 USD once if you proceed (first five cases). No report upload or remote access.</p>
     </section>
   </div>
 </section>

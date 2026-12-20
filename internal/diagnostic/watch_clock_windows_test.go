@@ -59,7 +59,7 @@ func TestWindowsWatchPassStaysCurrentOnRealClocks(t *testing.T) {
 		t.Fatal("a session on Windows did not read the unbiased count at Begin")
 	}
 	time.Sleep(200 * time.Millisecond)
-	if !pass.current(time.Now()) {
+	if !pass.currentTimes(time.Now()) {
 		t.Error("a pass without a suspend was refused on the real clocks")
 	}
 }

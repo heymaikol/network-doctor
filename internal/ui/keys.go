@@ -671,14 +671,19 @@ func (m model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.histIdx == len(m.history) {
 			m.histDraft = m.input.Value()
 		}
+		previous := m.input.Value()
 		m.histIdx--
 		m.input.SetValue(m.history[m.histIdx])
 		m.input.CursorEnd()
+		if m.input.Value() != previous {
+			m.inputErr = ""
+		}
 		return m, nil
 	case "down":
 		if m.histIdx >= len(m.history) {
 			return m, nil
 		}
+		previous := m.input.Value()
 		m.histIdx++
 		if m.histIdx == len(m.history) {
 			m.input.SetValue(m.histDraft)
@@ -686,6 +691,9 @@ func (m model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.input.SetValue(m.history[m.histIdx])
 		}
 		m.input.CursorEnd()
+		if m.input.Value() != previous {
+			m.inputErr = ""
+		}
 		return m, nil
 	}
 	var cmd tea.Cmd

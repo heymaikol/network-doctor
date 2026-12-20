@@ -648,6 +648,71 @@ func TestRestartPrompt(t *testing.T) {
 	}
 }
 
+func TestRestartPromptHistoryClearsValidationFeedback(t *testing.T) {
+	m := newModel(mustTarget(t, "example.invalid"), false)
+	m.width, m.height = 100, 40
+	m.history = []string{"example.invalid:443"}
+	u, _ := m.Update(keyMsg("r"))
+	prompt := asModel(t, u)
+	if !prompt.entering || prompt.histIdx != len(m.history) {
+		t.Fatal("r did not open the prompt at the newest history boundary")
+	}
+
+	step := func(p model, key tea.KeyType) model {
+		t.Helper()
+		u, cmd := p.Update(tea.KeyMsg{Type: key})
+		got := asModel(t, u)
+		if cmd != nil || got.generation != m.generation {
+			t.Fatal("prompt recovery must not schedule work or restart")
+		}
+		return got
+	}
+	reject := func(p model, value string) model {
+		t.Helper()
+		p.input.SetValue(value)
+		got := step(p, tea.KeyEnter)
+		if want := "one target only, e.g. example.com:443"; !got.entering || got.inputErr != want || !strings.Contains(got.View(), want) {
+			t.Fatalf("invalid input did not show the expected prompt error: %q", got.inputErr)
+		}
+		return got
+	}
+	assertValue := func(p model, idx int, value, err string) {
+		t.Helper()
+		if !p.entering || p.histIdx != idx || p.input.Value() != value || p.inputErr != err {
+			t.Fatalf("prompt open=%t index=%d value=%q error=%q; want open at %d, %q, %q",
+				p.entering, p.histIdx, p.input.Value(), p.inputErr, idx, value, err)
+		}
+		if err == "" && strings.Contains(p.View(), "one target only") {
+			t.Fatal("stale validation error is still rendered")
+		}
+	}
+
+	bad := reject(prompt, "one two")
+	newest := step(bad, tea.KeyDown)
+	assertValue(newest, 1, "one two", bad.inputErr)
+	recalled := step(newest, tea.KeyUp)
+	assertValue(recalled, 0, "example.invalid:443", "")
+
+	badRecall := reject(recalled, "three four")
+	oldest := step(badRecall, tea.KeyUp)
+	assertValue(oldest, 0, "three four", badRecall.inputErr)
+	draft := step(oldest, tea.KeyDown)
+	assertValue(draft, 1, "one two", "")
+	rejectedDraft := step(draft, tea.KeyEnter)
+	assertValue(rejectedDraft, 1, "one two", bad.inputErr)
+
+	// A recalled history slot can be edited back to the saved draft. Moving
+	// between those slots does not change the input or invalidate its error.
+	recallAgain := step(rejectedDraft, tea.KeyUp)
+	sameValue := reject(recallAgain, "one two")
+	unchanged := step(sameValue, tea.KeyDown)
+	assertValue(unchanged, 1, "one two", sameValue.inputErr)
+
+	if escaped := step(rejectedDraft, tea.KeyEsc); escaped.entering {
+		t.Fatal("Escape after recall must close the prompt without restarting")
+	}
+}
+
 func TestQuit(t *testing.T) {
 	m := newModel(nil, false)
 	u, cmd := m.Update(keyMsg("q"))

@@ -522,7 +522,11 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 			case answered.Load():
 				r.Cause = HTTPCauseInvalidResponse
 				r.Detail = protocol + " response from " + tried + " could not be read: " + err.Error()
-				r.Fix = "the endpoint answered, but not with a readable " + protocol + " response: another service on this port, or a broken server or intermediary?"
+				if scheme == "https" {
+					r.Fix = "the HTTPS check received an unreadable reply: another service on this port, a broken server, or an intermediary?"
+				} else {
+					r.Fix = "the endpoint answered, but not with a readable " + protocol + " response: another service on this port, or a broken server or intermediary?"
+				}
 			case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
 				// EPIPE is a write to a connection the peer already reset.
 				r.Cause = ConnectionCauseReset
@@ -533,6 +537,12 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 				r.Cause = ConnectionCauseClosed
 				r.Detail = tried + " closed the connection before any " + protocol + " response: " + err.Error()
 				r.Fix = "the endpoint aborted the request: another service on this port, or a server or intermediary rejecting it?"
+			}
+			if scheme == "https" && r.Cause != HTTPCauseInvalidResponse {
+				if r.Cause == ConnectionCauseClosed || r.Cause == ConnectionCauseReset {
+					r.Detail = "HTTPS connection to " + tried + " was " + endedHow(r.Cause) + " before an HTTP response: " + err.Error()
+				}
+				r.Fix = "Check the address and port, then read the HTTPS error before changing settings."
 			}
 			return r
 		}

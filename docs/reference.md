@@ -1352,10 +1352,10 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `tls_connection_closed` | The peer closed or reset during the handshake |
 | `tls_tcp_unreachable` | The TLS dial itself could not reach the port |
 | `tls_handshake_failure` | The handshake failed with no cause the client could classify |
-| `https_no_response` | TLS completes but no HTTPS response arrives |
+| `https_no_response` | The HTTPS attempt recorded no HTTP response. The separate TLS result does not establish where that attempt stopped. |
 | `http_no_response` | No HTTP response arrives |
-| `http_connection_closed` | The HTTP or HTTPS endpoint closed or reset the connection before sending any response |
-| `invalid_http_response` | The HTTP or HTTPS endpoint answered, but the response could not be read as HTTP |
+| `http_connection_closed` | For HTTP, the endpoint closed or reset the connection before sending any response. For HTTPS, the connection closed or was reset before an HTTP response arrived. |
+| `invalid_http_response` | For HTTP, the endpoint answered, but the response could not be read as HTTP. The HTTPS check received a reply that could not be read as HTTP. |
 | `service_banner_failure` | The port accepts TCP but the banner check failed |
 | `service_banner_missing` | The port accepts TCP and sent no banner |
 | `selected_dns_check_failed` | A `--check`/`--skip` selection left a failed DNS row no other case explains |
@@ -1528,7 +1528,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `check_tls_termination` | Check what is terminating the handshake |
 | `retry_tls_dial` | Retest, since the TLS check could not open its own connection |
 | `narrow_tls_failure` | Narrow the handshake failure down by hand |
-| `check_application_layer` | Check the service on top of a working connection |
+| `check_application_layer` | For plain HTTP, check the service on top of a working connection. For HTTPS, read the HTTPS check's details before changing settings. |
 | `check_banner_service` | Check the service behind the open port |
 | `identify_listener` | Confirm which service is on that port |
 | `rerun_full_chain` | Rerun with relevant, allowed checks |

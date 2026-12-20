@@ -126,7 +126,7 @@ var actionDefs = []actionDef{
 	{actRestart, "restart", "Restart", groupSession, map[keyContext]actionHelp{ctxList: {"restart", "restart with a new target"}}},
 	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
 	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},
-	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target, after acting on the remediation"}}},
+	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
 	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear the filter, or back when none is set"}}},
 	{actBack, "back", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"back", "back"}}},
 	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "list what the run can do right now, and run one without knowing its key"}}},

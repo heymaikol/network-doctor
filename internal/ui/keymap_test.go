@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func keyPress(name string) tea.KeyMsg {
@@ -257,6 +258,31 @@ func TestActionMetadataMatchesDispatchAndHelp(t *testing.T) {
 		if !seen[act] {
 			t.Errorf("action %d has no metadata", act)
 		}
+	}
+}
+
+func TestRetestComparisonPathInHelp(t *testing.T) {
+	const want = "R rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."
+	for _, size := range [][2]int{{40, 20}, {80, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, _ := sized(t, completePlainRun(t, &tuiLink{}), size[0], size[1])
+			m = sendKey(t, m, "?")
+			if !m.helping {
+				t.Fatal("the help key did not open the cheatsheet")
+			}
+			for {
+				view := strings.Join(strings.Fields(ansi.Strip(m.View())), " ")
+				if strings.Contains(view, want) {
+					assertViewFits(t, m)
+					return
+				}
+				next := sendKey(t, m, "down")
+				if next.helpVP.YOffset <= m.helpVP.YOffset {
+					t.Fatal("the R row did not reveal the conditional comparison action")
+				}
+				m = next
+			}
+		})
 	}
 }
 

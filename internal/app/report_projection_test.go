@@ -134,6 +134,7 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.Source":          {category: published},
 	"diagnostic.ProbeResult.Iface":           {category: published},
 	"diagnostic.ProbeResult.Network":         {category: published},
+	"diagnostic.ProbeResult.Medium":          {category: absent, why: "live interface caption only; no new field in the JSON format"},
 	"diagnostic.ProbeResult.Routes":          {category: published},
 	"diagnostic.ProbeResult.Attempts":        {category: published},
 	"diagnostic.ProbeResult.Dur":             {category: published},

@@ -147,7 +147,7 @@ func recordingOps(log *egressLog) *netops {
 // that only ask this machine about itself.
 var (
 	netopsEmittingFields = []string{"lookupIP", "lookupPublicIP", "dialContext", "dialLAN", "dialTLS", "quicHandshake", "portalCheck", "proxyFromEnv"}
-	netopsLocalFields    = []string{"interfaces", "interfaceAddrs", "sources", "lanBinding", "sendBuffer", "queued", "tcpMSS", "tlsRootCAs", "ssid", "routeCause", "routeFor", "routeForZone", "passRoutes", "defaultRoutes", "routes", "scope"}
+	netopsLocalFields    = []string{"interfaces", "interfaceAddrs", "sources", "lanBinding", "sendBuffer", "queued", "tcpMSS", "tlsRootCAs", "ssid", "linkMedium", "routeCause", "routeFor", "routeForZone", "passRoutes", "defaultRoutes", "routes", "scope"}
 )
 
 // TestEveryNetopsTouchpointIsClassifiedAndRecorded is the guard that keeps the

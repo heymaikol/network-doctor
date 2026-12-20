@@ -1,8 +1,7 @@
-<p align="center">
-  <a href="https://networkdoctor.dev/"><img src="assets/readme/field-signal.svg" width="800" alt="Network Doctor website"></a>
-</p>
-
-<h1 align="center">Network Doctor</h1>
+<a name="network-doctor"></a>
+<h1 align="center">
+  <img src="assets/readme/field-wordmark.svg" width="800" alt="Network Doctor">
+</h1>
 
 <p align="center"><strong>Find out where your connection breaks and what to try next.</strong><br>Free, open-source network diagnostics for Linux, macOS, and Windows.</p>
 
@@ -10,11 +9,20 @@
 
 ## See a diagnosis
 
+**A local device stopped responding. The internet still worked.** In an isolated network simulation, Watch recorded failed checks and detected recovery after the device connection was restored.
+
+[Watch the fault, diagnosis, and recovery](https://www.youtube.com/watch?v=t8G7p20Nuxc)
+
+<details>
+<summary>See another diagnosis: a name that does not resolve</summary>
+
 **The connection worked. This name didn’t resolve.** The example uses the deliberately nonexistent `printer.invalid`; checks that needed its address didn’t run. This result alone does not establish a DNS outage.
 
 [Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read what happened](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
 
 <img src="assets/hero-poster.png" width="760" alt="Network Doctor showing the failed name lookup, the checks that did not run, and the next step.">
+
+</details>
 
 ## Four ways to investigate
 
@@ -24,7 +32,7 @@ See what changed between checks and which observations returned to normal.
 
 <img src="https://github.com/user-attachments/assets/77a1ef30-721a-451e-a285-ca6f45fcfe2b" width="416" alt="Watch Mode incident viewer in a small Linux terminal, showing the captured recovery from a synthetic interruption.">
 
-[Watch the controlled interruption](https://www.youtube.com/watch?v=t8G7p20Nuxc)
+[Troubleshoot intermittent drops](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/)
 
 ### Compare two runs
 
@@ -207,15 +215,13 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 
 ## Contributing
 
-Help others find Network Doctor: **Star** this repository.
-
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 
 ## Support
 
 Still stuck? Start with the [free troubleshooting guides](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/). Personal Network Diagnosis is not accepting new requests.
 
-[Support development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
+
 
 ## Project status
 
@@ -229,3 +235,8 @@ Still stuck? Start with the [free troubleshooting guides](https://networkdoctor.
 ## License
 
 [Apache License 2.0](LICENSE).
+
+---
+
+<p align="center"><strong>Help make better network troubleshooting available to everyone.</strong></p>
+<p align="center">Found it useful? <strong>Star</strong> this repository. Have an improvement? <a href="CONTRIBUTING.md#validation">Contribute</a>. Want to fund the work? <a href="https://github.com/sponsors/heymaikol">Sponsor development</a>.</p>

@@ -1,15 +1,15 @@
 package diagnostic
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
-	"fmt"
-	"maps"
 	"math"
 	"net"
 	"net/netip"
+	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,7 +52,7 @@ type WatchSession struct {
 	// advance. It is nil where the monotonic clock already stops in a suspend;
 	// see SystemUnbiasedClock.
 	unbiased func() (uint64, bool)
-	cache    map[ProbeID]watchObservation
+	cache    *watchCache
 	// last is the verdict of every row in the last published pass.
 	last map[ProbeID]watchVerdict
 	// path names the routes the rows that run on every pass measured in the last
@@ -84,6 +84,216 @@ type WatchSession struct {
 	// feed is the running route-event subscription, if FollowRouteEvents started
 	// one. Only the owner that publishes passes touches it.
 	feed *routeFeed
+	// dag caches immutable topology metadata for the last probe graph passed to
+	// Begin. Rebuilt automatically whenever IDs, dependencies, or fresh flags change.
+	dag *watchDAG
+}
+
+// watchCache is an immutable snapshot of reusable probe observations shared
+// read-only between WatchSession and in-flight WatchPass instances. Callers
+// must never mutate entries after construction; every change constructs a new
+// *watchCache so overlapping passes cannot race on a shared map.
+type watchCache struct {
+	entries map[ProbeID]watchObservation
+}
+
+func (c *watchCache) get(id ProbeID) (watchObservation, bool) {
+	if c == nil {
+		return watchObservation{}, false
+	}
+	ob, ok := c.entries[id]
+	return ob, ok
+}
+
+func (c *watchCache) len() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.entries)
+}
+
+func (c *watchCache) without(id ProbeID) *watchCache {
+	if c == nil {
+		return nil
+	}
+	if _, ok := c.entries[id]; !ok {
+		return c
+	}
+	if len(c.entries) == 1 {
+		return nil
+	}
+	next := make(map[ProbeID]watchObservation, len(c.entries)-1)
+	for k, v := range c.entries {
+		if k != id {
+			next[k] = v
+		}
+	}
+	return &watchCache{entries: next}
+}
+
+// ancestorRef identifies one transitive ancestor of a reusable probe and its
+// slot in WatchPass.fps (-1 when the dependency ID is not present in the graph).
+type ancestorRef struct {
+	id   ProbeID
+	slot int
+}
+
+// ancestorInput records one ancestor's fingerprint at the time a reusable probe
+// was sampled, stored in sorted ID order matching watchDAG.ancestors.
+type ancestorInput struct {
+	id ProbeID
+	fp string
+}
+
+// watchFP stores a finished row's fingerprint in WatchPass.fps.
+type watchFP struct {
+	fp string
+	ok bool
+}
+
+// watchDAG holds immutable topology metadata derived solely from a probe
+// slice's (ID, Deps, fresh) structure. It owns private copies of IDs and Deps
+// so caller mutations cannot corrupt it.
+type watchDAG struct {
+	sched         schedulerDAG
+	ids           []ProbeID
+	fresh         []bool
+	deps          []ProbeID
+	depRanges     [][2]int
+	depth         int
+	reusable      []bool
+	reusableCount int
+	ancestors     [][]ancestorRef
+	fpSlot        []int
+	fpCount       int
+}
+
+func (d *watchDAG) matches(base []Probe, checkFresh bool) bool {
+	if d == nil || len(d.ids) != len(base) {
+		return false
+	}
+	for i, p := range base {
+		r := d.depRanges[i]
+		if d.ids[i] != p.ID || (checkFresh && d.fresh[i] != p.fresh) || !slices.Equal(d.deps[r[0]:r[1]], p.Deps) {
+			return false
+		}
+	}
+	return true
+}
+
+func compileWatchDAG(base []Probe) *watchDAG {
+	n := len(base)
+	if n == 0 {
+		return &watchDAG{}
+	}
+	sched := buildSchedulerDAG(base)
+	slotCount := len(sched.idIndex)
+	totalDeps := 0
+	for _, p := range base {
+		totalDeps += len(p.Deps)
+	}
+	ids := make([]ProbeID, n)
+	fresh := make([]bool, n)
+	deps := make([]ProbeID, 0, totalDeps)
+	depRanges := make([][2]int, n)
+	reusable := make([]bool, n)
+	reusableCount := 0
+	direct := make([][]ProbeID, slotCount)
+	inBase := make([]bool, slotCount)
+	for i, p := range base {
+		ids[i] = p.ID
+		fresh[i] = p.fresh
+		start := len(deps)
+		deps = append(deps, p.Deps...)
+		depRanges[i] = [2]int{start, len(deps)}
+		slot := sched.slotOf(i)
+		direct[slot] = deps[start:]
+		inBase[slot] = true
+		if watchReusable[p.ID] && !p.fresh {
+			reusable[i] = true
+			reusableCount++
+		}
+	}
+
+	memo := make([]int, slotCount)
+	var depthOf func(int) int
+	depthOf = func(slot int) int {
+		if d := memo[slot]; d != 0 {
+			return d
+		}
+		memo[slot] = 1
+		longest := 0
+		for _, dep := range direct[slot] {
+			longest = max(longest, depthOf(sched.idIndex[dep]))
+		}
+		memo[slot] = longest + 1
+		return memo[slot]
+	}
+	depth := 0
+	for i := range base {
+		depth = max(depth, depthOf(sched.slotOf(i)))
+	}
+
+	slotFP := make([]int, slotCount)
+	for s := range slotFP {
+		slotFP[s] = -1
+	}
+	fpCount := 0
+	var ancestors [][]ancestorRef
+	if reusableCount > 0 {
+		ancestors = make([][]ancestorRef, n)
+		seen := make([]int, slotCount)
+		var stack []ProbeID
+		for i := range base {
+			if !reusable[i] {
+				continue
+			}
+			gen := i + 1
+			r := depRanges[i]
+			stack = append(stack[:0], deps[r[0]:r[1]]...)
+			var anc []ancestorRef
+			for len(stack) > 0 {
+				id := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				slot := sched.idIndex[id]
+				if seen[slot] == gen {
+					continue
+				}
+				seen[slot] = gen
+				fp := -1
+				if inBase[slot] {
+					if slotFP[slot] < 0 {
+						slotFP[slot] = fpCount
+						fpCount++
+					}
+					fp = slotFP[slot]
+				}
+				anc = append(anc, ancestorRef{id: id, slot: fp})
+				stack = append(stack, direct[slot]...)
+			}
+			slices.SortFunc(anc, func(a, b ancestorRef) int {
+				return cmp.Compare(a.id, b.id)
+			})
+			ancestors[i] = anc
+		}
+	}
+	fpSlot := make([]int, n)
+	for i := range base {
+		fpSlot[i] = slotFP[sched.slotOf(i)]
+	}
+	return &watchDAG{
+		sched:         sched,
+		ids:           ids,
+		fresh:         fresh,
+		deps:          deps,
+		depRanges:     depRanges,
+		depth:         depth,
+		reusable:      reusable,
+		reusableCount: reusableCount,
+		ancestors:     ancestors,
+		fpSlot:        fpSlot,
+		fpCount:       fpCount,
+	}
 }
 
 // watchObservation is one passing, reusable row and the evidence it was
@@ -100,7 +310,7 @@ type watchObservation struct {
 	// another row, when it was sampled. Reuse needs each of them unchanged. Only
 	// direct dependencies would miss a change that reaches a row through a
 	// dependency whose own result stayed the same.
-	inputs map[ProbeID]string
+	inputs []ancestorInput
 }
 
 // watchVerdict is what a pass says about one row, without the evidence behind
@@ -116,7 +326,7 @@ func NewWatchSession(now func() time.Time) *WatchSession {
 	if now == nil {
 		now = time.Now
 	}
-	return &WatchSession{now: now, unbiased: SystemUnbiasedClock, cache: map[ProbeID]watchObservation{}, force: true}
+	return &WatchSession{now: now, unbiased: SystemUnbiasedClock, force: true}
 }
 
 // Force makes the next pass acquire every row fresh. A user-requested retest
@@ -156,19 +366,23 @@ func (s *WatchSession) Invalidate() {
 // measurement. Rows that reach their maximum age at different times, after an
 // input changed, could otherwise leave no pass in which every row was measured.
 func (s *WatchSession) Begin(base []Probe, timeout time.Duration) *WatchPass {
+	if !s.dag.matches(base, true) {
+		s.dag = compileWatchDAG(base)
+	}
+	dag := s.dag
 	at := s.now()
 	pass := &WatchPass{
-		session:      s,
-		at:           at,
-		window:       passWindow(base, timeout),
-		force:        s.force || !s.settled || !within(at, s.lastFull),
-		requested:    s.requests,
-		cache:        maps.Clone(s.cache),
-		generation:   s.generation.Load(),
-		ancestors:    ancestorsOf(base),
-		ran:          map[ProbeID]watchObservation{},
-		reused:       map[ProbeID]bool{},
-		fingerprints: map[ProbeID]string{},
+		session:    s,
+		dag:        dag,
+		at:         at,
+		window:     passWindowForDepth(dag.depth, timeout),
+		force:      s.force || !s.settled || !within(at, s.lastFull),
+		requested:  s.requests,
+		cache:      s.cache,
+		generation: s.generation.Load(),
+	}
+	if dag.fpCount > 0 {
+		pass.fps = make([]watchFP, dag.fpCount)
 	}
 	if s.unbiased != nil {
 		if ticks, ok := s.unbiased(); ok {
@@ -181,7 +395,9 @@ func (s *WatchSession) Begin(base []Probe, timeout time.Duration) *WatchPass {
 	}
 	pass.probes = make([]Probe, len(base))
 	for i, probe := range base {
-		pass.probes[i] = pass.wrap(probe)
+		probe.watchPass = pass
+		probe.watchIdx = int32(i)
+		pass.probes[i] = pass.wrap(i, probe)
 	}
 	return pass
 }
@@ -192,10 +408,14 @@ func (s *WatchSession) Begin(base []Probe, timeout time.Duration) *WatchPass {
 // leaves room for a probe that returns just past its deadline. So a pass that
 // honors its deadlines finishes inside the window, whatever the timeout is.
 func passWindow(base []Probe, timeout time.Duration) time.Duration {
+	return passWindowForDepth(chainDepth(base), timeout)
+}
+
+func passWindowForDepth(depth int, timeout time.Duration) time.Duration {
 	if timeout <= 0 {
 		timeout = DefaultProbeTimeout
 	}
-	limit := time.Duration(2 * chainDepth(base))
+	limit := time.Duration(2 * depth)
 	if limit == 0 {
 		return watchMaxAge
 	}
@@ -236,37 +456,13 @@ func chainDepth(base []Probe) int {
 	return deepest
 }
 
-// ancestorsOf returns, for each row, every row it reads directly or through
-// another row. A row can change because something behind its direct dependency
-// changed, even when that dependency's own result is identical.
-func ancestorsOf(base []Probe) map[ProbeID][]ProbeID {
-	direct := make(map[ProbeID][]ProbeID, len(base))
-	for _, probe := range base {
-		direct[probe.ID] = probe.Deps
-	}
-	out := make(map[ProbeID][]ProbeID, len(base))
-	for _, probe := range base {
-		seen := map[ProbeID]bool{}
-		stack := append([]ProbeID(nil), probe.Deps...)
-		for len(stack) > 0 {
-			id := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			out[probe.ID] = append(out[probe.ID], id)
-			stack = append(stack, direct[id]...)
-		}
-	}
-	return out
-}
-
 // WatchPass is one pass of a Watch session. Its probes run concurrently, so
-// they touch only the copy of the cache taken at Begin and their own records,
-// which mu guards. The session changes only in Publish.
+// they touch only the immutable cache snapshot from Begin, immutable dag
+// metadata, and their own per-pass records guarded by mu. The session changes
+// only in Publish, which never mutates s.cache in place.
 type WatchPass struct {
 	session    *WatchSession
+	dag        *watchDAG
 	at         time.Time
 	force      bool
 	requested  uint64
@@ -278,15 +474,43 @@ type WatchPass struct {
 	start       uint64
 	hasUnbiased bool
 	probes      []Probe
-	cache       map[ProbeID]watchObservation
-	ancestors   map[ProbeID][]ProbeID
+	cache       *watchCache
+	// reuseMissed tracks probe indices (0..63) where RunAll's synchronous
+	// tryReuse missed, so WatchPass.wrap skips a redundant reuse check and
+	// cannot reverse a miss across a backward clock step. Indices >= 64 bypass
+	// the bitmask safely and fall back to wrap re-evaluating reuse (shipped
+	// graphs have at most 15 probes).
+	reuseMissed atomic.Uint64
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// sealed is set by Publish before detaching ran into an immutable
+	// *watchCache, blocking late worker writes and duplicate Publish calls.
+	sealed bool
 	ran    map[ProbeID]watchObservation
 	reused map[ProbeID]bool
-	// fingerprints holds each finished row's fingerprint, so a row computes
-	// its own once however many rows depend on it.
-	fingerprints map[ProbeID]string
+	// fps holds each ancestor row's fingerprint, indexed by dag.fpSlot, so a row
+	// computes its own once however many rows depend on it.
+	fps []watchFP
+}
+
+// watchWrapRunPC is the code entry point shared by closures created in
+// WatchPass.wrap. funcPC uses reflect.Value.Pointer rather than unsafe, so it
+// checks the closure code PC rather than per-closure heap identity: it detects
+// caller-wrapped, replaced, or post-Begin-assigned Probe.Run functions, while
+// matchesRunAll validates per-element (watchPass, watchIdx) and topology.
+// Splicing a WatchPass.wrap closure from another pass or probe onto an intact
+// Probe shares this PC; no production path does so.
+var watchWrapRunPC = funcPC((&WatchPass{
+	dag: &watchDAG{reusable: []bool{true}, fpSlot: []int{-1}},
+}).wrap(0, Probe{
+	Run: func(context.Context, map[ProbeID]ProbeResult) ProbeResult { return ProbeResult{} },
+}).Run)
+
+func funcPC(fn func(context.Context, map[ProbeID]ProbeResult) ProbeResult) uintptr {
+	if fn == nil {
+		return 0
+	}
+	return reflect.ValueOf(fn).Pointer()
 }
 
 // Probes returns the graph to run. The probes are the same rows as the graph
@@ -295,30 +519,92 @@ func (p *WatchPass) Probes() []Probe {
 	return p.probes
 }
 
-func (p *WatchPass) wrap(probe Probe) Probe {
+// Prevent inlining so watchWrapRunPC and Begin instantiate closures with the
+// exact same underlying code PC across compiler optimizations.
+//
+//go:noinline
+func (p *WatchPass) wrap(idx int, probe Probe) Probe {
 	run := probe.Run
 	if run == nil {
 		return probe
 	}
+	reusable := p.dag.reusable[idx]
+	fpSlot := p.dag.fpSlot[idx]
+	if !reusable && fpSlot < 0 {
+		return probe
+	}
 	id := probe.ID
-	reusable := watchReusable[id] && !probe.fresh
 	probe.Run = func(ctx context.Context, in map[ProbeID]ProbeResult) ProbeResult {
 		sampled := p.session.now()
-		if reusable {
-			if r, fp, ok := p.reuse(id, sampled); ok {
-				p.setFingerprint(id, fp)
+		if reusable && ctx.Err() == nil && (idx >= 64 || p.reuseMissed.Load()&(1<<uint(idx)) == 0) {
+			if r, fp, ok := p.reuse(idx, id, sampled); ok {
+				if fpSlot >= 0 {
+					p.setFingerprint(fpSlot, fp)
+				}
 				return r
 			}
 		}
 		r := run(ctx, in)
-		fp := fingerprint(r)
-		p.setFingerprint(id, fp)
-		if reusable && r.Status == StatusPass {
-			p.record(id, fp, sampled, r)
+		if fpSlot >= 0 || (reusable && r.Status == StatusPass) {
+			fp := fingerprint(r)
+			if fpSlot >= 0 {
+				p.setFingerprint(fpSlot, fp)
+			}
+			if reusable && r.Status == StatusPass {
+				p.record(idx, id, fp, sampled, r)
+			}
 		}
 		return r
 	}
 	return probe
+}
+
+// matchesRunAll reports whether probes is an intact slice produced by this
+// pass whose topology and fresh flags still match p.dag.
+func (p *WatchPass) matchesRunAll(probes []Probe) bool {
+	if p == nil || p.dag == nil || !p.dag.matches(probes, true) {
+		return false
+	}
+	for i := range probes {
+		if probes[i].watchPass != p || int(probes[i].watchIdx) != i {
+			return false
+		}
+	}
+	return true
+}
+
+// tryReuse answers a reusable row synchronously for RunAll once all its
+// prerequisites have completed, avoiding worker goroutine, timer, and deps map
+// overhead when a cached observation is valid and probe.Run was not wrapped or
+// replaced by the caller.
+func (p *WatchPass) tryReuse(idx int, probe Probe) (ProbeResult, bool) {
+	if p == nil || p.dag == nil || p.force || idx < 0 || idx >= len(p.dag.reusable) || !p.dag.reusable[idx] || p.dag.ids[idx] != probe.ID {
+		return ProbeResult{}, false
+	}
+	if idx < 64 && p.reuseMissed.Load()&(1<<uint(idx)) != 0 {
+		return ProbeResult{}, false
+	}
+	if funcPC(probe.Run) != watchWrapRunPC {
+		return ProbeResult{}, false
+	}
+	ob, ok := p.cache.get(probe.ID)
+	if !ok || ob.generation != p.session.generation.Load() {
+		if idx < 64 {
+			p.reuseMissed.Or(1 << uint(idx))
+		}
+		return ProbeResult{}, false
+	}
+	r, fp, ok := p.reuse(idx, probe.ID, p.session.now())
+	if !ok {
+		if idx < 64 {
+			p.reuseMissed.Or(1 << uint(idx))
+		}
+		return ProbeResult{}, false
+	}
+	if fpSlot := p.dag.fpSlot[idx]; fpSlot >= 0 {
+		p.setFingerprint(fpSlot, fp)
+	}
+	return r, true
 }
 
 // inWindow reports whether an age is inside a window. A negative age means the
@@ -425,11 +711,11 @@ func unbiasedCurrent(mono, working, window time.Duration) bool {
 // reuse answers a row from its passing observation when nothing it was sampled
 // from has changed, and the observation is within watchMaxAge. It never answers
 // a forced pass.
-func (p *WatchPass) reuse(id ProbeID, now time.Time) (ProbeResult, string, bool) {
+func (p *WatchPass) reuse(idx int, id ProbeID, now time.Time) (ProbeResult, string, bool) {
 	if p.force {
 		return ProbeResult{}, "", false
 	}
-	ob, ok := p.cache[id]
+	ob, ok := p.cache.get(id)
 	if !ok {
 		return ProbeResult{}, "", false
 	}
@@ -441,13 +727,29 @@ func (p *WatchPass) reuse(id ProbeID, now time.Time) (ProbeResult, string, bool)
 	if !within(now, ob.sampled) {
 		return ProbeResult{}, "", false
 	}
-	for _, a := range p.ancestors[id] {
-		fp, ok := p.fingerprintFor(a)
-		if !ok || fp != ob.inputs[a] {
+	anc := p.dag.ancestors[idx]
+	if len(ob.inputs) != len(anc) {
+		return ProbeResult{}, "", false
+	}
+	p.mu.Lock()
+	if p.sealed {
+		p.mu.Unlock()
+		return ProbeResult{}, "", false
+	}
+	for k, a := range anc {
+		if a.slot < 0 {
+			p.mu.Unlock()
+			return ProbeResult{}, "", false
+		}
+		fp := p.fps[a.slot]
+		if !fp.ok || ob.inputs[k].id != a.id || fp.fp != ob.inputs[k].fp {
+			p.mu.Unlock()
 			return ProbeResult{}, "", false
 		}
 	}
-	p.mu.Lock()
+	if p.reused == nil {
+		p.reused = make(map[ProbeID]bool, p.dag.reusableCount)
+	}
 	p.reused[id] = true
 	p.mu.Unlock()
 	// The reused copy did not run this pass, so it reports no duration and no
@@ -483,35 +785,46 @@ func (p *WatchPass) Straddled() bool {
 	return p.session.generation.Load() != p.generation
 }
 
-func (p *WatchPass) record(id ProbeID, fp string, sampled time.Time, r ProbeResult) {
-	inputs := make(map[ProbeID]string, len(p.ancestors[id]))
-	for _, a := range p.ancestors[id] {
-		afp, ok := p.fingerprintFor(a)
-		if !ok {
+func (p *WatchPass) record(idx int, id ProbeID, fp string, sampled time.Time, r ProbeResult) {
+	anc := p.dag.ancestors[idx]
+	inputs := make([]ancestorInput, len(anc))
+	p.mu.Lock()
+	for k, a := range anc {
+		if a.slot < 0 || !p.fps[a.slot].ok {
+			p.mu.Unlock()
 			// A row runs only after every row it reads has finished, because a
 			// failed or skipped one blocks it. A gap here means nothing can be
 			// checked later, so nothing is kept.
 			return
 		}
-		inputs[a] = afp
+		inputs[k] = ancestorInput{id: a.id, fp: p.fps[a.slot].fp}
+	}
+	p.mu.Unlock()
+	ob := watchObservation{
+		result:      cloneProbeResult(r),
+		fingerprint: fp,
+		sampled:     sampled,
+		generation:  p.generation,
+		inputs:      inputs,
 	}
 	p.mu.Lock()
-	p.ran[id] = watchObservation{result: cloneProbeResult(r), fingerprint: fp, sampled: sampled, generation: p.generation, inputs: inputs}
+	if p.sealed {
+		p.mu.Unlock()
+		return
+	}
+	if p.ran == nil {
+		p.ran = make(map[ProbeID]watchObservation, p.dag.reusableCount)
+	}
+	p.ran[id] = ob
 	p.mu.Unlock()
 }
 
-func (p *WatchPass) setFingerprint(id ProbeID, fp string) {
+func (p *WatchPass) setFingerprint(slot int, fp string) {
 	p.mu.Lock()
-	p.fingerprints[id] = fp
+	if !p.sealed {
+		p.fps[slot] = watchFP{fp: fp, ok: true}
+	}
 	p.mu.Unlock()
-}
-
-// fingerprintFor returns the fingerprint of a row that has finished this pass.
-func (p *WatchPass) fingerprintFor(id ProbeID) (string, bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	fp, ok := p.fingerprints[id]
-	return fp, ok
 }
 
 // Publish takes the finished pass's results, after the diagnosis has been
@@ -534,29 +847,69 @@ func (p *WatchPass) fingerprintFor(id ProbeID) (string, bool) {
 // Fresh tells a caller which of the two a published pass was.
 func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 	s := p.session
-	verdicts := make(map[ProbeID]watchVerdict, len(results))
-	for id, r := range results {
-		verdicts[id] = watchVerdict{status: r.Status, cause: r.Cause}
-	}
-	path := p.pathOf(results)
+	sameVerdicts := verdictsMatch(s.last, results)
+	var pathScratch [512]byte
+	pathBytes := appendPathKey(pathScratch[:0], results)
+	samePath := string(pathBytes) == s.path
+	now := s.now()
+	timesOK := p.currentTimes(now)
 	p.mu.Lock()
-	reused := len(p.reused)
-	p.mu.Unlock()
-	if !p.current(s.now()) || (!p.force && reused > 0 && (!maps.Equal(s.last, verdicts) || path != s.path)) {
+	if p.sealed {
+		p.mu.Unlock()
+		return false
+	}
+	if !timesOK || !p.reusedCurrentLocked(now) {
+		p.mu.Unlock()
 		s.force = true
 		s.requests++
 		return false
 	}
-	next := make(map[ProbeID]watchObservation, len(p.ran)+len(p.reused))
-	for id, ob := range p.ran {
-		next[id] = ob
+	reused := len(p.reused)
+	if !p.force && reused > 0 && (!sameVerdicts || !samePath) {
+		p.mu.Unlock()
+		s.force = true
+		s.requests++
+		return false
 	}
-	for id := range p.reused {
-		next[id] = p.cache[id]
+	// Sealing and detaching p.ran under p.mu ensures exclusive ownership of
+	// any map transferred to *watchCache with zero copy. When nothing ran and
+	// reused == p.cache.len(), p.reused is strictly a subset of p.cache, so
+	// p.cache already holds the exact published observation set.
+	p.sealed = true
+	var nextCache *watchCache
+	switch {
+	case len(p.ran) == 0 && reused == p.cache.len():
+		nextCache = p.cache
+	case reused == 0:
+		if len(p.ran) > 0 {
+			nextCache = &watchCache{entries: p.ran}
+			p.ran = nil
+		}
+	default:
+		next := make(map[ProbeID]watchObservation, len(p.ran)+reused)
+		for id, ob := range p.ran {
+			next[id] = ob
+		}
+		for id := range p.reused {
+			if ob, ok := p.cache.get(id); ok {
+				next[id] = ob
+			}
+		}
+		nextCache = &watchCache{entries: next}
+		p.ran = nil
 	}
-	s.cache = next
-	s.last = verdicts
-	s.path = path
+	p.mu.Unlock()
+	s.cache = nextCache
+	if !sameVerdicts {
+		verdicts := make(map[ProbeID]watchVerdict, len(results))
+		for id, r := range results {
+			verdicts[id] = watchVerdict{status: r.Status, cause: r.Cause}
+		}
+		s.last = verdicts
+	}
+	if !samePath {
+		s.path = string(pathBytes)
+	}
 	s.settled = p.settledBy(results)
 	if reused == 0 {
 		s.lastFull = p.at
@@ -567,13 +920,23 @@ func (p *WatchPass) Publish(results map[ProbeID]ProbeResult) bool {
 	return true
 }
 
-// current reports whether everything this pass publishes is still inside its
-// window at now. The pass must have begun within its window, which covers the
-// rows it ran. Every reused observation must have been sampled within
-// watchMaxAge. A suspend or clock step during the pass fails one of these, and
-// the evidence it would publish has aged out. Where the platform has an unbiased
-// count, the pass also checks it, and a count that cannot be read now refuses.
-func (p *WatchPass) current(now time.Time) bool {
+func verdictsMatch(last map[ProbeID]watchVerdict, results map[ProbeID]ProbeResult) bool {
+	if len(last) != len(results) {
+		return false
+	}
+	for id, r := range results {
+		v, ok := last[id]
+		if !ok || v.status != r.Status || v.cause != r.Cause {
+			return false
+		}
+	}
+	return true
+}
+
+// currentTimes reports whether the pass window and platform unbiased clock are
+// still current at now. Publish checks reused observations' watchMaxAge under
+// p.mu via reusedCurrentLocked.
+func (p *WatchPass) currentTimes(now time.Time) bool {
 	mono, wall := elapsed(now, p.at)
 	if !passCurrent(mono, wall, p.window) {
 		return false
@@ -584,10 +947,13 @@ func (p *WatchPass) current(now time.Time) bool {
 			return false
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	return true
+}
+
+func (p *WatchPass) reusedCurrentLocked(now time.Time) bool {
 	for id := range p.reused {
-		if !within(now, p.cache[id].sampled) {
+		ob, ok := p.cache.get(id)
+		if !ok || !within(now, ob.sampled) {
 			return false
 		}
 	}
@@ -605,26 +971,77 @@ func (p *WatchPass) settledBy(results map[ProbeID]ProbeResult) bool {
 	return true
 }
 
-// pathOf names the routes the rows that run on every pass measured. Each
-// decision contributes its row, interface, next hop, source, and tunnel state.
-// The destination is left out, because a target's chosen address can rotate
-// while its route stays the same. Reusable rows are left out, even when they
-// carry routes: whether one was reused depends on the pass before, so its
+type pathDecision struct {
+	id ProbeID
+	r  *RouteDecision
+}
+
+// appendPathKey encodes the routes the rows that run on every pass measured.
+// Each decision contributes its row, interface, next hop, source, and tunnel
+// state. The destination is left out, because a target's chosen address can
+// rotate while its route stays the same. Reusable rows are left out, even when
+// they carry routes: whether one was reused depends on the pass before, so its
 // routes would change the key on the pass after it was run, and every other
 // pass would be discarded. The rows that always run are the path evidence each
 // pass has in common.
-func (p *WatchPass) pathOf(results map[ProbeID]ProbeResult) string {
-	var decisions []string
+func appendPathKey(b []byte, results map[ProbeID]ProbeResult) []byte {
+	var stack [16]pathDecision
+	decisions := stack[:0]
 	for id, r := range results {
-		if watchReusable[id] {
+		if watchReusable[id] || len(r.Routes) == 0 {
 			continue
 		}
-		for _, d := range r.Routes {
-			decisions = append(decisions, fmt.Sprintf("%s %s %s %s %s", id, d.Iface, d.Gateway, d.Source, d.Tunnel))
+		for i := range r.Routes {
+			decisions = append(decisions, pathDecision{id: id, r: &r.Routes[i]})
 		}
 	}
-	slices.Sort(decisions)
-	return strings.Join(decisions, "\n")
+	slices.SortFunc(decisions, comparePathDecision)
+	for _, d := range decisions {
+		b = appendFingerprintString(b, string(d.id))
+		b = appendFingerprintString(b, d.r.Iface)
+		b = appendFingerprintIP(b, d.r.Gateway)
+		b = appendFingerprintIP(b, d.r.Source)
+		b = appendFingerprintString(b, string(d.r.Tunnel))
+	}
+	return b
+}
+
+func comparePathDecision(a, b pathDecision) int {
+	if c := cmp.Compare(a.id, b.id); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.r.Iface, b.r.Iface); c != 0 {
+		return c
+	}
+	if c := compareIP(a.r.Gateway, b.r.Gateway); c != 0 {
+		return c
+	}
+	if c := compareIP(a.r.Source, b.r.Source); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.r.Tunnel, b.r.Tunnel)
+}
+
+func compareIP(a, b net.IP) int {
+	ka, ba := canonicalIP(a)
+	kb, bb := canonicalIP(b)
+	if ka != kb {
+		return cmp.Compare(ka, kb)
+	}
+	return bytes.Compare(ba, bb)
+}
+
+func canonicalIP(ip net.IP) (byte, []byte) {
+	if len(ip) == 0 {
+		return 0, nil
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return 4, ip4
+	}
+	if len(ip) == net.IPv6len {
+		return 6, ip
+	}
+	return 9, ip
 }
 
 // fingerprint names what a row tells the rows built on it and the diagnosis: its

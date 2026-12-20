@@ -36,16 +36,17 @@ permalink: /
   </figure>
 </section>
 
-<nav class="home-resources" id="start-here" aria-label="Learn and troubleshoot">
-  <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Troubleshooting guide</a>
-  <a id="can-you-beat-network-doctor" href="{{ '/wiki/Challenge-Mode/' | relative_url }}">{% include icon.html name="target" %} Challenge Mode</a>
-</nav>
+<div class="home-options">
+  <nav class="home-resources" id="start-here" aria-label="Learn and troubleshoot">
+    <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Troubleshooting guide</a>
+    <a id="can-you-beat-network-doctor" href="{{ '/wiki/Challenge-Mode/' | relative_url }}">{% include icon.html name="target" %} Challenge Mode</a>
+  </nav>
 
-<section class="home-help" aria-labelledby="still-stuck">
-  <div>
-    <h2 id="still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</h2>
-    <p>Get written next steps. $25 USD once, for the first five cases.</p>
-    <p class="home-platforms"><a href="{{ '/docs/reference/' | relative_url }}#support-snapshots">Support reports aren’t anonymous.</a> Review before sharing. Network Doctor doesn’t upload them.</p>
-  </div>
-  <a class="home-button" href="{{ '/personal-network-diagnosis/' | relative_url }}">See what’s included</a>
-</section>
+  <section class="home-help" aria-labelledby="still-stuck">
+    <div>
+      <h2 id="still-stuck">{% include icon.html name="messages-square" %} Personal Network Diagnosis</h2>
+      <p>Get written next steps for one home-network problem. $25 USD once, for the first five cases. No report upload or remote access.</p>
+    </div>
+    <a class="home-button" href="{{ '/personal-network-diagnosis/' | relative_url }}">See what’s included</a>
+  </section>
+</div>

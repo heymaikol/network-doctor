@@ -805,7 +805,7 @@ func TestWatchFreshHTTPSAfterReusedTLSDialsItsOwnSocket(t *testing.T) {
 	if !first.Publish(res) {
 		t.Fatal("the first pass was not published")
 	}
-	delete(session.cache, ProbeHTTPS)
+	session.cache = session.cache.without(ProbeHTTPS)
 
 	second, res, graph := httpsWatchPass(t, f, session)
 	if !second.reused[ProbeTLS] || second.reused[ProbeHTTPS] {

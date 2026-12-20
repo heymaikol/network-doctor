@@ -7,61 +7,49 @@ permalink: /personal-network-diagnosis/
 
 # Personal Network Diagnosis
 
-**What you get:** A written assessment and specific next steps for one network problem.<br>
-**Introductory price: $25 USD once for the first five cases.**
+Still stuck after trying the [free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }})? Get a written assessment and practical next steps for one issue on a home network you’re allowed to troubleshoot. **$25 USD once for the first five cases.** This includes one follow-up reply about the same issue.
 
-**Timing:** Usually within two business days once we have the information we need. Includes one follow-up reply about the same problem. No repair guarantee or priority GitHub support.
+## How it works
 
-**Not included:** remote access, ongoing system administration,
-malware removal, penetration testing or security assessments.<br>
-**Refunds:** If we find your
-problem is outside scope before doing a meaningful investigation, we’ll refund
-your payment.
+1. Ask if your issue is a fit. We ask for your reply email, device type and what’s going wrong. There’s no payment or order at this step.
+2. We may ask a few simple questions, such as whether another device has the same problem. If we can help, we’ll confirm what we can assess and send a private Stripe payment link after you agree. If it’s not a fit, we’ll point you to free help without charging you.
+3. We usually send your written assessment within two business days of receiving payment and the information we need.
 
-## Before you share a report
-
-[Support reports]({{ '/docs/reference/' | relative_url }}#support-snapshots) redact some details but are not anonymous. Network Doctor does not upload them. Review your report and share only what you’re authorized to disclose.
-
-If you can’t share a report safely, try the
-[free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}) instead.
-
-Tally receives the contact details and report you submit. Stripe processes your payment.
+We may not be able to identify the cause or fix the problem. This service does not include remote access, ongoing administration, malware removal, security testing or priority GitHub support.
 
 <details markdown="1">
-<summary id="prepare-the-report">Prepare and review your report</summary>
+<summary>See a sample diagnosis</summary>
 
-Choose the check that fits your problem and what your network allows.
+**Example: Websites stop loading, then recover.** This simulated case is not a customer report.
 
-Using the Windows ZIP? In PowerShell in the extracted folder, use
-`.\netdoc.exe` in place of `netdoc` in the examples below.
+**What we observed:** The usual DNS lookup timed out. A separate TCP connection to a reference endpoint worked. Checks that needed the website’s address were skipped, so the website wasn’t tested.
 
-**Local connection, without a target**
+**Possible causes:** The resolver may have stopped answering, the path to it may have been interrupted, or local settings may have affected the lookup. The evidence doesn’t identify the cause or establish a router or internet provider fault.
 
-<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc</code></pre>
+**What to try next:** During the next interruption, note the time and try a second public site. Try the same sites on another device using the same Wi-Fi. If both devices have trouble, start with the shared router and DNS settings. If only one does, start with that device.
 
-This skips built-in reference checks and the public DNS comparison. It mostly
-checks your local connection and cannot tell you whether the internet is reachable.
-
-**One site or service**
-
-<pre class="wrap-command"><code>netdoc --no-reference-egress --public-dns= --support support.ndoc example.com</code></pre>
-
-Replace `example.com` with a hostname you’re authorized to test and share.
-The run can still use your system resolver and contact that host.
-
-**General internet connectivity**
-
-Use this only if your network allows external checks. It can contact built-in
-reference services and public DNS resolvers.
-
-<pre class="wrap-command"><code>netdoc --support internet-support.ndoc</code></pre>
-
-If Network Doctor confirms it wrote the report, open that file in a text editor
-before sharing. A report can be written even if a diagnostic check fails.
+[See the simulated example in the intermittent connection guide]({{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}#4-interpret-the-first-change-not-just-the-final-verdict)
 
 </details>
 
-Open the intake only after reviewing a report you’re authorized to share.
-On the form, you’ll enter contact details, attach the report, then review and pay.
+<span id="before-you-share-a-report"></span>
+<span id="prepare-the-report"></span>
 
-[Open the intake form on Tally](https://tally.so/r/KYK7Y7){: #diagnosis-intake .intake-link}
+## Privacy
+
+Tally handles your eligibility request. We use your reply email to respond and deliver your assessment through Proton Mail. If you choose to pay, Stripe processes the payment and may ask for billing details. {% if site.personal_diagnosis_card_without_link_verified == true %}You don’t need to save your details with Stripe Link to pay by card. {% endif %}Don’t send reports, logs, screenshots, passwords or identifying network details through the form or by email.
+
+We close unpaid eligibility requests after 14 days. Paid cases close after the follow-up reply or 14 days after we deliver the assessment, whichever comes first. Paid cases with delivery problems or disputes stay open while we resolve them. For closed cases, we remove case information from our active systems within 30 days. We may keep limited payment or dispute records when needed for bookkeeping or to resolve a dispute. Deletion from active systems does not mean our providers immediately erase backup copies.
+
+## Cancellation and refunds
+
+You can cancel before paying. If you’ve already paid and we haven’t started meaningful investigation, we’ll issue a full refund. That also applies if we discover the issue is outside our scope before meaningful investigation. Later refund requests are reviewed individually. Reply to your case email to cancel or request a refund.
+
+## Check eligibility
+{: #diagnosis-intake}
+
+No installation needed to check eligibility. No payment is taken and no order is started. The form opens on Tally. Don’t send reports, logs, screenshots, passwords, or identifying network details.
+
+[Request a free eligibility check](https://tally.so/r/NqA15j)
+
+Prefer to keep troubleshooting on your own? [Use the free troubleshooting guides]({{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}).

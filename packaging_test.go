@@ -279,17 +279,17 @@ func TestREADMEKeepsLinuxPackageQuickStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, linux, ok := strings.Cut(string(data), "\n### Linux packages\n")
+	readme := string(data)
+	beforeLinux, linux, ok := strings.Cut(readme, "\n### Linux packages\n")
 	if !ok {
 		t.Fatal("README has no Linux packages quick-start section")
 	}
-	linux, _, ok = strings.Cut(linux, "\n### Everywhere else\n")
+	linux, afterLinux, ok := strings.Cut(linux, "\n### ")
 	if !ok {
 		t.Fatal("README Linux packages section never ends")
 	}
 	for _, want := range []string{
 		"`.deb`", "`.rpm`", "`.apk`",
-		"/releases/latest",
 		"`netdoc`", "`netdoc-sim`",
 		"(docs/installation.md#linux)",
 	} {
@@ -297,10 +297,19 @@ func TestREADMEKeepsLinuxPackageQuickStart(t *testing.T) {
 			t.Errorf("README Linux packages section is missing %q", want)
 		}
 	}
-	if strings.Contains(linux, "\n#### ") || strings.Contains(linux, "sudo ") {
+	if strings.Contains(linux, "\n#### ") {
 		t.Error("README Linux packages section should remain a short overview")
 	}
-	if strings.Contains(linux, "dnf copr enable") {
+	for _, command := range []string{"`sudo apt install ./FILENAME`", "`sudo dnf install ./FILENAME`"} {
+		if strings.Count(linux, command) != 1 {
+			t.Errorf("README Linux packages section must show %s exactly once", command)
+		}
+		linux = strings.Replace(linux, command, "", 1)
+	}
+	if regexp.MustCompile(`(?i)\b(?:sudo|doas|pkexec|su)\b`).MatchString(beforeLinux + linux + afterLinux) {
+		t.Error("README must not add privileged commands beyond the two local package installs")
+	}
+	if strings.Contains(readme, "dnf copr enable") {
 		t.Error("README must not recommend the retired COPR channel")
 	}
 }

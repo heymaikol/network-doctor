@@ -157,8 +157,8 @@ func TestRPMSpecURLStaysTheRepositoryItsSourcesComeFrom(t *testing.T) {
 }
 
 // Repointing the homepage is not a licence to rewrite every GitHub URL: the
-// README's download links are supposed to point at the latest release, and a
-// mechanical replacement would send people to documentation instead of files.
+// README's visible download link is supposed to point at the latest release;
+// linking to pinned assets would send readers to an old release.
 func TestREADMEKeepsDownloadLinksOnTheReleasesPage(t *testing.T) {
 	data, err := os.ReadFile("README.md")
 	if err != nil {
@@ -166,8 +166,29 @@ func TestREADMEKeepsDownloadLinksOnTheReleasesPage(t *testing.T) {
 	}
 	readme := string(data)
 
-	if strings.Count(readme, "/releases/latest") < 3 {
-		t.Error("README no longer sends downloads to /releases/latest; the .deb/.rpm/.apk and prebuilt-binary links need it")
+	const latestRelease = "https://github.com/heymaikol/network-doctor/releases/latest"
+	_, install, ok := strings.Cut(readme, "\n## Install\n")
+	if !ok {
+		t.Fatal("README has no Install section")
+	}
+	install, _, _ = strings.Cut(install, "\n## ")
+	const installLink = "[Download a package or binary](" + latestRelease + ")"
+	if !strings.HasPrefix(strings.TrimSpace(install), installLink) {
+		t.Error("README Install must start with the visible link to the latest release")
+	}
+
+	wantReleaseLinks := 1
+	if _, status, ok := strings.Cut(readme, "\n## Project status\n"); ok {
+		status, _, _ = strings.Cut(status, "\n## ")
+		status = strings.TrimSpace(status)
+		if closed, _, ok := strings.Cut(status, "</details>"); ok &&
+			strings.HasPrefix(closed, "<details>\n") &&
+			strings.Contains(closed, "[Latest release]("+latestRelease+")") {
+			wantReleaseLinks++
+		}
+	}
+	if strings.Count(readme, latestRelease) != wantReleaseLinks || strings.Count(readme, "/releases") != wantReleaseLinks {
+		t.Error("README may link only to the latest release in Install and optionally in the closed Project status details")
 	}
 	if !strings.Contains(readme, docsSite) {
 		t.Errorf("README never links to the documentation site %s, which is how the site gets found", docsSite)
@@ -183,10 +204,15 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		file, url string
 		count     int
 	}{
-		{"README.md", "https://tally.so/r/KYK7Y7", 1},
+		// Readers see the service scope and privacy guidance before eligibility.
+		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 1},
+		{"README.md", "https://tally.so/", 0},
 		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
 		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/", 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/r/NqA15j", 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 0},
+		{"site/index.md", "https://tally.so/", 0},
 		{"README.md", "https://github.com/sponsors/heymaikol", 1},
 		// The shared layout has separate homepage and documentation footers.
 		{"site/_layouts/default.html", "https://github.com/sponsors/heymaikol", 2},

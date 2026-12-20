@@ -396,7 +396,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisProxyOnlyNetwork}: {
 		id:     RemedyUseProxyPath,
 		action: "Try the environment proxy for this traffic",
-		why:    "Direct connections failed during this run, but the configured proxy carried a test connection at the same time.",
+		why:    "Direct connections failed during this run, but the configured proxy carried a test connection.",
 		steps: []string{
 			"Point the failing application at the same proxy the environment variables name.",
 			"Check NO_PROXY for an entry that sends this destination direct.",
@@ -407,7 +407,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisDirectEgressDegraded}: {
 		id:     RemedyReadEgressWarning,
 		action: "Read what the egress row is warning about",
-		why:    "Direct egress carries traffic but is impaired. Nothing is broken here, so this is worth acting on only when the impairment matches the symptom you are chasing.",
+		why:    "Direct egress carried traffic during this run but was impaired. Nothing is broken here, so this is worth acting on only when the impairment matches the symptom you are chasing.",
 		steps: []string{
 			"Open the warned row for the measurement behind it, such as latency or one address family failing.",
 		},

@@ -1,3 +1,8 @@
+{%- assign section = page.url | split: '/' | slice: 1 | first -%}
+{%- assign docs_page = false -%}
+{%- if section == 'docs' or section == 'wiki' -%}
+  {%- assign docs_page = true -%}
+{%- endif -%}
 <!doctype html>
 <html lang="{{ site.lang | default: 'en' }}">
 <head>
@@ -10,10 +15,13 @@
   {%- endcomment -%}
   {% seo %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+  {%- if docs_page %}
+  <link rel="stylesheet" href="{{ '/assets/docs.css' | relative_url }}">
+  {%- endif %}
   <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon.ico' | relative_url }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ '/assets/network-doctor-logo-32.png' | relative_url }}">
 </head>
-<body{% if page.home %} class="home-page"{% endif %}>
+<body{% if page.home %} class="home-page"{% elsif docs_page %} class="docs-page"{% endif %}>
   <a class="skip" href="#content">Skip to content</a>
 
   <header class="topbar">

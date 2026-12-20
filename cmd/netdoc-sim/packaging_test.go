@@ -492,6 +492,15 @@ func TestCurrentChallengeExamplesUseCurrentGeneration(t *testing.T) {
 	}
 	for _, surface := range surfaces {
 		ids := challengeIDLiteral.FindAllString(surface.content, -1)
+		if surface.name == "README.md" {
+			if !strings.Contains(surface.content, "(docs/simulation.md#challenge-mode)") {
+				t.Error("README must link to the verified Challenge Mode examples")
+			}
+			// Examples live in the reference; still validate any ID the README includes.
+			if len(ids) == 0 {
+				continue
+			}
+		}
 		if len(ids) == 0 {
 			t.Errorf("%s has no current challenge-id example", surface.name)
 			continue

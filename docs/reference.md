@@ -56,11 +56,11 @@ Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but de
 | Probe | Passes when | Notes |
 |-------|-------------|-------|
 | **Interface** | A non-loopback interface is up and running | |
-| **Internet (TCP egress)** | A TCP connect to a fixed pair of well-known anycast `:443` reference endpoints succeeds | IPv4 and IPv6 probed independently in parallel; either family passes, both are reported. This row samples those reference destinations rather than the internet: a failure is evidence about the paths to them, and the diagnosis only widens it where nothing else in the run reached a public destination directly |
+| **Internet (TCP egress)** | A TCP connect to a fixed pair of well-known anycast `:443` reference endpoints succeeds | IPv4 and IPv6 probed independently in parallel; either family passes, both are reported. This row samples those reference destinations rather than the internet: a failure is evidence about the paths to them, and the diagnosis only widens it where nothing else in the run reached a public destination directly. It is one sample: this row dials each endpoint at most once, early in the run, so the diagnosis reads the same for a failure that cleared later in the run as for a lasting one, and the target's rows passing do not show that these endpoints recovered. `--watch` dials them again on every pass |
 | **QUIC / UDP 443** | A certificate-validated QUIC handshake negotiates HTTP/3 with the fixed connectivity endpoint | A timeout says only that this endpoint did not complete the UDP/443 exchange; browsers and applications normally fall back to TCP |
 | **Internet (env proxy)** | The HTTPS proxy from the environment, `HTTPS_PROXY` or else `ALL_PROXY`, grants a tunnel | HTTP `CONNECT`; `socks5` resolves locally and sends an address, while `socks5h` sends the hostname for proxy-side DNS; `HTTP_PROXY` alone is N/A because this probe follows Go HTTPS proxy selection and does not fall back to the plain-HTTP proxy setting; N/A also when no HTTPS proxy is configured or `NO_PROXY` exempts the probe host |
 | **DNS** | The host resolves to an IPv4 or IPv6 address (system resolution) | IP-literal targets are N/A; all A/AAAA records are retained |
-| **DNS (public)** | A direct query to Google Public DNS provides a second opinion | Queries `8.8.8.8`, and `2001:4860:4860::8888` when the first cannot be reached, so an IPv6-only host still gets a second opinion; the row names the resolver that answered. N/A when outbound DNS is unavailable, and when this machine answers the name without DNS at all, since a hosts-file entry is a local override rather than a second opinion; disagreement is Warn, not Fail, and the warning names the comparison prefix (the /16 for IPv4, /32 for IPv6, the same masking `answersAgree` uses, and no claim about allocation or ownership) each side's answers masked to, so a reader can see which prefixes the comparison actually found disjoint; `--public-dns` pins one resolver or removes the row |
+| **DNS (public)** | A direct query to Google Public DNS provides a second opinion | Names the resolver that answered. Disagreement warns without failing. [Public DNS details](#reading-the-public-dns-result). |
 | **DNS (encrypted DoH/DoT)** | A correlated DNS response arrives over DoH **or** over DoT | `NOERROR` or `NXDOMAIN` passes; a standard-query resolver error warns without claiming the transport is blocked; it never falls back to port 53 |
 | **TCP** | A TCP connect to the target port succeeds | races A/AAAA records Happy-Eyeballs style (RFC 8305), pins the winner |
 | **Path MTU** | the peer acknowledges some of a 24 KiB write | finds evidence consistent with an MTU/PMTU black hole, never a Fail, see below |
@@ -68,6 +68,19 @@ Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but de
 | **HTTP** | Port 80 returns any HTTP response (incl. 3xx/4xx/5xx) | Independent HEAD after DNS, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
 | **HTTPS** | The selected TLS port returns any HTTP response | HEAD against the TLS-validated IP, redirects off, proxy off; a close or reset before any response fails with cause `connection_closed` or `connection_reset`, and response bytes that cannot be read as HTTP fail with cause `invalid_response` |
 | **SSH/SMTP banner** | TCP connects (banner read best-effort) | bounded read; connected but silent → Warn (not a failure); an SMTP target on port 465 is implicit TLS (RFC 8314), so it adds the TLS row and reads the greeting over a verified TLS connection |
+
+### Reading the public DNS result
+
+The default resolver is `8.8.8.8`. If it
+cannot be reached, the check tries `2001:4860:4860::8888` so IPv6-only hosts
+still get a second opinion. Use `--public-dns` to pin one resolver or set it to
+an empty value to remove the row. Outbound DNS being unavailable is N/A. So is
+an answer from this machine without DNS, such as a hosts-file override.
+
+When answers disagree, the warning shows which masked prefixes did not
+overlap. It compares a /16 for IPv4 or a /32 for IPv6, using the same masks as
+`answersAgree`. Those prefixes do not imply anything about address allocation
+or ownership.
 
 ### Path MTU without root
 
@@ -119,6 +132,8 @@ anywhere.
 
 ## Usage details
 
+[Choose another reference task](#network-doctor-reference).
+
 The command forms, in one place:
 
 ```sh
@@ -163,7 +178,9 @@ recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
 latest incident, left/right to select another retained incident, and `w` there
-to save the selected incident as `.ndoc`. A target restart clears the incident
+to save the selected incident as `.ndoc`. Press `Esc` to return to the results
+without stopping Watch Mode. With the default keys, press `q` on the results
+screen to stop Watch Mode. A target restart clears the incident
 timeline because the new endpoint is a new Watch session. Retest (`R`) does not:
 it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across
@@ -1703,6 +1720,8 @@ Open the `.ndoc` in a text editor before sharing, and only share what you’re
 authorized to disclose. The diagnosis itself can still contact network
 services. See [how to limit network requests](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
 
+[Choose another reference task](#network-doctor-reference).
+
 `--support file` runs the same headless diagnosis as `--save`, then applies the
 `support-v1` policy to the structured snapshot before the normal `.ndoc`
 encoder writes it:
@@ -2768,6 +2787,8 @@ The `forwarding` object has `basis`, `bundle` (`source` and `collected_at`), `bu
 `testdata/frr/10.7.0/bgp/correlation-v2-timeline` holds the bundles of four lab runs of the instrumented producer: three preserved runs of the certified build and one fresh run of the corrected candidate build. From each run's before phase, the withdrawal of r2's `10.10.9.0/24` rates that row and the static `198.51.100.0/24`, which resolves through it, `reachability_lost`. From the withdrawn phase, the loss of r2's session rates `10.10.2.0/24`, which r3 also sends with the same next hop, `redundancy_lost`. The kernel FIB dumped in the next phase agrees with every rating and with every row left unlisted.
 
 ## Remote diagnosis over SSH
+
+[Choose another reference task](#network-doctor-reference).
 
 `--via <ssh-destination>` performs the diagnosis on another machine and presents it here:
 

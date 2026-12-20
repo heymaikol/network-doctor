@@ -2,7 +2,6 @@
   <a href="https://networkdoctor.dev/"><img src="assets/readme/field-signal.svg" width="800" alt="Network Doctor website"></a>
 </p>
 
-<a name="network-doctor"></a>
 <h1 align="center">Network Doctor</h1>
 
 <p align="center"><strong>Find out where your connection breaks and what to try next.</strong><br>Free, open-source network diagnostics for Linux, macOS, and Windows.</p>
@@ -23,7 +22,7 @@
 
 See what changed between checks and which observations returned to normal.
 
-<img src="https://github.com/user-attachments/assets/77a1ef30-721a-451e-a285-ca6f45fcfe2b" width="416" alt="Network Doctor Watch Mode shows observations from before, during, and after a simulated interruption.">
+<img src="https://github.com/user-attachments/assets/77a1ef30-721a-451e-a285-ca6f45fcfe2b" width="416" alt="Watch Mode incident viewer in a small Linux terminal, showing the captured recovery from a synthetic interruption.">
 
 [Watch the controlled interruption](https://www.youtube.com/watch?v=t8G7p20Nuxc)
 

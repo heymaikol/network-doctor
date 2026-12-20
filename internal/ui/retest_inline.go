@@ -28,7 +28,7 @@ const retestInlineNameWidth = 24
 // stays in place for the Actions menu, but once the generation moves on (an
 // automatic Watch pass, a restart, a target switch or a newer retest) its run is
 // no longer the one on screen, so the inline summary steps aside.
-func (m model) retestInlineShown() bool {
+func (m *model) retestInlineShown() bool {
 	return m.retestResult != nil && m.retestResult.gen == m.generation
 }
 

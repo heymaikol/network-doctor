@@ -22,7 +22,7 @@ func (m *model) appendJobLine(text string) {
 	// Only correct the offset when the evicted line was actually visible: under
 	// a filter that hides it, the filtered view lost nothing at the top.
 	if len(m.cur.lines) == oldLen && m.viewing && !m.follow && matchesFilter(evictedLine, m.filter) {
-		h := lipgloss.Height(lipgloss.NewStyle().Width(m.width).Render(evictedLine))
+		h := rowCost(evictedLine, m.width)
 		m.vp.SetYOffset(m.vp.YOffset - h)
 	}
 }
@@ -37,7 +37,7 @@ func (j *jobState) appendLine(text string) {
 
 // visibleJobLines is the selected run's output after the viewer filter:
 // what the viewport shows and what 'y' copies.
-func (m model) visibleJobLines() []string {
+func (m *model) visibleJobLines() []string {
 	return filterLines(m.cur.lines, m.filter)
 }
 
@@ -64,7 +64,7 @@ func matchesFilter(ln, f string) bool {
 
 // jobContent renders the interleaved stream wrapped to the viewport width.
 // Line numbers in the context line refer to these wrapped display lines.
-func (m model) jobContent() string {
+func (m *model) jobContent() string {
 	w := m.width
 	lines := m.visibleJobLines()
 	if len(lines) == 0 {
@@ -72,9 +72,28 @@ func (m model) jobContent() string {
 		if m.filter != "" {
 			empty = "(no lines match)"
 		}
-		return lipgloss.NewStyle().Width(w).Render(m.st.faint.Render(empty))
+		return lipgloss.NewStyle().Width(w).Render(m.st.renderFaint(empty))
 	}
-	return lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
+	if w <= 0 {
+		return strings.Join(lines, "\n")
+	}
+	totalLen := len(lines)
+	for _, ln := range lines {
+		totalLen += len(ln)
+	}
+	var b strings.Builder
+	b.Grow(totalLen)
+	for i, ln := range lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		if maxW, nLines, _, unclosedSGR, ok := fastTextMetrics(ln); ok && nLines == 1 && !unclosedSGR && maxW <= w {
+			b.WriteString(ln)
+		} else {
+			b.WriteString(lipgloss.NewStyle().Width(w).Render(ln))
+		}
+	}
+	return b.String()
 }
 
 // refreshViewport resizes and re-renders the open viewport, sticking to the
@@ -92,7 +111,7 @@ func (m *model) refreshViewport() {
 	}
 }
 
-func (m model) vpHeight() int {
+func (m *model) vpHeight() int {
 	if m.height <= 0 {
 		return 20
 	}

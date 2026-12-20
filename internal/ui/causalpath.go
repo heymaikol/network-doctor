@@ -15,14 +15,18 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
-// pathTips are the rungs a target path can end on: the endpoint connect and
-// the protocol checks that sit on top of it. Every other node in the DAG hangs
-// off the side of that chain (Path MTU, QUIC, the proxy, the second-opinion and
-// encrypted resolvers, Wi-Fi), and sweeping those into one line would draw a
-// sequence the run never had.
-var pathTips = []diagnostic.ProbeID{
-	diagnostic.ProbeTargetTCP, diagnostic.ProbeTLS, diagnostic.ProbeHTTP,
-	diagnostic.ProbeHTTPS, diagnostic.ProbeSSH, diagnostic.ProbeSMTP,
+// isPathTip reports whether id is a rung a target path can end on: the endpoint
+// connect and the protocol checks that sit on top of it. Every other node in
+// the DAG hangs off the side of that chain (Path MTU, QUIC, the proxy, the
+// second-opinion and encrypted resolvers, Wi-Fi), and sweeping those into one
+// line would draw a sequence the run never had.
+func isPathTip(id diagnostic.ProbeID) bool {
+	switch id {
+	case diagnostic.ProbeTargetTCP, diagnostic.ProbeTLS, diagnostic.ProbeHTTP,
+		diagnostic.ProbeHTTPS, diagnostic.ProbeSSH, diagnostic.ProbeSMTP:
+		return true
+	}
+	return false
 }
 
 // pathLabels are the short names the strip draws. The probe rows carry the
@@ -59,39 +63,44 @@ const pathMaxRows = 2
 // and any selection that kept none: a generic run has no target path, and
 // inventing one would be drawing a claim the run did not make.
 func servicePath(probes []diagnostic.Probe) []diagnostic.ProbeID {
-	byID := make(map[diagnostic.ProbeID]diagnostic.Probe, len(probes))
-	for _, p := range probes {
-		byID[p.ID] = p
-	}
 	var best []diagnostic.ProbeID
-	for _, p := range probes {
-		if !slices.Contains(pathTips, p.ID) {
+	for i := range probes {
+		if !isPathTip(probes[i].ID) {
 			continue
 		}
 		// Strictly longer, so a tie keeps the earlier rung: two tips of equal
 		// depth are on separate branches (plain HTTP beside the endpoint
 		// connect), and the endpoint the target names comes first in the plan.
-		if chain := depChain(byID, p.ID); len(chain) > len(best) {
+		if chain := depChainIn(probes, probes[i].ID); len(chain) > len(best) {
 			best = chain
 		}
 	}
 	return best
 }
 
-// depChain is id's dependency chain within one plan, root first, and nil when
+// depChainIn is id's dependency chain within one plan, root first, and nil when
 // id is not in it. Where a node has more than one dependency the longest chain
 // wins, so the strip shows the deepest real path to that node rather than an
 // arbitrary one.
-func depChain(byID map[diagnostic.ProbeID]diagnostic.Probe, id diagnostic.ProbeID) []diagnostic.ProbeID {
-	p, ok := byID[id]
-	if !ok {
+func depChainIn(probes []diagnostic.Probe, id diagnostic.ProbeID) []diagnostic.ProbeID {
+	idx := -1
+	for i := len(probes) - 1; i >= 0; i-- {
+		if probes[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
 		return nil
 	}
 	var best []diagnostic.ProbeID
-	for _, dep := range p.Deps {
-		if chain := depChain(byID, dep); len(chain) > len(best) {
+	for _, dep := range probes[idx].Deps {
+		if chain := depChainIn(probes, dep); len(chain) > len(best) {
 			best = chain
 		}
+	}
+	if best == nil {
+		best = make([]diagnostic.ProbeID, 0, 6)
 	}
 	return append(best, id)
 }
@@ -138,7 +147,7 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 // target path, one whose path is intact, or a terminal too narrow to lay the
 // rungs out without shredding them. It wraps only between rungs, never inside
 // one, and continuation lines open with the arrow that carried them there.
-func (m model) pathView() string {
+func (m *model) pathView() string {
 	if !m.allDone() {
 		return "" // the strip explains the answer, and there is no answer yet
 	}
@@ -150,6 +159,7 @@ func (m model) pathView() string {
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
 	chips := make([]string, len(path))
+	arrow := m.st.renderFaint("→ ")
 	for i, id := range path {
 		label, ok := pathLabels[id]
 		if !ok {
@@ -159,19 +169,19 @@ func (m model) pathView() string {
 			// A skipped rung is downstream of one that already failed. The
 			// glyph says so, and dimming the label keeps it from reading as a
 			// failure of its own.
-			label = m.st.faint.Render(label)
+			label = m.st.renderFaint(label)
 		}
 		chips[i] = m.glyph(id) + " " + label
 		if id == root {
-			chips[i] += " " + m.st.fail.Render(pathRootLabel)
+			chips[i] += " " + m.st.renderFail(pathRootLabel)
 		}
 		if i > 0 {
-			chips[i] = m.st.faint.Render("→ ") + chips[i]
+			chips[i] = arrow + chips[i]
 		}
 	}
 	// The title rides on the first rung so line 1's width math includes it,
 	// so the first label participates in the strip's width calculation.
-	chips[0] = m.st.title.Render("Target path") + "  " + chips[0]
+	chips[0] = m.st.renderTitle("Target path") + "  " + chips[0]
 	// An unknown width puts every rung on its own line, which the row guard
 	// below then drops, and no strip is the right answer for a terminal that
 	// has not said how wide it is.

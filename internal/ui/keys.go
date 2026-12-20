@@ -48,7 +48,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 // lookupKey is the keymap as dispatch sees it. Pause exists only in Watch Mode,
 // so outside it the key is left unbound and falls through to the drill-down
 // tool that owns it (ping on p), exactly as it did before the binding existed.
-func (m model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
+func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 	act, ok := m.keys.lookup(ctx, seq)
 	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
 		return actNone, false
@@ -378,7 +378,7 @@ func (m *model) mapCursor() (*int, int) {
 	if m.svc.host != "" {
 		return &m.svc.sel, len(m.svc.scan.Open)
 	}
-	return &m.mapSelected, len(m.networkHosts())
+	return &m.mapSelected, len(m.cur.lanHosts)
 }
 
 // moveMap walks the map's cursor by delta and clamps it at both ends.

@@ -531,11 +531,11 @@ func (m *model) setTheme(t Theme) {
 // the row the cursor lands on, and which failures are collateral, comes out of
 // this single structure, so two panels can never diagnose the same run
 // differently.
-func (m model) diagnosis() diagnostic.Diagnosis {
+func (m *model) diagnosis() diagnostic.Diagnosis {
 	return m.currentAnalysis().diagnosis
 }
 
-func (m model) diagnose() (string, string) {
+func (m *model) diagnose() (string, string) {
 	d := m.diagnosis()
 	return d.Summary, d.Verdict
 }
@@ -550,11 +550,19 @@ func (m *model) refreshAnalysis() {
 
 // Low-level callers can assemble inputs without Update. A render prepares its
 // own copy once; production stores analysis after each write, before rendering.
-func (m model) currentAnalysis() resultAnalysis {
-	if !m.analysisReady {
-		m.refreshAnalysis()
+// When analysisReady is false this returns a fresh analysis without mutating m.
+func (m *model) currentAnalysis() resultAnalysis {
+	if m.analysisReady {
+		return m.analysis
 	}
-	return m.analysis
+	order := diagnostic.ProbeOrder(m.probes)
+	d := diagnostic.Interpret(m.target, order, m.results)
+	return resultAnalysis{
+		order:       order,
+		diagnosis:   d,
+		collateral:  d.Collateral(order, m.results),
+		explanation: d.Explain(m.target, order, m.results),
+	}
 }
 
 // Target history persists as one line per target, oldest first. Everything
@@ -638,9 +646,9 @@ func (m model) chainInit() tea.Cmd {
 }
 
 // chainRan reports whether the diagnostic chain has been started this session.
-func (m model) chainRan() bool { return m.chainStarted() }
+func (m *model) chainRan() bool { return m.chainStarted() }
 
-func (m model) allDone() bool { return len(m.results) == len(m.probes) }
+func (m *model) allDone() bool { return len(m.results) == len(m.probes) }
 
 // runProgress counts this pass over the plan it is actually running: done is a
 // probe the scheduler has produced a final result for (pass, warn, fail, skip,
@@ -649,7 +657,7 @@ func (m model) allDone() bool { return len(m.results) == len(m.probes) }
 // count claims it. Counting over m.probes is what makes --check, --skip, and a
 // target switch move the denominator, and what makes a watch pass describe
 // itself: doRestart empties both maps.
-func (m model) runProgress() (done, running int) {
+func (m *model) runProgress() (done, running int) {
 	for _, p := range m.probes {
 		if _, ok := m.results[p.ID]; ok {
 			done++
@@ -662,10 +670,10 @@ func (m model) runProgress() (done, running int) {
 
 // hasJob reports whether the current slot holds a job pane worth showing:
 // either a running process or a finished/failed one still displaying output.
-func (m model) hasJob() bool { return m.cur.active != nil || m.cur.status != JobQueued }
+func (m *model) hasJob() bool { return m.cur.active != nil || m.cur.status != JobQueued }
 
 // reportReady reports whether every check has a result and no tool is running.
-func (m model) reportReady() bool {
+func (m *model) reportReady() bool {
 	return m.allDone() && !m.jobsRunning() && m.cur.status != JobRunning
 }
 
@@ -1170,6 +1178,6 @@ func (m model) watchCmd() tea.Cmd {
 }
 
 // watchInterval is the gap this run waits after a completed pass.
-func (m model) watchInterval() time.Duration {
+func (m *model) watchInterval() time.Duration {
 	return cmp.Or(m.watchEvery, WatchEvery)
 }

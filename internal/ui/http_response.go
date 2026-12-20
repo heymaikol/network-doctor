@@ -12,7 +12,7 @@ import (
 // When HTTPS is selected, its companion HTTP probe is
 // not evidence of an error at the HTTPS endpoint. If only that companion is
 // selected, name the port it actually measures.
-func (m model) httpAnswer(verdict string) (label string, code int, reused bool) {
+func (m *model) httpAnswer(verdict string) (label string, code int, reused bool) {
 	if verdict != diagnostic.VerdictOK || m.target == nil {
 		return "", 0, false
 	}

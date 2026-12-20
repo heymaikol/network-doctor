@@ -141,9 +141,9 @@ var plainTexts = map[DiagnosisID]plainText{
 		"If you are not on a VPN or a work network, try the same site from a different network, such as a phone hotspot.",
 	},
 	DiagnosisEncryptedDNSUnavailable: {
-		"Private name lookups are not available",
-		"Ordinary name lookups work. The encrypted kind, which some browsers and apps prefer for privacy, could not be completed, and those apps normally fall back to the ordinary kind on their own.",
-		"",
+		"Private name lookups did not work during this check",
+		"Ordinary name lookups worked during this check. The encrypted kind, which some browsers and apps prefer for privacy, could not be completed, and those apps normally fall back to the ordinary kind on their own. A slow or briefly interrupted connection can cause this too.",
+		"Run the check again to see whether it keeps happening.",
 	},
 	DiagnosisQUICUnavailable: {
 		"A faster connection method is blocked",
@@ -232,8 +232,12 @@ var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisTLSTCPUnreachable:   plainTLS,
 	DiagnosisTLSHandshakeFailure: plainTLS,
 
-	DiagnosisHTTPSNoResponse: plainNoReply,
-	DiagnosisHTTPNoResponse:  plainNoReply,
+	DiagnosisHTTPSNoResponse: {
+		"The secure web check for {host} got no reply",
+		"The separate TLS check does not tell you where the secure web attempt stopped.",
+		"Check the exact address and read the HTTPS check's details before changing settings.",
+	},
+	DiagnosisHTTPNoResponse: plainNoReply,
 	DiagnosisHTTPConnectionClosed: {
 		"{host} hung up without replying",
 		"The connection worked, but the service at {host} ended it before sending a web response. That points to the service itself, or to something in front of it, rather than to your internet connection.",
@@ -304,6 +308,18 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		e = Explanation{
 			Headline: "A faster connection method could not be tested fairly",
 			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but Network Doctor could try it over only one of the two kinds of internet address (IPv4 and IPv6), and its own test connections of that kind did not get through from this network either. The problem may be that kind of address here and not QUIC.",
+		}
+	}
+	// These findings share an ID with plain HTTP, but HTTPS can fail on
+	// its own connection, independently of the separate TLS check.
+	if f.Focus == ProbeHTTPS {
+		switch f.ID {
+		case DiagnosisHTTPConnectionClosed:
+			e.Headline = "The secure web connection to {host} ended"
+			e.Meaning = "The connection closed or was reset before a web response arrived."
+		case DiagnosisInvalidHTTPResponse:
+			e.Headline = "The secure web check for {host} got an unreadable reply"
+			e.Meaning = "Something answered the secure web check, but the reply could not be read as a web response. This run does not identify the responder or the cause."
 		}
 	}
 	// Plain HTTP failing beside working HTTPS is the old address alone.

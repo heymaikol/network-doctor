@@ -103,7 +103,7 @@ func TestDiagnoseTargetProxyOnly(t *testing.T) {
 	}
 	res[ProbeInternet] = ProbeResult{Status: StatusWarn}
 	res[ProbeTargetTCP] = ProbeResult{Status: StatusPass}
-	if v := Interpret(tg, order, res).Summary; !strings.Contains(v, "direct egress to the egress check's reference endpoints is degraded") {
+	if v := Interpret(tg, order, res).Summary; !strings.Contains(v, "direct egress to the egress check's reference endpoints was degraded during this run") {
 		t.Errorf("got %q, want a degraded direct-egress verdict", v)
 	}
 }

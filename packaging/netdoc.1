@@ -128,6 +128,18 @@ and
 At most one target may be given.
 .SH OPTIONS
 .TP
+.B \-bluetooth
+Read local Linux Bluetooth adapter power and block state without scanning.
+Add the literal word
+.B device
+to read a known address from standard input (hidden on a terminal) and
+check pairing, connection and any reported client PAN link.
+No other flags or target may be given.
+This sends no network probes and saves no report.
+Exit 0 means observations completed, including a powered-off adapter,
+1 means incomplete or conflicting evidence, and 2 means invalid input,
+unsupported platform or output failure.
+.TP
 .B \-toolbox
 Start in toolbox mode, which opens directly on the network tools pane
 .RB ( ping ,
@@ -1001,8 +1013,9 @@ acquisition carries an overall bound derived from it as well; see
 .TP
 .B \-update\-check
 Ask GitHub for the latest stable Network Doctor release and print whether it is
-newer than this build, then exit 0. This is the one request an update check
-makes: a GET of the releases endpoint with no query, no body, no credential, and
+newer than this build. Exit 0 when the status is written, or 1 if writing
+fails. This is the one request an update check makes: a GET of the releases
+endpoint with no query, no body, no credential, and
 a generic user agent that does not name the installed version. GitHub receives
 the public IP address the request originates from, which may
 be a proxy's address, as it does for any HTTPS request. Nothing else from a
@@ -1016,8 +1029,12 @@ Development and prerelease builds make no request. With
 .B \-json
 it prints one object conforming to the netdoc.update-check.v1 schema. With
 .B \-no\-reference\-egress
-it reports disabled and makes no request. Combining it with a target or any
-other operational flag exits 2 before any request.
+it reports disabled and makes no request. With
+.B \-no\-update\-check
+the behavior of this explicit check is unchanged; that flag only disables
+automatic checks.
+Combining it with a target or any other operational flag exits 2 before any
+request.
 .TP
 .B \-no\-update\-check
 Do not check GitHub for a newer release when the interactive view opens. The

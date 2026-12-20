@@ -471,6 +471,73 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 	})
 }
 
+func TestRetestViewerLead(t *testing.T) {
+	dns := inlineRow(diagnostic.ProbeDNS, "DNS", "FAIL", "FAIL", retestCauseChanged)
+	tcp := inlineRow(diagnostic.ProbeTargetTCP, "Target TCP", "PASS", "SKIP", retestNoLongerObservable)
+	tls := inlineRow(diagnostic.ProbeTLS, "TLS", "PASS", "PASS", retestUnchanged)
+	http := inlineRow(diagnostic.ProbeHTTP, "HTTP", "FAIL", "PASS", retestImproved)
+	quic := inlineRow(diagnostic.ProbeQUIC, "QUIC", "N/A", "SKIP", retestStatusChanged)
+
+	for _, tc := range []struct {
+		name string
+		rows []retestRow
+		want []string
+	}{
+		{"unchanged", []retestRow{tls}, []string{"No comparable check changes recorded."}},
+		{"recorded explanation only", []retestRow{dns}, []string{"Still FAIL; recorded explanation changed: DNS"}},
+		{"unmeasured transition", []retestRow{quic}, []string{"N/A (not applicable) -> SKIP (no result): QUIC"}},
+		{"status before detail", []retestRow{dns, tcp, tls}, []string{
+			"PASS -> SKIP (no result): Target TCP", "Other changed checks: 1",
+		}},
+		{"measured status before unmeasured transition", []retestRow{tcp, http, tls}, []string{
+			"FAIL -> PASS: HTTP", "Other changed checks: 1",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := retestViewerLead(tc.rows, 80); !slices.Equal(got, tc.want) {
+				t.Errorf("lead = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	want := []string{"N/A (not applicable) -> SKIP (no result)", "Check: QUIC"}
+	if got, _ := retestViewerLead([]retestRow{quic}, 40); !slices.Equal(got, want) {
+		t.Errorf("40-column lead = %q, want %q", got, want)
+	}
+}
+
+func TestRetestViewerLongTargetKeepsTransitionOnOpeningLine(t *testing.T) {
+	host := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
+	target := mustTarget(t, net.JoinHostPort(host, "443"))
+	probes := diagnostic.ProbePlan(target, diagnostic.DefaultPublicDNS, true)
+	before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+	before[diagnostic.ProbeQUIC] = diagnostic.ProbeResult{Status: diagnostic.StatusSkip}
+	after[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+	b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+	b.at, a.at = viewerBeforeAt, viewerAfterAt
+	b.snap = diagnostic.BuildSnapshotWithDiagnosis(target, probes, before, diagnostic.Diagnosis{})
+	a.snap = diagnostic.BuildSnapshotWithDiagnosis(target, probes, after, diagnostic.Diagnosis{})
+	rows, ok := classifyRetest(b, a)
+	if !ok {
+		t.Fatal("long target runs did not compare")
+	}
+	if row := retestRowFor(t, rows, diagnostic.ProbeTargetTCP); !strings.Contains(row.Name, host) {
+		t.Fatalf("fixture did not preserve the long target in the real probe name: %q", row.Name)
+	}
+	base := completePlainRun(t, &tuiLink{})
+	base.retestResult = &retestPair{before: b, after: a, rows: rows}
+	open := openRetestAt(t, base, 40, 20)
+	assertViewFits(t, open)
+	screen := ansi.Strip(open.View())
+	lines := strings.Split(screen, "\n")
+	if len(lines) < 4 || !strings.HasPrefix(lines[2], "PASS -> FAIL: TCP ") ||
+		strings.TrimSpace(lines[3]) != "Other changed checks: 1" {
+		t.Fatalf("long target buried the measured change or remaining-check count:\n%s", screen)
+	}
+	if got := retestViewerOf(base.retestResult, 0); !strings.Contains(got, "TCP "+net.JoinHostPort(host, "443")) {
+		t.Fatal("long probe name missing from unabridged details")
+	}
+}
+
 func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 	t.Run("viewer content: timestamps, structured evidence, reuse-once, no overclaim, immutability, width fit", func(t *testing.T) {
 		var empty model
@@ -502,7 +569,7 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 		for _, want := range []string{
 			"before run: 2026-11-01 09:00:00 UTC",
 			"after run: 2026-11-01 09:16:40 UTC",
-			"not whether a change you made worked",
+			"Not proof of a cause or a fix.",
 			"DNS  FAIL -> PASS  improved",
 			"TLS  PASS -> PASS  detail changed",
 			"HTTPS  PASS -> PASS  unchanged",
@@ -557,10 +624,16 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, sz := range [][2]int{{80, 20}, {120, 40}} {
+		for _, sz := range [][2]int{{40, 20}, {80, 20}, {120, 40}} {
 			m := model{retestResult: viewerFlipPair(t), width: sz[0], height: sz[1], keys: km}
 			open := asModel(t, must(m.openRetestCompare()))
 			view := open.View()
+			screen := ansi.Strip(view)
+			change := strings.Index(screen, "FAIL -> PASS: DNS")
+			details := strings.Index(screen, "DNS  FAIL -> PASS  improved")
+			if change < 0 || details <= change {
+				t.Errorf("%dx%d should lead with DNS change before its structured readings:\n%s", sz[0], sz[1], screen)
+			}
 			if lipgloss.Height(view) != sz[1] || strings.Count(ansi.Strip(view), retestViewerTitle) != 1 {
 				t.Errorf("%dx%d height=%d titleCount=%d", sz[0], sz[1], lipgloss.Height(view), strings.Count(ansi.Strip(view), retestViewerTitle))
 			}
@@ -693,4 +766,167 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 			t.Fatalf("esc left viewer=%v sel=%d (want %d)", closed.retestView != nil, closed.selected, startSel)
 		}
 	})
+}
+
+func TestRetestViewerShowsLeadReuse(t *testing.T) {
+	const cue = "Before check: reused from "
+	for _, size := range [][2]int{{40, 20}, {80, 24}} {
+		for _, reused := range []diagnostic.ProbeID{"", diagnostic.ProbeTLS, diagnostic.ProbeHTTPS} {
+			t.Run(fmt.Sprintf("%dx%d/reused=%s", size[0], size[1], reused), func(t *testing.T) {
+				probes := retestTestProbes()
+				before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+				after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+				b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+				b.at, a.at = viewerBeforeAt, viewerAfterAt
+				if reused != "" {
+					b.facts[reused] = runFact{reusedFrom: viewerBeforeAt.Add(-5 * time.Minute)}
+					for i := range b.snap.Checks {
+						if b.snap.Checks[i].ID == string(reused) {
+							b.snap.Checks[i].Ran = false
+						}
+					}
+				}
+				rows, ok := classifyRetest(b, a)
+				if !ok {
+					t.Fatal("fixture runs did not compare")
+				}
+				if status := retestRowFor(t, rows, diagnostic.ProbeTLS); status.Kind != retestRegressed {
+					t.Fatalf("TLS lead fixture changed: %+v", status)
+				}
+				m := completePlainRun(t, &tuiLink{})
+				m.retestResult = &retestPair{before: b, after: a, rows: rows}
+				opened := openRetestAt(t, m, size[0], size[1])
+				assertViewFits(t, opened)
+				screen := ansi.Strip(opened.View())
+				t.Logf("Actual comparison frame:\n%s", screen)
+				lines := strings.Split(screen, "\n")
+				if len(lines) < 4 || strings.TrimSpace(lines[2]) != "PASS -> FAIL: TLS" {
+					t.Fatalf("lead transition not preserved: %q", screen)
+				}
+				if got := strings.Contains(screen, cue); got != (reused == diagnostic.ProbeTLS) {
+					t.Fatalf("freshness wrong on headline, reused=%s: %q", reused, screen)
+				}
+				if reused != "" && !strings.Contains(m.retestViewerContent(0), "reused, measured 2026-11-01 08:55:00 UTC") {
+					t.Fatal("original measurement timestamp missing")
+				}
+			})
+		}
+	}
+}
+
+func TestRetestEvidenceOrderDoesNotDiscardRunDetails(t *testing.T) {
+	probes := retestTestProbes()
+	after := retestCompleteRun(probes)
+	after[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: diagnostic.StatusSkip}
+	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+	b, a := acceptedOf(probes, retestCompleteRun(probes)), acceptedOf(probes, after)
+	a.at = viewerAfterAt
+	rows, ok := classifyRetest(b, a)
+	if !ok {
+		t.Fatal("fixture runs did not compare")
+	}
+	pair := &retestPair{before: b, after: a, rows: rows}
+	output := retestViewerOf(pair, 0)
+	expected := []string{"PASS -> FAIL: TLS", "Not proof of a cause or a fix.", "Changed checks", "TLS  PASS -> FAIL", "DNS  PASS -> SKIP", "Run details", "before run:", "after run:", "Unchanged checks", "HTTPS  PASS -> PASS"}
+	pos := -1
+	for _, s := range expected {
+		i := strings.Index(output, s)
+		if i <= pos {
+			t.Fatalf("missing or out-of-order section %q in\n%s", s, output)
+		}
+		pos = i
+	}
+	bothPass := acceptedOf(probes, retestCompleteRun(probes))
+	same, ok := classifyRetest(b, bothPass)
+	if !ok {
+		t.Fatal("same fixture runs did not compare")
+	}
+	output = retestViewerOf(&retestPair{before: b, after: bothPass, rows: same}, 0)
+	if strings.Contains(output, "Changed checks") || !strings.Contains(output, "No comparable check changes recorded.") || !strings.Contains(output, "Unchanged checks") {
+		t.Fatalf("no-change comparison invented or lost evidence: %q", output)
+	}
+}
+
+func TestRetestEvidenceFirstLongReadingsAt40x20(t *testing.T) {
+	probes := retestTestProbes()
+	before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+	big := strings.Repeat("Several words of exact evidence must remain readable. ", 25)
+	before[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Dur: time.Millisecond, Detail: big}
+	after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: "AFTER EXACT WITNESS"}
+	after[diagnostic.ProbeHTTPS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: "SEPARATE HTTPS"}
+	b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+	b.at, a.at = viewerBeforeAt, viewerAfterAt
+	b.facts[diagnostic.ProbeTLS] = runFact{reusedFrom: b.at.Add(-5 * time.Minute)}
+	for i := range b.snap.Checks {
+		if b.snap.Checks[i].ID == string(diagnostic.ProbeTLS) {
+			b.snap.Checks[i].Ran = false
+		}
+	}
+	rows, ok := classifyRetest(b, a)
+	if !ok {
+		t.Fatal("long fixture runs did not compare")
+	}
+	base := completePlainRun(t, &tuiLink{})
+	base.retestResult = &retestPair{before: b, after: a, rows: rows}
+	v := openRetestAt(t, base, 40, 20)
+	assertViewFits(t, v)
+	view := ansi.Strip(v.View())
+	t.Logf("40x20 after-aware viewport:\n%s", view)
+	for _, want := range []string{
+		"Other changed checks: 1", "Before run: 2026-11-01 09:00:00 UTC", "After run:  2026-11-01 09:16:40 UTC",
+		"Before check: reused from", "2026-11-01 08:55:00 UTC", "After check: ran in 1 ms", "Scroll to compare check evidence.",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(view), " "), strings.Join(strings.Fields(want), " ")) {
+			t.Errorf("missing above fold %q", want)
+		}
+	}
+	body := base.retestViewerContent(0)
+	for _, want := range []string{big, "AFTER EXACT WITNESS", "SEPARATE HTTPS", "Unchanged checks"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lost detailed evidence: %.80q", want)
+		}
+	}
+}
+
+func TestRetestEvidenceFirstSkippedLeadAt40x20(t *testing.T) {
+	for _, elapsed := range []time.Duration{0, time.Nanosecond, time.Millisecond} {
+		t.Run(fmt.Sprint(elapsed), func(t *testing.T) {
+			probes := retestTestProbes()
+			after := retestCompleteRun(probes)
+			after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusSkip, Dur: elapsed}
+			b, a := acceptedOf(probes, retestCompleteRun(probes)), acceptedOf(probes, after)
+			a.at = viewerAfterAt
+			rows, ok := classifyRetest(b, a)
+			if !ok {
+				t.Fatal("fixture runs did not compare")
+			}
+			base := completePlainRun(t, &tuiLink{})
+			base.retestResult = &retestPair{before: b, after: a, rows: rows}
+			v := openRetestAt(t, base, 40, 20)
+			assertViewFits(t, v)
+			frame := ansi.Strip(v.View())
+			t.Logf("40x20 skipped lead viewport:\n%s", frame)
+			skipDescription := "After check: did not run"
+			if elapsed > 0 {
+				skipDescription = "After check: skipped; no result"
+			}
+			if rows[1].ID != diagnostic.ProbeTLS || a.snap.Checks[1].Ran != (elapsed > 0) {
+				t.Fatal("skip provenance fixture incorrect")
+			}
+			for _, want := range []string{"PASS -> SKIP (no result): TLS", "Before check: ran in 1 ms", skipDescription, "Scroll to compare check evidence."} {
+				if !strings.Contains(strings.Join(strings.Fields(frame), " "), want) {
+					t.Errorf("missing above fold %q", want)
+				}
+			}
+			if strings.Contains(frame, "After check: ran") {
+				t.Fatal("SKIP was described as a measurement")
+			}
+			if elapsed > 0 {
+				detail := strings.Join(retestViewerSide("after", a, diagnostic.ProbeTLS), "\n")
+				if !strings.Contains(detail, fmt.Sprintf("skipped; no result (recorded elapsed: %d ms)", a.snap.Checks[1].DurationMs)) || strings.Contains(detail, "ran in") {
+					t.Fatalf("timed SKIP details misrepresented: %q", detail)
+				}
+			}
+		})
+	}
 }

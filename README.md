@@ -101,7 +101,9 @@ netdoc
 
 If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
 
-If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **Ctrl+C** to stop. Very brief drops can happen between checks and go unnoticed.
+**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](docs/reference.md#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
+
+If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
 
 **Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 
@@ -123,6 +125,7 @@ For diagnostic behavior, extra tools, JSON and exit codes, see the [technical re
 
 - [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
 - [How it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
+- [Bluetooth diagnostics on Linux](docs/reference.md#bluetooth-on-linux).
 
 </details>
 

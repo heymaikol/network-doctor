@@ -478,7 +478,7 @@ func (p *challengePlay) ask() (simulation.ChallengeSubmission, bool) {
 			// was originally said, and it is still only what netdoc's run is given.
 			p.challenge.WriteBriefing(p.out)
 			continue
-		case "q", "quit", "":
+		case "q", "quit":
 			return simulation.ChallengeSubmission{GaveUp: true}, false
 		}
 		picked, ok := pickAnswer(choice)

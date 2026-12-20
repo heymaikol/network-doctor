@@ -132,6 +132,15 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			return Remediation{}, false
 		}
 	}
+	if f.Focus == ProbeHTTPS {
+		switch f.ID {
+		case DiagnosisHTTPConnectionClosed:
+			r = noHTTPSResponse
+			r.why = "The HTTPS connection closed or was reset before an HTTP response. The separate TLS result does not show where this attempt ended."
+		case DiagnosisInvalidHTTPResponse:
+			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
+		}
+	}
 	out := Remediation{
 		ID:      r.id,
 		Action:  r.action,
@@ -265,6 +274,16 @@ var (
 		command: showRoutes,
 		expect:  "A measured comparison showing whether either route carries traffic.",
 	}
+	noHTTPSResponse = remedy{
+		id:     RemedyCheckApplication,
+		action: "Read the HTTPS check's details",
+		why:    "No HTTPS response was recorded. The separate TLS result does not show whether this attempt failed while connecting, during TLS, or during the request.",
+		steps: []string{
+			"Confirm the address and port the app uses.",
+			"Read the HTTPS check's details before changing network or service settings.",
+		},
+		expect: "An HTTP status from the HTTPS check, or detail that narrows where the attempt stopped.",
+	}
 	noHTTPResponse = remedy{
 		id:     RemedyCheckApplication,
 		action: "Check the service on top of the connection",
@@ -396,7 +415,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisProxyOnlyNetwork}: {
 		id:     RemedyUseProxyPath,
 		action: "Try the environment proxy for this traffic",
-		why:    "Direct connections failed during this run, but the configured proxy carried a test connection at the same time.",
+		why:    "Direct connections failed during this run, but the configured proxy carried a test connection.",
 		steps: []string{
 			"Point the failing application at the same proxy the environment variables name.",
 			"Check NO_PROXY for an entry that sends this destination direct.",
@@ -407,7 +426,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisDirectEgressDegraded}: {
 		id:     RemedyReadEgressWarning,
 		action: "Read what the egress row is warning about",
-		why:    "Direct egress carries traffic but is impaired. Nothing is broken here, so this is worth acting on only when the impairment matches the symptom you are chasing.",
+		why:    "Direct egress carried traffic during this run but was impaired. Nothing is broken here, so this is worth acting on only when the impairment matches the symptom you are chasing.",
 		steps: []string{
 			"Open the warned row for the measurement behind it, such as latency or one address family failing.",
 		},
@@ -534,7 +553,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisEncryptedDNSUnavailable}: {
 		id:     RemedyEncryptedDNSChoice,
 		action: "Decide whether encrypted DNS has to work here",
-		why:    "Ordinary DNS resolves while DoH or DoT cannot complete a verified exchange. The resolver may be down, or this network may block or intercept encrypted DNS, and nothing observable from a client proves which.",
+		why:    "Plain DNS resolved during this run, but DoH or DoT could not complete a verified exchange. The resolver may be down, this network may block or intercept encrypted DNS, or the path may have been slow or briefly interrupted. Running the check again tells a temporary problem from a lasting one, and nothing observable from a client proves which lasting cause it is.",
 		steps: []string{
 			"Try another DoH or DoT provider, which tells a broken resolver from a blocked transport.",
 			"Where the network requires its own resolver, expect encrypted DNS to keep failing here.",
@@ -746,8 +765,8 @@ var remedies = map[remedyKey]remedy{
 		expect:  "Enough evidence to tell a non-TLS service, an interception, and a certificate problem apart.",
 	},
 
-	// The application on top of a working connection.
-	{id: DiagnosisHTTPSNoResponse}: noHTTPResponse,
+	// The HTTP and HTTPS exchanges, with different connection evidence.
+	{id: DiagnosisHTTPSNoResponse}: noHTTPSResponse,
 	{id: DiagnosisHTTPNoResponse}:  noHTTPResponse,
 	{id: DiagnosisHTTPConnectionClosed}: {
 		id:     RemedyCheckApplication,

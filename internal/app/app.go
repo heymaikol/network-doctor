@@ -76,6 +76,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// usage on stdout and exits 0, a parse error gets only a one-line hint.
 	fs.Usage = func() {}
 	toolbox := fs.Bool("toolbox", false, "start in toolbox mode")
+	bluetooth := fs.Bool("bluetooth", false, "inspect local Bluetooth adapters on Linux, optionally followed by device for a private address prompt")
 	jsonOut := fs.Bool("json", false, "run the checks headless and print a JSON report")
 	save := fs.String("save", "", "run the checks headless and write a diagnostic snapshot to `file` (.ndoc)")
 	support := fs.String("support", "", "run the checks headless and write a sanitized support snapshot to `file` (.ndoc)")
@@ -133,7 +134,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 				printUsage(stdout, fs)
 				return 0
 			}
-			if msg := textsafe.Clean(strings.TrimSpace(flagErr.String())); msg != "" {
+			if *bluetooth || strings.Contains(flagErr.String(), "for -bluetooth:") {
+				fmt.Fprintln(stderr, bluetoothUsage)
+			} else if msg := textsafe.Clean(strings.TrimSpace(flagErr.String())); msg != "" {
 				fmt.Fprintln(stderr, msg)
 			}
 			fmt.Fprintln(stderr, "run 'netdoc --help' for usage")
@@ -149,6 +152,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		positional = append(positional, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
+	set := setFlagNames(fs)
+	if set["bluetooth"] {
+		if !*bluetooth || fs.NFlag() != 1 || len(positional) > 1 || len(positional) == 1 && positional[0] != "device" {
+			fmt.Fprintln(stderr, bluetoothUsage)
+			return 2
+		}
+		return runBluetooth(len(positional) == 1, stdout, stderr)
+	}
 	// One argument everywhere except the two artifact readings. With -via,
 	// -two-sided is a live target run again and accepts at most one target.
 	liveTwoSided := *twoSided && *viaDest != ""
@@ -158,17 +169,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// -verify-ssh is its own mode: it reads one target and runs no probe, so
 	// it is dispatched before the others, and refuses any mode or probe setting
 	// it cannot honour by name.
-	if msg := verifyFlagMisuse(setFlagNames(fs), *verifySSH); msg != "" {
+	if msg := verifyFlagMisuse(set, *verifySSH); msg != "" {
 		fmt.Fprintln(stderr, "netdoc:", msg)
 		return 2
 	}
 	if *verifySSH {
-		return runVerifySSH(positional, setFlagNames(fs), verifySSHFlags{
+		return runVerifySSH(positional, set, verifySSHFlags{
 			auth: *verifyAuth, key: *verifyKey, agentKey: *verifyAgentKey, user: *verifyUser,
 			passwordStdin: *passwordStdin, jsonOut: *jsonOut,
 		}, stdout, stderr)
 	}
-	if setFlagNames(fs)["watch-interval"] {
+	if set["watch-interval"] {
 		if !*watch {
 			fmt.Fprintln(stderr, "netdoc: -watch-interval requires -watch")
 			return 2
@@ -182,38 +193,38 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// they would be silently ignored, so they are refused in every other run mode,
 	// including -version, -list-checks, and -profile list, which exit below. Only
 	// -help is earlier: flag parsing prints it and exits before any flag is checked.
-	if setFlagNames(fs)["route-a"] || setFlagNames(fs)["route-b"] {
+	if set["route-a"] || set["route-b"] {
 		if !*twoSided || liveTwoSided {
 			fmt.Fprintln(stderr, "netdoc: -route-a and -route-b need offline -two-sided with two snapshot files")
 			return 2
 		}
-		if (setFlagNames(fs)["route-a"] && *routeA == "") || (setFlagNames(fs)["route-b"] && *routeB == "") {
+		if (set["route-a"] && *routeA == "") || (set["route-b"] && *routeB == "") {
 			fmt.Fprintln(stderr, "netdoc: -route-a and -route-b need a topology file name")
 			return 2
 		}
 	}
 	// A simulated failure only changes what -explain reads, so it is refused in
 	// every other mode, for the same reason as the route files.
-	if setFlagNames(fs)["fail"] && (!*explain || *failSpec == "") {
+	if set["fail"] && (!*explain || *failSpec == "") {
 		fmt.Fprintln(stderr, "netdoc: -fail needs -explain and a node or node:interface")
 		return 2
 	}
-	if setFlagNames(fs)["fail-ospf"] && (!*explain || *failOSPF == "" || setFlagNames(fs)["fail"]) {
+	if set["fail-ospf"] && (!*explain || *failOSPF == "" || set["fail"]) {
 		fmt.Fprintln(stderr, "netdoc: -fail-ospf needs -explain and node:interface:neighbor, and no -fail")
 		return 2
 	}
-	if setFlagNames(fs)["fail-next-hop"] && (!*explain || *failNextHop == "" || setFlagNames(fs)["fail"] || setFlagNames(fs)["fail-ospf"]) {
+	if set["fail-next-hop"] && (!*explain || *failNextHop == "" || set["fail"] || set["fail-ospf"]) {
 		fmt.Fprintln(stderr, "netdoc: -fail-next-hop needs -explain and node[@vrf]:address[%interface], and no -fail or -fail-ospf")
 		return 2
 	}
 	// The sources of a blast run are read against one simulated failure, so the
 	// flag is refused without -explain, without a failure flag, or without a list.
-	failSet := setFlagNames(fs)["fail"] || setFlagNames(fs)["fail-ospf"] || setFlagNames(fs)["fail-next-hop"]
-	if setFlagNames(fs)["change-route-policy"] && (!*explain || *changePolicy == "" || failSet || setFlagNames(fs)["sources"]) {
+	failSet := set["fail"] || set["fail-ospf"] || set["fail-next-hop"]
+	if set["change-route-policy"] && (!*explain || *changePolicy == "" || failSet || set["sources"]) {
 		fmt.Fprintln(stderr, "netdoc: -change-route-policy needs -explain and node:vrf:import|export:peer:policy, and no other failure selector or -sources")
 		return 2
 	}
-	if setFlagNames(fs)["sources"] && (!*explain || !failSet || *sourcesSpec == "") {
+	if set["sources"] && (!*explain || !failSet || *sourcesSpec == "") {
 		fmt.Fprintln(stderr, "netdoc: -sources needs -explain, one of -fail, -fail-ospf, or -fail-next-hop, and a list of node[@vrf] or all")
 		return 2
 	}
@@ -228,17 +239,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// An import reads a manifest flag and writes an optional topology flag. It
 	// takes no positional argument, since the manifest names every capture. The
 	// BGP import reads a manifest flag alone.
-	importSet := setFlagNames(fs)["import-frr-ospf"] || setFlagNames(fs)["write-topology"]
-	bgpSet := setFlagNames(fs)["import-frr-bgp"]
-	tunnelSet := setFlagNames(fs)["import-tunnels"]
+	importSet := set["import-frr-ospf"] || set["write-topology"]
+	bgpSet := set["import-frr-bgp"]
+	tunnelSet := set["import-tunnels"]
 	// A simulated withdrawal reads only the BGP import's route tables, so it is
 	// refused in every other mode, the way -fail is refused outside -explain.
-	if setFlagNames(fs)["withdraw-bgp"] && (!bgpSet || *withdrawBGP == "") {
+	if set["withdraw-bgp"] && (!bgpSet || *withdrawBGP == "") {
 		fmt.Fprintln(stderr, "netdoc: -withdraw-bgp needs -import-frr-bgp and node:peer:prefix")
 		return 2
 	}
 	// A run simulates one failure, as -fail-ospf excludes -fail.
-	if setFlagNames(fs)["fail-bgp-session"] && (!bgpSet || *failBGPSession == "" || setFlagNames(fs)["withdraw-bgp"]) {
+	if set["fail-bgp-session"] && (!bgpSet || *failBGPSession == "" || set["withdraw-bgp"]) {
 		fmt.Fprintln(stderr, "netdoc: -fail-bgp-session needs -import-frr-bgp and node:peer, and no -withdraw-bgp")
 		return 2
 	}
@@ -256,13 +267,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// The BGP check comes first: it refuses the OSPF flags by name, and the OSPF
 	// runner would otherwise answer a BGP combination with its own message.
 	if tunnelSet {
-		return runTunnelImport(setFlagNames(fs), *importTunnels, *writeTopology, *jsonOut, stdout, stderr)
+		return runTunnelImport(set, *importTunnels, *writeTopology, *jsonOut, stdout, stderr)
 	}
 	if bgpSet {
-		return runFRRBGPImport(setFlagNames(fs), *importBGP, *withdrawBGP, *failBGPSession, *jsonOut, stdout, stderr)
+		return runFRRBGPImport(set, *importBGP, *withdrawBGP, *failBGPSession, *jsonOut, stdout, stderr)
 	}
 	if importSet {
-		return runFRRImport(setFlagNames(fs), *importFRR, *writeTopology, *jsonOut, stdout, stderr)
+		return runFRRImport(set, *importFRR, *writeTopology, *jsonOut, stdout, stderr)
 	}
 	if *showVersion {
 		if len(positional) != 0 || fs.NFlag() != 1 {
@@ -273,12 +284,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if *updateCheck {
-		return runUpdateCheck(setFlagNames(fs), positional, *jsonOut, *noReferenceEgress, stdout, stderr)
+		return runUpdateCheck(set, positional, *jsonOut, *noReferenceEgress, stdout, stderr)
 	}
 	if *listChecks {
-		setFlags := setFlagNames(fs)
-		delete(setFlags, "list-checks")
-		if len(positional) != 0 || len(setFlags) != 0 {
+		if len(positional) != 0 || fs.NFlag() != 1 {
 			fmt.Fprintln(stderr, "netdoc: -list-checks cannot be combined with a target or other flags")
 			return 2
 		}
@@ -287,14 +296,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if setFlagNames(fs)["profile"] && *profileName == "" {
+	if set["profile"] && *profileName == "" {
 		fmt.Fprintln(stderr, "netdoc: -profile needs a name; use -profile list to see available profiles")
 		return 2
 	}
 	if *profileName == "list" {
-		setFlags := setFlagNames(fs)
-		delete(setFlags, "profile")
-		if len(positional) != 0 || len(setFlags) != 0 {
+		if len(positional) != 0 || fs.NFlag() != 1 {
 			fmt.Fprintln(stderr, "netdoc: -profile list cannot be combined with a target or other flags")
 			return 2
 		}
@@ -317,18 +324,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "netdoc: -explain cannot be combined with -compare or -two-sided")
 			return 2
 		}
-		return runExplain(positional, setFlagNames(fs), *jsonOut, *failSpec, *failOSPF, *failNextHop, *sourcesSpec, *changePolicy, stdout, stderr)
+		return runExplain(positional, set, *jsonOut, *failSpec, *failOSPF, *failNextHop, *sourcesSpec, *changePolicy, stdout, stderr)
 	}
 	if *compareMode {
-		return runCompare(positional, setFlagNames(fs), *jsonOut, stdout, stderr)
+		return runCompare(positional, set, *jsonOut, stdout, stderr)
 	}
 	// The second reading of the same two files, and headless and probe-free for
 	// the same reason: it asks where a failure is rather than what changed, and
 	// everything it answers with comes out of the artifacts.
 	if *twoSided && !liveTwoSided {
-		return runTwoSided(positional, setFlagNames(fs), routeFiles{a: *routeA, b: *routeB}, *jsonOut, stdout, stderr)
+		return runTwoSided(positional, set, routeFiles{a: *routeA, b: *routeB}, *jsonOut, stdout, stderr)
 	}
-	if liveTwoSided && rejectLiveTwoSidedFlags(setFlagNames(fs), stderr) {
+	if liveTwoSided && rejectLiveTwoSidedFlags(set, stderr) {
 		return 2
 	}
 	if *profileName != "" {
@@ -358,9 +365,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if peerMode {
-		setFlags := setFlagNames(fs)
 		for _, name := range []string{"toolbox", "watch", "profile", "check", "skip", "no-reference-egress", "public-dns", "no-history", "keys", "save", "support", "via"} {
-			if setFlags[name] {
+			if set[name] {
 				fmt.Fprintf(stderr, "netdoc: -%s cannot be combined with peer mode\n", name)
 				return 2
 			}
@@ -383,9 +389,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if profilePlan != nil {
-		setFlags := setFlagNames(fs)
 		for _, name := range []string{"toolbox", "keys"} {
-			if setFlags[name] {
+			if set[name] {
 				fmt.Fprintf(stderr, "netdoc: -%s cannot be combined with -profile; profiles are headless\n", name)
 				return 2
 			}
@@ -400,9 +405,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// re-running, and re-running it would be one SSH connection per pass, which
 	// is a different feature and not this one.
 	if *viaDest != "" {
-		setFlags := setFlagNames(fs)
 		for _, name := range []string{"toolbox", "watch"} {
-			if setFlags[name] {
+			if set[name] {
 				fmt.Fprintf(stderr, "netdoc: -%s cannot be combined with -via\n", name)
 				return 2
 			}
@@ -461,7 +465,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// family this machine can actually use. Asked of the flag set rather than
 	// of the value, because the default is a real address a user may also type,
 	// and typing it is a choice this must not overrule.
-	publicDNSAuto := !setFlagNames(fs)["public-dns"]
+	publicDNSAuto := !set["public-dns"]
 	// Not resolved for --via: -iface names an interface on the machine the
 	// probes run on, and for a remote run that is the far end. The spelling is
 	// forwarded and the remote resolves it with this same function, so the flag
@@ -532,7 +536,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// default read at this point, and a run that did not name the flag has to
 	// keep reading ui.WatchEvery when it arms each pause, as tests rely on.
 	var interval time.Duration
-	if setFlagNames(fs)["watch-interval"] {
+	if set["watch-interval"] {
 		interval = *watchInterval
 	}
 	h := headless{

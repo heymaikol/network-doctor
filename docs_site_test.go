@@ -86,15 +86,35 @@ func TestHomepageDemoCompanionIsOutsidePlayer(t *testing.T) {
 	}
 	found := 0
 	for node := range page.Descendants() {
-		if node.Type != html.ElementNode || node.Data != "a" || node.FirstChild == nil || node.FirstChild.Data != "Read or download the demo" {
+		if node.Type != html.ElementNode || node.Data != "a" {
+			continue
+		}
+		var companion bool
+		var href string
+		for _, attr := range node.Attr {
+			switch attr.Key {
+			case "class":
+				for _, class := range strings.Fields(attr.Val) {
+					if class == "terminal-transcript" {
+						companion = true
+					}
+				}
+			case "href":
+				href = attr.Val
+			}
+		}
+		if !companion {
 			continue
 		}
 		found++
-		href := ""
-		for _, attr := range node.Attr {
-			if attr.Key == "href" {
-				href = attr.Val
+		var label strings.Builder
+		for child := range node.Descendants() {
+			if child.Type == html.TextNode {
+				label.WriteString(child.Data)
 			}
+		}
+		if strings.TrimSpace(label.String()) == "" {
+			t.Error("the demo companion link has no label")
 		}
 		if want := "{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo"; href != want {
 			t.Errorf("demo companion URL = %q, want %q", href, want)
@@ -204,14 +224,17 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		file, url string
 		count     int
 	}{
-		// Readers see the service scope and privacy guidance before eligibility.
+		// Keep help and information discoverable without linking to paused intake.
 		{"README.md", "https://networkdoctor.dev" + personalDiagnosis, 1},
 		{"README.md", "https://tally.so/", 0},
 		{"site/index.md", `href="{{ '` + personalDiagnosis + `' | relative_url }}"`, 1},
 		{"site/personal-network-diagnosis.md", "permalink: " + personalDiagnosis, 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/", 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/r/NqA15j", 1},
-		{"site/personal-network-diagnosis.md", "https://tally.so/r/KYK7Y7", 0},
+		{"site/index.md", "Eligibility requests are paused.", 1},
+		{"site/personal-network-diagnosis.md", "Eligibility requests are paused.", 1},
+		{"site/personal-network-diagnosis.md", "{: #diagnosis-intake}", 1},
+		{"site/personal-network-diagnosis.md", `id="before-you-share-a-report"`, 1},
+		{"site/personal-network-diagnosis.md", `id="prepare-the-report"`, 1},
+		{"site/personal-network-diagnosis.md", "https://tally.so/", 0},
 		{"site/index.md", "https://tally.so/", 0},
 		{"README.md", "https://github.com/sponsors/heymaikol", 1},
 		// The shared layout has separate homepage and documentation footers.

@@ -267,7 +267,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online but degraded: direct egress is impaired (see the ! row for details).",
+			summary: "Online but degraded: direct egress was impaired during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeDNS},
 		},
@@ -280,7 +280,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeInternet: {Status: StatusWarn, Cause: FamilyCauseIPv6Unreachable, causeFamily: counterfactualIPv6,
 					Families: &FamilyConnectivity{IPv4: FamilyReachable, IPv6: FamilyUnreachable}},
 			},
-			summary: "Online but degraded: direct egress is impaired (see the ! row for details).",
+			summary: "Online but degraded: direct egress was impaired during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeDNS},
 		},
@@ -694,7 +694,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "no HTTPS response", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeHTTPS: ok(StatusFail)}),
-			summary: "TLS is fine but no HTTPS response from example.com:443: application-layer or proxy block.",
+			summary: "There was no HTTPS response from example.com:443.",
 			verdict: VerdictService, focus: ProbeHTTPS,
 			id: "https_no_response", evidence: []ProbeID{ProbeHTTPS, ProbeTLS},
 		},
@@ -721,7 +721,7 @@ func diagnosisMatrix() []matrixCase {
 			res: with(map[ProbeID]ProbeResult{
 				ProbeHTTPS: {Status: StatusFail, Cause: HTTPCauseInvalidResponse},
 			}),
-			summary: "TLS is fine and example.com:443 answered, but the response could not be read as HTTP.",
+			summary: "The HTTPS check for example.com:443 received a reply that could not be read as HTTP.",
 			verdict: VerdictService, focus: ProbeHTTPS,
 			id: "invalid_http_response", evidence: []ProbeID{ProbeHTTPS, ProbeTLS},
 		},
@@ -750,7 +750,7 @@ func diagnosisMatrix() []matrixCase {
 			res: with(map[ProbeID]ProbeResult{
 				ProbeHTTPS: {Status: StatusFail, Cause: ConnectionCauseReset},
 			}),
-			summary: "TLS is fine, but example.com:443 reset the connection before sending an HTTP response.",
+			summary: "The HTTPS connection to example.com:443 was reset before an HTTP response arrived.",
 			verdict: VerdictService, focus: ProbeHTTPS,
 			id: "http_connection_closed", evidence: []ProbeID{ProbeHTTPS, ProbeTLS},
 		},
@@ -856,7 +856,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target works, direct egress degraded", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusWarn)}),
-			summary: "The target works but direct egress to the egress check's reference endpoints is degraded (see the ! row for details).",
+			summary: "The target works but direct egress to the egress check's reference endpoints was degraded during this run (see the ! row for details).",
 			verdict: VerdictDegraded, focus: ProbeInternet,
 			id: "direct_egress_degraded", evidence: []ProbeID{ProbeInternet, ProbeHTTP, ProbeHTTPS},
 		},
@@ -1141,6 +1141,56 @@ func TestCollateralFollowsTheSameInterpretation(t *testing.T) {
 			for id := range collateral {
 				if r, ok := c.res[id]; !ok || r.Status != StatusFail {
 					t.Errorf("collateral names %q, which did not fail", id)
+				}
+			}
+		})
+	}
+}
+
+// An observation from the separate TLS check cannot exclude an earlier
+// failure on the HTTPS attempt. The same HTTPS causes still identify what
+// was observed without deciding who owns the problem.
+func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		why    string
+		remedy RemediationID
+	}{
+		{"no HTTPS response", "the separate tls result does not show", RemedyCheckApplication},
+		{"invalid HTTPS response", "could not be read as http", RemedyIdentifyListener},
+		{"HTTPS connection reset before a response", "the separate tls result does not show", RemedyCheckApplication},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := matrixCaseNamed(t, tc.name)
+			d := Interpret(c.target, c.order, c.res)
+			if d.Verdict != VerdictService || d.Focus() != ProbeHTTPS || d.Findings[0].ID != c.id {
+				t.Fatalf("changed diagnosis identity: %+v", d)
+			}
+			f := d.Findings[0]
+			wantTLS := CausalEvidence{Kind: EvidenceSupport, Check: ProbeTLS, Observation: ObservationStatusPass}
+			if !slices.Contains(f.Evidence, wantTLS) {
+				t.Fatalf("lost scoped TLS observation: %+v", f.Evidence)
+			}
+			for _, got := range f.Evidence {
+				if got.Kind == EvidenceRuledOut && got.Candidate == DiagnosisTLSHandshakeFailure {
+					t.Fatalf("the other TLS check ruled out a failure on this HTTPS attempt: %+v", got)
+				}
+			}
+			e := Explain(c.target, c.order, c.res)
+			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "The separate TLS check") {
+				t.Fatalf("meaning = %q, want the separate TLS result scoped to its own check", e.Meaning)
+			}
+			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "got an unreadable reply") {
+				t.Fatalf("headline = %q, want the observed reply without identifying an actor", e.Headline)
+			}
+			r, ok := Remediate(d, c.res, "linux")
+			if !ok || r.ID != tc.remedy || !strings.Contains(strings.ToLower(r.Why), tc.why) {
+				t.Fatalf("missing scoped remedy or changed remedy identity: %+v", r)
+			}
+			doc := strings.ToLower(strings.Join([]string{d.Summary, e.Headline, e.Meaning, e.TryFirst, r.Action, r.Why}, "\n"))
+			for _, unsupported := range []string{"tls is fine", "the connection worked", "the connection completed", "the path is not the problem", "application-layer or proxy block", "this run does not show where"} {
+				if strings.Contains(doc, unsupported) {
+					t.Errorf("an HTTPS conclusion exceeds the recorded evidence: %q", unsupported)
 				}
 			}
 		})

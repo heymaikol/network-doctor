@@ -464,7 +464,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// single connectivity endpoint's answer was the whole warning and
 			// every dial succeeded, so the impaired-path sentence would be
 			// describing a path this run measured as healthy.
-			summary := "Online but degraded: direct egress is impaired (see the ! row for details)."
+			summary := "Online but degraded: direct egress was impaired during this run (see the ! row for details)."
 			if res[ProbeInternet].Cause == ConnectivityCauseUnexpectedResponse {
 				summary = "Online but degraded: one connectivity check returned an unexpected response (see the ! row for details)."
 			}
@@ -716,15 +716,15 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		return withEvidence(id, tlsRow, tlsSummary(tlsFailureSummary(res[tlsRow].Cause, hp, false)), VerdictService, evidence)
 	case has(ProbeHTTPS) && fail(ProbeHTTPS):
-		evidence := addEvidence(supportRows(ProbeHTTPS, ProbeTLS),
-			rulesOut(DiagnosisTLSHandshakeFailure, ProbeTLS, ObservationStatusPass))
+		// The separate TLS result does not establish how the HTTPS attempt ended.
+		evidence := supportRows(ProbeHTTPS, ProbeTLS)
 		switch res[ProbeHTTPS].Cause {
 		case HTTPCauseInvalidResponse:
-			return withEvidence(DiagnosisInvalidHTTPResponse, ProbeHTTPS, "TLS is fine and "+hp+" answered, but the response could not be read as HTTP.", VerdictService, evidence)
+			return withEvidence(DiagnosisInvalidHTTPResponse, ProbeHTTPS, "The HTTPS check for "+hp+" received a reply that could not be read as HTTP.", VerdictService, evidence)
 		case ConnectionCauseClosed, ConnectionCauseReset:
-			return withEvidence(DiagnosisHTTPConnectionClosed, ProbeHTTPS, "TLS is fine, but "+hp+" "+endedHow(res[ProbeHTTPS].Cause)+" the connection before sending an HTTP response.", VerdictService, evidence)
+			return withEvidence(DiagnosisHTTPConnectionClosed, ProbeHTTPS, "The HTTPS connection to "+hp+" was "+endedHow(res[ProbeHTTPS].Cause)+" before an HTTP response arrived.", VerdictService, evidence)
 		}
-		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "TLS is fine but no HTTPS response from "+hp+": application-layer or proxy block.", VerdictService, evidence)
+		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "There was no HTTPS response from "+hp+".", VerdictService, evidence)
 	case has(ProbeHTTP) && fail(ProbeHTTP):
 		// A secure target's HTTP row depends only on DNS. A full chain gets
 		// here only past a working HTTPS row, which is what lets the summaries
@@ -793,7 +793,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// The same split as the generic arm, for the same reason: the recorded
 		// cause is the run saying the reference dials all worked and one
 		// connectivity endpoint's answer did not.
-		summary := "The target works but direct egress to the egress check's reference endpoints is degraded (see the ! row for details)."
+		summary := "The target works but direct egress to the egress check's reference endpoints was degraded during this run (see the ! row for details)."
 		if res[ProbeInternet].Cause == ConnectivityCauseUnexpectedResponse {
 			summary = "The target works but one of the egress check's connectivity endpoints returned an unexpected response (see the ! row for details)."
 		}
@@ -863,12 +863,14 @@ func endedHow(cause string) string {
 	return "closed"
 }
 
-// encryptedDNSSummary is what the probes can actually support: plaintext
-// resolution demonstrably works and encrypted resolution demonstrably does not.
-// It stops there. Nothing here proves the network *forced* anything: an
-// operator's intent is not observable from a client, and neither is whatever a
-// browser did next about it.
-const encryptedDNSSummary = "Plain DNS works, but encrypted DNS could not complete a verified exchange. The resolver may be unavailable, or the network may be blocking or interfering with DoH/DoT."
+// encryptedDNSSummary is what the probes can actually support: during this run
+// the encrypted exchange failed and plaintext resolution succeeded. The two rows
+// run concurrently, not as one sample, so a slow or briefly interrupted path can
+// fail the longer encrypted exchange while the shorter plain lookup gets through.
+// The summary names that beside the lasting causes and asserts none of them.
+// Nothing here proves the network *forced* anything: an operator's intent is not
+// observable from a client, and neither is whatever a browser did next about it.
+const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved in the same run. The resolver may be unavailable, the network may block or interfere with DoH/DoT, or the path may have been slow or briefly interrupted while that check ran: run the check again to see whether it persists."
 
 // localTarget reports whether the endpoint under test sits on a local network
 // rather than out on the internet. That distinction is what decides whether
@@ -1421,7 +1423,7 @@ func causeSatisfied(id ProbeID, res map[ProbeID]ProbeResult) bool {
 	case ProbeDNSEncrypted:
 		// encryptedDNSBlocked is this package's existing answer to exactly
 		// this question: it says yes only when the path carries traffic and
-		// plaintext resolution works at the same time, and no when the
+		// plaintext resolution works during the same run, and no when the
 		// encrypted row is a symptom of one of those two instead.
 		return !ran(ProbeInternet) || encryptedDNSBlocked(res)
 	case ProbeTLS, ProbeHTTP, ProbeHTTPS, ProbeSSH, ProbeSMTP, ProbePMTU:
@@ -1561,7 +1563,7 @@ func humanSkew(d time.Duration) string {
 }
 
 // reconcileEncryptedDNS adds the one thing the encrypted row cannot know on its
-// own: whether plaintext resolution was working at the same time. That
+// own: whether plaintext resolution worked during the same run. That
 // comparison is the difference between "encrypted DNS specifically is not
 // getting through" and "DNS is broken", and it is as far as the evidence goes:
 // the row states what both probes observed and never what the network intended.
@@ -1570,8 +1572,8 @@ func reconcileEncryptedDNS(res map[ProbeID]ProbeResult) {
 		return
 	}
 	encrypted := res[ProbeDNSEncrypted]
-	encrypted.Detail += "; plain DNS resolves at the same time, so this is specific to encrypted DNS"
-	encrypted.Fix = "encrypted DNS cannot complete a verified exchange while ordinary DNS works; the resolver may be unavailable, or a filter or middlebox may block or intercept DoH/DoT"
+	encrypted.Detail += "; plain DNS resolved during this run"
+	encrypted.Fix = "encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved; the resolver may be unavailable, a filter or middlebox may block or intercept DoH/DoT, or the path may have been slow or briefly interrupted; run the check again to see whether it persists"
 	res[ProbeDNSEncrypted] = encrypted
 }
 

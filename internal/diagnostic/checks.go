@@ -198,7 +198,8 @@ type ProbeResult struct {
 	SelectedIP      net.IP // winning/pinned IP used by this probe
 	Source          net.IP
 	Iface           string
-	Network         string // connected Wi-Fi SSID, empty when wired/unknown
+	Medium          LinkMedium `json:"-"`
+	Network         string     // connected Wi-Fi SSID, empty when wired/unknown
 	// Routes are the operating system's own route decisions for the
 	// destinations this row is about: the reference Internet endpoints on the
 	// interface row, each resolver target recorded on the DNS row, and every
@@ -311,10 +312,12 @@ type Probe struct {
 	// the shape of the run the graph was built for, and ProbeSelection drops
 	// the marked nodes when the run asked for no reference egress.
 	Reference bool
+	fresh     bool  // the row must run on every Watch pass
+	watchIdx  int32 // index in watchPass.probes when watchPass != nil
 	// link is the socket chain shared by the TCP, TLS and HTTPS rows of one target,
 	// nil everywhere else. armLinks decides which handoffs this graph will use.
-	link  *targetLink
-	fresh bool // the row must run on every Watch pass
+	link      *targetLink
+	watchPass *WatchPass // owning WatchPass when produced by WatchSession.Begin
 }
 
 // DefaultProbeTimeout bounds a single probe when the caller names no other
@@ -553,6 +556,7 @@ type netops struct {
 	dialTLS      func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error)
 	tlsRootCAs   *x509.CertPool
 	ssid         func(ctx context.Context, iface string) string
+	linkMedium   func(iface string) LinkMedium
 	proxyFromEnv func(*http.Request) (*url.URL, error)
 	// portalCheck performs one connectivity observation against one fixed
 	// endpoint. An error is an endpoint that did not answer, which is the
@@ -649,6 +653,7 @@ var defaultOps = &netops{
 	tcpMSS:        socketMSS,
 	dialTLS:       dialTLSWith(new(net.Dialer).DialContext),
 	ssid:          ssid,
+	linkMedium:    liveLinkMedium,
 	proxyFromEnv:  proxyFromEnvironment,
 	portalCheck: func(ctx context.Context, ep portalEndpoint) (portalObservation, error) {
 		return portalCheckWithDial(ctx, ep, new(net.Dialer).DialContext)

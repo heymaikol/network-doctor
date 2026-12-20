@@ -497,3 +497,82 @@ func TestPMTUSelectionByProtocol(t *testing.T) {
 		}
 	}
 }
+
+func TestStableProbesImmutabilityAndConcurrency(t *testing.T) {
+	wantProbes := StableProbes()
+	wantIDs := selectableProbeIDs()
+	if len(wantProbes) == 0 || len(wantIDs) != len(wantProbes) {
+		t.Fatalf("unexpected inventory sizes: probes=%d ids=%d", len(wantProbes), len(wantIDs))
+	}
+
+	// Mutating returned slices must not alias or corrupt the cached inventory.
+	mutatedProbes := StableProbes()
+	mutatedProbes[0] = StableProbe{ID: "tampered", Name: "tampered"}
+	mutatedIDs := selectableProbeIDs()
+	mutatedIDs[0] = "tampered"
+	if !reflect.DeepEqual(StableProbes(), wantProbes) {
+		t.Fatal("mutating StableProbes() corrupted cached inventory")
+	}
+	if !reflect.DeepEqual(selectableProbeIDs(), wantIDs) {
+		t.Fatal("mutating selectableProbeIDs() corrupted cached inventory")
+	}
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !reflect.DeepEqual(StableProbes(), wantProbes) {
+				t.Errorf("concurrent StableProbes mismatch")
+			}
+			if !reflect.DeepEqual(selectableProbeIDs(), wantIDs) {
+				t.Errorf("concurrent selectableProbeIDs mismatch")
+			}
+			sel := ProbeSelection{Check: probeSet(ProbeDNS, ProbeTargetTCP), Skip: probeSet(ProbeInternet)}
+			if err := sel.Validate(); err != nil {
+				t.Errorf("concurrent Validate failed: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestProbeSelectionApplyLargeAndEdgeCases(t *testing.T) {
+	// Exercise >32 probes (heap fallback beyond stack [32]bool), missing dep,
+	// cycle, and NoReferenceEgress combined with Check/Skip.
+	probes := make([]Probe, 40)
+	for i := range probes {
+		id := ProbeID("p" + strconv.Itoa(i))
+		var deps []ProbeID
+		if i > 0 && i < 38 {
+			deps = []ProbeID{ProbeID("p" + strconv.Itoa(i-1))}
+		}
+		probes[i] = Probe{ID: id, Deps: deps, Reference: i == 10}
+	}
+	// Missing dependency and 2-node cycle on p38 <-> p39.
+	probes[38].Deps = []ProbeID{"p39"}
+	probes[39].Deps = []ProbeID{"p38"}
+
+	got := (ProbeSelection{
+		Check:             probeSet("p37"),
+		NoReferenceEgress: true,
+	}).Apply(probes)
+	if len(got) != 0 {
+		t.Fatalf("skipping reference prerequisite p10 left %d probes (want 0)", len(got))
+	}
+
+	got = (ProbeSelection{
+		Check:             probeSet("p9"),
+		NoReferenceEgress: true,
+	}).Apply(probes)
+	if len(got) != 10 || got[0].ID != "p0" || got[9].ID != "p9" {
+		t.Fatalf("got %v, want p0..p9", selectedIDs(got))
+	}
+
+	// Cycle remains intact when neither node is skipped and no Check restricts it.
+	got = (ProbeSelection{Skip: probeSet("p5")}).Apply(probes)
+	want := []ProbeID{"p0", "p1", "p2", "p3", "p4", "p38", "p39"}
+	if !slices.Equal(selectedIDs(got), want) {
+		t.Fatalf("got %v, want %v", selectedIDs(got), want)
+	}
+}

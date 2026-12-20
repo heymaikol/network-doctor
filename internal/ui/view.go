@@ -271,25 +271,30 @@ func probeGlyph(s diagnostic.Status) string {
 	return [...]string{"✓", "!", "✗", "⊘", "–"}[s]
 }
 
-// networkLine is the connected-network label shown under the title: the Wi-Fi
-// SSID when wireless, else the wired interface name. Empty until the interface
-// and display-only SSID probes have completed.
+// networkLine shows the selected interface. An unavailable SSID is not
+// evidence of Ethernet, and a Wi-Fi interface alone does not prove association.
 func (m *model) networkLine() string {
 	r, ok := m.results[diagnostic.ProbeIface]
 	if !ok || r.Status != diagnostic.StatusPass {
 		return ""
 	}
 	network, ok := m.results[diagnostic.ProbeSSID]
-	if !ok {
-		return ""
-	}
-	if network.Network != "" {
+	if ok && network.Status == diagnostic.StatusPass && network.Network != "" {
 		return "Wi-Fi: " + network.Network
 	}
-	if r.Iface != "" {
-		return "Wired: " + r.Iface
+	if r.Iface == "" || !ok && r.Medium == diagnostic.LinkMediumUnknown {
+		return ""
 	}
-	return ""
+	switch r.Medium {
+	case diagnostic.LinkMediumWiFi:
+		return "Wi-Fi interface: " + r.Iface
+	case diagnostic.LinkMediumEthernet:
+		return "Ethernet interface: " + r.Iface
+	case diagnostic.LinkMediumTunnel:
+		return "Tunnel interface: " + r.Iface
+	default:
+		return "Interface: " + r.Iface
+	}
 }
 
 func (m model) View() string {
@@ -2425,13 +2430,14 @@ func (m *model) actionsView(avail int) string {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
 	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
-	// The window always starts far enough back that the selected row is the
-	// last one in it, which is the rule that keeps the cursor on screen.
+	// At a group boundary, use following rows of that group when they
+	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {
-		if sel >= n {
-			return sel - n + 1
+		first := max(sel-n+1, 0)
+		for first < sel && first+n < len(items) && items[first].group != items[sel].group && items[first+n].group == items[sel].group {
+			first++
 		}
-		return 0
+		return first
 	}
 	// What is left for the list once the panel's own two borders, its title
 	// and the footer under it are paid for. Headings come out of the same
@@ -2882,6 +2888,9 @@ func (m model) helpOverlay() string {
 }
 
 func (m *model) detailsHeader() string {
+	if m.bluetooth != nil {
+		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+	}
 	name, at, total := "selected check", 0, len(m.checkRows())
 	if m.selected >= 0 && m.selected < len(m.probes) {
 		name = m.probes[m.selected].Name
@@ -2891,6 +2900,9 @@ func (m *model) detailsHeader() string {
 }
 
 func (m *model) detailsContent() string {
+	if m.bluetooth != nil {
+		return wrapText(m.bluetooth.text, max(m.width, 1))
+	}
 	rows := m.detailRows(false, max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
@@ -2944,7 +2956,7 @@ func (m *model) detailsView() string {
 		context = ansi.Truncate(context, m.width, "")
 	}
 	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		m.st.faint.Render(context) + "\n" + m.detailsFooter()
+		m.st.faint.Render(context) + "\n" + m.quitNoticeFooter(m.detailsFooter())
 }
 
 func (m *model) noticeView() string {
@@ -2967,7 +2979,7 @@ func (m *model) noticeView() string {
 // still on screen for every other notice, and they come back as it clears.
 func (m *model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
-		return m.noticeView()
+		return m.wrap(m.noticeView())
 	}
 	return footer
 }
@@ -3626,7 +3638,7 @@ func (m *model) viewerFooter() string {
 		addAction(actBack)
 		return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 	}
-	addPair(actClearFilter, actBack)
+	add(m.keys.pairLabel(ctxViewer, actClearFilter, actBack), "back")
 	return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 }
 

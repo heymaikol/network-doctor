@@ -645,6 +645,22 @@ func TestCompletionsHandleAttachedFlagValues(t *testing.T) {
 	}
 }
 
+func TestFishCompletesBluetoothDeviceOnce(t *testing.T) {
+	if _, err := exec.LookPath("fish"); err != nil {
+		t.Skip("fish not found")
+	}
+	cmd := exec.Command("fish", "--no-config", "-c", `
+		source packaging/completions/netdoc.fish
+		for flag in -bluetooth --bluetooth
+			complete -C "netdoc $flag d" | string match -q 'device*'; or exit 1
+			complete -C "netdoc $flag device " | string match -q 'device*'; and exit 2
+		end
+		exit 0`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fish Bluetooth completion: %v\n%s", err, out)
+	}
+}
+
 func TestBashCompletesAttachedAndSeparatedFlagValues(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not found")
@@ -682,6 +698,9 @@ func TestBashCompletesAttachedAndSeparatedFlagValues(t *testing.T) {
 		{"attached keys no filename fallback", []string{"netdoc", "--keys", "=", "zz"}, 3, nil},
 		{"attached public-dns no filename fallback", []string{"netdoc", "--public-dns", "="}, 2, nil},
 		{"separated profile", []string{"netdoc", "--profile", "git"}, 2, []string{"github"}},
+		{"separated bluetooth", []string{"netdoc", "--bluetooth", "d"}, 2, []string{"device"}},
+		{"attached bluetooth", []string{"netdoc", "--bluetooth", "=", "d"}, 3, nil},
+		{"attached empty bluetooth", []string{"netdoc", "-bluetooth", "="}, 2, nil},
 		{"separated keys", []string{"netdoc", "--keys", "vi"}, 2, []string{"vim"}},
 		{"separated check keeps comma prefix", []string{"netdoc", "--check", "dns,tl"}, 2, []string{"dns,tls"}},
 	} {

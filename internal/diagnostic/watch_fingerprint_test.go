@@ -212,6 +212,7 @@ func TestWatchFingerprintMatrix(t *testing.T) {
 		mutate func(*ProbeResult)
 	}{
 		{"id", func(r *ProbeResult) { r.ID = ProbeTLS }},
+		{"live_caption_medium", func(r *ProbeResult) { r.Medium = LinkMediumWiFi }},
 		{"answer_comparison", func(r *ProbeResult) { r.answerComparison = comparisonDisagree }},
 		{"dns_name_scope", func(r *ProbeResult) { r.DNSNameScope = snapshot.DNSNameRootedRelative }},
 		{"acquisition", func(r *ProbeResult) { r.acquisition = 999 }},
@@ -425,7 +426,7 @@ func TestWatchFingerprintCoversAllStructFields(t *testing.T) {
 	omittedProbeResult := []string{
 		"ID", "answerComparison", "DNSNameScope",
 		"acquisition", "Dur", "reusedFrom",
-		"Detail", "DetailKey", "HTTPStatusCode", "Fix", "clockOffset",
+		"Detail", "DetailKey", "HTTPStatusCode", "Fix", "clockOffset", "Medium",
 	}
 	check(reflect.TypeOf(ProbeResult{}), append(slices.Clone(fingerprintedProbeResult), omittedProbeResult...))
 	check(reflect.TypeOf(RouteDecision{}), []string{

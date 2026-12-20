@@ -5,9 +5,11 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func keyPress(name string) tea.KeyMsg {
@@ -260,11 +262,71 @@ func TestActionMetadataMatchesDispatchAndHelp(t *testing.T) {
 	}
 }
 
+func TestRetestComparisonPathInHelp(t *testing.T) {
+	const want = "R rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."
+	for _, size := range [][2]int{{40, 20}, {80, 24}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, _ := sized(t, completePlainRun(t, &tuiLink{}), size[0], size[1])
+			m = sendKey(t, m, "?")
+			if !m.helping {
+				t.Fatal("the help key did not open the cheatsheet")
+			}
+			for {
+				view := strings.Join(strings.Fields(ansi.Strip(m.View())), " ")
+				if strings.Contains(view, want) {
+					assertViewFits(t, m)
+					return
+				}
+				next := sendKey(t, m, "down")
+				if next.helpVP.YOffset <= m.helpVP.YOffset {
+					t.Fatal("the R row did not reveal the conditional comparison action")
+				}
+				m = next
+			}
+		})
+	}
+}
+
 func TestPresetKeymapRejectsUnknownName(t *testing.T) {
 	want := fmt.Sprintf("unknown key preset %q (have: %s)", "emacs", strings.Join(KeyPresets(), ", "))
 	if _, err := PresetKeymap("emacs"); err == nil || err.Error() != want {
 		t.Fatalf("PresetKeymap(emacs) error = %v, want %q", err, want)
 	}
+}
+
+func TestPresetKeymapImmutabilityAndConcurrency(t *testing.T) {
+	for _, preset := range presets {
+		want := newKeymap(preset.preset)
+		got, err := PresetKeymap(preset.name)
+		if err != nil {
+			t.Fatalf("PresetKeymap(%q): %v", preset.name, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("PresetKeymap(%q) differs from fresh newKeymap", preset.name)
+		}
+	}
+	var wg sync.WaitGroup
+	names := []string{"", "default", "vim"}
+	for i := range 18 {
+		name := names[i%len(names)]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			km, err := PresetKeymap(name)
+			if err != nil {
+				t.Errorf("concurrent PresetKeymap(%q): %v", name, err)
+				return
+			}
+			if _, ok := km.lookup(ctxList, []string{"?"}); !ok {
+				t.Errorf("PresetKeymap(%q) missing '?' binding", name)
+			}
+			var zero Keymap
+			if _, ok := zero.lookup(ctxList, []string{"?"}); !ok {
+				t.Errorf("zero Keymap resolved() missing '?' binding")
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func pressed(t *testing.T, m model, msg tea.KeyMsg) model {

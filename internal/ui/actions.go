@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
 // actionGroup is what an action acts on, and it is the menu's hierarchy: rows
@@ -143,6 +144,8 @@ func (m *model) actionAvailable(act keyAction) bool {
 		return m.allDone() && len(d.Findings) > 0 && len(d.Findings[0].Evidence) > 0
 	case actCheckDetails:
 		return !m.networkMap && m.selected >= 0 && m.selected < len(m.probes) && hasCheckRow(m.probes[m.selected].ID)
+	case actBluetooth:
+		return diagnostic.BluetoothSupported
 	case actIncidents:
 		return m.watch && len(m.incidents.Incidents()) > 0
 	case actPause:
@@ -295,6 +298,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.selectRow(items, sel)
 	switch msg.String() {
 	case "enter":
+		m.pendingKeys = nil
 		m.actionsOpen = false
 		if len(items) == 0 {
 			return m, nil
@@ -308,6 +312,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.runAction(item.act)
 	case "esc":
+		m.pendingKeys = nil
 		m.actionsOpen = false
 		return m, nil
 	}

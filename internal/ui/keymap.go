@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 )
 
 type keyAction int
@@ -32,6 +33,7 @@ const (
 	actRestart
 	actRetest
 	actNetworkMap
+	actBluetooth
 	actRescanNetwork
 	actExpand
 	actExplain
@@ -115,6 +117,7 @@ var actionDefs = []actionDef{
 	}},
 	{actCancelJob, "cancel-job", "Cancel job", groupRun, map[keyContext]actionHelp{ctxList: {"cancel job", "cancel the focused job, or leave an opened device on the network map"}}},
 	{actNetworkMap, "network-map", "Network map", groupNetwork, map[keyContext]actionHelp{ctxList: {"network map", "show the latest LAN snapshot, or discover the local network when none exists"}}},
+	{actBluetooth, "bluetooth", "Bluetooth adapters", groupNetwork, map[keyContext]actionHelp{ctxList: {"Bluetooth", "read local Bluetooth power and radio blocks without scanning"}}},
 	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
 	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show the collapsed passing checks"}}},
 	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
@@ -124,7 +127,7 @@ var actionDefs = []actionDef{
 	{actRestart, "restart", "Restart", groupSession, map[keyContext]actionHelp{ctxList: {"restart", "restart with a new target"}}},
 	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
 	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},
-	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target, after acting on the remediation"}}},
+	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
 	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear the filter, or back when none is set"}}},
 	{actBack, "back", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"back", "back"}}},
 	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "list what the run can do right now, and run one without knowing its key"}}},
@@ -170,6 +173,7 @@ var defaultPreset = keyPreset{
 		actRestart:      {"r"},
 		actRetest:       {"R"},
 		actNetworkMap:   {"v"},
+		actBluetooth:    {"B"},
 		actExpand:       {"a"},
 		actExplain:      {"e"},
 		actCheckDetails: {"D"},
@@ -235,14 +239,26 @@ func clonePreset(p keyPreset) keyPreset {
 	return out
 }
 
+var (
+	presetKeymapsOnce = make([]sync.Once, len(presets))
+	presetKeymaps     = make([]Keymap, len(presets))
+)
+
+func cachedPresetKeymap(i int) Keymap {
+	presetKeymapsOnce[i].Do(func() {
+		presetKeymaps[i] = newKeymap(presets[i].preset)
+	})
+	return presetKeymaps[i]
+}
+
 // PresetKeymap resolves one built-in preset. Empty selects the default.
 func PresetKeymap(name string) (Keymap, error) {
 	if name == "" {
-		name = presets[0].name
+		return cachedPresetKeymap(0), nil
 	}
-	for _, preset := range presets {
+	for i, preset := range presets {
 		if preset.name == name {
-			return newKeymap(preset.preset), nil
+			return cachedPresetKeymap(i), nil
 		}
 	}
 	return Keymap{}, fmt.Errorf("unknown key preset %q (have: %s)", name, strings.Join(KeyPresets(), ", "))
@@ -275,11 +291,9 @@ func newKeymap(bindings keyPreset) Keymap {
 	return km
 }
 
-var defaultKeymap = newKeymap(defaultPreset)
-
 func (k Keymap) resolved() Keymap {
 	if k.keys[ctxList] == nil {
-		return defaultKeymap
+		return cachedPresetKeymap(0)
 	}
 	return k
 }

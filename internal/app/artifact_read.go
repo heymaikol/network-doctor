@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,7 +81,11 @@ func readSnapshotPair(mode string, paths []string, usage string, stderr io.Write
 		// anywhere else, so the schema check and the row rules are stated once.
 		s, err := snapshot.Decode(data)
 		if err != nil {
-			fmt.Fprintf(stderr, "netdoc: -%s: %s: %s\n", mode, textsafe.Clean(path), textsafe.Clean(err.Error()))
+			if bytes.HasPrefix(data, []byte("network-doctor report: ")) {
+				fmt.Fprintf(stderr, "netdoc: -%s: %s: this is a plain-text report, not a diagnostic snapshot; use a .ndoc saved with --save\n", mode, textsafe.Clean(path))
+			} else {
+				fmt.Fprintf(stderr, "netdoc: -%s: %s: %s\n", mode, textsafe.Clean(path), textsafe.Clean(err.Error()))
+			}
 			return snapshots, false
 		}
 		snapshots[i] = s

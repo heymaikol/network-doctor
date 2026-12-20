@@ -56,7 +56,7 @@ func trustedCertTranscript(t *testing.T, subject, keyID string, ca ssh.PublicKey
 	t.Helper()
 	base := fixture(t, "trust-cert")
 	oldFP := presentedFingerprint(t, base)
-	m := shapeCertLine.FindStringSubmatch(base[strings.Index(base, "debug1: Server host certificate: "):strings.Index(base, "\ndebug1: Host '")])
+	m := hostShapes().certLine.FindStringSubmatch(base[strings.Index(base, "debug1: Server host certificate: "):strings.Index(base, "\ndebug1: Host '")])
 	if m == nil {
 		t.Fatal("trust-cert fixture certificate line did not match shapeCertLine")
 	}

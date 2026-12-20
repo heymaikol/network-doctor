@@ -50,7 +50,7 @@ func retestViewerOf(p *retestPair, width int) string {
 	// Lead with one recorded contrast, then leave the existing run and row
 	// details in their original order below it.
 	add("What changed between runs")
-	add(retestViewerLead(p.rows, width)...)
+	add(retestViewerLead(p.rows, p.before.facts, width)...)
 	add("")
 	add(retestViewerRun("before", p.before)...)
 	add(retestViewerRun("after", p.after)...)
@@ -71,7 +71,7 @@ func retestViewerOf(p *retestPair, width int) string {
 // retestViewerLead prefers a transition between measured outcomes, then any
 // other status transition, then a change to recorded detail. Ties follow check
 // order. Status comes before a label that could contain a long hostname.
-func retestViewerLead(rows []retestRow, width int) []string {
+func retestViewerLead(rows []retestRow, before map[diagnostic.ProbeID]runFact, width int) []string {
 	var lead *retestRow
 	changed, priority := 0, -1
 	for i := range rows {
@@ -114,6 +114,9 @@ func retestViewerLead(rows []retestRow, width int) []string {
 		} else {
 			lines = append(lines, ansi.Truncate("Check: "+name, width, "…"))
 		}
+	}
+	if !before[lead.ID].reusedFrom.IsZero() {
+		lines = append(lines, "Before: measured in an earlier run.")
 	}
 	if changed > 1 {
 		lines = append(lines, fmt.Sprintf("Other changed checks: %d", changed-1))

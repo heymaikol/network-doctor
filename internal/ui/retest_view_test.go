@@ -494,13 +494,13 @@ func TestRetestViewerLead(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := retestViewerLead(tc.rows, 80); !slices.Equal(got, tc.want) {
+			if got := retestViewerLead(tc.rows, nil, 80); !slices.Equal(got, tc.want) {
 				t.Errorf("lead = %q, want %q", got, tc.want)
 			}
 		})
 	}
 	want := []string{"N/A (not applicable) -> SKIP (not run)", "Check: QUIC"}
-	if got := retestViewerLead([]retestRow{quic}, 40); !slices.Equal(got, want) {
+	if got := retestViewerLead([]retestRow{quic}, nil, 40); !slices.Equal(got, want) {
 		t.Errorf("40-column lead = %q, want %q", got, want)
 	}
 }
@@ -766,4 +766,50 @@ func TestRetestViewerContentFrameAndWatchStability(t *testing.T) {
 			t.Fatalf("esc left viewer=%v sel=%d (want %d)", closed.retestView != nil, closed.selected, startSel)
 		}
 	})
+}
+
+func TestRetestViewerShowsLeadReuse(t *testing.T) {
+	const cue = "Before: measured in an earlier run."
+	for _, size := range [][2]int{{40, 20}, {80, 24}} {
+		for _, reused := range []diagnostic.ProbeID{"", diagnostic.ProbeTLS, diagnostic.ProbeHTTPS} {
+			t.Run(fmt.Sprintf("%dx%d/reused=%s", size[0], size[1], reused), func(t *testing.T) {
+				probes := retestTestProbes()
+				before, after := retestCompleteRun(probes), retestCompleteRun(probes)
+				after[diagnostic.ProbeTLS] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond}
+				b, a := acceptedOf(probes, before), acceptedOf(probes, after)
+				b.at, a.at = viewerBeforeAt, viewerAfterAt
+				if reused != "" {
+					b.facts[reused] = runFact{reusedFrom: viewerBeforeAt.Add(-5 * time.Minute)}
+					for i := range b.snap.Checks {
+						if b.snap.Checks[i].ID == string(reused) {
+							b.snap.Checks[i].Ran = false
+						}
+					}
+				}
+				rows, ok := classifyRetest(b, a)
+				if !ok {
+					t.Fatal("fixture runs did not compare")
+				}
+				if status := retestRowFor(t, rows, diagnostic.ProbeTLS); status.Kind != retestRegressed {
+					t.Fatalf("TLS lead fixture changed: %+v", status)
+				}
+				m := completePlainRun(t, &tuiLink{})
+				m.retestResult = &retestPair{before: b, after: a, rows: rows}
+				opened := openRetestAt(t, m, size[0], size[1])
+				assertViewFits(t, opened)
+				screen := ansi.Strip(opened.View())
+				t.Logf("Actual comparison frame:\n%s", screen)
+				lines := strings.Split(screen, "\n")
+				if len(lines) < 4 || strings.TrimSpace(lines[2]) != "PASS -> FAIL: TLS" {
+					t.Fatalf("lead transition not preserved: %q", screen)
+				}
+				if got := strings.TrimSpace(lines[3]) == cue; got != (reused == diagnostic.ProbeTLS) {
+					t.Fatalf("freshness wrong on headline, reused=%s: %q", reused, lines[3])
+				}
+				if reused != "" && !strings.Contains(m.retestViewerContent(0), "reused, measured 2026-11-01 08:55:00 UTC") {
+					t.Fatal("original measurement timestamp missing")
+				}
+			})
+		}
+	}
 }

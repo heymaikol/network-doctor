@@ -117,7 +117,7 @@ func StableProbes() []StableProbe {
 }
 
 func selectableProbeIDs() []ProbeID {
-	return stableProbeInventory().ids
+	return slices.Clone(stableProbeInventory().ids)
 }
 
 func probeIndexOf(probes []Probe, id ProbeID) int {

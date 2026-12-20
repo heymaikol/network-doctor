@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -275,4 +276,23 @@ func TestShapeAcceptsValidOpenSSHVariationsAndRejectsMalformedVariants(t *testin
 			}
 		})
 	}
+}
+
+func TestHostShapesConcurrentInitialization(t *testing.T) {
+	base := []byte(fixture(t, "trust-plain"))
+	want := hostShapes()
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got := hostShapes(); got != want {
+				t.Errorf("hostShapes() returned distinct instance")
+			}
+			if _, ok, r := parseHostTrust(base, 255); !ok {
+				t.Errorf("concurrent parseHostTrust failed: %+v", r)
+			}
+		}()
+	}
+	wg.Wait()
 }

@@ -198,7 +198,8 @@ type ProbeResult struct {
 	SelectedIP      net.IP // winning/pinned IP used by this probe
 	Source          net.IP
 	Iface           string
-	Network         string // connected Wi-Fi SSID, empty when wired/unknown
+	Medium          LinkMedium `json:"-"`
+	Network         string     // connected Wi-Fi SSID, empty when wired/unknown
 	// Routes are the operating system's own route decisions for the
 	// destinations this row is about: the reference Internet endpoints on the
 	// interface row, each resolver target recorded on the DNS row, and every
@@ -555,6 +556,7 @@ type netops struct {
 	dialTLS      func(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error)
 	tlsRootCAs   *x509.CertPool
 	ssid         func(ctx context.Context, iface string) string
+	linkMedium   func(iface string) LinkMedium
 	proxyFromEnv func(*http.Request) (*url.URL, error)
 	// portalCheck performs one connectivity observation against one fixed
 	// endpoint. An error is an endpoint that did not answer, which is the
@@ -651,6 +653,7 @@ var defaultOps = &netops{
 	tcpMSS:        socketMSS,
 	dialTLS:       dialTLSWith(new(net.Dialer).DialContext),
 	ssid:          ssid,
+	linkMedium:    liveLinkMedium,
 	proxyFromEnv:  proxyFromEnvironment,
 	portalCheck: func(ctx context.Context, ep portalEndpoint) (portalObservation, error) {
 		return portalCheckWithDial(ctx, ep, new(net.Dialer).DialContext)

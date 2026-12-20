@@ -62,10 +62,28 @@ func TestNetworkLine(t *testing.T) {
 	if got := m.networkLine(); got != "Wi-Fi: HomeWiFi" {
 		t.Errorf("wifi line = %q", got)
 	}
-	m.results[diagnostic.ProbeIface] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Iface: "eth0"}
+	m.results[diagnostic.ProbeIface] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Iface: "eth0", Medium: diagnostic.LinkMediumEthernet}
 	m.results[diagnostic.ProbeSSID] = diagnostic.ProbeResult{Status: diagnostic.StatusNA}
-	if got := m.networkLine(); got != "Wired: eth0" {
+	if got := m.networkLine(); got != "Ethernet interface: eth0" {
 		t.Errorf("wired line = %q", got)
+	}
+	for _, test := range []struct {
+		iface  string
+		medium diagnostic.LinkMedium
+		label  string
+	}{
+		{"wlo1", diagnostic.LinkMediumWiFi, "Wi-Fi interface: wlo1"},
+		{"eth0", diagnostic.LinkMediumWiFi, "Wi-Fi interface: eth0"},
+		{"wlo1", diagnostic.LinkMediumUnknown, "Interface: wlo1"},
+		{"eth0", diagnostic.LinkMediumUnknown, "Interface: eth0"},
+		{"bnep0", diagnostic.LinkMediumUnknown, "Interface: bnep0"},
+		{"veth0", diagnostic.LinkMediumUnknown, "Interface: veth0"},
+		{"chosen-vpn", diagnostic.LinkMediumTunnel, "Tunnel interface: chosen-vpn"},
+	} {
+		m.results[diagnostic.ProbeIface] = diagnostic.ProbeResult{Status: diagnostic.StatusPass, Iface: test.iface, Medium: test.medium}
+		if got := m.networkLine(); got != test.label {
+			t.Errorf("label = %q; want %q", got, test.label)
+		}
 	}
 	m.results[diagnostic.ProbeIface] = diagnostic.ProbeResult{Status: diagnostic.StatusFail, Iface: "eth0"}
 	if got := m.networkLine(); got != "" {

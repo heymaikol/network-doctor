@@ -81,6 +81,7 @@ var evidenceProjection = map[string]decision{
 	"diagnostic.ProbeResult.Source":           {category: replayed},
 	"diagnostic.ProbeResult.Iface":            {category: replayed},
 	"diagnostic.ProbeResult.Network":          {category: replayed},
+	"diagnostic.ProbeResult.Medium":           {category: transient, why: "local live caption only; no diagnosis or exported evidence reads it"},
 	"diagnostic.ProbeResult.Routes":           {category: replayed},
 	"diagnostic.ProbeResult.Attempts":         {category: replayed},
 	"diagnostic.ProbeResult.ConnectCleartext": {category: replayed},

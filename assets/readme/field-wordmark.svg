@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 226" width="840" height="226" role="img" aria-labelledby="title desc">
+<title id="title">Network Doctor</title><desc id="desc">Network Doctor wordmark and a loupe tracing a signal.</desc>
+<defs>
+<linearGradient id="panel" x1="0" y1="0" x2="840" y2="226" gradientUnits="userSpaceOnUse"><stop stop-color="#101d29"/><stop offset=".55" stop-color="#102530"/><stop offset="1" stop-color="#0a1721"/></linearGradient>
+<pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M0 0H28M0 0V28" fill="none" stroke="#6b9aac" stroke-opacity=".13"/></pattern>
+</defs>
+<rect x="1" y="1" width="838" height="224" rx="14" fill="url(#panel)" stroke="#456577"/>
+<rect x="13" y="13" width="814" height="200" rx="9" fill="url(#grid)"/>
+<path d="M31 149h79l46-25h45l43 23h60m246 0h74l28-26h38l47 26h72M31 176h112l29-16h73l31 13h92m106 0h58l37-11h72l35 13h130" stroke="#7fb7c6" stroke-opacity=".56" stroke-width="1.4" fill="none"/>
+<path d="M35 111h80l53-38h69l45 38h102m68 0h118l35-34h54l41 34h102" stroke="#458b9b" stroke-opacity=".85" stroke-width="1.5" fill="none"/>
+<rect x="198" y="52" width="444" height="123" rx="13" fill="#112530"/>
+<path d="M238 116h20l10-14 10 29 11-16h14m-3 20 18 19" stroke="#83f1ea" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<circle cx="273" cy="116" r="34" stroke="#94f2ed" stroke-width="2" fill="none"/>
+<circle cx="273" cy="116" r="42" stroke="#5098a5" stroke-dasharray="1.5 5" fill="none"/>
+<text x="817" y="133" transform="scale(.72 1)" text-anchor="end" fill="#f1fbfd" font-family="system-ui, sans-serif" font-size="45" font-weight="760" letter-spacing="-.85">Network Doctor</text>
+<circle cx="168" cy="73" r="3.5" fill="#9af7ec"/><circle cx="703" cy="111" r="3.5" fill="#fac284"/>
+<path d="M30 53V32h21m738 0h21v21M30 173v21h21m738 0h21v-21" stroke="#92c1cf" stroke-opacity=".64" fill="none"/>
+</svg>

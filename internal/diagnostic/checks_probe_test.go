@@ -3787,6 +3787,9 @@ func TestHTTPProbeDistinguishesFailuresBeforeAResponse(t *testing.T) {
 			if d.Findings[0].ID != tc.id || !strings.Contains(d.Summary, tc.says) {
 				t.Errorf("finding %s %q, want %s saying %q", d.Findings[0].ID, d.Summary, tc.id, tc.says)
 			}
+			if tc.cause == HTTPCauseInvalidResponse && !strings.HasPrefix(r.Fix, "the endpoint answered, but not with a readable HTTP response:") {
+				t.Errorf("plain HTTP fix changed: %q", r.Fix)
+			}
 			if got, want := silent(d.Summary) || silent(rem.Why), tc.id == DiagnosisHTTPNoResponse; got != want {
 				t.Errorf("summary %q / remediation %q: claims silence = %v, want %v", d.Summary, rem.Why, got, want)
 			}
@@ -3844,8 +3847,9 @@ func TestHTTPSProbeDistinguishesFailuresBeforeAResponse(t *testing.T) {
 				t.Fatalf("HTTPS %s = %+v, want FAIL with %q", tc.name, r, tc.cause)
 			}
 			if tc.cause == HTTPCauseInvalidResponse {
-				if !strings.Contains(r.Fix, "not with a readable HTTPS response") {
-					t.Errorf("lost the observed unreadable response: %q", r.Fix)
+				if !strings.HasPrefix(r.Fix, "the HTTPS check received an unreadable reply:") ||
+					strings.Contains(r.Fix, "the endpoint answered") {
+					t.Errorf("HTTPS fix = %q, want the observed reply without attribution", r.Fix)
 				}
 			} else {
 				if !strings.HasPrefix(r.Detail, "HTTPS connection to 192.0.2.10 was closed before an HTTP response:") {

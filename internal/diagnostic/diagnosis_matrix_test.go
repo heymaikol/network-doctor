@@ -694,7 +694,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "no HTTPS response", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeHTTPS: ok(StatusFail)}),
-			summary: "There was no HTTPS response from example.com:443. This run does not show where that attempt failed.",
+			summary: "There was no HTTPS response from example.com:443.",
 			verdict: VerdictService, focus: ProbeHTTPS,
 			id: "https_no_response", evidence: []ProbeID{ProbeHTTPS, ProbeTLS},
 		},
@@ -1177,6 +1177,9 @@ func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
 				}
 			}
 			e := Explain(c.target, c.order, c.res)
+			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "The separate TLS check") {
+				t.Fatalf("meaning = %q, want the separate TLS result scoped to its own check", e.Meaning)
+			}
 			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "got an unreadable reply") {
 				t.Fatalf("headline = %q, want the observed reply without identifying an actor", e.Headline)
 			}
@@ -1185,7 +1188,7 @@ func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
 				t.Fatalf("missing scoped remedy or changed remedy identity: %+v", r)
 			}
 			doc := strings.ToLower(strings.Join([]string{d.Summary, e.Headline, e.Meaning, e.TryFirst, r.Action, r.Why}, "\n"))
-			for _, unsupported := range []string{"tls is fine", "the connection worked", "the connection completed", "the path is not the problem", "application-layer or proxy block"} {
+			for _, unsupported := range []string{"tls is fine", "the connection worked", "the connection completed", "the path is not the problem", "application-layer or proxy block", "this run does not show where"} {
 				if strings.Contains(doc, unsupported) {
 					t.Errorf("an HTTPS conclusion exceeds the recorded evidence: %q", unsupported)
 				}

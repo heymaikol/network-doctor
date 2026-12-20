@@ -234,7 +234,7 @@ var plainTexts = map[DiagnosisID]plainText{
 
 	DiagnosisHTTPSNoResponse: {
 		"The secure web check for {host} got no reply",
-		"This run does not show where the secure web attempt failed.",
+		"The separate TLS check does not tell you where the secure web attempt stopped.",
 		"Check the exact address and read the HTTPS check's details before changing settings.",
 	},
 	DiagnosisHTTPNoResponse: plainNoReply,
@@ -316,7 +316,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		switch f.ID {
 		case DiagnosisHTTPConnectionClosed:
 			e.Headline = "The secure web connection to {host} ended"
-			e.Meaning = "The connection closed or was reset before a web response arrived. This run does not show where that happened."
+			e.Meaning = "The connection closed or was reset before a web response arrived."
 		case DiagnosisInvalidHTTPResponse:
 			e.Headline = "The secure web check for {host} got an unreadable reply"
 			e.Meaning = "Something answered the secure web check, but the reply could not be read as a web response. This run does not identify the responder or the cause."

@@ -724,7 +724,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		case ConnectionCauseClosed, ConnectionCauseReset:
 			return withEvidence(DiagnosisHTTPConnectionClosed, ProbeHTTPS, "The HTTPS connection to "+hp+" was "+endedHow(res[ProbeHTTPS].Cause)+" before an HTTP response arrived.", VerdictService, evidence)
 		}
-		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "There was no HTTPS response from "+hp+". This run does not show where that attempt failed.", VerdictService, evidence)
+		return withEvidence(DiagnosisHTTPSNoResponse, ProbeHTTPS, "There was no HTTPS response from "+hp+".", VerdictService, evidence)
 	case has(ProbeHTTP) && fail(ProbeHTTP):
 		// A secure target's HTTP row depends only on DNS. A full chain gets
 		// here only past a working HTTPS row, which is what lets the summaries

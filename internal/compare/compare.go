@@ -486,7 +486,7 @@ func (d *diff) field(section, check, path, label, before, after string) {
 // are not a difference; anything key separates is reported by field above,
 // with the spellings the two artifacts carry rather than the normalized pair.
 func (d *diff) identityField(key func(string) string, section, check, path, label, before, after string) {
-	if key(before) == key(after) {
+	if before == after || key(before) == key(after) {
 		return
 	}
 	d.field(section, check, path, label, before, after)
@@ -664,19 +664,27 @@ func diffDiagnosis(d *diff, before, after snapshot.Snapshot) {
 			d.member(SectionDiagnosis, "", "diagnosis.findings."+id, "finding", id, inAfter)
 			continue
 		}
-		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".verdict", "finding "+id+" verdict", b.Verdict, a.Verdict)
-		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".focus", "finding "+id+" focus", b.Focus, a.Focus)
+		if b.Verdict != a.Verdict {
+			d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".verdict", "finding "+id+" verdict", b.Verdict, a.Verdict)
+		}
+		if b.Focus != a.Focus {
+			d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".focus", "finding "+id+" focus", b.Focus, a.Focus)
+		}
 		// Confidence is how strongly the run's observations supported this
 		// conclusion. It decides nothing, but it is the producer's assessment
 		// and a published vocabulary, so a move between two levels is a change
 		// in the diagnosis rather than noise.
-		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".confidence", "finding "+id+" confidence",
-			b.Confidence, a.Confidence)
+		if b.Confidence != a.Confidence {
+			d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".confidence", "finding "+id+" confidence",
+				b.Confidence, a.Confidence)
+		}
 		// Evidence keeps its order: the diagnosis lists the rows it reasoned
 		// from in the order it reasoned over them.
-		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".evidence", "finding "+id+" evidence",
-			strings.Join(b.Evidence, ","), strings.Join(a.Evidence, ","))
-		if causalEvidenceKey(b.CausalEvidence) != causalEvidenceKey(a.CausalEvidence) {
+		if !slices.Equal(b.Evidence, a.Evidence) {
+			d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".evidence", "finding "+id+" evidence",
+				strings.Join(b.Evidence, ","), strings.Join(a.Evidence, ","))
+		}
+		if !causalEvidenceEqual(b.CausalEvidence, a.CausalEvidence) {
 			d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".causal_evidence", "finding "+id+" causal evidence",
 				canonicalList(b.CausalEvidence), canonicalList(a.CausalEvidence))
 		}
@@ -690,56 +698,73 @@ func diffDiagnosis(d *diff, before, after snapshot.Snapshot) {
 // and the alternatives are reported apart, so a reader sees which of the two
 // moved.
 func diffCounterfactual(d *diff, id string, before, after *snapshot.Counterfactual) {
-	path := "diagnosis.findings." + id + ".counterfactual"
-	label := "finding " + id + " counterfactual"
+	if before == nil && after == nil {
+		return
+	}
 	if before == nil || after == nil {
+		path := "diagnosis.findings." + id + ".counterfactual"
+		label := "finding " + id + " counterfactual"
 		d.field(SectionDiagnosis, "", path, label, canonicalValue(before), canonicalValue(after))
 		return
 	}
-	d.field(SectionDiagnosis, "", path+".variable", label+" variable", before.Variable, after.Variable)
-	if alternativesKey(*before) != alternativesKey(*after) {
-		d.field(SectionDiagnosis, "", path+".alternatives", label+" alternatives",
+	if before.Variable != after.Variable {
+		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".counterfactual.variable",
+			"finding "+id+" counterfactual variable", before.Variable, after.Variable)
+	}
+	if !alternativesEqual(*before, *after) {
+		d.field(SectionDiagnosis, "", "diagnosis.findings."+id+".counterfactual.alternatives",
+			"finding "+id+" counterfactual alternatives",
 			canonicalList(before.Alternatives), canonicalList(after.Alternatives))
 	}
 }
 
-// causalEvidenceKey and alternativesKey are the identity of a finding's
-// reasoning, which is the same list with every address-valued member read as
-// an address. An evidence item's identity is all of its meaningful fields, so
-// everything else in it still compares as the text it is, and the order stays
-// the order the diagnosis reasoned in: this normalizes members, never the
-// list.
-//
-// Which members those are is the artifact format's own classification, asked
-// of the snapshot package rather than restated here. A value the format does
-// not call an address is never parsed as one, however much it looks like one.
-//
-// Working on copies throughout. The snapshots belong to the caller, they keep
-// the spellings their producers wrote, and a difference that survives these
-// keys is reported from the recorded lists rather than from the normalized
-// ones.
-func causalEvidenceKey(items []snapshot.CausalEvidence) string {
-	return canonicalList(identityEvidence(items))
-}
-
-func alternativesKey(c snapshot.Counterfactual) string {
-	out := make([]snapshot.CounterfactualAlternative, len(c.Alternatives))
-	for i, alternative := range c.Alternatives {
-		if snapshot.CounterfactualValueIsAddress(c.Variable) {
-			alternative.Value = addressKey(alternative.Value)
+// causalEvidenceEqual and alternativesEqual compare finding reasoning directly
+// by normalized identity, without copying slices or marshaling JSON when both
+// sides match. Address-valued members still normalize through snapshot's own
+// classification so callers' recorded spellings stay untouched.
+func causalEvidenceEqual(before, after []snapshot.CausalEvidence) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for i := range before {
+		if before[i] == after[i] {
+			continue
 		}
-		alternative.Evidence = identityEvidence(alternative.Evidence)
-		out[i] = alternative
+		if snapshot.CausalEvidenceIdentity(before[i]) != snapshot.CausalEvidenceIdentity(after[i]) {
+			return false
+		}
 	}
-	return canonicalList(out)
+	return true
 }
 
-func identityEvidence(items []snapshot.CausalEvidence) []snapshot.CausalEvidence {
-	out := make([]snapshot.CausalEvidence, len(items))
-	for i, e := range items {
-		out[i] = snapshot.CausalEvidenceIdentity(e)
+func alternativesEqual(before, after snapshot.Counterfactual) bool {
+	if len(before.Alternatives) != len(after.Alternatives) {
+		return false
 	}
-	return out
+	beforeAddr := snapshot.CounterfactualValueIsAddress(before.Variable)
+	afterAddr := snapshot.CounterfactualValueIsAddress(after.Variable)
+	for i := range before.Alternatives {
+		b, a := before.Alternatives[i], after.Alternatives[i]
+		if b.Outcome != a.Outcome {
+			return false
+		}
+		if beforeAddr != afterAddr || b.Value != a.Value {
+			bv, av := b.Value, a.Value
+			if beforeAddr {
+				bv = addressKey(bv)
+			}
+			if afterAddr {
+				av = addressKey(av)
+			}
+			if bv != av {
+				return false
+			}
+		}
+		if !causalEvidenceEqual(b.Evidence, a.Evidence) {
+			return false
+		}
+	}
+	return true
 }
 
 // canonicalList and canonicalValue spell a structured value as one comparable
@@ -886,25 +911,40 @@ func diffCheck(d *diff, id string, before, after snapshot.Check) {
 			Summary:   id + " changed from " + display(statusBefore) + " to " + display(statusAfter),
 		})
 	}
-	d.field(SectionCheck, id, "checks."+id+".cause", id+" cause", before.Cause, after.Cause)
-	d.field(SectionCheck, id, "checks."+id+".cause_family", id+" cause family", before.CauseFamily, after.CauseFamily)
+	if before.Cause != after.Cause {
+		d.field(SectionCheck, id, "checks."+id+".cause", id+" cause", before.Cause, after.Cause)
+	}
+	if before.CauseFamily != after.CauseFamily {
+		d.field(SectionCheck, id, "checks."+id+".cause_family", id+" cause family", before.CauseFamily, after.CauseFamily)
+	}
 	// Whether the probe body executed at all, which duration_ms cannot answer
 	// and status only narrows.
-	d.field(SectionCheck, id, "checks."+id+".ran", id+" ran", yesNo(before.Ran), yesNo(after.Ran))
+	if before.Ran != after.Ran {
+		d.field(SectionCheck, id, "checks."+id+".ran", id+" ran", yesNo(before.Ran), yesNo(after.Ran))
+	}
 	// Ordered: a dependency list is the shape of the graph the run executed.
-	d.field(SectionCheck, id, "checks."+id+".deps", id+" dependencies",
-		strings.Join(before.Deps, ","), strings.Join(after.Deps, ","))
+	if !slices.Equal(before.Deps, after.Deps) {
+		d.field(SectionCheck, id, "checks."+id+".deps", id+" dependencies",
+			strings.Join(before.Deps, ","), strings.Join(after.Deps, ","))
+	}
 	// An inferred outcome and a measured one are not the same state, so the
 	// mark that says which is compared alongside the status it rewrote.
-	d.field(SectionCheck, id, "checks."+id+".derived.status_downgraded", id+" status relaxed by later reasoning",
-		yesNo(before.Derived != nil && before.Derived.StatusDowngraded),
-		yesNo(after.Derived != nil && after.Derived.StatusDowngraded))
+	if (before.Derived != nil && before.Derived.StatusDowngraded) != (after.Derived != nil && after.Derived.StatusDowngraded) {
+		d.field(SectionCheck, id, "checks."+id+".derived.status_downgraded", id+" status relaxed by later reasoning",
+			yesNo(before.Derived != nil && before.Derived.StatusDowngraded),
+			yesNo(after.Derived != nil && after.Derived.StatusDowngraded))
+	}
 	// Whether the two resolvers were found to point at the same place. It is a
 	// conclusion drawn from the answers rather than a reading of them, and the
 	// addresses above cannot stand in for it: a support artifact carries the
 	// conclusion but only pseudonyms of what produced it.
-	d.field(SectionCheck, id, "checks."+id+".derived.answer_comparison", id+" DNS answer comparison",
-		string(answerComparisonOf(before)), string(answerComparisonOf(after)))
+	if acBefore, acAfter := answerComparisonOf(before), answerComparisonOf(after); acBefore != acAfter {
+		d.field(SectionCheck, id, "checks."+id+".derived.answer_comparison", id+" DNS answer comparison",
+			string(acBefore), string(acAfter))
+	}
+	if before.Observed == nil && after.Observed == nil {
+		return
+	}
 	diffObserved(d, id, observedOf(before), observedOf(after))
 }
 
@@ -930,75 +970,122 @@ func observedOf(c snapshot.Check) snapshot.Observed {
 }
 
 func diffObserved(d *diff, id string, before, after snapshot.Observed) {
-	path := "checks." + id + ".observed."
-	d.field(SectionCheck, id, path+"dns_name_scope", id+" public DNS input scope", string(before.DNSNameScope), string(after.DNSNameScope))
+	path := ""
+	obsPath := func(suffix string) string {
+		if path == "" {
+			path = "checks." + id + ".observed."
+		}
+		return path + suffix
+	}
+	if before.DNSNameScope != after.DNSNameScope {
+		d.field(SectionCheck, id, obsPath("dns_name_scope"), id+" public DNS input scope", string(before.DNSNameScope), string(after.DNSNameScope))
+	}
 	// Resolver answers are a set. Which record came back first is the
 	// resolver's business and changes between two identical lookups, so an
 	// order-only difference is not a difference.
-	diffSet(d, id, path+"addresses", id+" resolved address", addressKey, before.Addresses, after.Addresses)
-	d.identityField(addressKey, SectionCheck, id, path+"selected_ip", id+" selected address", before.SelectedIP, after.SelectedIP)
-	d.field(SectionCheck, id, path+"dns_not_found", id+" resolver answered with no records",
-		yesNo(before.DNSNotFound), yesNo(after.DNSNotFound))
+	if !slices.Equal(before.Addresses, after.Addresses) {
+		diffSet(d, id, obsPath("addresses"), id+" resolved address", addressKey, before.Addresses, after.Addresses)
+	}
+	if before.SelectedIP != after.SelectedIP {
+		d.identityField(addressKey, SectionCheck, id, obsPath("selected_ip"), id+" selected address", before.SelectedIP, after.SelectedIP)
+	}
+	if before.DNSNotFound != after.DNSNotFound {
+		d.field(SectionCheck, id, obsPath("dns_not_found"), id+" resolver answered with no records",
+			yesNo(before.DNSNotFound), yesNo(after.DNSNotFound))
+	}
 	if !d.relative {
-		d.identityField(addressKey, SectionCheck, id, path+"resolver", id+" resolver", before.Resolver, after.Resolver)
+		if before.Resolver != after.Resolver {
+			d.identityField(addressKey, SectionCheck, id, obsPath("resolver"), id+" resolver", before.Resolver, after.Resolver)
+		}
 		// One legacy resolver on two ports is two distinct sockets.
-		diffSet(d, id, path+"resolver_targets", id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
-	} else {
+		if !slices.Equal(before.ResolverTargets, after.ResolverTargets) {
+			diffSet(d, id, obsPath("resolver_targets"), id+" resolver target tried", endpointKey, before.ResolverTargets, after.ResolverTargets)
+		}
+	} else if (len(before.ResolverTargets) > 0) != (len(after.ResolverTargets) > 0) {
 		// A missing field never means no socket was dialed. Compare only
 		// whether the artifact recorded target evidence, not its identities.
-		d.field(SectionCheck, id, path+"resolver_targets_recorded", id+" resolver target evidence",
+		d.field(SectionCheck, id, obsPath("resolver_targets_recorded"), id+" resolver target evidence",
 			recordedWord(len(before.ResolverTargets) > 0), recordedWord(len(after.ResolverTargets) > 0))
 	}
-	d.identityField(addressKey, SectionCheck, id, path+"source_ip", id+" source address", before.SourceIP, after.SourceIP)
+	if before.SourceIP != after.SourceIP {
+		d.identityField(addressKey, SectionCheck, id, obsPath("source_ip"), id+" source address", before.SourceIP, after.SourceIP)
+	}
 	// A support-v2 name is local to its artifact. Presence remains comparable.
 	observedName := func(key, label, b, a string) {
 		if d.relative {
-			d.field(SectionCheck, id, path+key+"_recorded", id+" "+label+" evidence",
-				recordedWord(b != ""), recordedWord(a != ""))
+			if (b != "") != (a != "") {
+				d.field(SectionCheck, id, obsPath(key+"_recorded"), id+" "+label+" evidence",
+					recordedWord(b != ""), recordedWord(a != ""))
+			}
 			return
 		}
-		d.field(SectionCheck, id, path+key, id+" "+label, b, a)
+		if b != a {
+			d.field(SectionCheck, id, obsPath(key), id+" "+label, b, a)
+		}
 	}
 	observedName("interface", "interface", before.Interface, after.Interface)
-	d.field(SectionCheck, id, path+"interface_ambiguous", id+" interface is ambiguous",
-		yesNo(before.InterfaceAmbiguous), yesNo(after.InterfaceAmbiguous))
+	if before.InterfaceAmbiguous != after.InterfaceAmbiguous {
+		d.field(SectionCheck, id, obsPath("interface_ambiguous"), id+" interface is ambiguous",
+			yesNo(before.InterfaceAmbiguous), yesNo(after.InterfaceAmbiguous))
+	}
 	observedName("ssid", "Wi-Fi network", before.SSID, after.SSID)
 	bf, af := familiesOf(before), familiesOf(after)
-	d.field(SectionCheck, id, path+"address_families.ipv4", id+" IPv4 egress", bf.IPv4, af.IPv4)
-	d.field(SectionCheck, id, path+"address_families.ipv6", id+" IPv6 egress", bf.IPv6, af.IPv6)
+	if bf.IPv4 != af.IPv4 {
+		d.field(SectionCheck, id, obsPath("address_families.ipv4"), id+" IPv4 egress", bf.IPv4, af.IPv4)
+	}
+	if bf.IPv6 != af.IPv6 {
+		d.field(SectionCheck, id, obsPath("address_families.ipv6"), id+" IPv6 egress", bf.IPv6, af.IPv6)
+	}
 	// A portal with no sign-in URL and no portal at all are different states,
 	// so presence is its own field rather than something inferred from the URL.
-	d.field(SectionCheck, id, path+"portal", id+" captive portal",
-		portalWord(before.Portal), portalWord(after.Portal))
-	d.field(SectionCheck, id, path+"portal.redirect_url", id+" captive portal sign-in URL",
-		portalURL(before.Portal), portalURL(after.Portal))
+	if bpw, apw := portalWord(before.Portal), portalWord(after.Portal); bpw != apw {
+		d.field(SectionCheck, id, obsPath("portal"), id+" captive portal", bpw, apw)
+	}
+	if bpu, apu := portalURL(before.Portal), portalURL(after.Portal); bpu != apu {
+		d.field(SectionCheck, id, obsPath("portal.redirect_url"), id+" captive portal sign-in URL", bpu, apu)
+	}
 	// This is a positive-only observation: false does not establish that the
 	// client-to-proxy hop used TLS or that no cleartext hostname was sent.
-	d.field(SectionCheck, id, path+"connect_cleartext", id+" plaintext HTTP CONNECT observation",
-		recordedWord(before.ConnectCleartext), recordedWord(after.ConnectCleartext))
-	diffAttempts(d, id, path, before.Attempts, after.Attempts)
-	if d.relative && id == "dns" {
-		for _, field := range routeEvidenceFields {
-			b := evidenceRoutes(before.Routes, false, field.value)
-			a := evidenceRoutes(after.Routes, false, field.value)
-			d.field(SectionCheck, id, path+"resolver_route_"+field.name+"_states",
-				"resolver route "+field.name+" states", evidenceWord(b.facts), evidenceWord(a.facts))
+	if before.ConnectCleartext != after.ConnectCleartext {
+		d.field(SectionCheck, id, obsPath("connect_cleartext"), id+" plaintext HTTP CONNECT observation",
+			recordedWord(before.ConnectCleartext), recordedWord(after.ConnectCleartext))
+	}
+	if len(before.Attempts) > 0 || len(after.Attempts) > 0 {
+		diffAttempts(d, id, obsPath(""), before.Attempts, after.Attempts)
+	}
+	if len(before.Routes) > 0 || len(after.Routes) > 0 {
+		if d.relative && id == "dns" {
+			for _, field := range routeEvidenceFields {
+				b := evidenceRoutes(before.Routes, false, field.value)
+				a := evidenceRoutes(after.Routes, false, field.value)
+				if bf, af := evidenceWord(b.facts), evidenceWord(a.facts); bf != af {
+					d.field(SectionCheck, id, obsPath("resolver_route_"+field.name+"_states"),
+						"resolver route "+field.name+" states", bf, af)
+				}
+			}
+			b := evidenceRoutes(before.Routes, false, resolverRouteReason)
+			a := evidenceRoutes(after.Routes, false, resolverRouteReason)
+			if bf, af := evidenceWord(b.facts), evidenceWord(a.facts); bf != af {
+				d.field(SectionCheck, id, obsPath("resolver_route_reason_states"),
+					"resolver route selection reasons", bf, af)
+			}
+		} else {
+			diffRoutes(d, id, obsPath(""), before.Routes, after.Routes)
 		}
-		b := evidenceRoutes(before.Routes, false, resolverRouteReason)
-		a := evidenceRoutes(after.Routes, false, resolverRouteReason)
-		d.field(SectionCheck, id, path+"resolver_route_reason_states",
-			"resolver route selection reasons", evidenceWord(b.facts), evidenceWord(a.facts))
-	} else {
-		diffRoutes(d, id, path, before.Routes, after.Routes)
 	}
 	// A clock reading is a measurement, and its milliseconds drift between two
 	// runs of a correct clock. Compared at whole-second resolution: that keeps
 	// the sign and the magnitude the diagnosis reasons about, and drops the
 	// jitter that is not a change in anything.
-	d.field(SectionCheck, id, path+"clock_offset_ms", id+" clock offset",
-		clockOffset(before.ClockOffsetMs), clockOffset(after.ClockOffsetMs))
-	d.field(SectionCheck, id, path+"timeout", id+" failed by timing out",
-		yesNo(before.Timeout), yesNo(after.Timeout))
+	if before.ClockOffsetMs != after.ClockOffsetMs {
+		if bc, ac := clockOffset(before.ClockOffsetMs), clockOffset(after.ClockOffsetMs); bc != ac {
+			d.field(SectionCheck, id, obsPath("clock_offset_ms"), id+" clock offset", bc, ac)
+		}
+	}
+	if before.Timeout != after.Timeout {
+		d.field(SectionCheck, id, obsPath("timeout"), id+" failed by timing out",
+			yesNo(before.Timeout), yesNo(after.Timeout))
+	}
 }
 
 func recordedWord(recorded bool) string {
@@ -1044,6 +1131,9 @@ func clockOffset(ms *int64) string {
 // Sorted so the report is the same whichever order the artifacts happened to
 // list them in.
 func diffSet(d *diff, id, path, label string, key func(string) string, before, after []string) {
+	if slices.Equal(before, after) {
+		return
+	}
 	inBefore, inAfter := recordedByIdentity(before, key), recordedByIdentity(after, key)
 	union := make([]string, 0, len(inBefore)+len(inAfter))
 	for v := range inBefore {
@@ -1095,6 +1185,9 @@ func recordedByIdentity(values []string, key func(string) string) map[string]str
 // that: they are grouped, not merged, so a canceled attempt and the retry that
 // verified it stay two recorded outcomes under one address.
 func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
+	if slices.Equal(before, after) {
+		return
+	}
 	if d.relative {
 		d.field(SectionCheck, id, path+"attempts.outcomes", id+" connection outcomes by address family",
 			relativeAttemptTypes(before), relativeAttemptTypes(after))
@@ -1211,6 +1304,9 @@ func attemptOutcomes(attempts []snapshot.Attempt) string {
 // the local source are addresses too and read the same way; the matched prefix
 // is a CIDR entry and reads by its own rule.
 func diffRoutes(d *diff, id, path string, before, after []snapshot.Route) {
+	if len(before) == 0 && len(after) == 0 {
+		return
+	}
 	beforeByDst := routesByDestination(before)
 	afterByDst := routesByDestination(after)
 	for _, dst := range mergedOrder(routeDestinations(before), routeDestinations(after)) {

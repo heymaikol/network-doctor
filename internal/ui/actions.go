@@ -298,6 +298,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.selectRow(items, sel)
 	switch msg.String() {
 	case "enter":
+		m.pendingKeys = nil
 		m.actionsOpen = false
 		if len(items) == 0 {
 			return m, nil
@@ -311,6 +312,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.runAction(item.act)
 	case "esc":
+		m.pendingKeys = nil
 		m.actionsOpen = false
 		return m, nil
 	}

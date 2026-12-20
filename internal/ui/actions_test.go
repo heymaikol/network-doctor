@@ -389,6 +389,58 @@ func TestActionsMenuPassesShortcutsThrough(t *testing.T) {
 	}
 }
 
+func TestActionsMenuClearsChordOnExit(t *testing.T) {
+	km, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, exit := range []string{"esc", "enter"} {
+		t.Run(exit, func(t *testing.T) {
+			m := menuModel(t)
+			m.keys, m.tools = km, nil
+			rows := m.checkRows()
+			if len(rows) < 2 {
+				t.Fatal("fixture needs two selectable checks")
+			}
+			m.selected = rows[1]
+
+			step := func(p model, key string) model {
+				t.Helper()
+				next, cmd := p.Update(keyPress(key))
+				if cmd != nil {
+					t.Fatalf("%q scheduled a command in an inert fixture", key)
+				}
+				return asModel(t, next)
+			}
+			menu := step(m, " ")
+			if exit == "enter" {
+				// Opening Theme previews nothing, runs no tool, and writes no preference.
+				menu = selectMenu(t, menu, "Theme")
+			}
+			menu = step(menu, "g")
+			if !menu.actionsOpen || !slices.Equal(menu.pendingKeys, []string{"g"}) || menu.selected != rows[1] {
+				t.Fatal("the menu did not retain the first g without affecting the checks")
+			}
+
+			closed := step(menu, exit)
+			if closed.actionsOpen || len(closed.pendingKeys) != 0 || closed.theming != (exit == "enter") {
+				t.Fatalf("%s: Actions open=%v, Theme open=%v, pending=%v", exit, closed.actionsOpen, closed.theming, closed.pendingKeys)
+			}
+			if closed.theming {
+				closed = step(closed, "esc")
+			}
+			once := step(closed, "g")
+			if once.selected != rows[1] || !slices.Equal(once.pendingKeys, []string{"g"}) {
+				t.Fatal("a single g outside the menu completed a chord or was lost")
+			}
+			twice := step(once, "g")
+			if twice.selected != rows[0] || len(twice.pendingKeys) != 0 {
+				t.Fatal("gg no longer moves to the first check")
+			}
+		})
+	}
+}
+
 // The menu is drawn where the help bar goes, so the run behind it has to stay
 // on screen and the view has to stay inside the terminal. The theme picker is
 // the yardstick: it is the same kind of panel in the same place, so a size it

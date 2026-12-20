@@ -128,6 +128,18 @@ and
 At most one target may be given.
 .SH OPTIONS
 .TP
+.B \-bluetooth
+Read local Linux Bluetooth adapter power and block state without scanning.
+Add the literal word
+.B device
+to read a known address from standard input (hidden on a terminal) and
+check pairing, connection and any reported client PAN link.
+No other flags or target may be given.
+This sends no network probes and saves no report.
+Exit 0 means observations completed, including a powered-off adapter,
+1 means incomplete or conflicting evidence, and 2 means invalid input,
+unsupported platform or output failure.
+.TP
 .B \-toolbox
 Start in toolbox mode, which opens directly on the network tools pane
 .RB ( ping ,

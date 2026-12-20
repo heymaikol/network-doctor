@@ -2526,19 +2526,19 @@ func TestRunCompareRejectsUnusableArtifacts(t *testing.T) {
 
 func TestOfflineSnapshotReadersExplainSavedTextReport(t *testing.T) {
 	dir := t.TempDir()
-	good := writeSnapshotFile(t, dir, "good", comparableSnapshot())
-	validJSON, err := os.ReadFile(good)
+	root := openRoot(t, dir)
+	validJSON, err := snapshot.Encode(comparableSnapshot())
 	if err != nil {
 		t.Fatal(err)
 	}
 	write := func(name string, content []byte) string {
 		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, content, 0o600); err != nil {
+		if err := root.WriteFile(name, content, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return path
+		return filepath.Join(dir, name)
 	}
+	good := write("good"+snapshot.Extension, validJSON)
 	report := write("report.txt", []byte("network-doctor report: 2026-12-20T04:00:00Z\n"))
 	malformed := write("malformed.ndoc", []byte("network-doctor report:missing-space\n"))
 	renamed := write("snapshot.txt", validJSON)

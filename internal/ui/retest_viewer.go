@@ -22,7 +22,7 @@ const retestViewerTitle = "Retest comparison"
 
 // retestViewerNote says what the comparison is: observations, not a verdict on
 // whether the user's change worked.
-const retestViewerNote = "These are observations from two accepted runs. They show what changed between the two runs, not whether a change you made worked."
+const retestViewerNote = "Not proof of a cause or a fix."
 
 // retestViewerStamp is the observation time, in UTC, with the date so two runs
 // on different days read apart.
@@ -47,19 +47,50 @@ func retestViewerOf(p *retestPair, width int) string {
 			out = append(out, textsafe.Clean(l))
 		}
 	}
-	// Lead with one recorded contrast, then leave the existing run and row
-	// details in their original order below it.
+	// Put the answer and its evidence together. Run metadata and unchanged
+	// checks stay available without making a reader scan them first.
 	add("What changed between runs")
-	add(retestViewerLead(p.rows, p.before.facts, width)...)
+	lead, leadIndex := retestViewerLead(p.rows, width)
+	add(lead...)
+	add(retestViewerNote)
+	if leadIndex >= 0 {
+		add("Before run: "+p.before.at.UTC().Format(retestViewerStamp),
+			"After run:  "+p.after.at.UTC().Format(retestViewerStamp))
+		r := p.rows[leadIndex]
+		add(retestCompactWitness("Before check", p.before, r.ID),
+			retestCompactWitness("After check", p.after, r.ID))
+		add("Scroll to compare check evidence.")
+	}
 	add("")
-	add(retestViewerRun("before", p.before)...)
-	add(retestViewerRun("after", p.after)...)
-	add("", retestViewerNote, "")
-	for _, r := range p.rows {
+	writeCheck := func(r retestRow) {
 		add(fmt.Sprintf("%s  %s  %s", r.Name, r.Before+" -> "+r.After, r.Kind.String()))
 		add(retestViewerSide("before", p.before, r.ID)...)
 		add(retestViewerSide("after", p.after, r.ID)...)
 		add("")
+	}
+	if leadIndex >= 0 {
+		add("Changed checks")
+		writeCheck(p.rows[leadIndex])
+		for i, r := range p.rows {
+			if i != leadIndex && r.Kind != retestUnchanged {
+				writeCheck(r)
+			}
+		}
+	}
+	add("Run details")
+	add(retestViewerRun("before", p.before)...)
+	add(retestViewerRun("after", p.after)...)
+	add("")
+	remaining := false
+	for _, r := range p.rows {
+		if r.Kind != retestUnchanged {
+			continue
+		}
+		if !remaining {
+			add("Unchanged checks")
+			remaining = true
+		}
+		writeCheck(r)
 	}
 	text := strings.Join(out, "\n")
 	if width > 0 {
@@ -68,12 +99,33 @@ func retestViewerOf(p *retestPair, width int) string {
 	return text
 }
 
+// retestCompactWitness identifies when each displayed reading was acquired;
+// the headline already names its status. Never imply a non-result ran.
+func retestCompactWitness(label string, run *acceptedRun, id diagnostic.ProbeID) string {
+	if fact := run.facts[id]; !fact.reusedFrom.IsZero() {
+		return label + ": reused from " + fact.reusedFrom.UTC().Format(retestViewerStamp)
+	}
+	if c, ok := retestViewerCheck(run.snap, id); ok {
+		switch {
+		case c.Status == ndoc.StatusNA:
+			return label + ": not applicable"
+		case c.Status == ndoc.StatusSkip && c.Ran:
+			return label + ": skipped; no result"
+		case !c.Ran:
+			return label + ": did not run"
+		default:
+			return label + fmt.Sprintf(": ran in %d ms", c.DurationMs)
+		}
+	}
+	return label + ": not recorded"
+}
+
 // retestViewerLead prefers a transition between measured outcomes, then any
 // other status transition, then a change to recorded detail. Ties follow check
 // order. Status comes before a label that could contain a long hostname.
-func retestViewerLead(rows []retestRow, before map[diagnostic.ProbeID]runFact, width int) []string {
+func retestViewerLead(rows []retestRow, width int) ([]string, int) {
 	var lead *retestRow
-	changed, priority := 0, -1
+	changed, priority, index := 0, -1, -1
 	for i := range rows {
 		r := &rows[i]
 		if r.Kind == retestUnchanged {
@@ -88,11 +140,11 @@ func retestViewerLead(rows []retestRow, before map[diagnostic.ProbeID]runFact, w
 			}
 		}
 		if rank > priority {
-			lead, priority = r, rank
+			lead, priority, index = r, rank, i
 		}
 	}
 	if lead == nil {
-		return []string{"No comparable check changes recorded."}
+		return []string{"No comparable check changes recorded."}, -1
 	}
 
 	line := retestViewerStatus(lead.Before) + " -> " + retestViewerStatus(lead.After)
@@ -115,20 +167,17 @@ func retestViewerLead(rows []retestRow, before map[diagnostic.ProbeID]runFact, w
 			lines = append(lines, ansi.Truncate("Check: "+name, width, "…"))
 		}
 	}
-	if !before[lead.ID].reusedFrom.IsZero() {
-		lines = append(lines, "Before: measured in an earlier run.")
-	}
 	if changed > 1 {
 		lines = append(lines, fmt.Sprintf("Other changed checks: %d", changed-1))
 	}
-	return lines
+	return lines, index
 }
 
 // retestViewerStatus explains non-results without interpreting their cause.
 func retestViewerStatus(status string) string {
 	switch status {
 	case ndoc.StatusSkip:
-		return "SKIP (not run)"
+		return "SKIP (no result)"
 	case ndoc.StatusNA:
 		return "N/A (not applicable)"
 	default:
@@ -185,6 +234,8 @@ func retestViewerSide(label string, run *acceptedRun, id diagnostic.ProbeID) []s
 	switch {
 	case !f.reusedFrom.IsZero():
 		lines = append(lines, ind+"reused, measured "+f.reusedFrom.UTC().Format(retestViewerStamp))
+	case c.Status == ndoc.StatusSkip && c.Ran:
+		lines = append(lines, ind+fmt.Sprintf("skipped; no result (recorded elapsed: %d ms)", c.DurationMs))
 	case c.Ran:
 		lines = append(lines, ind+fmt.Sprintf("ran in %d ms", c.DurationMs))
 	default:

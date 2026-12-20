@@ -1,16 +1,27 @@
 # Network Doctor
 
-<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out what stopped working when a site won’t load or your connection drops.**
+<img src="site/assets/network-doctor-logo-128.png" alt="" width="64" height="64">
 
-Network Doctor is a free, open-source tool for Linux, macOS and Windows. Run one command to check your connection, see what the checks found, and learn what to try next. If the checks can’t tell what’s wrong, it says so.
+**Find out what stopped working when a site won’t load or your connection drops.**
 
-**[Install Network Doctor](#install)** · [Official website](https://networkdoctor.dev/)
+Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows. It checks your connection, shows what it found, and tells you what to try next. If the evidence can’t explain the problem, it says so.
+
+**Install:** [Linux](#linux) · [macOS](#macos-and-linux-homebrew) · [Windows](#windows-zip-no-package-manager-needed)  
+[First run](#try-it) · [Documentation](#documentation)
 
 ## See a diagnosis
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><strong>Play the demo</strong><br><img src="assets/hero-poster.png" alt="Terminal preview showing a failed DNS lookup" width="320"></a>
+**The connection worked. The example name didn’t resolve.** In this recorded run, the checks that needed an address didn’t run. That’s not the same as those checks failing.
 
-[Read what happened and what to try](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo).
+<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Network Doctor terminal showing an unsuccessful DNS lookup for printer.invalid; checks that needed an address did not run." width="560"></a>
+
+[Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read the diagnosis and next steps](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
+
+### What you can do
+
+- **Understand a failed check.** Select it to see what was observed and what to try.
+- **Catch intermittent drops.** Watch mode checks repeatedly and shows failures and recovery it actually observed.
+- **Practice without touching your network.** Challenge Mode gives you a deliberately broken network to diagnose.
 
 ## Install
 
@@ -145,6 +156,8 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 <a name="tests"></a>
 
 ## Contributing
+
+If Network Doctor helped you, starring this repository is a simple way to support the project.
 
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 

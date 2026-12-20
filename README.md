@@ -161,7 +161,7 @@ See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/chec
 
 ## Support
 
-Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
+Still stuck? Start with the [free troubleshooting guides](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/). Personal Network Diagnosis is not accepting new requests.
 
 [Support development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
 

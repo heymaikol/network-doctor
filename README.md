@@ -13,7 +13,7 @@ Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows
 
 **The connection worked. The example name didn’t resolve.** In this recorded run, the checks that needed an address didn’t run. That’s not the same as those checks failing.
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Network Doctor terminal showing an unsuccessful DNS lookup for printer.invalid; checks that needed an address did not run." width="560"></a>
+<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Network Doctor terminal showing an unsuccessful DNS lookup for printer.invalid; checks that needed an address did not run." width="760"></a>
 
 [Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read the diagnosis and next steps](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
 

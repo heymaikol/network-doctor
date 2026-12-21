@@ -28,7 +28,7 @@ var (
 	authValueRE        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
 	privateKeyRE       = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	urlTextRE          = regexp.MustCompile(`(?i)\b(?:https?|socks5h?|ssh)://[^\s"'<>\x00-\x1f]+`)
-	urlUserinfoRE      = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^\s/?#"'<>]*@`)
+	urlUserinfoRE      = regexp.MustCompile(`://[^\s/?#"'<>]*@`)
 	ipTextRE           = regexp.MustCompile(`\[[0-9A-Fa-f:.]+(?:%[0-9A-Za-z._-]*[0-9A-Za-z_-])?\](?::[0-9]+)?|[0-9A-Fa-f:.]+(?:%[0-9A-Za-z._-]*[0-9A-Za-z_-])?`)
 	hostTextRE         = regexp.MustCompile(`(?i)\b[a-z0-9](?:[a-z0-9-]{0,62}\.)+(?:[a-z]{2,63}|local|internal|lan|home|test)\b`)
 	identityTextRE     = regexp.MustCompile(`(?i)\b(username|user|hostname|host|machine|ssid)\s*[:=]\s*([^\s,;]+)`)
@@ -1117,8 +1117,9 @@ func (r *redactor) text(value string) string {
 	value = authValueRE.ReplaceAllString(value, "$1 <redacted>")
 	value = redactCredentialValues(value)
 	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
-	// leaves to the host pattern.
-	value = urlUserinfoRE.ReplaceAllString(value, "$1")
+	// leaves to the host pattern, and after a scheme run into the word before
+	// it, as in "x_postgres://", which no word boundary separates.
+	value = urlUserinfoRE.ReplaceAllString(value, "://")
 	value = r.replaceKnown(value)
 	value = urlTextRE.ReplaceAllStringFunc(value, r.sanitizeURL)
 	value = r.textAddresses(value, scopedInput)

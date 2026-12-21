@@ -215,7 +215,16 @@ func TestHelpOverlayParity(t *testing.T) {
 			}
 		}
 		indent := strings.Repeat(" ", 2+keyWidth+2)
-		sample := "full output; on the network map, open a device then diagnose one of its services"
+		var sample string
+		for _, def := range actionDefs {
+			if def.act == actOpen {
+				sample = def.help[ctxList].details
+				break
+			}
+		}
+		if sample == "" || lipgloss.Width(sample) <= m.width-len(indent) {
+			t.Fatalf("expected actOpen ctxList description wider than %d cols to exercise wrapping, got %q", m.width-len(indent), sample)
+		}
 		wantWrapped := ansi.Strip(strings.ReplaceAll(wrapText(m.st.faint.Render(sample), m.width-len(indent)), "\n", "\n"+indent))
 		if !strings.Contains(ansi.Strip(got), wantWrapped) {
 			t.Fatalf("wrapped description text changed:\nwant substring:\n%q\nin:\n%q", wantWrapped, ansi.Strip(got))

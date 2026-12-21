@@ -13,16 +13,14 @@ permalink: /
   <div class="hero-copy">
     <div>
       <h1 id="home-title"><span>Find where your</span> <span>connection breaks.</span></h1>
-      <p class="hero-lead">Free and open source. See what worked, what failed, and what to try next.</p>
     </div>
     <div class="hero-start">
       <div class="home-run">
         <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install<span class="install-product-name"> Network Doctor</span></a>
-        <p>In a terminal: <code>netdoc</code></p>
       </div>
-      <p class="home-platforms">Linux, macOS, and Windows.</p>
+      <p class="home-platforms">Free, open-source terminal app for Linux, macOS, and Windows.</p>
       <div class="hero-secondary">
-        <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Troubleshooting guide</a>
+        <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Get help without installing</a>
         <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a>
       </div>
     </div>

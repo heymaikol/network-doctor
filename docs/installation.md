@@ -22,7 +22,7 @@ Choose your operating system:
 ### Windows ZIP (no package manager needed)
 
 1. Find **System type**: **Settings → System → About → Device specifications**.
-2. If **System type** says 32-bit Windows, stop. Otherwise match your processor:
+2. If **System type** starts with **32-bit operating system**, stop. Otherwise match your processor:
    - **x64-based processor (Intel or AMD):** `_windows_amd64.zip`
    - **ARM-based processor (ARM64):** `_windows_arm64.zip`
 

@@ -3334,7 +3334,13 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
 		}
 	}
-	lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
+	// The endpoint is already on the short context row. Retain the limit of a
+	// successful header-only check instead of the duplicate healthy summary.
+	if !elaborate && verdict == diagnostic.VerdictOK && m.compactReplyLimit() {
+		lines = append(lines, "  The page and sign-in were not tested.")
+	} else {
+		lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
+	}
 	// All three lines under the verdict follow the row the diagnosis blames
 	// rather than the first failing row: a path MTU black hole fails TLS but
 	// the evidence and the remedy are both on the Path MTU row, and a "Fix:"
@@ -3447,6 +3453,20 @@ func (m *model) evidenceLine(detail string) (line string, whole bool) {
 	}
 	clipped := truncateText(line, m.width, "…")
 	return clipped, clipped == line
+}
+
+// compactReplyLimit is presentation only. A replayed reply or an unmeasured
+// companion response is not eligible for the one-shot short overview.
+func (m *model) compactReplyLimit() bool {
+	if m.height < 7 || m.height > 8 || m.width < 60 || m.target == nil ||
+		m.target.Proto != diagnostic.ProtoTLSHTTP || m.watch || m.toolbox || m.networkMap || m.hasJob() ||
+		m.actionsOpen || m.entering || m.confirmTool != nil || m.theming || m.verifying ||
+		m.retestInlineShown() {
+		return false
+	}
+	http, httpOK := m.results[diagnostic.ProbeHTTP].FreshHTTPResponseCode()
+	https, httpsOK := m.results[diagnostic.ProbeHTTPS].FreshHTTPResponseCode()
+	return httpOK && httpsOK && http >= 200 && http < 300 && https >= 200 && https < 300
 }
 
 // answerRow is the probe row the answer block above the panels is quoting: the

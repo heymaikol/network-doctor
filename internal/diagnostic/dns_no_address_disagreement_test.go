@@ -75,7 +75,9 @@ func TestOneSidedDNSComparisonKeepsItsMeaningOnReplay(t *testing.T) {
 	before := Interpret(target, order, observations)
 	beforePlain := before.Explain(target, order, observations)
 	beforeRemedy, ok := Remediate(before, observations, "linux")
-	if !ok || before.Findings[0].ID != DiagnosisDNSDisagreement || !strings.Contains(beforePlain.Meaning, "found none") {
+	if !ok || len(before.Findings) == 0 || before.Findings[0].ID != DiagnosisDNSDisagreement ||
+		!strings.Contains(beforePlain.Meaning, "found none") ||
+		!strings.Contains(before.Summary, "That comparison does not show whether the service works.") {
 		t.Fatalf("invalid original fixture: %+v %+v", before, beforePlain)
 	}
 	artifact := BuildSnapshot(target, probes, observations)

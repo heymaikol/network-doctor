@@ -141,6 +141,12 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
 		}
 	}
+	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
+		r.action = "Keep required VPN and DNS settings"
+		r.why = "The usual lookup found an address and the separate lookup did not. This does not establish that either lookup is wrong."
+		r.steps = []string{"Keep required VPN and DNS settings. For a work site, verify the expected name lookup with your IT team."}
+		r.expect = "The observed lookup results match the network's intended policy."
+	}
 	out := Remediation{
 		ID:      r.id,
 		Action:  r.action,

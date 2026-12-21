@@ -24,9 +24,10 @@ func TestDiagnoseTargetBranches(t *testing.T) {
 	fail := ProbeResult{Status: StatusFail}
 
 	cases := []struct {
-		name string
-		res  map[ProbeID]ProbeResult
-		want string
+		name        string
+		res         map[ProbeID]ProbeResult
+		want        string
+		wantFinding DiagnosisID
 	}{
 		{
 			name: "iface down short-circuits",
@@ -37,14 +38,14 @@ func TestDiagnoseTargetBranches(t *testing.T) {
 			want: "link is down",
 		},
 		{
-			// The portal makes every lower rung pass; the verdict must still
-			// name the portal rather than the first rung that looks broken.
+			// A reference sign-in-style response outranks the independent TLS failure.
 			name: "captive portal outranks the rungs below it",
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: pass, ProbeInternet: {Status: StatusFail, Portal: &Portal{}}, ProbeDNS: pass,
 				ProbeTargetTCP: pass, ProbeTLS: fail, ProbeHTTP: skip, ProbeHTTPS: skip,
 			},
-			want: "captive portal",
+			want:        "A reference check received a sign-in-style response.",
+			wantFinding: DiagnosisCaptivePortal,
 		},
 		{
 			name: "dns fails but general internet is up",
@@ -125,8 +126,12 @@ func TestDiagnoseTargetBranches(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if v := Interpret(tg, targetOrder, c.res).Summary; !strings.Contains(v, c.want) {
+			d := Interpret(tg, targetOrder, c.res)
+			if v := d.Summary; !strings.Contains(v, c.want) {
 				t.Errorf("got %q, want substring %q", v, c.want)
+			}
+			if c.wantFinding != "" && (len(d.Findings) != 1 || d.Findings[0].ID != c.wantFinding || d.Focus() != ProbeInternet || d.Verdict != VerdictNetwork) {
+				t.Fatalf("competing TLS failure displaced reference finding: %+v", d)
 			}
 		})
 	}

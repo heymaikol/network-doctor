@@ -799,6 +799,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		return blame(DiagnosisDirectEgressDegraded, ProbeInternet, summary, VerdictDegraded, endpoint...)
 	case targetOK && dnsNamesComparable(res) && warn(ProbeDNSPublic) && has(ProbeDNS) && functional(res[ProbeDNS].Status):
+		if dnsComparisonHasNoPublicAddress(res) {
+			return blame(DiagnosisDNSDisagreement, ProbeDNSPublic, "System DNS supplied an address; the separate lookup supplied none for the same name. That comparison does not show whether the service works.", VerdictDegraded, ProbeDNS)
+		}
 		return blame(DiagnosisDNSDisagreement, ProbeDNSPublic, "The target works, but system DNS and public DNS disagree; split DNS or filtering may be intentional (see the DNS rows).", VerdictDegraded, ProbeDNS)
 	case targetOK && !anyFailed && degraded:
 		return plain("The target works, but some checks are degraded (see the ! rows for details).", VerdictDegraded)
@@ -1755,4 +1758,16 @@ func downgradeEgress(res map[ProbeID]ProbeResult) {
 		r.Detail += ", but the environment proxy works"
 	}
 	res[ProbeInternet] = r
+}
+
+// dnsComparisonHasNoPublicAddress is a typed comparison outcome, not an
+// inference from a failed lookup or from prose in a recorded result.
+func dnsComparisonHasNoPublicAddress(res map[ProbeID]ProbeResult) bool {
+	local, pub := res[ProbeDNS], res[ProbeDNSPublic]
+	_, localReused := local.ReusedFrom()
+	_, publicReused := pub.ReusedFrom()
+	// answerComparison only records comparisons between two address sets.
+	return dnsNamesComparable(res) && !localReused && !publicReused &&
+		local.Status == StatusPass && local.Dur > 0 && len(local.Addrs) > 0 &&
+		pub.Status == StatusWarn && pub.Dur > 0 && pub.DNSNotFound && len(pub.Addrs) == 0
 }

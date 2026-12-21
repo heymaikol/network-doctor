@@ -265,3 +265,39 @@ func TestWatchSwitchboardDoesNotReopenAtIdenticalObservationTime(t *testing.T) {
 		t.Fatal("timestamp collision reopened an obsolete Gap view")
 	}
 }
+
+func TestWatchSwitchboardFallsBackRatherThanCuttingVerdict(t *testing.T) {
+	clock := newFakeWatchClock()
+	host := strings.Repeat("a", 50) + "." + strings.Repeat("b", 50) + ".example"
+	target := mustTarget(t, host+":443")
+	link := &tuiLink{}
+	m := startupWatchModel(t, clock, link, false)
+	m.target = target
+	m.graph = func(t *diagnostic.Target) []diagnostic.Probe {
+		rows := tuiFakeProbes(t, link)
+		for i := range rows {
+			if rows[i].ID == diagnostic.ProbeTLS {
+				rows[i].Run = func(context.Context, map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
+					return diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: "synthetic TLS failure"}
+				}
+			}
+		}
+		return rows
+	}
+	m.buildPass()
+	m = settleWatch(t, m, m.Init())
+	clock.advance(time.Second)
+	m = togglePause(t, m)
+	clock.advance(time.Minute)
+	next, command := m.toggleWatchPause()
+	clock.advance(time.Second)
+	m = resumeWatchPass(t, asModel(t, next), command)
+	m.width, m.height = 80, 8
+	plainTop, _, _ := strings.Cut(m.bannerFor(false), "\n")
+	if textWidth(plainTop) <= m.width || !strings.Contains(ansi.Strip(plainTop), "failed") {
+		t.Fatal("fixture missing the long complete verdict", plainTop)
+	}
+	if v, ok := m.watchObservationSwitchboard(); ok {
+		t.Fatal("incomplete headline should fall back, not be presented as the answer", ansi.Strip(v))
+	}
+}

@@ -50,7 +50,9 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 		clock = current.Format("2006-01-02 15:04:05") + watchZone
 	}
 	gap := "   ? No Watch result between " + watchSwitchInterval(m.gapFrom, m.gapTo)
-	heading, _, _ := strings.Cut(m.wrap(m.bannerFor(false)), "\n")
+	// Keep the full verdict as one field until the width check below.
+	// Taking the first wrapped line can silently drop the failure itself.
+	heading, _, _ := strings.Cut(m.bannerFor(false), "\n")
 	focus := "Selected check: none"
 	var hints []string
 	if keys := m.keys.pairLabel(ctxList, actUp, actDown); keys != "" && len(m.probes) > 1 {

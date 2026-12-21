@@ -28,6 +28,8 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"account key glued inside a value", "", "", "", "token=x'user: hunter2 next"},
 		{"bracketed value after a bare scheme's key", "", "", "", "auth basic   secret=(hunter2 x) rejected"},
 		{"quoted value after a bare scheme's key", "", "", "", "auth basic passphrase='a hunter2 b' rejected"},
+		{"SSID in a URL's scheme", "https", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
+		{"punctuation SSID in a URL's scheme", "://", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := Snapshot{Checks: []Check{

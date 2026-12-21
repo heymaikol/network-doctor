@@ -1384,6 +1384,13 @@ func (r *redactor) replaceKnown(value string) string {
 			}
 		}
 	}
+	// A known value must not take part of a URL's scheme://, or the URL pass
+	// no longer reads the URL, and its path and query, which can carry a
+	// credential, stay. The value is still replaced everywhere else.
+	var schemes [][]int
+	for _, loc := range urlTextRE.FindAllStringIndex(value, -1) {
+		schemes = append(schemes, []int{loc[0], loc[0] + strings.Index(value[loc[0]:loc[1]], "://") + len("://")})
+	}
 	// Copy each mask verbatim and limit identity matches to the text before it.
 	masks := credentialMaskRE.FindAllStringIndex(value, -1)
 	for i := 0; i < len(value); {
@@ -1399,6 +1406,9 @@ func (r *redactor) replaceKnown(value string) string {
 		}
 		for len(scoped) > 0 && scoped[0][1] <= i {
 			scoped = scoped[1:]
+		}
+		for len(schemes) > 0 && schemes[0][1] <= i {
+			schemes = schemes[1:]
 		}
 		replaced := false
 		for _, pair := range pairs {
@@ -1420,6 +1430,9 @@ func (r *redactor) replaceKnown(value string) string {
 				}
 			}
 			if splitsScoped {
+				continue
+			}
+			if len(schemes) > 0 && i < schemes[0][1] && i+len(pair.from) > schemes[0][0] {
 				continue
 			}
 			// A spelling recorded both as an address and in an alias namespace,

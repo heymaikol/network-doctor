@@ -22,6 +22,8 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"known path in userinfo", "", "", "next=/admin then user=/admin", "connect postgres://admin:hunter2@db.internal/app failed"},
 		{"punctuation SSID in userinfo", "//", "", "", "proxy https://bob:hunter2@proxy.example/ failed"},
 		{"scheme glued to a word", "", "", "", "dial x_postgres://admin:hunter2@db.internal/app"},
+		{"key after a bare scheme", "", "", "", "auth basic Password: hunter2 rejected"},
+		{"user and password after a bare scheme", "", "", "", "auth basic alice:hunter2 rejected"},
 		{"key glued inside a value", "", "", "", "Password: abc%token: hunter2"},
 		{"account key glued inside a value", "", "", "", "token=x'user: hunter2 next"},
 	} {

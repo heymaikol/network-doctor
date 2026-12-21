@@ -24,8 +24,8 @@ var (
 	credentialMaskRE   = regexp.MustCompile(`<redacted>|<private-key-redacted>`)
 	credentialHeaderRE = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|cookie|set-cookie)\\?["']?\s*[:=]\s*[^\r\n]*`)
 	malformedStatusRE  = regexp.MustCompile(`(malformed HTTP status code )"(?:[^"\\]|\\.)*"`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*)\\?["']?\s*[:=][:=>]*\s*`)
-	authValueRE        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+`)
+	credentialKeyRE    = regexp.MustCompile(`(?i)(\b[A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*|<redacted>)\\?["']?\s*[:=][:=>]*\s*`)
+	authValueRE        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]+)`)
 	privateKeyRE       = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	urlTextRE          = regexp.MustCompile(`(?i)\b(?:https?|socks5h?|ssh)://[^\s"'<>\x00-\x1f]+`)
 	urlUserinfoRE      = regexp.MustCompile(`://[^\s/?#"'<>]*@`)
@@ -1114,7 +1114,7 @@ func (r *redactor) text(value string) string {
 	value = credentialHeaderRE.ReplaceAllString(value, "$1: <redacted>")
 	// Before the key pass, which would otherwise take the scheme word of
 	// "token=Bearer <credential>" as the whole value and leave the credential.
-	value = authValueRE.ReplaceAllString(value, "$1 <redacted>")
+	value = redactAuthValues(value)
 	value = redactCredentialValues(value)
 	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
 	// leaves to the host pattern, and after a scheme run into the word before
@@ -1140,12 +1140,39 @@ func (r *redactor) text(value string) string {
 }
 
 var (
+	authNextRE     = regexp.MustCompile(`^\s+[A-Za-z0-9._~+/=-]+`)
 	keySeparatorRE = regexp.MustCompile(`^\\?["']?\s*[:=][:=>]*\s*`)
 	// A key a credential value can swallow: a credential key, or one
 	// identityTextRE reads.
 	valueKeyRE   = regexp.MustCompile(credentialKeyRE.String() + `|\b(?:username|user|hostname|host|machine|ssid)\s*[:=]\s*`)
 	valueKeyAtRE = regexp.MustCompile(`^(?:` + valueKeyRE.String() + `)`)
 )
+
+// redactAuthValues replaces the word after a bare "bearer" or "basic", and
+// after a second scheme word in its place, as in "basic\nBearer x". A separator
+// after the word, as in "basic Password: x" or "basic alice:hunter2", stays, and
+// credentialKeyRE reads the <redacted> before it as a key, so the value after it
+// is redacted too.
+func redactAuthValues(value string) string {
+	var b strings.Builder
+	for {
+		loc := authValueRE.FindStringSubmatchIndex(value)
+		if loc == nil {
+			b.WriteString(value)
+			return b.String()
+		}
+		start, end := loc[4], loc[1]
+		for strings.EqualFold(value[start:end], "bearer") || strings.EqualFold(value[start:end], "basic") {
+			next := authNextRE.FindString(value[end:])
+			if next == "" {
+				break
+			}
+			start, end = end+len(next)-len(strings.TrimSpace(next)), end+len(next)
+		}
+		b.WriteString(value[:loc[0]] + value[loc[2]:loc[3]] + " <redacted>")
+		value = value[end:]
+	}
+}
 
 // redactCredentialValues replaces the value after every credential-named key.
 // The key is found by pattern, but where its value ends is read here, because

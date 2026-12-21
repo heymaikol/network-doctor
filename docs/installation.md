@@ -174,19 +174,36 @@ dpkg-query -W network-doctor
 
 ### Run the standalone Linux binary
 
-To run on Linux without installing a package, choose the standalone file from
-the [latest release](https://github.com/heymaikol/network-doctor/releases/latest).
-Pick a filename starting with `netdoc_`, not `netdoc-sim_`. Choose
-`_linux_amd64` for `x86_64` or `_linux_arm64` for `aarch64` (check with `uname -m`).
-[Verify your download](#verify-your-download). In the download folder, replace
-`netdoc_VERSION_linux_ARCH` with the filename you downloaded:
+1. On the [latest release](https://github.com/heymaikol/network-doctor/releases/latest), open **Assets**. Run `uname -m` to see which file to choose:
+   - `x86_64`: choose the file ending in `_linux_amd64`.
+   - `aarch64`: choose the file ending in `_linux_arm64`.
 
-```sh
-chmod +x ./netdoc_VERSION_linux_ARCH
-./netdoc_VERSION_linux_ARCH --version
-```
+   The filename starts with `netdoc_`, not `netdoc-sim_`. Skip the `.sbom.json` files; they are not the program. There’s nothing to extract.
+2. Open a terminal in your download folder and [verify your download](#verify-your-download).
+3. Check your network’s rules. If you’re unsure, ask before running a check.
+   If diagnostic tools aren’t allowed, stop here.
 
-Use the same `./` path in place of `netdoc` when you [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
+   Replace `netdoc_VERSION_linux_ARCH` in the commands below with the exact filename you downloaded. Make it executable and check its version:
+
+   ```sh
+   chmod +x ./netdoc_VERSION_linux_ARCH
+   ./netdoc_VERSION_linux_ARCH --version
+   ```
+
+4. Run **one** check:
+   - **Online checks allowed:** This can contact built-in test services and a public DNS resolver.
+
+     ```sh
+     ./netdoc_VERSION_linux_ARCH
+     ```
+
+   - **Local checks allowed, online checks restricted:** This skips built-in test services and public DNS comparison. Without a target, it checks local interface and link state; it cannot tell whether the internet is reachable. Don’t add a site name: doing so can contact that site and use your configured DNS server.
+
+     ```sh
+     ./netdoc_VERSION_linux_ARCH --no-reference-egress --public-dns=
+     ```
+
+[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 
 ### Run the standalone Mac download
 

@@ -254,7 +254,7 @@ func TestWatchPauseStartupAndToolbox(t *testing.T) {
 		if m.paused || link.targets.Load() != 0 {
 			t.Fatalf("p before r: paused=%v targets=%d", m.paused, link.targets.Load())
 		}
-		if want := "press r to start the checks before pausing"; m.notice != want {
+		if want := "Start checks before pausing"; m.notice != want {
 			t.Errorf("notice = %q, want %q", m.notice, want)
 		}
 		if m.actionAvailable(actPause) || m.helpBound(ctxList, actPause) {

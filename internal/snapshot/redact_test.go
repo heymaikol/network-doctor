@@ -246,6 +246,7 @@ func FuzzCredentialValue(f *testing.F) {
 			value = open + strip.Replace(before) + open + "SYNTH_CANARY" + closer + strip.Replace(after) + closer
 		default:
 			value = "SYNTH_CANARY" + strings.Join(strings.Fields(after), "")
+			ambiguous = strings.ContainsAny(value, `"'`)
 		}
 		text, suffix := keys[int(key)%len(keys)]+separators[int(separator)%len(separators)]+value+", retrying", ", retrying"
 		if form/8%2 == 1 {

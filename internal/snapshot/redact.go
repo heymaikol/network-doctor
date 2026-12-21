@@ -1435,9 +1435,10 @@ func secretSpans(value string) []span {
 			at++
 		}
 	}
+	quotes := [2]int{strings.LastIndexByte(value, '"'), strings.LastIndexByte(value, '\'')}
 	for _, loc := range credentialKeyRE.FindAllStringSubmatchIndex(value, -1) {
 		// A key with nothing after its separator names no value.
-		if n := credentialValueEnd(value[loc[1]:]); n > 0 {
+		if n := credentialValueEnd(value[loc[1]:], [2]int{quotes[0] - loc[1], quotes[1] - loc[1]}); n > 0 {
 			secret(loc[0], loc[3], loc[1]+n, "=", "<redacted>")
 		}
 	}
@@ -1493,13 +1494,41 @@ func urlSpans(value string) []span {
 // Text rarely says which quoting convention it follows, and where two disagree
 // the later end is kept: reading a value as too long costs a few words of the
 // sentence after it, too short the rest of the secret.
-func credentialValueEnd(s string) int {
-	n := credentialQuoteEnd(s)
-	word := s[n:]
-	if end := strings.IndexAny(word, " \t\n\f\r"); end >= 0 {
-		word = word[:end]
+//
+// last is where the last " and ' of s are, or before it: whether a quote
+// inside the word can close depends only on them, and the caller finds them
+// once for all the values of a text.
+func credentialValueEnd(s string, last [2]int) int {
+	for at := 0; ; {
+		n := at + credentialQuoteEnd(s[at:])
+		i := n
+		for i < len(s) && strings.IndexByte(" \t\n\f\r", s[i]) < 0 && !opensQuote(s, i, last) {
+			i++
+		}
+		if i == len(s) || !opensQuote(s, i, last) {
+			return n + len(strings.TrimRight(s[n:i], ",;"))
+		}
+		// A quote opened inside the word, as in foo"a b", quotes the rest of
+		// the value the way a shell reads it, so the value runs on past its
+		// close. Each quote is read once, so the read stays linear.
+		at = i
+		if s[i] == '"' && i > n && s[i-1] == '\\' {
+			at--
+		}
 	}
-	return n + len(strings.TrimRight(word, ",;"))
+}
+
+// opensQuote reports whether s[i] is a quote that opens a quoted part of a
+// word: one a later quote of its kind can close, last holding where the last
+// " and ' of s are. One that ends the word, as the closing quote of the
+// Go-quoted "token=abc" does, closes text around the value instead, and one
+// nothing closes, as in x'user, is part of the word.
+func opensQuote(s string, i int, last [2]int) bool {
+	switch {
+	case s[i] == '"' && i < last[0], s[i] == '\'' && i < last[1]:
+		return i+1 < len(s) && strings.IndexByte(" \t\n\f\r,;:.)]}", s[i+1]) < 0
+	}
+	return false
 }
 
 // credentialQuoteEnd returns where the quoted or bracketed value at the start

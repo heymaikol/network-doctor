@@ -38,6 +38,7 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"non-ASCII name after a scheme word", "café SYNTH_W8", "auth basic café SYNTH_W8", "auth basic <redacted>", []string{"SYNTH_W8", "café"}},
 		{"certificate name after a scheme word and colon", "", "basic SYNTH_S11: Certificate is for synth-w9.example:9071", "basic <redacted>: Certificate is for host-2.invalid:9071", []string{"SYNTH_S11", "synth-w9"}},
 		// Values a reader would end too soon.
+		{"quote opened inside a value", "", "auth basic password=foo\"SYNTH_S12 two\" next", "auth basic <redacted> next", []string{"SYNTH_S12", "two"}},
 		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
 		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},

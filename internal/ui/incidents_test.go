@@ -584,7 +584,7 @@ func TestPortableIncidentCopyRetainsEvidenceWithoutIdentifiers(t *testing.T) {
 	recordWatchPass(&m, start.Add(5*time.Second), true, "second-private-nic")
 	recordWatchPass(&m, start.Add(10*time.Second), true, "third-private-nic")
 	recordWatchPass(&m, start.Add(15*time.Second), false, "first-private-nic")
-	m.unobserved = []unobservedSpan{{start.Add(time.Second), start.Add(4 * time.Second)}}
+	m.unobserved = []unobservedSpan{{from: start.Add(time.Second), to: start.Add(4 * time.Second)}}
 	opened, _ := m.Update(keyMsg("i"))
 	m = asModel(t, opened)
 	if !m.incidentViewing {

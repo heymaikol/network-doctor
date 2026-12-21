@@ -3181,6 +3181,9 @@ func (m *model) noticeView() string {
 	if m.notice == ctrlCNotice {
 		return m.st.warn.Render("! " + m.notice)
 	}
+	if m.notice == watchStartGuidance {
+		return m.notice
+	}
 	if m.noticeOK {
 		return m.st.pass.Render("✓ " + m.notice)
 	}

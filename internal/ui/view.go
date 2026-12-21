@@ -2055,6 +2055,9 @@ func (m *model) answerRemediation() []string {
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
 	// custom keymap is free to leave it unbound.
+	if rem.ID == diagnostic.RemedySignInToPortal {
+		return append(lines, "  Unsure? Verify with the operator.")
+	}
 	if m.keys.bound(ctxList, actRetest) {
 		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
 			m.st.renderFaint(" to retest"))
@@ -3375,9 +3378,20 @@ func (m *model) bannerFor(elaborate bool) string {
 // note that qualifies it while paused, and the guidance under it. w is the pause
 // state the note is drawn from.
 func (m *model) verdictBanner(elaborate bool, w watchPause) string {
-	summary, verdict := m.diagnose()
-	st := verdictStatus(verdict)
-	plain := m.currentAnalysis().explanation
+	a := m.currentAnalysis()
+	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
+	st, plain := verdictStatus(verdict), a.explanation
+	portal := false
+	if verdict == diagnostic.VerdictNetwork {
+		portal = len(a.diagnosis.Findings) > 0 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisCaptivePortal
+		if portal {
+			summary = "The expected reference reply was not received."
+			if !elaborate {
+				summary = "A reference check received a sign-in-style response."
+			}
+			plain.TryFirst = "" // One trust-first action below, independent of geometry.
+		}
+	}
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
 		plain.Meaning = "This HEAD request reached a responder. It did not test whether the app works."
@@ -3464,8 +3478,10 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	if fix := m.results[blamed].Fix; fix != "" && !advised {
 		lines = append(lines, "  "+m.st.renderFaint("Fix: "+fix))
 	}
-	if next := m.nextStep(blamed); next != "" {
-		lines = append(lines, "  "+next)
+	if !portal {
+		if next := m.nextStep(blamed); next != "" {
+			lines = append(lines, "  "+next)
+		}
 	}
 	// The evidence comes last, because it is what supports the answer rather
 	// than what the reader does about it. One row: it is quoted here to save

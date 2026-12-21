@@ -86,9 +86,9 @@ var plainTexts = map[DiagnosisID]plainText{
 		"Check the addresses assigned to the intended interface and the --iface selection.",
 	},
 	DiagnosisCaptivePortal: {
-		"This network wants you to sign in first",
-		"Something on this network is intercepting web traffic, the way hotel, airport, and cafe Wi-Fi does until you accept its terms or log in. Nothing else can be tested until then.",
-		"Open a web browser, visit any website, and complete the sign-in page that appears.",
+		"This network may require sign-in",
+		"A reference check received a sign-in-style response. It does not identify who sent that response.",
+		"If you recognize and trust this network, look for your device's network sign-in prompt. If unsure, confirm the network with its operator first.",
 	},
 	DiagnosisOffline:                 plainOffline,
 	DiagnosisReachabilityUnlocalized: plainOffline,

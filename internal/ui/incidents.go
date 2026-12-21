@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -91,8 +90,7 @@ func (m *model) incidentNow() time.Time {
 func (m *model) openIncidentViewer() {
 	m.incidentViewing = true
 	m.incidentSelected = max(len(m.incidents.Incidents())-1, 0)
-	m.incidentVP = viewport.New(0, 0)
-	m.incidentVP.KeyMap = viewport.KeyMap{}
+	m.incidentVP = newTextViewport(0, 0)
 	m.refreshIncidentViewport(true)
 }
 

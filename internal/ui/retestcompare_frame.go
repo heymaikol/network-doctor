@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -22,8 +21,7 @@ func (m model) openRetestCompare() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.retestView = m.retestResult
-	m.retestVP = viewport.New(max(m.width, 1), 20)
-	m.retestVP.KeyMap = viewport.KeyMap{}
+	m.retestVP = newTextViewport(max(m.width, 1), 20)
 	m.refreshRetestCompare()
 	return m, nil
 }

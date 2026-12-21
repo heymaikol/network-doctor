@@ -14,7 +14,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -258,9 +257,16 @@ type model struct {
 
 	// Output viewport (Enter). follow sticks to the tail while output arrives;
 	// scrolling up turns it off, scrolling back to the bottom re-enables it.
-	viewing bool
-	follow  bool
-	vp      viewport.Model
+	viewing   bool
+	follow    bool
+	vp        textViewport
+	vpSynced  bool
+	vpEmpty   bool
+	vpJobID   string
+	vpWidth   int
+	vpFilter  string
+	vpRawLen  int
+	vpEvicted int
 	// Filter (/): while filtering, filterInput has focus and mirrors into
 	// filter on every keystroke; the committed value stays applied until
 	// esc while typing or leaving the viewer clears it.
@@ -273,7 +279,7 @@ type model struct {
 	// cannot share a short terminal with it.
 	detailsViewing bool
 	bluetooth      *bluetoothView
-	detailsVP      viewport.Model
+	detailsVP      textViewport
 
 	// Restart prompt (r): an editable netdoc command line. Enter parses
 	// and restarts; esc closes without touching the current run. Up/down
@@ -292,7 +298,7 @@ type model struct {
 	confirmTool *Tool
 
 	helping bool // ?: full-screen key cheatsheet
-	helpVP  viewport.Model
+	helpVP  textViewport
 
 	// Actions menu (space): the actions and tools that fit the current state,
 	// drawn where the help bar goes. actionsSelID is the action the cursor is
@@ -378,7 +384,7 @@ type model struct {
 	// retestView is the open full comparison, holding the pair it was opened with,
 	// and retestVP its scroll. Nil while the comparison is closed.
 	retestView *retestPair
-	retestVP   viewport.Model
+	retestVP   textViewport
 	// starting says a restart was issued and its scheduleMsg has not run yet. The
 	// pass is in flight from then, even before any probe is dispatched.
 	starting bool
@@ -394,7 +400,7 @@ type model struct {
 	// job-output viewer. The timeline itself remains owned by Update.
 	incidentViewing  bool
 	incidentSelected int
-	incidentVP       viewport.Model
+	incidentVP       textViewport
 	now              func() time.Time
 
 	// updateCheck, when set, asks whether a newer stable release exists. It runs
@@ -1004,9 +1010,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The selected run appends through the model: only its buffer is on
 		// screen, so only it has to keep the open viewport's offset honest.
 		if j == &m.cur {
-			m.appendJobLine(msg.Line)
+			evictedLine, didEvict := m.appendJobLine(msg.Line)
 			if m.viewing {
-				m.refreshViewport()
+				m.syncViewportOnAppend(evictedLine, didEvict, msg.Line)
 			}
 		} else {
 			j.appendLine(msg.Line)

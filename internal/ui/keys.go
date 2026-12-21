@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -276,10 +275,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			return m, m.setNotice("nothing to view yet", false)
 		}
 		m.viewing, m.follow = true, true
-		m.vp = viewport.New(m.width, m.vpHeight())
-		// handleViewKey dispatches the viewer through the bindings; leaving the
-		// viewport's built-in map armed would give b/f/space/u/d a second owner.
-		m.vp.KeyMap = viewport.KeyMap{}
+		m.vp = newTextViewport(m.width, m.vpHeight())
 		m.refreshViewport()
 		return m, nil
 	case actCopy, actSave:
@@ -309,8 +305,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actHelp:
 		m.helping = true
-		m.helpVP = viewport.New(max(m.width, 1), 1)
-		m.helpVP.KeyMap = viewport.KeyMap{}
+		m.helpVP = newTextViewport(max(m.width, 1), 1)
 		m.refreshHelpViewport(true)
 		return m, nil
 	}
@@ -637,8 +632,7 @@ func (m *model) closeDetailsViewer() {
 
 func (m *model) openDetailsViewer() {
 	m.detailsViewing = true
-	m.detailsVP = viewport.New(max(m.width, 1), 1)
-	m.detailsVP.KeyMap = viewport.KeyMap{}
+	m.detailsVP = newTextViewport(max(m.width, 1), 1)
 	m.refreshDetailsViewport(true)
 }
 

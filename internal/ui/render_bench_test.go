@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -431,7 +430,7 @@ func BenchmarkRenderResize(b *testing.B) {
 		}
 		m.cur = jobState{name: "ping", display: "ping example.com", status: JobDone, lines: lines}
 		m.viewing, m.follow = true, true
-		m.vp = viewport.New(m.width, m.vpHeight())
+		m.vp = newTextViewport(m.width, m.vpHeight())
 		m.refreshViewport()
 		runSeq(b, m)
 	})
@@ -454,7 +453,7 @@ func BenchmarkRenderStreamingOutput(b *testing.B) {
 		}
 		if viewing {
 			m.viewing, m.follow = true, true
-			m.vp = viewport.New(m.width, m.vpHeight())
+			m.vp = newTextViewport(m.width, m.vpHeight())
 			m.refreshViewport()
 		}
 		msg := ToolOutputMsg{JobID: "j1", Generation: m.generation, Line: "reply 99999 from 192.168.12.42: 4 ms ttl=64"}

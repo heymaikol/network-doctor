@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,6 @@ func TestMissingSeparateAddressDoesNotBecomeADifferentAddress(t *testing.T) {
 		mutate func(*ProbeResult)
 	}{
 		{"earlier result", func(p *ProbeResult) { p.reusedFrom = time.Unix(10, 0) }},
-		{"no measured duration", func(p *ProbeResult) { p.Dur = 0 }},
 		{"two address results", func(p *ProbeResult) { p.DNSNotFound = false; p.Addrs = []net.IP{net.ParseIP("192.0.2.31")} }},
 		{"skipped", func(p *ProbeResult) { p.Status = StatusSkip }},
 		{"not exact name", func(p *ProbeResult) { p.DNSNameScope = "relative" }},
@@ -57,5 +57,50 @@ func TestMissingSeparateAddressDoesNotBecomeADifferentAddress(t *testing.T) {
 				t.Fatal("admitted unrelated public result")
 			}
 		})
+	}
+}
+
+func TestOneSidedDNSComparisonKeepsItsMeaningOnReplay(t *testing.T) {
+	target := &Target{Raw: "receipt-sibling.invalid.:443", Host: "receipt-sibling.invalid.", Port: 443, Proto: ProtoTLSHTTP}
+	order := []ProbeID{ProbeIface, ProbeInternet, ProbeProxy, ProbeQUIC, ProbeDNS, ProbeDNSPublic, ProbeTargetTCP, ProbePMTU, ProbeTLS, ProbeHTTP, ProbeHTTPS}
+	probes := make([]Probe, 0, len(order))
+	observations := make(map[ProbeID]ProbeResult)
+	for _, id := range order {
+		probes = append(probes, Probe{ID: id})
+		observations[id] = ProbeResult{ID: id, Status: StatusPass, Dur: time.Millisecond}
+	}
+	observations[ProbeDNS] = ProbeResult{ID: ProbeDNS, Status: StatusPass, Dur: time.Millisecond, Addrs: []net.IP{net.ParseIP("192.0.2.31")}}
+	observations[ProbeDNSPublic] = ProbeResult{ID: ProbeDNSPublic, Status: StatusPass, Dur: time.Millisecond, DNSNameScope: saved.DNSNameAbsolute, DNSNotFound: true}
+	Finalize(observations)
+	before := Interpret(target, order, observations)
+	beforePlain := before.Explain(target, order, observations)
+	beforeRemedy, ok := Remediate(before, observations, "linux")
+	if !ok || before.Findings[0].ID != DiagnosisDNSDisagreement || !strings.Contains(beforePlain.Meaning, "found none") {
+		t.Fatalf("invalid original fixture: %+v %+v", before, beforePlain)
+	}
+	artifact := BuildSnapshot(target, probes, observations)
+	after, err := ReplaySnapshot(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("replay changed diagnosis: live=%q replay=%q", before.Summary, after.Summary)
+	}
+	replayed := map[ProbeID]ProbeResult{}
+	for _, row := range artifact.Checks {
+		status, err := replayStatus(row.Status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := replayResult(ProbeID(row.ID), status, row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replayed[r.ID] = r
+	}
+	afterPlain := after.Explain(target, order, replayed)
+	afterRemedy, ok := Remediate(after, replayed, "linux")
+	if !ok || !reflect.DeepEqual(beforePlain, afterPlain) || !reflect.DeepEqual(beforeRemedy, afterRemedy) {
+		t.Errorf("replay changed wording or advice:\nlive: %+v / %+v\nreplay: %+v / %+v", beforePlain, beforeRemedy, afterPlain, afterRemedy)
 	}
 }

@@ -1767,7 +1767,9 @@ func dnsComparisonHasNoPublicAddress(res map[ProbeID]ProbeResult) bool {
 	_, localReused := local.ReusedFrom()
 	_, publicReused := pub.ReusedFrom()
 	// answerComparison only records comparisons between two address sets.
+	// Timings are not part of this fact: snapshot replay retains the typed
+	// observations, but may not reconstruct a ProbeResult duration.
 	return dnsNamesComparable(res) && !localReused && !publicReused &&
-		local.Status == StatusPass && local.Dur > 0 && len(local.Addrs) > 0 &&
-		pub.Status == StatusWarn && pub.Dur > 0 && pub.DNSNotFound && len(pub.Addrs) == 0
+		local.Status == StatusPass && len(local.Addrs) > 0 &&
+		pub.Status == StatusWarn && pub.DNSNotFound && len(pub.Addrs) == 0
 }

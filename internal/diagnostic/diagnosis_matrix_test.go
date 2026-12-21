@@ -141,7 +141,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusFail, Portal: &Portal{}}, ProbeDNS: ok(StatusPass),
 			},
-			summary: "Behind a captive portal: traffic is intercepted until you sign in to the network.",
+			summary: "A reference check received a sign-in-style response.",
 			verdict: VerdictNetwork, focus: ProbeInternet,
 			id: "captive_portal", evidence: []ProbeID{ProbeInternet},
 		},
@@ -369,7 +369,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "targeted captive portal", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusFail, Portal: &Portal{}}}),
-			summary: "Behind a captive portal: sign in to the network before trusting anything about example.com.",
+			summary: "A reference check received a sign-in-style response.",
 			verdict: VerdictNetwork, focus: ProbeInternet,
 			id: "captive_portal", evidence: []ProbeID{ProbeInternet},
 		},

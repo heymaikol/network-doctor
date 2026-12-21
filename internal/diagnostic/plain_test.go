@@ -203,7 +203,7 @@ func TestSpecificExplanations(t *testing.T) {
 		{"source absent from observed inventory", "source addresses did not match", "--iface"},
 		{"generic offline", "cannot reach the internet", "other devices"},
 		{"target unreachable and the routing table names the break", "cannot reach the internet", "reconnect"},
-		{"generic captive portal", "sign in", "sign-in page"},
+		{"generic captive portal", "may require sign-in", "network with its operator"},
 		{"generic proxy failed", "proxy", "ask"},
 		{"generic proxy-only network with broken DNS", "names", "IT staff"},
 		{"target reachable over IPv4 only", "one way but not the other", ""},

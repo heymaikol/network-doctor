@@ -368,7 +368,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		switch {
 		case intercepted(res):
-			return blame(DiagnosisCaptivePortal, ProbeInternet, "Behind a captive portal: traffic is intercepted until you sign in to the network.", VerdictNetwork)
+			return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
 		case directOK() && fail(ProbeDNS) && publicResolves:
 			evidence := addEvidence(supportRows(ProbeDNS, ProbeDNSPublic, ProbeInternet),
 				contradicts(DiagnosisDNSFailure, ProbeDNSPublic, ObservationDNSAnswers),
@@ -535,7 +535,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	case intercepted(res):
 		// Ahead of the DNS rung: behind a portal every rung below is answering
 		// for the portal, so nothing further down the stack means what it says.
-		return blame(DiagnosisCaptivePortal, ProbeInternet, "Behind a captive portal: sign in to the network before trusting anything about "+host+".", VerdictNetwork)
+		return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
 	case fail(ProbeDNS):
 		id := DiagnosisDNSFailure
 		v := "Cannot resolve " + host + ": DNS failure."
@@ -1773,3 +1773,6 @@ func dnsComparisonHasNoPublicAddress(res map[ProbeID]ProbeResult) bool {
 		local.Status == StatusPass && len(local.Addrs) > 0 &&
 		pub.Status == StatusWarn && pub.DNSNotFound && len(pub.Addrs) == 0
 }
+
+// Summary is reused in reports and recorded snapshots. Advice belongs in Remediate.
+const captivePortalObservationSummary = "A reference check received a sign-in-style response."

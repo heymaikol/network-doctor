@@ -384,7 +384,9 @@ func TestSupportScopedTextDropsEveryZoneOnALine(t *testing.T) {
 		{"fe80::bee:1%wlan0,fe80::bee:2%eth0", "{1},{2}"},
 		{"fe80::bee:1%wlan0,fe80::bee:2,fe80::bee:2", "{1},{2},{2}"},
 		{"fe80::bee:1%lan#prod,[fe80::bee:2]:53", "{1},[{2}]:53"},
-		{"fe80::bee:1%lan,prod,user:alice", "{1},user={user}"},
+		// An identity a zone runs into is the zone's, whatever its separator.
+		{"fe80::bee:1%lan,prod,user:alice", "{1}"},
+		{"fe80::bee:1%lan,prod user:alice", "{1} user={user}"},
 	} {
 		t.Run(test.text, func(t *testing.T) {
 			s := freeTextSnapshot("unreachable: "+test.text, test.text, "check "+test.text)

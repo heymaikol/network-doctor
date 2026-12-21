@@ -21,7 +21,7 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"keyword SSID before a key", "SecretGarden", "", "", "SecretGarden: Password: hunter2", "", "ssid-1=<redacted>"},
 		{"keyword interface before a key", "", "wg-secret", "", "wg-secret: api_key = hunter2", "", "interface-1=<redacted>"},
 		{"keyword path before a key", "", "", "read /etc/passwd ok", "cat /etc/passwd: token = hunter2", "read path-2 ok", "cat path-1"},
-		{"known path in userinfo", "", "", "next=/admin then user=/admin", "connect postgres://admin:hunter2@db.internal/app failed", "next=path-1 then user=user-3", "connect postgres://host-2.invalid/app failed"},
+		{"known path in userinfo", "", "", "next=/admin then user=/admin", "connect postgres://admin:hunter2@db.internal/app failed", "next=path-1 then user=user-2", "connect postgres://host-2.invalid/app failed"},
 		{"punctuation SSID in userinfo", "//", "", "", "proxy https://bob:hunter2@proxy.example/ failed", "", "proxy https://host-2.invalid/ failed"},
 		{"scheme glued to a word", "", "", "", "dial x_postgres://admin:hunter2@db.internal/app", "", "dial x_postgres://host-2.invalid/app"},
 		{"key after a bare scheme", "", "", "", "auth basic Password: hunter2 rejected", "", "auth basic <redacted> rejected"},

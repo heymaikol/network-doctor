@@ -1112,7 +1112,6 @@ func (r *redactor) text(value string) string {
 		}
 		return r.alias("host", host)
 	})
-	value = identityTextRE.ReplaceAllStringFunc(value, r.redactIdentity)
 	value = certificateHostRE.ReplaceAllStringFunc(value, r.redactCertificateHost)
 	value = unixPathRE.ReplaceAllStringFunc(value, func(match string) string { return r.redactPath(match, "/") })
 	value = windowsPathRE.ReplaceAllStringFunc(value, func(match string) string { return r.redactPath(match, `:\`) })
@@ -1194,7 +1193,7 @@ func (s span) redactedEnd() int {
 //     its value is then named here. A name over a URL's scheme, or over an
 //     identity's key and part of its value, redacts the component instead.
 func (r *redactor) redactSpans(value string) string {
-	secrets, known := secretSpans(value), r.knownSpans(value)
+	secrets, known, identities := secretSpans(value), r.knownSpans(value), identitySpans(value)
 	// Text quoted the way Go quotes it, as an error's %q of a line it read
 	// is, spells a newline \n and a quote \", where a key, scheme word or
 	// name next to them is not found. It is also read as the text it
@@ -1213,7 +1212,7 @@ func (r *redactor) redactSpans(value string) string {
 		}
 		known = kept
 	}
-	if len(secrets) == 0 && len(known) == 0 {
+	if len(secrets) == 0 && len(known) == 0 && len(identities) == 0 {
 		return value
 	}
 	var urls []span
@@ -1238,7 +1237,7 @@ func (r *redactor) redactSpans(value string) string {
 	for _, s := range secrets {
 		add(s, s.end)
 	}
-	for _, s := range identitySpans(value) {
+	for _, s := range identities {
 		add(s, s.end)
 	}
 	for _, s := range urls {
@@ -1374,9 +1373,6 @@ func (r *redactor) nameSpans(value string, component []span) ([]span, bool) {
 			}
 			keyEnd = max(keyEnd, k.end)
 		}
-		if keyEnd < 0 {
-			continue
-		}
 		for _, k := range over {
 			if k.start >= id.value {
 				if k.end > id.end {
@@ -1385,7 +1381,8 @@ func (r *redactor) nameSpans(value string, component []span) ([]span, bool) {
 				dropped[k.start] = true
 			}
 		}
-		ops = append(ops, span{start: max(keyEnd, id.start), end: id.end, lead: "=" + r.alias(id.identity, value[id.value:id.end])})
+		named := r.nameIdentity("", id.identity, value[id.value:id.end])
+		ops = append(ops, span{start: max(keyEnd, id.start), end: id.end, lead: named})
 	}
 	for _, k := range known {
 		if !dropped[k.start] {
@@ -1531,12 +1528,11 @@ func authWord(s string) string {
 	return s[:n] + strings.TrimRight(word, `,;:.)]}"'`)
 }
 
-// identitySpans returns the identities in value: a key identityTextRE reads,
-// and the value after it.
+// identitySpans returns the identities identityKeys reads in value.
 func identitySpans(value string) []span {
 	var spans []span
-	for _, loc := range identityTextRE.FindAllStringSubmatchIndex(value, -1) {
-		spans = append(spans, span{kind: spanIdentity, from: loc[0], start: loc[3], value: loc[4], end: loc[5], identity: identityKind(value[loc[2]:loc[3]])})
+	for _, id := range identityKeys(value) {
+		spans = append(spans, span{kind: spanIdentity, from: id.from, start: id.from + len(id.key), value: id.start, end: id.end, identity: identityKind(id.key)})
 	}
 	return spans
 }
@@ -2153,17 +2149,73 @@ func mustAddr(value string) netip.Addr {
 	return address
 }
 
-func (r *redactor) redactIdentity(match string) string {
-	parts := identityTextRE.FindStringSubmatch(match)
-	if len(parts) != 3 {
-		return match
+// identityKeyRE reads an identity's key and separator on their own, so a key
+// in another identity's value is read too.
+var identityKeyRE = regexp.MustCompile(`(?i)\b(username|user|hostname|host|machine|ssid)\s*[:=]\s*`)
+
+// textIdentity is a user, host, machine or SSID key's value in a text: the key
+// begins at from, and the value is [start, end).
+type textIdentity struct {
+	from, start, end int
+	key              string
+}
+
+// identityKeys reads each user, host, machine and SSID key and its value, as
+// identityTextRE reads one, in value and in its Go-quoted reading, each key on
+// its own, so a key inside another key's value is read too, and the
+// identities are those keys' after the rule below.
+func identityKeys(value string) []textIdentity {
+	read := func(text string, at []int) []textIdentity {
+		var ids []textIdentity
+		for _, loc := range identityKeyRE.FindAllStringSubmatchIndex(text, -1) {
+			n := strings.IndexAny(text[loc[1]:], " \t\n\f\r,;")
+			if n < 0 {
+				n = len(text) - loc[1]
+			}
+			if n == 0 {
+				continue
+			}
+			id := textIdentity{from: loc[0], start: loc[1], end: loc[1] + n, key: text[loc[2]:loc[3]]}
+			if at != nil {
+				id.from, id.start, id.end = at[id.from], at[id.start], at[id.end]
+			}
+			ids = append(ids, id)
+		}
+		return ids
 	}
-	// A marker is what an earlier step wrote for a secret the identity's
-	// value held, not a name, and stays one.
-	if parts[2] == "<redacted>" || parts[2] == "<private-key-redacted>" {
-		return parts[1] + "=" + parts[2]
+	ids := read(value, nil)
+	if decoded, at, ok := goDecoded(value); ok {
+		ids = append(ids, read(decoded, at)...)
+		slices.SortFunc(ids, func(a, b textIdentity) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(b.end, a.end)) })
 	}
-	return parts[1] + "=" + r.alias(identityKind(parts[1]), parts[2])
+	// A key inside an earlier identity's value is part of that value, as
+	// host is in "host=db-host:5432", unless its own value runs on past it,
+	// as in "user=a\u00a0host = b", where the earlier value ends at the key.
+	kept := ids[:0]
+	for _, id := range ids {
+		if n := len(kept); n > 0 && id.from < kept[n-1].end {
+			prev := &kept[n-1]
+			if id.end <= prev.end || id.from < prev.start {
+				continue
+			}
+			prev.end = prev.start + len(strings.TrimRightFunc(value[prev.start:id.from], unicode.IsSpace))
+			if prev.end == prev.start {
+				kept = kept[:n-1]
+			}
+		}
+		kept = append(kept, id)
+	}
+	return kept
+}
+
+// nameIdentity returns an identity as support output writes it after its key.
+func (r *redactor) nameIdentity(key, kind, value string) string {
+	// A marker is what an earlier step wrote for a secret, not a name, and
+	// stays one.
+	if value == "<redacted>" || value == "<private-key-redacted>" {
+		return key + "=" + value
+	}
+	return key + "=" + r.alias(kind, value)
 }
 
 // identityKind returns the alias namespace of an identity identityTextRE reads.

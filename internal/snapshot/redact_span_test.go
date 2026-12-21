@@ -48,6 +48,12 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"quoted malformed status", "", `"malformed HTTP status code \"SYNTH_S24\" ok"`, `"malformed HTTP status code <redacted> ok"`, []string{"SYNTH_S24"}},
 		{"header after a quoted tab", "", `"x\tAuthorization: Basic SYNTH_S25\nnext"`, `"x\tAuthorization: <redacted>"`, []string{"SYNTH_S25"}},
 		{"name after a quoted tab", "Home Lab", `"joined\tHome Lab"`, `"joined\tssid-1"`, []string{"Home", "Lab"}},
+		{"identity key inside an earlier identity's value", "", "User : SYNTH_I1\u00a0host = SYNTH_I2 ok", "User=user-2\u00a0host=host-2.invalid ok", []string{"SYNTH_I1", "SYNTH_I2"}},
+		{"identity key inside a value it does not run past", "", "host=db-host:5432 ok", "host=host-2.invalid ok", []string{"db-host"}},
+		{"identity after a quoted newline", "", `"failed\nssid : SYNTH_I3 (x)"`, `"failed\nssid=ssid-1 (x)"`, []string{"SYNTH_I3"}},
+		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path (ok)", []string{"SYNTH_I4"}},
+		{"identity in a URL's query", "", "see https://x.example/a?user=SYNTH_I5 ok", "see https://host-2.invalid/path ok", []string{"SYNTH_I5"}},
+		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1: hostname=host-2.invalid", []string{"SYNTH_I6"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

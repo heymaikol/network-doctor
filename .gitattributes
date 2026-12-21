@@ -1,2 +1,0 @@
-* text=auto eol=lf
-testdata/frr/10.7.0/**/*.raw -text

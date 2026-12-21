@@ -66,6 +66,10 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"credential that begins a certificate name", "", "basic certificate is for SYNTH_G7 ok", "basic <redacted> ok", []string{"SYNTH_G7"}},
 		{"identity value that begins a certificate name", "", "user=certificate is for SYNTH_G8 ok", "user=user-2<redacted> ok", []string{"SYNTH_G8"}},
 		{"name that begins a certificate name", "My certificate", "My certificate is for SYNTH_G9 ok", "ssid-1<redacted> ok", []string{"SYNTH_G9"}},
+		{"name written against an IPv6 address", "(", "connect (2001:db8:aa::77) failed", "connect ssid-1<redacted>) failed", []string{"aa::77"}},
+		{"name written against a scoped address", "Lab ", "joined Lab fe80::1c2b:3cff:fe4d:5e6f%wlan0 ok", "joined ssid-1<redacted> ok", []string{"1c2b", "5e6f"}},
+		{"marker written against an address", "", `malformed HTTP status code "x"2001:db8:aa::77`, "malformed HTTP status code <redacted>", []string{"aa::77"}},
+		{"name written against a bracketed address", "(", "connect ([2001:db8:aa::77]:443) failed", "connect ssid-1[2001:db8::1]:443) failed", []string{"aa::77"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

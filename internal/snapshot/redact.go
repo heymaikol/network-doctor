@@ -1252,7 +1252,7 @@ func (r *redactor) redactSpans(value string) string {
 	})
 
 	var text *valueText
-	var reads [][2]int
+	var reads [][3]int
 	// readPast returns where what the passes after this one read ends, when
 	// it begins inside or right after [start, end), which is written over,
 	// and runs on past it; -1 when nothing does. A URL, certificate name or
@@ -1270,11 +1270,13 @@ func (r *redactor) redactSpans(value string) string {
 		}
 		i, past := lastRead, max(lastPast, end)
 		if start != lastStart {
-			i, _ = slices.BinarySearchFunc(reads, start, func(read [2]int, at int) int { return cmp.Compare(read[0], at) })
+			i, _ = slices.BinarySearchFunc(reads, start, func(read [3]int, at int) int { return cmp.Compare(read[0], at) })
 			past = end
 		}
 		for ; i < len(reads) && reads[i][0] <= past; i++ {
-			past = max(past, reads[i][1])
+			if reads[i][0] >= start+reads[i][2] {
+				past = max(past, reads[i][1])
+			}
 		}
 		lastStart, lastRead, lastPast = start, i, past
 		if past > end {
@@ -1401,22 +1403,62 @@ func readsPastInside(ops []span, readPast func(start, end int) int) bool {
 }
 
 // laterReads returns where, in value, the passes after redactSpans read a
-// URL, a certificate name or a path, ordered by where each begins. Each is
-// read only after a delimiter.
-func laterReads(value string) [][2]int {
-	reads := [][2]int{}
-	for _, re := range [...]*regexp.Regexp{urlTextRE, certificateHostRE} {
-		for _, loc := range re.FindAllStringIndex(value, -1) {
-			reads = append(reads, [2]int{loc[0], loc[1]})
+// URL, a certificate name, a path or an address, ordered by where each
+// begins, and how far after a write's start one must begin to be read past
+// it. Each is read only from its start: a URL, certificate name or path after
+// a delimiter, an address as a run of the characters one is written in, which
+// a name written before it, as "ssid-1" is in "ssid-12001:db8::1", runs into.
+// An address that begins where a write does is the address written there, a
+// known address, which the address pass reads again with its port.
+func laterReads(value string) [][3]int {
+	reads := [][3]int{}
+	if strings.Contains(value, "://") {
+		for _, loc := range urlTextRE.FindAllStringIndex(value, -1) {
+			reads = append(reads, [3]int{loc[0], loc[1], 0})
 		}
 	}
-	for _, re := range [...]*regexp.Regexp{unixPathRE, windowsPathRE} {
-		for _, loc := range re.FindAllStringSubmatchIndex(value, -1) {
-			reads = append(reads, [2]int{loc[4], loc[5]})
+	if strings.Contains(value, " is for") {
+		for _, loc := range certificateHostRE.FindAllStringIndex(value, -1) {
+			reads = append(reads, [3]int{loc[0], loc[1], 0})
 		}
 	}
-	slices.SortFunc(reads, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
+	for _, path := range [...]struct {
+		re   *regexp.Regexp
+		mark string
+	}{{unixPathRE, "/"}, {windowsPathRE, `:\`}} {
+		if strings.Contains(value, path.mark) {
+			for _, loc := range path.re.FindAllStringSubmatchIndex(value, -1) {
+				reads = append(reads, [3]int{loc[4], loc[5], 0})
+			}
+		}
+	}
+	// ipTextRE reads an unbracketed address as the whole run of the
+	// characters one is written in, with any zone after it.
+	for i := 0; i < len(value); {
+		if !addressByte(value[i]) {
+			i++
+			continue
+		}
+		j := i
+		for j < len(value) && addressByte(value[j]) {
+			j++
+		}
+		if j < len(value) && value[j] == '%' {
+			for j++; j < len(value) && (identifierByte(value[j]) || value[j] == '.'); j++ {
+			}
+		}
+		if run := value[i:j]; strings.ContainsAny(run, ".:") && (strings.Contains(run, "%") || textAddressParses(run)) {
+			reads = append(reads, [3]int{i, j, 1})
+		}
+		i = j
+	}
+	slices.SortFunc(reads, func(a, b [3]int) int { return cmp.Compare(a[0], b[0]) })
 	return reads
+}
+
+// addressByte reports whether ipTextRE reads c as part of an address.
+func addressByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == ':' || c == '.'
 }
 
 // nameSpans returns what a component with no secret writes: each known

@@ -41,7 +41,9 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
 		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
-		// A word after a scheme word.
+		// Prose that only names a scheme.
+		{"word naming a scheme", "", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", nil},
+		{"word naming a scheme before a credential", "", "Basic proxy SYNTH_S16 rejected", "Basic <redacted> rejected", []string{"SYNTH_S16"}},
 		{"ordinary word after a scheme word", "", "basic check: connection refused", "basic <redacted>: connection refused", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,5 +74,22 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 				t.Errorf("sanitized %q as %q, want %q", c.detail, got.Checks[1].Detail, c.want)
 			}
 		})
+	}
+}
+
+// Network Doctor's own proxy findings name the Basic scheme in prose. Each is
+// support text with nothing to hide, and has to reach a support file whole.
+func TestShippingProxyFindingsSurviveSupport(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, message := range []string{
+		"proxy rejected Basic authentication: check the configured credentials and proxy authentication policy",
+		"this probe only supports Basic proxy authentication; check the proxy's authentication policy and Proxy-Authenticate response for supported Basic challenges",
+		"proxy refused CONNECT: 407 Proxy Authentication Required; proxy did not offer a supported Basic authentication challenge",
+	} {
+		r := newRedactor()
+		r.finishCollection()
+		if got := r.text(message); got != message {
+			t.Errorf("sanitized %q as %q", message, got)
+		}
 	}
 }

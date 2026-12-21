@@ -1122,6 +1122,12 @@ func (r *redactor) text(value string) string {
 // authNextRE reads the word after a scheme word, as in "basic\nBearer x".
 var authNextRE = regexp.MustCompile(`^\s+(?:[A-Za-z0-9._~+/=-]+|["'])`)
 
+// schemeNames are words that, after "basic" or "bearer", name the scheme
+// rather than carry its credential, as Network Doctor's own proxy findings
+// write them: "proxy rejected Basic authentication", "only supports Basic
+// proxy authentication". The word after one is read as the scheme word's.
+var schemeNames = map[string]bool{"authentication": true, "challenge": true, "challenges": true, "proxy": true}
+
 // A span is text support output does not keep as written. Every span is
 // found in the original text before any is replaced, so no pattern reads
 // another's replacement: a marker one writes is never taken for a key, and
@@ -1405,7 +1411,7 @@ func secretSpans(value string) []span {
 		secret(loc[0], loc[3], loc[1], ": ", "<redacted>")
 	}
 	// The word after a bare "bearer" or "basic", read past a second scheme
-	// word in its place, as in "basic\nBearer x".
+	// word or a word naming the scheme, as in "basic\nBearer x".
 	for at := 0; ; {
 		loc := authValueRE.FindStringSubmatchIndex(value[at:])
 		if loc == nil {
@@ -1413,7 +1419,7 @@ func secretSpans(value string) []span {
 		}
 		from, scheme, start := at+loc[0], at+loc[3], at+loc[4]
 		word := authWord(value[start:])
-		for strings.EqualFold(word, "bearer") || strings.EqualFold(word, "basic") {
+		for strings.EqualFold(word, "bearer") || strings.EqualFold(word, "basic") || schemeNames[strings.ToLower(word)] {
 			next := authNextRE.FindString(value[start+len(word):])
 			if next == "" {
 				break
@@ -1422,7 +1428,7 @@ func secretSpans(value string) []span {
 			word = authWord(value[start:])
 		}
 		at = start + len(word)
-		if word != "" {
+		if word != "" && !schemeNames[strings.ToLower(word)] {
 			secret(from, scheme, at, " ", "<redacted>")
 		}
 		if at == from {

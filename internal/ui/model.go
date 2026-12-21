@@ -310,13 +310,6 @@ type model struct {
 	actionsSelID          actionID
 	actionsCompactOrigin  bool // a selected compact menu crossed a resize
 	actionsCompactRetired bool // a selected compact action was invalidated
-	casePilotEnabled      bool
-	casePilotRetired      bool
-	casePilotPanel        uint8
-	casePilotStamp        casePilotStamp
-	casePilotBeforeStats  uint8
-	casePilotStatIndex    int
-	casePilotEvidenceVP   textViewport
 
 	// theme is this model's own palette and the styles every view draws
 	// with. Both are values rather than package state, so a second model or a
@@ -758,9 +751,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.actionsCompactOrigin = true
 			m.retireCompactAction(false)
 		}
-		if m.width != msg.Width || m.height != msg.Height {
-			m.retireCasePilot()
-		}
 		m.width, m.height = msg.Width, msg.Height
 		if m.helping {
 			m.refreshHelpViewport(false)
@@ -801,7 +791,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleConfirmKey(msg)
 		}
 		if msg.Type == tea.KeyCtrlC {
-			m.retireCasePilot()
 			// Ctrl+C reaches quit directly rather than through the quit
 			// binding: it is the terminal's own way out, and rebinding quit
 			// must not take it away.
@@ -923,7 +912,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.generation {
 			return m, nil // stale restart
 		}
-		m.retireCasePilot()
 		res := msg.res
 		res.ID = msg.id // scheduler identity wins over whatever the probe wrote on its own name tag
 		// Keep a value-copied model's results and analysis on the same revision.

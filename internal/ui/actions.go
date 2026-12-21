@@ -72,8 +72,7 @@ type actionItem struct {
 	act   keyAction
 	group actionGroup
 	// hotkey is the tool's own key, which runs it. Enter finds the tool by it.
-	hotkey  string
-	private privateAction
+	hotkey string
 }
 
 // actionID names the logical action a row runs, which is what the cursor is
@@ -81,15 +80,11 @@ type actionItem struct {
 // which carries none. The zero value names no action, so a cursor that was
 // never anchored falls back to its row.
 type actionID struct {
-	act     keyAction
-	key     string
-	private privateAction
+	act keyAction
+	key string
 }
 
 func (i actionItem) id() actionID {
-	if i.private != 0 {
-		return actionID{private: i.private}
-	}
 	if i.act != actNone {
 		return actionID{act: i.act}
 	}
@@ -118,17 +113,9 @@ func (m *model) actionsRow(items []actionItem) int {
 // the row and the action it names are always written together.
 func (m *model) selectRow(items []actionItem, i int) {
 	i = min(max(i, 0), max(len(items)-1, 0))
-	old := m.actionsSelID
 	m.actionsSel, m.actionsSelID = i, actionID{}
 	if i < len(items) {
 		m.actionsSelID = items[i].id()
-	}
-	if m.casePilotEnabled && m.actionsSelID != old {
-		m.casePilotRetired = false
-		m.casePilotStamp = casePilotStamp{}
-		if m.actionsSelID == casePilotID() {
-			m.casePilotStamp, _ = m.makeCasePilotStamp()
-		}
 	}
 }
 
@@ -285,17 +272,6 @@ func (m *model) actionItems() []actionItem {
 			group:  groupTools,
 		})
 	}
-	if m.casePilotEnabled {
-		name := ""
-		if m.casePilotEntryAvailable() && (m.actionsSelID != casePilotID() || m.casePilotReceiptCurrent()) {
-			name = "View as a case"
-		} else if m.actionsSelID == casePilotID() {
-			name = "Case changed. Choose another action."
-		}
-		if name != "" {
-			items = append(items, actionItem{name: name, group: groupRun, private: privateCasePilot})
-		}
-	}
 	slices.SortStableFunc(items, func(a, b actionItem) int { return int(a.group) - int(b.group) })
 	return items
 }
@@ -311,13 +287,6 @@ func (m *model) toolLabel(key string) string {
 
 func (m *model) closeActions() {
 	m.actionsOpen, m.actionsCompactOrigin, m.actionsCompactRetired = false, false, false
-	if m.casePilotEnabled {
-		m.casePilotRetired = false
-		m.casePilotPanel, m.casePilotBeforeStats = 0, 0
-		m.casePilotStatIndex = 0
-		m.casePilotStamp = casePilotStamp{}
-		m.casePilotEvidenceVP = textViewport{}
-	}
 }
 
 // handleActionsKey drives the Actions menu. Enter runs the selected row and esc
@@ -325,65 +294,6 @@ func (m *model) closeActions() {
 // the list bindings, so a reader who already knows a shortcut can press it here
 // and get exactly what it does outside the menu.
 func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.casePilotEnabled && m.actionsSelID == casePilotID() {
-		current := m.casePilotReceiptCurrent()
-		if !current {
-			m.retireCasePilot()
-		}
-		if m.casePilotPanel != 0 {
-			if msg.Paste {
-				return m, nil
-			}
-			if m.casePilotPanel == 3 {
-				if msg.String() == "esc" {
-					m.casePilotPanel = m.casePilotBeforeStats
-					m.casePilotEvidenceVP = textViewport{}
-					return m, nil
-				}
-				if m.handleCasePilotStatsNavigation(msg) {
-					return m, nil
-				}
-			}
-			switch msg.String() {
-			case "right":
-				m.casePilotBeforeStats, m.casePilotPanel = m.casePilotPanel, 3
-				m.casePilotStatIndex = max(0, m.answerRow())
-				m.refreshCasePilotStats()
-				return m, nil
-			case "esc":
-				m.casePilotPanel--
-				return m, nil
-			case "enter":
-				if m.casePilotPanel == 1 {
-					m.casePilotPanel = 2
-				}
-				return m, nil
-			}
-			act, pending := m.resolveKey(ctxList, msg.String())
-			m.pendingKeys = pending
-			switch act {
-			case actQuit, actHelp, actCheckDetails:
-				m.closeActions()
-				return m.runAction(act)
-			case actActions:
-				m.closeActions()
-			}
-			return m, nil
-		}
-		// An expired selection must never fall through to a stock item.
-		if msg.Type == tea.KeyEnter {
-			if !msg.Paste && current {
-				m.pendingKeys = nil
-				m.casePilotPanel = 1
-			}
-			return m, nil
-		}
-		if msg.String() == "esc" && !msg.Paste {
-			m.casePilotRetired = false
-			m.casePilotStamp = casePilotStamp{}
-			m.actionsSelID = actionID{}
-		}
-	}
 	if m.actionsCompact() || m.actionsCompactOrigin && m.actionsCompactSelectionExpired() {
 		return m.handleCompactActionsKey(msg)
 	}
@@ -402,9 +312,6 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		item := items[sel]
-		if item.private != 0 {
-			return m, nil
-		}
 		if item.act == actNone {
 			if tool, ok := m.toolForKey(item.hotkey); ok {
 				return m.runTool(tool)
@@ -511,12 +418,6 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 	if m.actionsCompactRetired || items[sel].id() != m.actionsSelID {
 		return out + "\nAction changed. Select again.\n\nUp/Down  esc close", true
 	}
-	// A previously selected preview cannot be activated after the terminal
-	// moves into the compact Actions surface.
-	if items[sel].private != 0 {
-		return out + "\nCase unavailable here.\n\nUp/Down  esc close", true
-	}
-
 	out += "  " + strconv.Itoa(sel+1) + " of " + strconv.Itoa(len(items))
 	row, fit := m.compactActionRow(items[sel])
 	f := compactActionFooter
@@ -558,7 +459,7 @@ func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	sel := m.actionsRow(items)
 	if msg.Type == tea.KeyEnter {
 		item := items[sel]
-		if item.private != 0 || m.actionsCompactRetired || item.id() != m.actionsSelID {
+		if m.actionsCompactRetired || item.id() != m.actionsSelID {
 			return m, nil // the remembered row is not authority to run its new occupant
 		}
 		if _, fit := m.compactActionRow(item); !fit {

@@ -1,22 +1,163 @@
 package ui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
-	"strconv"
-
 	"net/netip"
+	"strconv"
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	saved "github.com/heymaikol/network-doctor/v2/internal/snapshot"
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
 )
 
-type privateAction uint8
+type casePreview struct {
+	inner              model
+	panel, beforeStats uint8
+	stamp              casePilotStamp
+	statIndex          int
+	evidenceVP         textViewport
+	pendingKeys        []string
+}
 
-const privateCasePilot privateAction = 1
+const casePreviewKey = "C"
+const casePreviewCue = "View as a case [Shift+C]"
 
-func casePilotID() actionID { return actionID{private: privateCasePilot} }
+// WithCasePreviewModel only wraps explicit opt-in sessions, leaving ordinary compact rendering untouched.
+func WithCasePreviewModel(stock tea.Model) tea.Model {
+	if m, ok := stock.(model); ok {
+		return casePreview{inner: m}
+	}
+	return stock
+}
+
+// CasePreviewStockModel exposes the original model for cleanup and exit code checks.
+func CasePreviewStockModel(final tea.Model) tea.Model {
+	if p, ok := final.(casePreview); ok {
+		return p.inner
+	}
+	return final
+}
+func (p casePreview) Init() tea.Cmd { return p.inner.Init() }
+func (p casePreview) View() string {
+	if p.panel != 0 && p.receiptCurrent() {
+		p.inner.st.syncRenderer()
+		return p.caseView()
+	}
+	stock := p.inner.View()
+	if p.canAppendEntry(stock) {
+		if strings.HasSuffix(stock, "\n") {
+			return stock + casePreviewCue
+		}
+		return stock + "\n" + casePreviewCue
+	}
+	return stock
+}
+func (p *casePreview) canAppendEntry(stock string) bool {
+	m := &p.inner
+	if !p.entryAvailable() || m.notice == ctrlCNotice || len(m.pendingKeys) != 0 ||
+		m.keys.isPrefix(ctxList, []string{casePreviewKey}) {
+		return false
+	}
+	if _, found := m.keys.lookup(ctxList, []string{casePreviewKey}); found {
+		return false
+	}
+	if _, found := m.toolForKey(casePreviewKey); found {
+		return false
+	}
+	rows := strings.Split(strings.TrimSuffix(stock, "\n"), "\n")
+	if stock == "" || len(rows) >= m.height {
+		return false
+	}
+	for _, row := range rows {
+		if textWidth(row) > m.width {
+			return false
+		}
+	}
+	return true
+}
+func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if k, ok := msg.(tea.KeyMsg); ok && p.panel == 0 && !k.Paste && k.String() == casePreviewKey && p.entryAvailable() && p.canAppendEntry(p.inner.View()) {
+		if stamp, ok := p.makeStamp(); ok {
+			p.panel, p.stamp = 1, stamp
+			return p, nil
+		}
+	}
+	if p.panel != 0 {
+		switch m := msg.(type) {
+		case tea.WindowSizeMsg:
+			if p.inner.width != m.Width || p.inner.height != m.Height {
+				p.close()
+			}
+		case probeDoneMsg:
+			if p.inner.generation == m.gen {
+				p.close()
+			}
+		case tea.KeyMsg:
+			if m.Type == tea.KeyCtrlC || !p.receiptCurrent() {
+				p.close()
+				break
+			}
+			if m.Paste {
+				return p, nil
+			}
+			if m.Type == tea.KeyEsc {
+				if p.panel == 3 {
+					p.panel, p.evidenceVP = p.beforeStats, textViewport{}
+				} else {
+					p.panel--
+					if p.panel == 0 {
+						p.close()
+					}
+				}
+				return p, nil
+			}
+			if p.panel == 3 && p.statsNavigation(m) {
+				return p, nil
+			}
+			switch m.Type {
+			case tea.KeyRight:
+				p.beforeStats, p.panel = p.panel, 3
+				p.statIndex = max(0, p.inner.answerRow())
+				p.refreshStats()
+				return p, nil
+			case tea.KeyEnter:
+				if p.panel == 1 {
+					p.panel = 2
+				}
+				return p, nil
+			}
+			routing := p.inner
+			routing.pendingKeys = p.pendingKeys
+			act, pending := routing.resolveKey(ctxList, m.String())
+			p.pendingKeys = pending
+			switch act {
+			case actHelp, actCheckDetails, actQuit:
+				p.close()
+				next, cmd := p.inner.runAction(act)
+				return p.receive(next, cmd)
+			default:
+				return p, nil
+			}
+		}
+	}
+	next, cmd := p.inner.Update(msg)
+	return p.receive(next, cmd)
+}
+func (p casePreview) receive(next tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	if m, ok := next.(model); ok {
+		p.inner = m
+		if p.panel != 0 && !p.receiptCurrent() {
+			p.close()
+		}
+		return p, cmd
+	}
+	return next, cmd
+}
+func (p *casePreview) close() {
+	p.panel, p.beforeStats, p.statIndex = 0, 0, 0
+	p.stamp, p.evidenceVP, p.pendingKeys = casePilotStamp{}, textViewport{}, nil
+}
 
 type casePilotStamp struct {
 	gen                                                            int
@@ -27,15 +168,6 @@ type casePilotStamp struct {
 	configuredStatus, compareStatus                                diagnostic.Status
 	configuredCause, configuredDetail, compareCause, compareDetail string
 	addrs                                                          []netip.Addr
-}
-
-func (m *model) retireCasePilot() {
-	if m.casePilotEnabled && (m.actionsSelID == casePilotID() || m.casePilotPanel != 0) {
-		m.casePilotPanel = 0
-		m.casePilotRetired = true
-		m.casePilotStamp = casePilotStamp{}
-		m.casePilotEvidenceVP = textViewport{}
-	}
 }
 
 func caseWorkbenchPilotDNSAdmission(m *model) bool {
@@ -63,14 +195,11 @@ func caseWorkbenchPilotDNSAdmission(m *model) bool {
 		d.Focus() == diagnostic.ProbeDNS
 }
 
-func (m *model) casePilotEntryAvailable() bool {
-	if !m.casePilotEnabled || m.casePilotRetired || !m.actionsOpen {
-		return false
-	}
-	return m.width >= 80 && m.height >= 24 && !m.hasJob() &&
-		!m.watch && !m.toolbox && !m.networkMap && !m.viewing &&
-		!m.detailsViewing && !m.incidentViewing && !m.helping && !m.entering && !m.verifying &&
-		!m.theming && m.confirmTool == nil && m.retestView == nil &&
+func (p *casePreview) entryAvailable() bool {
+	m := &p.inner
+	return m.width >= 80 && m.height >= 24 && !m.hasJob() && !m.actionsOpen && !m.watch && !m.toolbox &&
+		!m.networkMap && !m.viewing && !m.detailsViewing && !m.incidentViewing && !m.helping &&
+		!m.entering && !m.verifying && !m.theming && m.confirmTool == nil && m.retestView == nil &&
 		!m.retestInlineShown() && caseWorkbenchPilotDNSAdmission(m) &&
 		casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) && m.casePilotHasAddresses()
 }
@@ -102,8 +231,9 @@ func (m *model) casePilotHasAddresses() bool {
 	return true
 }
 
-func (m *model) makeCasePilotStamp() (casePilotStamp, bool) {
-	if !m.casePilotEntryAvailable() {
+func (p *casePreview) makeStamp() (casePilotStamp, bool) {
+	m := &p.inner
+	if !p.entryAvailable() {
 		return casePilotStamp{}, false
 	}
 	d := m.results[diagnostic.ProbeDNS]
@@ -124,9 +254,13 @@ func (m *model) makeCasePilotStamp() (casePilotStamp, bool) {
 		configuredDetail: d.Detail, compareCause: c.Cause, compareDetail: c.Detail, addrs: addrs}, true
 }
 
-func (m *model) casePilotReceiptCurrent() bool {
-	s := m.casePilotStamp
-	if s.subject == "" || !m.casePilotEntryAvailable() ||
+func (p *casePreview) receiptCurrent() bool {
+	m := &p.inner
+	if !p.entryAvailable() {
+		return false
+	}
+	s := p.stamp
+	if s.subject == "" ||
 		s.gen != m.generation || s.subject != m.target.Raw || s.host != m.target.Host ||
 		s.port != m.target.Port || s.proto != m.target.Proto {
 		return false
@@ -146,11 +280,12 @@ func (m *model) casePilotReceiptCurrent() bool {
 	return true
 }
 
-func (m *model) casePilotView() string {
-	if m.casePilotPanel == 3 {
-		return m.casePilotStatsView()
+func (p *casePreview) caseView() string {
+	m := &p.inner
+	if p.panel == 3 {
+		return p.statsView()
 	}
-	target := "Target: " + m.casePilotStamp.subject
+	target := "Target: " + p.stamp.subject
 	const cellWidth = 36
 	cell := func(s string, role func(string) string) string {
 		// Figure cards contain only these fixed, printable ASCII labels.
@@ -167,7 +302,7 @@ func (m *model) casePilotView() string {
 		pair("", "Returned an address", plain, plain),
 	}
 	frame := []string{m.st.renderPanelTitle("Case Workbench"), target}
-	if m.casePilotPanel == 2 {
+	if p.panel == 2 {
 		frame[0] = m.st.renderPanelTitle("Case evidence")
 		frame = append(frame, "", "Recorded evidence:", "")
 		frame = append(frame, columns...)
@@ -185,7 +320,7 @@ func (m *model) casePilotView() string {
 	frame = append(frame, "Couldn't look up this website. Cause not known.", "",
 		m.st.renderPanelTitle("Try first:")+" Check the site name.", "Keep required VPN and DNS settings.", "")
 	frame = append(frame, columns...)
-	frame = append(frame, "", "> "+m.st.renderSel("Enter: Case evidence")+"   Esc: Back", m.st.renderFaint("Right arrow: Stats for Nerds (technical checks)"))
+	frame = append(frame, "", "> "+m.st.renderSel("Enter: Case evidence")+"   Esc: Back to results", m.st.renderFaint("Right arrow: Stats for Nerds (technical checks)"))
 	return m.quitNoticeFooter(strings.Join(frame, "\n"))
 }
 
@@ -206,36 +341,33 @@ func (m *model) casePilotDNSObservation() string {
 	}
 }
 
-// WithCaseWorkbenchPreview opts the current interactive session into the
-// scoped preview. It does not write a preference or change diagnostic policy.
-func WithCaseWorkbenchPreview() Option {
-	return func(m *model) { m.casePilotEnabled = true }
-}
-
 // Stats uses the exact stock local Details evidence rows, one selected
 // check at a time. It never serializes, copies, exports, or runs a check.
-func (m *model) refreshCasePilotStats() {
+func (p *casePreview) refreshStats() {
+	m := &p.inner
 	row := *m
 	row.explaining = false
-	row.selected = m.casePilotStatIndex
+	row.selected = p.statIndex
 	// Reuse the stock Details width shaping before the shared viewport
 	// performs its final line clipping. No observation may be lost offscreen.
 	body := wrapText(row.detailsContent(), m.width)
-	nameRows := strings.Count(m.wrap(textsafe.Clean(m.probes[m.casePilotStatIndex].Name)), "\n") + 1
-	m.casePilotEvidenceVP = newTextViewport(m.width, max(1, m.height-5-nameRows))
-	m.casePilotEvidenceVP.SetContent(body)
+	nameRows := strings.Count(m.wrap(textsafe.Clean(m.probes[p.statIndex].Name)), "\n") + 1
+	p.evidenceVP = newTextViewport(m.width, max(1, m.height-5-nameRows))
+	p.evidenceVP.SetContent(body)
 }
-func (m *model) casePilotStatsView() string {
-	p := m.probes[m.casePilotStatIndex]
-	title := "Stats for Nerds | check " + strconv.Itoa(m.casePilotStatIndex+1) + " of " + strconv.Itoa(len(m.probes))
-	v := m.casePilotEvidenceVP
+func (p *casePreview) statsView() string {
+	m := &p.inner
+	probe := m.probes[p.statIndex]
+	title := "Stats for Nerds | check " + strconv.Itoa(p.statIndex+1) + " of " + strconv.Itoa(len(m.probes))
+	v := p.evidenceVP
 	top := min(v.YOffset+1, v.TotalLineCount())
 	bottom := min(v.YOffset+v.Height, v.TotalLineCount())
-	return title + "\n" + m.wrap(textsafe.Clean(p.Name)) + "\nLocal diagnostic details. Not a shareable report.\n" +
+	return title + "\n" + m.wrap(textsafe.Clean(probe.Name)) + "\nLocal diagnostic details. Not a shareable report.\n" +
 		v.View() + "\nLines " + strconv.Itoa(top) + "–" + strconv.Itoa(bottom) + " of " + strconv.Itoa(v.TotalLineCount()) +
 		"\n" + m.quitNoticeFooter("Left/Right: check   Up/Down: scroll   Esc: Back")
 }
-func (m *model) handleCasePilotStatsNavigation(msg tea.KeyMsg) bool {
+func (p *casePreview) statsNavigation(msg tea.KeyMsg) bool {
+	m := &p.inner
 	delta := 0
 	switch msg.Type {
 	case tea.KeyRight:
@@ -243,23 +375,23 @@ func (m *model) handleCasePilotStatsNavigation(msg tea.KeyMsg) bool {
 	case tea.KeyLeft:
 		delta = -1
 	case tea.KeyUp:
-		m.casePilotEvidenceVP.ScrollUp(1)
+		p.evidenceVP.ScrollUp(1)
 	case tea.KeyDown:
-		m.casePilotEvidenceVP.ScrollDown(1)
+		p.evidenceVP.ScrollDown(1)
 	case tea.KeyPgUp:
-		m.casePilotEvidenceVP.PageUp()
+		p.evidenceVP.PageUp()
 	case tea.KeyPgDown:
-		m.casePilotEvidenceVP.PageDown()
+		p.evidenceVP.PageDown()
 	case tea.KeyHome:
-		m.casePilotEvidenceVP.GotoTop()
+		p.evidenceVP.GotoTop()
 	case tea.KeyEnd:
-		m.casePilotEvidenceVP.GotoBottom()
+		p.evidenceVP.GotoBottom()
 	default:
 		return false
 	}
-	if at := m.casePilotStatIndex + delta; delta != 0 && at >= 0 && at < len(m.probes) {
-		m.casePilotStatIndex = at
-		m.refreshCasePilotStats()
+	if at := p.statIndex + delta; delta != 0 && at >= 0 && at < len(m.probes) {
+		p.statIndex = at
+		p.refreshStats()
 	}
 	return true
 }

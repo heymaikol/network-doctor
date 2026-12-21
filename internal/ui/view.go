@@ -370,9 +370,6 @@ func (m model) View() string {
 	if m.viewing {
 		return m.outputView()
 	}
-	if m.casePilotPanel != 0 && m.casePilotReceiptCurrent() {
-		return m.casePilotView()
-	}
 	if m.actionsOpen {
 		if screen, restricted := m.compactActionsScreen(); restricted {
 			if m.height == 1 {
@@ -2680,9 +2677,6 @@ func (m *model) actionsView(avail int) string {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
 	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
-	if m.casePilotEnabled && m.actionsSelID == casePilotID() && !m.casePilotReceiptCurrent() {
-		footer = m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "choose another action", "esc", "close"))
-	}
 	// At a group boundary, use following rows of that group when they
 	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {

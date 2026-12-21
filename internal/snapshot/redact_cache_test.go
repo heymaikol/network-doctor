@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -116,4 +117,16 @@ func TestReplacementTableOrder(t *testing.T) {
 			t.Fatalf("replacement table = %v, want %v", got, want)
 		}
 	}
+}
+
+// replaceKnown writes value with only its known values replaced, the way
+// redactSpans writes a known value no secret overlaps.
+func (r *redactor) replaceKnown(value string) string {
+	var b strings.Builder
+	written := 0
+	for _, s := range r.knownSpans(value) {
+		b.WriteString(value[written:s.start] + r.knownAlias(s.known))
+		written = s.end
+	}
+	return b.String() + value[written:]
 }

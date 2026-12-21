@@ -1,0 +1,76 @@
+package snapshot
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// Each case is a defect class of a sanitizer that rewrote support text pass by
+// pass: a later pass read an earlier one's marker as a key, or met a name or
+// value an earlier one had already split. Every case holds synthetic secrets
+// and names in forbidden; none may survive, and the sanitized text has to be
+// exactly want, so the diagnostic words around each one survive too.
+func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, c := range []struct {
+		name, ssid, detail, want string
+		forbidden                []string
+	}{
+		// A scheme word glued to a value it ends, and the key after it.
+		{"key after a glued scheme word", "", "token=x/basic bearer password: SYNTH_S1", "token=<redacted>", []string{"SYNTH_S1"}},
+		{"bracketed value after a glued scheme word", "", "passwd=a,b;\"basic\nsecret=(SYNTH_S2 x)", "passwd=<redacted>", []string{"SYNTH_S2"}},
+		{"quoted value after a glued scheme word", "", "password=foo,bearer token='SYNTH_S3 bar'", "password=<redacted>", []string{"SYNTH_S3", "bar"}},
+		{"account and password after a glued scheme word", "", "api_key=abc/basic alice:SYNTH_S4", "api_key=<redacted>", []string{"SYNTH_S4", "alice"}},
+		// A spaced name that ends in a key word.
+		{"name ending in a credential key", "Home token", "passphrase: Home token: SYNTH_S5", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S5", "Home"}},
+		{"name ending in a key before a spaced separator", "Corp password", "passphrase: Corp password = SYNTH_S6", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S6", "Corp"}},
+		{"name ending in an account key", "Guest user", "passphrase: Guest user: SYNTH_A7", "passphrase=<redacted>", []string{"SYNTH_A7", "Guest"}},
+		{"name ending in a key before a quoted value", "Home secret", "passphrase: Home secret: 'SYNTH_S8 two'", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S8", "two", "Home"}},
+		{"name ending in an account key with no secret", "Guest user", "joined Guest user: SYNTH_A9 today", "joined ssid-1=user-2 today", []string{"SYNTH_A9", "Guest"}},
+		// A name a scheme word, a header, a marker or a URL splits.
+		{"spaced name after a scheme word", "Home SYNTH_W1", "auth basic Home SYNTH_W1", "auth basic <redacted>", []string{"SYNTH_W1"}},
+		{"spaced name starting with a scheme word", "Basic Home SYNTH_W2", "connected to Basic Home SYNTH_W2", "connected to ssid-1", []string{"SYNTH_W2"}},
+		{"name holding a literal marker", "SYNTH_W3 <redacted> SYNTH_W4", "connected to SYNTH_W3 <redacted> SYNTH_W4 ok", "connected to ssid-1 ok", []string{"SYNTH_W3", "SYNTH_W4"}},
+		{"name ending in a URL scheme", "SYNTH_W5 https", "dial SYNTH_W5 https://hooks.example/services/T0/SYNTH_S10 done", "dial <redacted> done", []string{"SYNTH_W5", "SYNTH_S10", "hooks.example"}},
+		{"name across a userinfo scheme separator", "SYNTH_W6://alice", "dial SYNTH_W6://alice@db.internal/app", "dial <redacted>host-2.invalid/app", []string{"SYNTH_W6", "alice", "db.internal"}},
+		{"name holding a credential header", "SYNTH_W7 Cookie: x", "connected to SYNTH_W7 Cookie: x", "connected to ssid-1", []string{"SYNTH_W7"}},
+		{"non-ASCII name after a scheme word", "café SYNTH_W8", "auth basic café SYNTH_W8", "auth basic <redacted>", []string{"SYNTH_W8", "café"}},
+		{"certificate name after a scheme word and colon", "", "basic SYNTH_S11: Certificate is for synth-w9.example:9071", "basic <redacted>: Certificate is for host-2.invalid:9071", []string{"SYNTH_S11", "synth-w9"}},
+		// Values a reader would end too soon.
+		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
+		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
+		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
+		// A word after a scheme word.
+		{"ordinary word after a scheme word", "", "basic check: connection refused", "basic <redacted>: connection refused", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := Snapshot{
+				Schema:    Schema,
+				CreatedAt: "2026-08-25T12:00:00Z",
+				Tool:      Tool{Version: "dev", OS: "linux", Arch: "amd64"},
+				Checks: []Check{
+					{ID: "w", Name: "WiFi", Status: StatusPass, Ran: true, DurationMs: 1, Observed: &Observed{SSID: c.ssid}},
+					{ID: "x", Name: "Check", Status: StatusFail, Ran: true, DurationMs: 1, Detail: c.detail},
+				},
+				Diagnosis: Diagnosis{Verdict: "x", Summary: "failed", FailedStage: "x"},
+			}
+			got := SanitizeForSupport(s)
+			data, err := Encode(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, original := range append(c.forbidden, "SYNTH") {
+				if original == "SYNTH" && c.ssid == "" && !strings.Contains(c.detail, "SYNTH") {
+					continue
+				}
+				if bytes.Contains(data, []byte(original)) {
+					t.Errorf("support file holds %q:\n%s", original, data)
+				}
+			}
+			if got.Checks[1].Detail != c.want {
+				t.Errorf("sanitized %q as %q, want %q", c.detail, got.Checks[1].Detail, c.want)
+			}
+		})
+	}
+}

@@ -251,7 +251,7 @@ func FuzzCredentialValue(f *testing.F) {
 		if form/8%2 == 1 {
 			text, suffix = strconv.Quote(text), `, retrying"`
 		}
-		got := redactCredentialValues(text, nil)
+		got := (&redactor{aliases: map[string]map[string]string{}, ips: map[string]string{}}).redactSpans(text)
 		if strings.Contains(got, "SYNTH_CANARY") || !ambiguous && !strings.HasSuffix(got, suffix) {
 			t.Fatalf("redacted %q as %q", text, got)
 		}

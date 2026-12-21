@@ -384,6 +384,9 @@ func (m model) View() string {
 			return board
 		}
 	}
+	if brief, ok := m.shortDNSActions(); ok {
+		return brief
+	}
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the
@@ -397,6 +400,86 @@ func (m model) View() string {
 	}
 	out, _ := m.layout(false)
 	return out
+}
+
+type shortDNSFields struct{ subject, details, actions string }
+
+// shortDNSContent verifies receipt and fit before building any styled
+// rows. The same scope also makes the retained lookup inspection visible.
+func (m *model) shortDNSContent() (shortDNSFields, bool) {
+	if m.height != 8 || m.width < 40 || m.width >= 60 || m.target == nil ||
+		m.target.IP != nil || m.target.Proto != diagnostic.ProtoTLSHTTP || !m.allDone() ||
+		!m.chainRan() || m.watch || m.toolbox || m.networkMap || m.hasJob() ||
+		!m.keys.bound(ctxList, actActions) || !m.keys.bound(ctxList, actCheckDetails) {
+		return shortDNSFields{}, false
+	}
+	d := m.diagnosis()
+	if len(d.Findings) != 1 || d.Findings[0].ID != diagnostic.DiagnosisDNSFailure ||
+		d.Focus() != diagnostic.ProbeDNS ||
+		m.selected < 0 || m.selected >= len(m.probes) || m.probes[m.selected].ID != diagnostic.ProbeDNS {
+		return shortDNSFields{}, false
+	}
+	dns := m.results[diagnostic.ProbeDNS]
+	_, dnsReused := dns.ReusedFrom()
+	ref := m.results[diagnostic.ProbeInternet]
+	_, refReused := ref.ReusedFrom()
+	if dns.Status != diagnostic.StatusFail || dns.Dur <= 0 || dnsReused ||
+		ref.Status != diagnostic.StatusPass || ref.Dur <= 0 || refReused || ref.Cause != "" || ref.Portal != nil ||
+		ref.Families == nil || (ref.Families.IPv4 != diagnostic.FamilyReachable && ref.Families.IPv6 != diagnostic.FamilyReachable) ||
+		ref.Families.IPv4 == diagnostic.FamilyUnreachable || ref.Families.IPv6 == diagnostic.FamilyUnreachable {
+		return shortDNSFields{}, false
+	}
+	for _, check := range m.probes {
+		r, ok := m.results[check.ID]
+		if !ok || r.Status == diagnostic.StatusWarn || (r.Status == diagnostic.StatusFail && check.ID != diagnostic.ProbeDNS) {
+			return shortDNSFields{}, false
+		}
+	}
+	for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeTargetTCP, diagnostic.ProbePMTU, diagnostic.ProbeTLS, diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS} {
+		r, ok := m.results[id]
+		if !ok || r.Status != diagnostic.StatusSkip || r.Dur != 0 || len(r.Attempts) != 0 || r.HTTPStatusCode != 0 ||
+			len(r.Addrs) != 0 || r.SelectedIP != nil || len(r.Routes) != 0 || r.Portal != nil || r.Families != nil {
+			return shortDNSFields{}, false
+		}
+	}
+	details := m.keys.label(ctxList, actCheckDetails)
+	actions := m.keys.label(ctxList, actActions)
+	if !casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) ||
+		strings.ContainsRune(details, '\n') || strings.ContainsRune(actions, '\n') ||
+		textWidth(details)+textWidth(actions)+len(" details    actions")+1 > m.width {
+		return shortDNSFields{}, false
+	}
+	return shortDNSFields{subject: m.target.Raw, details: details, actions: actions}, true
+}
+
+func (m *model) shortDNSActions() (string, bool) {
+	if m.height != 8 || m.width < 40 || m.width >= 60 ||
+		m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing ||
+		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
+		m.confirmTool != nil || len(m.pendingKeys) != 0 {
+		return "", false
+	}
+	f, ok := m.shortDNSContent()
+	if !ok {
+		return "", false
+	}
+	const headline = "Couldn't look up this site's name"
+	lines := []string{
+		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" "+headline),
+		"Target: " + f.subject,
+		"No address was found in this check.",
+		"Website connection not tested.",
+		m.st.renderPanelTitle("Next step:") + " Check the site name.",
+		"Keep required VPN and DNS settings.",
+		"A separate test connection worked.",
+		renderHelpKeys(&m.st, m.width, f.details, "details", f.actions, "actions"),
+	}
+	for _, line := range lines {
+		if textWidth(line) > m.width || strings.ContainsRune(line, '\n') {
+			return "", false
+		}
+	}
+	return strings.Join(lines, "\n"), true
 }
 
 // layout is the main screen with the answer block elaborated or not, and
@@ -1362,6 +1445,16 @@ func (m *model) detailRows(deferred bool, width int) []string {
 			}
 			if rem.Expect != "" {
 				appendRow(m.st.renderFaint("Expect: " + rem.Expect))
+			}
+		}
+		if m.detailsViewing && probe.ID == diagnostic.ProbeDNS {
+			if _, ok := m.shortDNSContent(); ok {
+				if rem, advised := m.remediation(); advised {
+					if command := rem.CommandLine(); command != "" {
+						appendRow("Read-only inspection:")
+						appendRow(command)
+					}
+				}
 			}
 		}
 		// The mechanics last, under a word that says what they are. Nothing is

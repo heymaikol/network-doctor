@@ -9,7 +9,10 @@ import (
 
 // unobservedSpan is a stretch a pause left unobserved: from the last published
 // pass to the first pass after the resume that closed it.
-type unobservedSpan struct{ from, to time.Time }
+type unobservedSpan struct {
+	from, to         time.Time
+	closedGeneration int // accepted pass that closed this span; not a clock-derived identity
+}
 
 // pruneUnobservedSpans bounds the closed spans a session keeps. The newest
 // incident.MaxIncidents are always kept. An older span is kept while it can
@@ -39,10 +42,10 @@ func (m *model) unobservedSpans() []unobservedSpan {
 		if from.IsZero() {
 			from = m.pausedAt
 		}
-		return append(spans, unobservedSpan{from, m.incidentNow()})
+		return append(spans, unobservedSpan{from: from, to: m.incidentNow()})
 	}
 	if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
-		return append(spans, unobservedSpan{m.gapFrom, m.incidentNow()})
+		return append(spans, unobservedSpan{from: m.gapFrom, to: m.incidentNow()})
 	}
 	return spans
 }

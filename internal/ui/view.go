@@ -379,6 +379,11 @@ func (m model) View() string {
 			return verdict + "\n" + clipLines(screen, m.height-1)
 		}
 	}
+	if m.watch && m.height >= 7 && m.height <= 8 {
+		if board, ok := m.watchObservationSwitchboard(); ok {
+			return board
+		}
+	}
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the

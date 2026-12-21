@@ -970,7 +970,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.published = maps.Clone(m.results)
 				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
 					m.gapTo = at
-					m.unobserved = append(m.unobserved, unobservedSpan{m.gapFrom, m.gapTo})
+					m.unobserved = append(m.unobserved, unobservedSpan{from: m.gapFrom, to: m.gapTo, closedGeneration: m.generation})
 				}
 				cmds = append(cmds, m.recordRunAt(at), m.watchCmd())
 				// After the record: a pass may open the incident that now keeps a span.

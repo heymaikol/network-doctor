@@ -301,3 +301,23 @@ func TestWatchSwitchboardFallsBackRatherThanCuttingVerdict(t *testing.T) {
 		t.Fatal("incomplete headline should fall back, not be presented as the answer", ansi.Strip(v))
 	}
 }
+
+func TestWatchSwitchboardShowsAnUnfinishedVimChord(t *testing.T) {
+	m := watchSwitchFixture(t, "Warning")
+	m.width, m.height = 80, 8
+	m.keys, _ = PresetKeymap("vim")
+	n, cmd := m.Update(keyPress("g"))
+	pending := asModel(t, n)
+	if cmd != nil || len(pending.pendingKeys) != 1 || pending.pendingKeys[0] != "g" {
+		t.Fatal("fixture did not enter Vim chord")
+	}
+	screen, ok := pending.watchObservationSwitchboard()
+	if !ok || !strings.Contains(ansi.Strip(screen), "g…") {
+		t.Fatal("compact Watch does not acknowledge the first chord key", ansi.Strip(screen))
+	}
+	n, cmd = pending.Update(keyPress("g"))
+	done := asModel(t, n)
+	if cmd != nil || len(done.pendingKeys) != 0 || strings.Contains(ansi.Strip(done.View()), "g…") {
+		t.Fatal("completed chord left stale feedback")
+	}
+}

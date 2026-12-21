@@ -71,7 +71,7 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 	if key := m.keys.label(ctxList, actActions); key != "" {
 		hints = append(hints, key, "actions")
 	}
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, hints...))
+	footer := m.quitNoticeFooter(m.chordHint(renderHelpKeys(&m.st, m.width, hints...)))
 	lines := []string{heading, m.st.renderPanelTitle("What Watch knows"), "   + Recorded: " + status + " at " + clock, gap, "", truncateText(focus, m.width, "…"), footer}
 	if strings.Count(footer, "\n")+len(lines) > m.height {
 		return "", false

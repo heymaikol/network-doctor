@@ -299,25 +299,23 @@ func (p *casePreview) caseView() string {
 		return p.statsView()
 	}
 	target := "Target: " + p.stamp.subject
-	const cellWidth = 36
-	cell := func(s string, role func(string) string) string {
-		// Figure cards contain only these fixed, printable ASCII labels.
-		return role(s) + strings.Repeat(" ", cellWidth-len(s))
-	}
-	plain := func(s string) string { return s }
-	pair := func(left, right string, leftRole, rightRole func(string) string) string {
-		return cell(left, leftRole) + " | " + rightRole(right)
-	}
-	columns := []string{
-		pair("WEBSITE YOU ENTERED", "NAME LOOKUP ONLY", m.st.renderPanelTitle, m.st.renderPanelTitle),
-		pair("Website connection not tested", "Does not test website access", plain, plain),
-		pair("Configured lookup failed", "Separate lookup: same name", m.st.renderFail, plain),
-		pair("", "Returned an address", plain, plain),
-	}
-	frame := []string{m.st.renderPanelTitle("Case Workbench"), target}
 	if p.panel == 2 {
-		frame[0] = m.st.renderPanelTitle("Case evidence")
-		frame = append(frame, "", "Recorded evidence:", "")
+		const cellWidth = 36
+		cell := func(s string, role func(string) string) string {
+			// Figure cards contain only these fixed, printable ASCII labels.
+			return role(s) + strings.Repeat(" ", cellWidth-len(s))
+		}
+		plain := func(s string) string { return s }
+		pair := func(left, right string, leftRole, rightRole func(string) string) string {
+			return cell(left, leftRole) + " | " + rightRole(right)
+		}
+		columns := []string{
+			pair("WEBSITE YOU ENTERED", "NAME LOOKUP ONLY", m.st.renderPanelTitle, m.st.renderPanelTitle),
+			pair("Website connection not tested", "Does not test website access", plain, plain),
+			pair("Configured lookup failed", "Separate lookup: same name", m.st.renderFail, plain),
+			pair("", "Returned an address", plain, plain),
+		}
+		frame := []string{m.st.renderPanelTitle("Case evidence"), target, "", "Recorded evidence:", ""}
 		frame = append(frame, columns...)
 		frame = append(frame, "", m.casePilotDNSObservation(),
 			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.")
@@ -330,10 +328,22 @@ func (p *casePreview) caseView() string {
 		frame = append(frame, "", "Right: Stats for Nerds   Esc: Back to case")
 		return m.quitNoticeFooter(strings.Join(frame, "\n"))
 	}
-	frame = append(frame, "Couldn't look up this website. Cause not known.", "",
-		m.st.renderPanelTitle("Try first:")+" Check the site name.", "Keep required VPN and DNS settings.", "")
-	frame = append(frame, columns...)
-	frame = append(frame, "", "> "+m.st.renderSel("Enter: Case evidence")+"   Esc: Back to results", m.st.renderFaint("Right arrow: Stats for Nerds (technical checks)"))
+	frame := []string{
+		m.st.renderPanelTitle("Couldn't look up the website name."),
+		target,
+		m.st.renderPanelTitle("Next step: Check the site name."),
+		"           Keep required VPN and DNS settings.",
+		"",
+		"Website connection not tested. Cause not known.",
+		"",
+		m.st.renderPanelTitle("NAME LOOKUP ONLY"),
+		"  " + m.st.renderFail("✗") + " Usual lookup: failed",
+		"  · Separate lookup: same name, returned an address",
+		"",
+		m.st.renderFaint("Case Workbench"),
+		"> " + m.st.renderSel("Enter: Case evidence") + "   Esc: Back to results",
+		"Right arrow: Stats for Nerds (technical checks)",
+	}
 	return m.quitNoticeFooter(strings.Join(frame, "\n"))
 }
 

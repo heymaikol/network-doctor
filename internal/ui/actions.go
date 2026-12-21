@@ -8,6 +8,7 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -284,11 +285,18 @@ func (m *model) toolLabel(key string) string {
 	return key
 }
 
+func (m *model) closeActions() {
+	m.actionsOpen, m.actionsCompactOrigin, m.actionsCompactRetired = false, false, false
+}
+
 // handleActionsKey drives the Actions menu. Enter runs the selected row and esc
 // closes, as they do in the theme picker; everything else is resolved through
 // the list bindings, so a reader who already knows a shortcut can press it here
 // and get exactly what it does outside the menu.
 func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.actionsCompact() || m.actionsCompactOrigin && m.actionsCompactSelectionExpired() {
+		return m.handleCompactActionsKey(msg)
+	}
 	items := m.actionItems()
 	last := max(len(items)-1, 0)
 	// Resolve the selection against the list as it is right now, and re-anchor
@@ -299,7 +307,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "enter":
 		m.pendingKeys = nil
-		m.actionsOpen = false
+		m.closeActions()
 		if len(items) == 0 {
 			return m, nil
 		}
@@ -313,7 +321,7 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.runAction(item.act)
 	case "esc":
 		m.pendingKeys = nil
-		m.actionsOpen = false
+		m.closeActions()
 		return m, nil
 	}
 	act, pending := m.resolveKey(ctxList, msg.String())
@@ -324,22 +332,162 @@ func (m model) handleActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil // a chord owns the keyboard until it completes
 		}
 		if tool, ok := m.toolForKey(msg.String()); ok {
-			m.actionsOpen = false
+			m.closeActions()
 			return m.runTool(tool)
 		}
 	case actActions:
-		m.actionsOpen = false
+		m.closeActions()
 	case actUp:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
 		m.selectRow(items, sel-1)
 	case actDown:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
 		m.selectRow(items, sel+1)
 	case actTop:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
 		m.selectRow(items, 0)
 	case actBottom:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
 		m.selectRow(items, last)
 	default:
-		m.actionsOpen = false
+		m.closeActions()
 		return m.runAction(act)
+	}
+	return m, nil
+}
+
+// actionsCompact transfers focus to a dedicated menu only at dimensions
+// where the contextual verdict can push the ordinary menu off screen.
+func (m *model) actionsCompact() bool {
+	return m.height > 0 && m.height <= 12 || m.width > 0 && m.width < 29
+}
+
+// Compact labels are never clipped into ambiguity. If the minimum surface
+// cannot fit, the same restricted state governs both rendering and input.
+const compactActionFooter = "Up/Down  enter run  esc close"
+
+func (m *model) actionsCompactSelectionExpired() bool {
+	if m.actionsCompactRetired {
+		return true
+	}
+	if m.actionsSelID == (actionID{}) {
+		return false
+	}
+	items := m.actionItems()
+	return len(items) == 0 || items[m.actionsRow(items)].id() != m.actionsSelID
+}
+
+// An authoritative scope change must not resurrect an old selection even
+// when the same action name reappears on the next completed result.
+func (m *model) retireCompactAction(force bool) {
+	if !m.actionsOpen || (!m.actionsCompact() && !m.actionsCompactOrigin) ||
+		m.actionsSelID == (actionID{}) || m.actionsCompactRetired {
+		return
+	}
+	m.actionsCompactRetired = force || m.actionsCompactSelectionExpired()
+}
+
+func (m *model) compactActionsCanFit() bool {
+	return (m.height <= 0 || m.height >= 5) && (m.width <= 0 || m.width >= 29)
+}
+func (m *model) compactActionRow(item actionItem) (string, bool) {
+	name := "› " + item.name
+	return name, m.width <= 0 || textWidth(name) <= m.width
+}
+
+func (m *model) compactActionsScreen() (view string, restricted bool) {
+	if !m.actionsCompact() && (!m.actionsCompactOrigin || !m.actionsCompactSelectionExpired()) {
+		return "", false
+	}
+	if m.notice == ctrlCNotice {
+		if m.height > 0 && m.height < 3 {
+			return m.truncateShortActions("Ctrl+C or esc"), true
+		}
+		budget := m.height - 2 // first verdict and final exit hint
+		return clipLines(m.wrap(m.noticeView()), budget) + "\nesc close", true
+	}
+	if !m.compactActionsCanFit() {
+		return m.truncateShortActions("esc close"), true
+	}
+	items := m.actionItems()
+	sel := m.actionsRow(items)
+	out := "Actions"
+	if len(items) == 0 {
+		return out + "\nNo actions available\n\nesc close", true
+	}
+	if m.actionsCompactRetired || items[sel].id() != m.actionsSelID {
+		return out + "\nAction changed. Select again.\n\nUp/Down  esc close", true
+	}
+	out += "  " + strconv.Itoa(sel+1) + " of " + strconv.Itoa(len(items))
+	row, fit := m.compactActionRow(items[sel])
+	f := compactActionFooter
+	if !fit {
+		row = "› Selected action is too wide"
+		f = "Up/Down  esc close"
+	}
+	return out + "\n" + row + "\n\n" + f, true
+}
+
+func (m *model) truncateShortActions(s string) string {
+	if m.width <= 0 {
+		return s
+	}
+	return truncateText(s, m.width, "")
+}
+
+func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.Paste {
+		return m, nil
+	}
+	act, pending := m.resolveKey(ctxList, msg.String())
+	m.pendingKeys = pending
+	if msg.Type == tea.KeyEsc || act == actActions || act == actQuit {
+		m.pendingKeys = nil
+		m.closeActions()
+		if act == actQuit {
+			return m.runAction(act)
+		}
+		return m, nil
+	}
+	if !m.compactActionsCanFit() || m.notice == ctrlCNotice {
+		return m, nil
+	}
+	items := m.actionItems()
+	if len(items) == 0 {
+		return m, nil
+	}
+	sel := m.actionsRow(items)
+	if msg.Type == tea.KeyEnter {
+		item := items[sel]
+		if m.actionsCompactRetired || item.id() != m.actionsSelID {
+			return m, nil // the remembered row is not authority to run its new occupant
+		}
+		if _, fit := m.compactActionRow(item); !fit {
+			return m, nil
+		}
+		m.pendingKeys = nil
+		m.closeActions()
+		if item.act != actNone {
+			return m.runAction(item.act)
+		}
+		if tool, ok := m.toolForKey(item.hotkey); ok {
+			return m.runTool(tool)
+		}
+		return m, nil
+	}
+	switch act {
+	case actUp:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
+		m.selectRow(items, sel-1)
+	case actDown:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
+		m.selectRow(items, sel+1)
+	case actTop:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
+		m.selectRow(items, 0)
+	case actBottom:
+		m.actionsCompactOrigin, m.actionsCompactRetired = false, false
+		m.selectRow(items, len(items)-1)
 	}
 	return m, nil
 }

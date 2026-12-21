@@ -916,7 +916,7 @@ func TestViewRenders(t *testing.T) {
 	}
 
 	tb := newModel(nil, true)
-	if !strings.Contains(tb.View(), "check your connection") {
+	if view := tb.View(); !strings.Contains(view, "check connection") || !strings.Contains(view, "browse tools") {
 		t.Error("deferred toolbox view must explain itself")
 	}
 

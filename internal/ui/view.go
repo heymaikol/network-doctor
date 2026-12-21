@@ -7,6 +7,7 @@ package ui
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"runtime"
 	"slices"
 	"strconv"
@@ -2317,6 +2318,13 @@ func (m *model) lastSuccessfulScan() *jobState {
 // device opened from it.
 func (m *model) networkMapView() string { return m.networkMapViewRows(0) }
 
+func appendAddr(buf []byte, ip netip.Addr) []byte {
+	if !ip.IsValid() {
+		return append(buf, "invalid IP"...)
+	}
+	return ip.AppendTo(buf)
+}
+
 func (m *model) networkMapViewRows(rows int) string {
 	if m.svc.host != "" {
 		return m.serviceChooserViewRows(rows)
@@ -2326,18 +2334,17 @@ func (m *model) networkMapViewRows(rows int) string {
 	commonDomain := ""
 	seenDomain := false
 	if len(m.cur.lanNames) > 0 {
+		var ipBuf [48]byte
 		for _, obs := range lanHosts {
-			addr := obs.IP.String()
-			name := m.cur.lanNames[addr]
+			name := m.cur.lanNames[string(appendAddr(ipBuf[:0], obs.IP))]
 			if name.label == "" || name.sshAlias {
 				continue
 			}
 			if _, domain, ok := strings.Cut(name.label, "."); ok {
-				lower := strings.ToLower(domain)
 				if !seenDomain {
-					commonDomain = lower
+					commonDomain = strings.ToLower(domain)
 					seenDomain = true
-				} else if commonDomain != lower {
+				} else if !strings.EqualFold(commonDomain, domain) {
 					commonDomain = ""
 					break
 				}
@@ -2385,12 +2392,21 @@ func (m *model) networkMapViewRows(rows int) string {
 	spinnerView := ""
 	itemAt := func(i int) string {
 		obs := lanHosts[i]
-		address := obs.IP.String()
-		name := m.cur.lanNames[address]
-		host := address
+		var ipBuf [48]byte
+		addrBytes := appendAddr(ipBuf[:0], obs.IP)
+		name := m.cur.lanNames[string(addrBytes)]
+		branch := branchMid
+		if i == len(lanHosts)-1 {
+			branch = branchEnd
+		}
+		evidence := evCached
+		if obs.Evidence.Confirmed() {
+			evidence = evConfirmed
+		}
+		var suffixA, suffixB, suffixC string
 		switch {
 		case name.sshAlias:
-			host = address + " (SSH alias: " + name.label + ")"
+			suffixA, suffixB, suffixC = " (SSH alias: ", name.label, ")"
 		case name.label != "":
 			label := name.label
 			if commonDomain != "" {
@@ -2398,27 +2414,34 @@ func (m *model) networkMapViewRows(rows int) string {
 					label = short
 				}
 			}
-			host = address + " (" + label + ")"
-		case m.cur.lanPending[address] || m.cur.active != nil:
+			suffixA, suffixB, suffixC = " (", label, ")"
+		case m.cur.lanPending[string(addrBytes)] || m.cur.active != nil:
 			if spinnerView == "" {
 				spinnerView = m.spinner.View()
 			}
-			host = address + " " + spinnerView
+			suffixA, suffixB = " ", spinnerView
 		}
-		branch := branchMid
-		if i == len(lanHosts)-1 {
-			branch = branchEnd
-		}
-		marker := "  "
 		if i == m.mapSelected {
-			marker = selMarker
-			host = m.st.renderSel(host)
+			var hb strings.Builder
+			hb.Grow(len(addrBytes) + len(suffixA) + len(suffixB) + len(suffixC))
+			hb.Write(addrBytes)
+			hb.WriteString(suffixA)
+			hb.WriteString(suffixB)
+			hb.WriteString(suffixC)
+			host := m.st.renderSel(hb.String())
+			return selMarker + branch + evidence + " " + host
 		}
-		evidence := evCached
-		if obs.Evidence.Confirmed() {
-			evidence = evConfirmed
-		}
-		return marker + branch + evidence + " " + host
+		var b strings.Builder
+		b.Grow(2 + len(branch) + len(evidence) + 1 + len(addrBytes) + len(suffixA) + len(suffixB) + len(suffixC))
+		b.WriteString("  ")
+		b.WriteString(branch)
+		b.WriteString(evidence)
+		b.WriteByte(' ')
+		b.Write(addrBytes)
+		b.WriteString(suffixA)
+		b.WriteString(suffixB)
+		b.WriteString(suffixC)
+		return b.String()
 	}
 	return m.mapPanelItems(full, fixed, len(lanHosts), m.mapSelected, rows, itemAt)
 }

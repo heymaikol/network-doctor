@@ -28,7 +28,7 @@ Probes form a **dependency graph with independent branches**, so an unrelated fa
   successful local UDP send cannot masquerade as reachability.
 - **Proxy-egress path** (independent of both): `Interface → Internet (env
   proxy)`. Native probes deliberately bypass proxies, so this row reports the environment-configured proxy separately: a proxy-only corporate network reads "online via proxy" rather than offline.
-- **Public-DNS path** (independent of system DNS): `Interface → DNS (public)`. Failing to reach the third-party resolver is N/A; answers for explicitly absolute inputs can warn about split DNS or filtering but never fail the run on their own. `--public-dns` picks a different resolver, and `--public-dns ""` removes the row.
+- **Public-DNS path** (independent of system DNS): `Interface → DNS (public)`. Failing to reach the third-party resolver is N/A; answers for explicitly absolute inputs can warn about split DNS or filtering but never fail the run on their own. `--public-dns` picks a different resolver.
 - **Encrypted-DNS path** (independent of both plaintext DNS rows): `Interface →
   DNS (encrypted DoH/DoT)`. Plain DNS and encrypted DNS are separate network capabilities, so this row hangs off the interface rather than under the DNS row: a network can carry ordinary DNS while blocking DoH and DoT.
 - **Wi-Fi metadata path**: `Interface → Wi-Fi network`. SSID discovery runs beside network checks, so slow OS lookup never delays them.
@@ -37,24 +37,29 @@ Probes form a **dependency graph with independent branches**, so an unrelated fa
 - **Path-MTU branch** (hangs off connect, not off any protocol): `TCP → Path
   MTU`. Black hole breaks SSH and SMTP exactly as thoroughly as TLS.
 
-Public DNS never applies the machine's DNS search suffixes. An explicitly
-absolute hostname, including `printer.`, is queried as written. A relative
-multi-label hostname such as `server.internal` is queried only as
-`server.internal.`. An unqualified relative name such as `printer` gets N/A
-without contacting any public resolver. IDNs use the existing ASCII
-canonicalization before these rules apply; IP literals still need no DNS.
-The no-target check queries `connectivitycheck.gstatic.com.` publicly.
-System resolution keeps its normal search and hosts-file behavior, and local
-overrides are never credited as public DNS answers.
+**Public DNS query scope.** This check never adds the machine's search suffixes.
+If it sends a query, it includes any private suffix you supplied. Use
+`--public-dns ""` to turn off this check and remove its result row. This does not disable other reference checks.
+
+When Public DNS is enabled:
+
+**Explicitly absolute (`printer.`):** Queries the name as written.
+
+**Relative, multiple labels (`server.example`):** Queries only `server.example.`
+
+**Relative, one label (`printer`):** N/A; no public request.
+
+**IP literal:** No DNS needed.
+
+**No target:** Queries `connectivitycheck.gstatic.com.`
 
 Only explicitly absolute inputs support comparisons with system resolution.
-Rooting a relative public query does not prove which name the system resolved,
-so its addresses and negative answers remain standalone observations. This
-also limits resolver counterfactuals and untested endpoint alternatives. Even
-matching name scope does not prove identical wire questions or which system
-resolver or local source supplied an address. A private suffix supplied in the
-input is still sent as part of that exact name; use `--public-dns ""` to disable
-the second opinion when that is unwanted.
+
+<details>
+<summary>How to interpret relative names and comparisons</summary>
+<p>Internationalized names are converted to ASCII before these rules apply. Rooting a relative public query does not prove which name the system resolved; the public addresses and negative answers remain standalone observations. This also limits resolver counterfactuals and untested endpoint alternatives.</p>
+<p>System resolution keeps its normal search and hosts-file behavior. Local overrides are never credited as public DNS answers. Even matching name scope does not prove identical wire questions or which system resolver or local source supplied an address.</p>
+</details>
 
 Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
 

@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const portalTrustHint = "if you recognize and trust this network, check whether your device asks you to sign in; if unsure, confirm with the operator"
+
 // portalObservation is what one connectivity endpoint answered on one pass.
 // A zero value is an endpoint that never answered: code 0 is not a status any
 // responder can send, so it reads as "no observation" everywhere below.
@@ -234,7 +236,7 @@ func (o *netops) internetProbe(ctx context.Context, _ map[ProbeID]ProbeResult) P
 		if corroborated {
 			r.Portal = &Portal{RedirectURL: portalRedirect(obs, intercepted)}
 			r.Detail += ", and HTTP is intercepted: " + portalNote(obs, intercepted)
-			r.Fix = "captive portal or transparent filter: open a browser and sign in to the network"
+			r.Fix = portalTrustHint
 			return r
 		}
 		if len(intercepted) > 0 {
@@ -282,7 +284,7 @@ func (o *netops) internetProbe(ctx context.Context, _ map[ProbeID]ProbeResult) P
 		r.Attempts = append(prim.attempts, sec.attempts...)
 		r.Portal = &Portal{RedirectURL: portalRedirect(obs, intercepted)}
 		r.Detail = fmt.Sprintf("TCP reaches %s but HTTP is intercepted: %s", prim.sel, portalNote(obs, intercepted))
-		r.Fix = "captive portal or transparent filter: open a browser and sign in to the network"
+		r.Fix = portalTrustHint
 		return r
 	}
 	r.Status, r.SelectedIP, r.Source, r.Iface, r.ifaceAmbiguous = StatusPass, prim.sel, src, iface, ambiguous

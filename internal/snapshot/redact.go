@@ -1501,6 +1501,16 @@ func urlSpans(value string) []span {
 func credentialValueEnd(s string, last [2]int) int {
 	for at := 0; ; {
 		n := at + credentialQuoteEnd(s[at:])
+		if n > at+1 && opensQuote(s, n-1, last) {
+			// A quote that closes a quoted run and is followed by more of the
+			// word can as well open one, as the second quote of ""a b" does,
+			// and the later end is kept.
+			at = n - 1
+			if s[at] == '"' && s[at-1] == '\\' {
+				at--
+			}
+			continue
+		}
 		i := n
 		for i < len(s) && strings.IndexByte(" \t\n\f\r", s[i]) < 0 && !opensQuote(s, i, last) {
 			i++

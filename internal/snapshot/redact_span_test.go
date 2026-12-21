@@ -57,6 +57,12 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"value given to a name a key's value ran into", "Corp SYNTH_N1 WiFi", "passphrase: Corp SYNTH_N1 WiFi = SYNTH_S26 ok", "passphrase=<redacted> ok", []string{"SYNTH_S26", "SYNTH_N1"}},
 		{"value given to a scheme credential a key's value ran into", "Bearer SYNTH_N2", "passphrase: Bearer SYNTH_N2: SYNTH_S27 ok", "passphrase=<redacted> ok", []string{"SYNTH_S27", "SYNTH_N2"}},
 		{"text after a scheme credential's colon", "", "basic SYNTH_S28: connection refused", "basic <redacted>: connection refused", []string{"SYNTH_S28"}},
+		{"name written against a URL", ":", "post :https://hooks.example/services/SYNTH_G1 failed", "post ssid-1<redacted> failed", []string{"SYNTH_G1", "hooks.example"}},
+		{"name written against a path", "(", "open (/home/SYNTH_G2/x) failed", "open ssid-1<redacted>) failed", []string{"SYNTH_G2"}},
+		{"name written against a Windows path", "(", `open (C:\Users\SYNTH_G3\x) failed`, "open ssid-1<redacted>) failed", []string{"SYNTH_G3"}},
+		{"name written against a certificate name", "Lab ", "tls Lab certificate is for SYNTH_G4, not x", "tls ssid-1<redacted>, not x", []string{"SYNTH_G4"}},
+		{"marker written against a path", "", `malformed HTTP status code "x"/home/SYNTH_G5/a`, "malformed HTTP status code <redacted>", []string{"SYNTH_G5"}},
+		{"name written against a word that begins nothing", "Caf\u00e9", "Caf\u00e9bar ok", "ssid-1bar ok", nil},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

@@ -1252,6 +1252,24 @@ func (r *redactor) redactSpans(value string) string {
 	})
 
 	var text *valueText
+	var reads map[int]int
+	// followed returns where what the passes after this one read next ends,
+	// when it begins at end, or -1. A URL, certificate name or path is read
+	// only after a delimiter, and a name or marker written over that delimiter
+	// would join it to the word before, as an alias for the SSID ":" does in
+	// ":https://x", where "ssid-1https://x" holds no URL the URL pass reads.
+	followed := func(end int) int {
+		if end >= len(value) || value[end] != '/' && (value[end]|0x20 < 'a' || value[end]|0x20 > 'z') {
+			return -1
+		}
+		if reads == nil {
+			reads = laterReads(value)
+		}
+		if e, ok := reads[end]; ok {
+			return e
+		}
+		return -1
+	}
 	var b strings.Builder
 	written := 0
 	write := func(start, end int, text string) {
@@ -1287,9 +1305,16 @@ func (r *redactor) redactSpans(value string) string {
 			write(rStart, rEnd, rText)
 			redacting = false
 		}
-		if ops, ok := r.nameSpans(value, component); ok {
+		if ops, ok := r.nameSpans(value, component); ok && !gluesInside(ops, followed) {
 			for _, op := range ops {
 				write(op.start, op.end, op.lead)
+			}
+			// What a name was written against is redacted after it, and a
+			// later span inside that joins the redaction.
+			if n := len(ops); n > 0 {
+				if e := followed(ops[n-1].end); e >= 0 {
+					redacting, rStart, rEnd, rText = true, ops[n-1].end, e, "<redacted>"
+				}
 			}
 			continue
 		}
@@ -1333,8 +1358,11 @@ func (r *redactor) redactSpans(value string) string {
 			}
 			rEnd = at + n
 		}
+		for e := followed(rEnd); e >= 0; e = followed(rEnd) {
+			rEnd = e
+		}
 		// Only userinfo is dropped without a marker, and only on its own.
-		if marker == "" && len(component) > 1 {
+		if marker == "" && (len(component) > 1 || component[0].kind != spanSecret) {
 			marker = "<redacted>"
 		}
 		rText = lead + marker
@@ -1344,6 +1372,35 @@ func (r *redactor) redactSpans(value string) string {
 	}
 	b.WriteString(value[written:])
 	return b.String()
+}
+
+// gluesInside reports whether a name other than the last of ops is written
+// against what the passes after this one read next.
+func gluesInside(ops []span, followed func(int) int) bool {
+	for _, op := range ops[:max(len(ops)-1, 0)] {
+		if followed(op.end) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// laterReads returns where, in value, the passes after redactSpans begin to
+// read a URL, a certificate name or a path, each to where it ends. Each is
+// read only after a delimiter.
+func laterReads(value string) map[int]int {
+	reads := map[int]int{}
+	for _, re := range [...]*regexp.Regexp{urlTextRE, certificateHostRE} {
+		for _, loc := range re.FindAllStringIndex(value, -1) {
+			reads[loc[0]] = loc[1]
+		}
+	}
+	for _, re := range [...]*regexp.Regexp{unixPathRE, windowsPathRE} {
+		for _, loc := range re.FindAllStringSubmatchIndex(value, -1) {
+			reads[loc[4]] = loc[5]
+		}
+	}
+	return reads
 }
 
 // nameSpans returns what a component with no secret writes: each known

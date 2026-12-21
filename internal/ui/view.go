@@ -2991,7 +2991,9 @@ func (m model) banner() string { return m.bannerFor(true) }
 
 func (m *model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
-		return "Welcome! Press " + m.st.sel.Render("r") + " to check your connection, or run a tool below."
+		restart := m.keys.label(ctxList, actRestart)
+		actions := m.keys.label(ctxList, actActions)
+		return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started

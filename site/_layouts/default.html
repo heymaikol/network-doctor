@@ -91,17 +91,32 @@
       </script>
       <nav class="sidebar" aria-label="Documentation">
         <h2>Documentation</h2>
+        {%- if docs_page %}
+        {%- assign promoted = '/docs/installation/|/wiki/Understanding-Your-Diagnosis/|/wiki/Troubleshooting-and-FAQ/' | split: '|' %}
+        {%- assign task_labels = 'Install Network Doctor|Understand a result|Fix a connection problem' | split: '|' %}
+        <ul>
+          {%- for url in promoted %}
+          <li><a href="{{ url | relative_url }}"{% if url == page.url %} aria-current="page"{% endif %}>{{ task_labels[forloop.index0] }}</a></li>
+          {%- endfor %}
+        </ul>
+        <details>
+          <summary>More documentation{% unless promoted contains page.url %}{% if current_group != '' %}: {{ current_group | escape }}{% endif %}{% endunless %}</summary>
+        {%- endif %}
         {%- for group in site.data.nav %}
         {%- assign urls = group.items | map: 'url' %}
         <details{% if urls contains page.url %} open{% endif %}>
           <summary>{{ group.title }}</summary>
           <ul>
             {%- for item in group.items %}
+            {%- if docs_page and promoted contains item.url %}{% continue %}{% endif %}
             <li><a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
             {%- endfor %}
           </ul>
         </details>
         {%- endfor %}
+        {%- if docs_page %}
+        </details>
+        {%- endif %}
       </nav>
     </details>
 

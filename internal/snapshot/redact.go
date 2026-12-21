@@ -1726,7 +1726,6 @@ func (r *redactor) knownSpans(value string) []span {
 		for len(scoped) > 0 && scoped[0][1] <= i {
 			scoped = scoped[1:]
 		}
-		n := 0
 		for _, pair := range pairs {
 			if pair.from == "" || !strings.HasPrefix(value[i:], pair.from) ||
 				!standsAlone(value, i, len(pair.from)) || splitsSchemeSeparator(value, i, len(pair.from)) {
@@ -1748,11 +1747,15 @@ func (r *redactor) knownSpans(value string) []span {
 			if splitsScoped {
 				continue
 			}
-			spans = append(spans, span{kind: spanKnown, from: i, start: i, end: i + len(pair.from), known: pair})
-			n = len(pair.from)
+			// A value inside the last one found is that one's. One that
+			// begins inside it and ends past it is found too: neither can
+			// be written whole, and the two are resolved together.
+			if end := i + len(pair.from); len(spans) == 0 || end > spans[len(spans)-1].end {
+				spans = append(spans, span{kind: spanKnown, from: i, start: i, end: end, known: pair})
+			}
 			break
 		}
-		i += max(n, 1)
+		i++
 	}
 	return spans
 }

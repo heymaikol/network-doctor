@@ -109,3 +109,32 @@ func TestShippingProxyFindingsSurviveSupport(t *testing.T) {
 		}
 	}
 }
+
+// The collection walk reads identities before any known value is known, so
+// it can keep an identity's value that a known name runs on past, and the
+// output walk then knows both: the name, and the value as a name of its own.
+// Neither may hide the other, or the rest of the name stays.
+func TestSupportTextKeepsNoPartOfACrossedName(t *testing.T) {
+	pinLocalIdentity(t)
+	s := Snapshot{
+		Schema:    Schema,
+		CreatedAt: "2026-08-25T12:00:00Z",
+		Tool:      Tool{Version: "dev", OS: "linux", Arch: "amd64"},
+		Checks: []Check{
+			{ID: "w", Name: "WiFi", Status: StatusPass, Ran: true, DurationMs: 1, Observed: &Observed{SSID: "Home SYNTH_LAB", Interface: "password"}},
+			{ID: "x", Name: "Check", Status: StatusFail, Ran: true, DurationMs: 1, Detail: "username:x/Home SYNTH_LAB, user=password"},
+		},
+		Diagnosis: Diagnosis{Verdict: "x", Summary: "failed", FailedStage: "x"},
+	}
+	got := SanitizeForSupport(s)
+	data, err := Encode(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("SYNTH")) {
+		t.Errorf("support file holds part of a name:\n%s", data)
+	}
+	if want := "username=<redacted>, user=user-3"; got.Checks[1].Detail != want {
+		t.Errorf("sanitized as %q, want %q", got.Checks[1].Detail, want)
+	}
+}

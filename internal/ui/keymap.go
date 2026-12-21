@@ -101,7 +101,7 @@ var actionDefs = []actionDef{
 	{actHalfPageDown, "half-page-down", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"half page", "half page down"}}},
 	// "full output" rather than "open": the Checks bar carries this chip
 	// beside the selected check's own key, so it has to name what it opens.
-	{actOpen, "open", "Full output", groupRun, map[keyContext]actionHelp{ctxList: {"full output", "full output; on the network map, open a device then diagnose one of its services"}}},
+	{actOpen, "open", "Full output", groupRun, map[keyContext]actionHelp{ctxList: {"full output", "full output; on the network map, check a device's ports before diagnosing a service"}}},
 	{actFilter, "filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"filter", "filter lines"}}},
 	{actCopy, "copy", "Copy report", groupReport, map[keyContext]actionHelp{
 		ctxList:   {"copy", "copy selected portal URL, otherwise report"},

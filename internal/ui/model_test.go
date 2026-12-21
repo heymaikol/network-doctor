@@ -386,7 +386,7 @@ func TestNetworkMapSelectsDeviceNotADefaultService(t *testing.T) {
 
 	u, _ := m.Update(keyMsg("j"))
 	m = asModel(t, u)
-	if m.mapSelected != 1 || !strings.Contains(m.helpView(false), "open device") {
+	if m.mapSelected != 1 || !strings.Contains(m.helpView(false), "check ports") {
 		t.Fatalf("map selection = %d, help = %q", m.mapSelected, m.helpView(false))
 	}
 

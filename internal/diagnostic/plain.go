@@ -294,6 +294,13 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	f := d.Findings[0]
 	text := plainTexts[f.ID]
 	e := Explanation{Headline: text.headline, Meaning: text.meaning, TryFirst: text.try}
+	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
+		e = Explanation{
+			Headline: "The separate name lookup found no address",
+			Meaning:  "This computer's usual lookup found an address. The separate lookup for the same name found none. That can be intentional on work networks or VPNs.",
+			TryFirst: "Keep required VPN and DNS settings. For a work site, check which lookup your IT team expects.",
+		}
+	}
 	// Uncorroborated findings about the QUIC row are about a sibling path,
 	// not the target, and the connection itself works.
 	if f.ID == DiagnosisUncorroboratedEndpointFailure && f.Focus == ProbeQUIC {

@@ -170,10 +170,62 @@ func clipLines(s string, maxLines int) string {
 // breaks after a word that exactly fills the width. That space costs the line a
 // column it was never given, and a block padded out to it spills past the
 // terminal it was wrapped for.
+// hasEscapeOrC1 reports whether s contains an ESC introducer, a raw/UTF-8 C1
+// control, or invalid UTF-8 bytes that could leave x/ansi's parser in a
+// non-ground state across a newline boundary.
+func hasEscapeOrC1(s string) bool {
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b == 0x1b {
+			return true
+		}
+		if b < utf8.RuneSelf {
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			return true
+		}
+		if r >= 0x80 && r <= 0x9f {
+			return true
+		}
+		i += size
+	}
+	return false
+}
+
 func wrapText(s string, width int) string {
 	if width > 0 {
 		if maxW, _, trailingSpace, _, ok := fastTextMetrics(s); ok && !trailingSpace && maxW <= width {
 			return s
+		}
+		// Fast-path multi-line text line by line when no ANSI or C1 escape
+		// sequences can span lines, avoiding ansi.Wrap on lines that already fit.
+		if strings.Contains(s, "\n") && !hasEscapeOrC1(s) {
+			var b strings.Builder
+			b.Grow(len(s) + 32)
+			first := true
+			for ln := range strings.SplitSeq(s, "\n") {
+				if !first {
+					b.WriteByte('\n')
+				}
+				first = false
+				if maxW, _, trailingSpace, _, ok := fastTextMetrics(ln); ok && !trailingSpace && maxW <= width {
+					b.WriteString(ln)
+					continue
+				}
+				wrapped := ansi.Wrap(ln, width, "")
+				firstW := true
+				for wl := range strings.SplitSeq(wrapped, "\n") {
+					if !firstW {
+						b.WriteByte('\n')
+					}
+					firstW = false
+					b.WriteString(strings.TrimRight(wl, " "))
+				}
+			}
+			return b.String()
 		}
 	}
 	lines := strings.Split(ansi.Wrap(s, width, ""), "\n")

@@ -363,7 +363,11 @@ The TUI saves up to 50 recent targets between sessions in `$XDG_CONFIG_HOME/netd
 
 ### Manual retest comparison
 
-`R` reruns the checks on the same target with the same run settings. When the run it produced can be compared with the run it repeats, the TUI shows what moved between them. The comparison is a view inside the TUI. It writes no file, adds nothing to `--json`, and changes no exit code.
+Wait for the first run to finish. Then press `R` to rerun the same checks on the same target without changing settings.
+
+After it finishes, press `Space` and choose **Compare with last retest** if it’s listed. [Missing that option?](#when-a-comparison-exists) Not every pair of runs can be compared.
+
+The comparison shows what changed, not what caused it. It appears only on screen: no file, JSON output or exit code changes.
 
 #### How R starts a retest
 

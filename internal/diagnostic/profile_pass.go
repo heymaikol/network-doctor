@@ -3,6 +3,7 @@ package diagnostic
 import (
 	"context"
 	"maps"
+	"net"
 	"slices"
 	"sync"
 )
@@ -14,10 +15,29 @@ import (
 // Reference destinations and the proxy question are fixed by the native graph;
 // target DNS (including public DNS), TCP and all protocol evidence stay local.
 type ProfilePass struct {
-	ops      netops
-	iface    profileObservation
-	internet profileObservation
-	proxy    profileObservation
+	ops          netops
+	iface        profileObservation
+	internet     profileObservation
+	proxy        profileObservation
+	routesOnce   sync.Once
+	routeFor     func(dst, source net.IP) (RouteDecision, bool)
+	routeForZone func(dst, source net.IP, zone string) (RouteDecision, bool)
+	ifacesOnce   sync.Once
+	ifacesList   []net.Interface
+	ifacesErr    error
+	addrsMu      sync.Mutex
+	addrsCache   map[ifaceCacheKey]*cachedIfaceAddrs
+}
+
+type ifaceCacheKey struct {
+	index int
+	name  string
+}
+
+type cachedIfaceAddrs struct {
+	done  chan struct{}
+	addrs []net.Addr
+	err   error
 }
 
 // NewProfilePass captures the source binding and native operations for one
@@ -30,6 +50,49 @@ func NewProfilePass(sources *SourceAddresses) *ProfilePass {
 // sharing. Different selections therefore cannot resurrect excluded rows.
 func (pass *ProfilePass) BuildProbes(t *Target, selection ProbeSelection, publicDNS string, publicDNSAuto bool) []Probe {
 	o := pass.ops
+	if o.passRoutes != nil {
+		rawPassRoutes := o.passRoutes
+		pass.routesOnce.Do(func() {
+			pass.routeFor, pass.routeForZone = rawPassRoutes()
+		})
+		o.routeFor, o.routeForZone = pass.routeFor, pass.routeForZone
+		o.passRoutes = nil
+	}
+	if o.interfaces != nil {
+		rawIfaces := o.interfaces
+		o.interfaces = func() ([]net.Interface, error) {
+			pass.ifacesOnce.Do(func() {
+				pass.ifacesList, pass.ifacesErr = rawIfaces()
+			})
+			return pass.ifacesList, pass.ifacesErr
+		}
+	}
+	if o.interfaceAddrs != nil {
+		rawAddrs := o.interfaceAddrs
+		o.interfaceAddrs = func(ifi *net.Interface) ([]net.Addr, error) {
+			if ifi == nil {
+				return rawAddrs(ifi)
+			}
+			key := ifaceCacheKey{index: ifi.Index, name: ifi.Name}
+			pass.addrsMu.Lock()
+			if pass.addrsCache == nil {
+				pass.addrsCache = make(map[ifaceCacheKey]*cachedIfaceAddrs)
+			}
+			entry, seen := pass.addrsCache[key]
+			if !seen {
+				entry = &cachedIfaceAddrs{done: make(chan struct{})}
+				pass.addrsCache[key] = entry
+			}
+			pass.addrsMu.Unlock()
+			if seen {
+				<-entry.done
+				return entry.addrs, entry.err
+			}
+			defer close(entry.done)
+			entry.addrs, entry.err = rawAddrs(ifi)
+			return entry.addrs, entry.err
+		}
+	}
 	probeOps(t, &o)
 	probes := selection.Apply(o.timedProbes(t, publicDNS, publicDNSAuto, slices.Collect(maps.Keys(selection.Check))...))
 	pass.share(probes, &o)

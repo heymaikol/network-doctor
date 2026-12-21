@@ -152,3 +152,49 @@ func TestCanaryTimeoutIsNotKept(t *testing.T) {
 		t.Fatalf("a timed-out canary was kept, so a client that now answers was refused: %v", err)
 	}
 }
+
+// Even when a later concurrent probe fails immediately while an earlier probe
+// takes longer before failing, the refusal must still report the earlier probe
+// in deterministic order.
+func TestCanaryRefusalOrderIsDeterministicUnderConcurrency(t *testing.T) {
+	script := `#!/bin/sh
+cfg=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-F" ]; then cfg="$a"; fi
+  prev="$a"
+done
+case "$(cat "$cfg")" in
+  *"Match host canary exec"*)
+    # Delay probe 0 (marker-exec) then omit the exec marker so it fails slowly.
+    sleep 0.1
+    echo "debug1: Reading configuration data $cfg" >&2
+    echo "hostname 127.0.0.1"
+    exit 0 ;;
+esac
+` + fakeCanaryScript("include-announcement")[len("#!/bin/sh\n"):]
+	err := ensureCanary(context.Background(), writeFakeClient(t, script))
+	if err == nil || !strings.Contains(err.Error(), `"`+probeMarkerExec+`"`) {
+		t.Fatalf("concurrent multi-failure canary = %v, want earlier probe %q to win deterministically", err, probeMarkerExec)
+	}
+}
+
+// A pre-canceled context must abort runCanary before spawning the client and
+// must not cache the failure in canaries.
+func TestCanaryPreCanceledContextSpawnsNoClientAndIsNotKept(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "spawned")
+	script := "#!/bin/sh\ntouch '" + ran + "'\n" + fakeCanaryScript("")[len("#!/bin/sh\n"):]
+	client := writeFakeClient(t, script)
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := ensureCanary(canceled, client); err == nil {
+		t.Fatal("pre-canceled ensureCanary returned nil, want error")
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("pre-canceled ensureCanary spawned the ssh client")
+	}
+	if err := ensureCanary(context.Background(), client); err != nil {
+		t.Fatalf("live ensureCanary after pre-canceled call failed (cancellation was cached): %v", err)
+	}
+}

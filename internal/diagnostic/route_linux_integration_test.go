@@ -17,7 +17,7 @@ import (
 
 func TestNetlinkExchangeRawTruncationRetryAndBoundary(t *testing.T) {
 	// Loopback index is always 1 on Linux; verify kernel responds first.
-	wantName, wantMTU, wantKind := linkFacts(1)
+	wantName, wantMTU, wantFacts := linkFacts(1)
 	if wantName == "" {
 		t.Skip("kernel did not answer RTM_GETLINK for loopback in this environment")
 	}
@@ -86,7 +86,7 @@ func TestNetlinkExchangeRawTruncationRetryAndBoundary(t *testing.T) {
 		t.Errorf("RTM_GETROUTE retry seq = %d, want 2", routeSeq)
 	}
 	gotDec, ok, err := parseRouteReplyRaw(routeRaw, routeSeq, nil)
-	if err != nil || !ok || gotDec.Iface != wantName || gotDec.MTU != wantMTU || gotDec.TunnelKind != wantKind {
+	if err != nil || !ok || gotDec.Iface != wantName || gotDec.MTU != wantMTU || gotDec.TunnelKind != wantFacts.Kind {
 		t.Errorf("retried RTM_GETROUTE = %+v (ok=%v err=%v), want iface=%q mtu=%d", gotDec, ok, err, wantName, wantMTU)
 	}
 	if raw, _, err := netlinkExchangeRaw(unix.RTM_GETROUTE, routeBody, make([]byte, 32), 32); !errors.Is(err, errNetlinkTruncated) || len(raw) != 0 {
@@ -249,4 +249,28 @@ func TestConcurrentRouteAndLinkLookups(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestLinkDetailsMatchesNetInterfaces(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Skipf("net.Interfaces unavailable: %v", err)
+	}
+	for _, ifi := range ifaces {
+		name, mtu, facts := linkFacts(ifi.Index)
+		if name == "" {
+			continue
+		}
+		wantP2P := ifi.Flags&net.FlagPointToPoint != 0
+		wantLo := ifi.Flags&net.FlagLoopback != 0
+		wantNoLL := len(ifi.HardwareAddr) == 0
+		if name != ifi.Name || mtu != ifi.MTU ||
+			facts.Name != ifi.Name ||
+			facts.PointToPoint != wantP2P ||
+			facts.Loopback != wantLo ||
+			facts.NoLinkLayer != wantNoLL {
+			t.Errorf("linkFacts(%d/%s) = (%q, %d, %+v), want (%q, %d, p2p=%t lo=%t noll=%t)",
+				ifi.Index, ifi.Name, name, mtu, facts, ifi.Name, ifi.MTU, wantP2P, wantLo, wantNoLL)
+		}
+	}
 }

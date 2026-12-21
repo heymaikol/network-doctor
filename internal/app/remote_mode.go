@@ -30,9 +30,17 @@ var remoteRun = func(ctx context.Context, dest, command string, req remote.Reque
 	return remote.Run(ctx, dest, command, req)
 }
 
-// remoteDirect is stubbed in tests, which have no ssh_config to read. It
-// gates the concurrent path; see remote.Direct.
-var remoteDirect = remote.Direct
+// remotePassRoute is stubbed in tests, which have no ssh_config to read. It
+// gates the concurrent path and carries the pass's verified direct route so
+// headless profile passes do not re-read ssh_config for every component.
+var remotePassRoute = func(ctx context.Context, dest string) (remote.PassRoute, bool) {
+	pr := remote.ReadPassRoute(ctx, dest)
+	return pr, pr.Direct()
+}
+
+// remoteRunPass executes a remote acquisition with a route already read for
+// this pass.
+var remoteRunPass = remote.RunForPass
 
 // workerStdin is the protocol's inbound channel, stubbed in tests.
 var workerStdin io.Reader = os.Stdin

@@ -110,11 +110,14 @@ func TestProfileNeverRetriesARefusedBatchInteractively(t *testing.T) {
 				t.Errorf("the -profile failure spans lines: %q", stderr.String())
 			}
 			invocations := lab.invocations(t)
-			var batch, interactive int
+			var batch, interactive, routeReads int
 			for _, line := range invocations {
 				switch {
 				case strings.Contains(" "+line+" ", " -G "):
 					// A configuration read: the route check, or a canary probe with -v. It connects to nothing.
+					if !strings.Contains(line, "netdoc-canary-") {
+						routeReads++
+					}
 				case strings.Contains(line, "BatchMode=yes"):
 					batch++
 				default:
@@ -123,6 +126,9 @@ func TestProfileNeverRetriesARefusedBatchInteractively(t *testing.T) {
 			}
 			if batch == 0 {
 				t.Fatalf("no batch acquisition ran, so the refusal proves nothing: %q", invocations)
+			}
+			if routeReads != 2 {
+				t.Errorf("route reads = %d, want 2 (one double-read for the pass, not repeated per component): %q", routeReads, invocations)
 			}
 			if interactive != 0 {
 				t.Errorf("%d interactive ssh invocations after the batch refusal: %q", interactive, invocations)

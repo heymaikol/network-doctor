@@ -35,6 +35,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
@@ -1826,6 +1827,84 @@ func TestAwaitAcknowledgedTreatsAnExpiredBudgetAsTheDeadline(t *testing.T) {
 	if err != nil || delivered > 0 {
 		t.Errorf("awaitAcknowledged past the budget = (%d, %v), want the deadline's answer: no delivery, no error", delivered, err)
 	}
+}
+
+func TestAwaitAcknowledgedPollsPromptlyBeforeMaxInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var offsets []time.Duration
+		delivered, err := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			offsets = append(offsets, time.Since(start))
+			if len(offsets) == 6 {
+				return 0, nil
+			}
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, start.Add(time.Second))
+		if err != nil || delivered != pmtuPayloadSize {
+			t.Fatalf("awaitAcknowledged = (%d, %v), want (%d, nil)", delivered, err, pmtuPayloadSize)
+		}
+		// Cumulative offsets for 0, +1, +2, +4, +8, +10 ms (capped at pmtuQueueSample).
+		want := []time.Duration{
+			0,
+			1 * time.Millisecond,
+			3 * time.Millisecond,
+			7 * time.Millisecond,
+			15 * time.Millisecond,
+			25 * time.Millisecond,
+		}
+		if !slices.Equal(offsets, want) {
+			t.Errorf("sample offsets = %v, want %v", offsets, want)
+		}
+
+		// A short write deadline must clamp the wait instead of sleeping past it.
+		dlStart := time.Now()
+		dlDelivered, dlErr := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, dlStart.Add(3*time.Millisecond))
+		if dlErr != nil || dlDelivered != 0 {
+			t.Fatalf("expired deadline awaitAcknowledged = (%d, %v), want (0, nil)", dlDelivered, dlErr)
+		}
+		if waited := time.Since(dlStart); waited != 3*time.Millisecond {
+			t.Errorf("short deadline wait = %v, want 3ms", waited)
+		}
+
+		// Prolonged stalls past pmtuQueueStallAfter (200ms) must ramp up to
+		// pmtuQueueSampleStall (50ms) and still clamp cleanly to the deadline.
+		stallStart := time.Now()
+		var stallOffsets []time.Duration
+		stallDelivered, stallErr := awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			stallOffsets = append(stallOffsets, time.Since(stallStart))
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, stallStart.Add(280*time.Millisecond))
+		if stallErr != nil || stallDelivered != 0 {
+			t.Fatalf("stall awaitAcknowledged = (%d, %v), want (0, nil)", stallDelivered, stallErr)
+		}
+		if waited := time.Since(stallStart); waited != 280*time.Millisecond {
+			t.Errorf("stall deadline wait = %v, want 280ms", waited)
+		}
+		// Tail offsets crossing 200ms: 195, 205 (+10), 225 (+20), 265 (+40), 280 (clamped +15).
+		wantTail := []time.Duration{
+			195 * time.Millisecond,
+			205 * time.Millisecond,
+			225 * time.Millisecond,
+			265 * time.Millisecond,
+			280 * time.Millisecond,
+		}
+		if len(stallOffsets) < len(wantTail) || !slices.Equal(stallOffsets[len(stallOffsets)-len(wantTail):], wantTail) {
+			t.Errorf("stall tail offsets = %v, want suffix %v", stallOffsets, wantTail)
+		}
+
+		// A full 2s black-hole stall must stay well bounded in poll count.
+		bhCalls := 0
+		bhStart := time.Now()
+		_, _ = awaitAcknowledged(context.Background(), func(net.Conn) (int, error) {
+			bhCalls++
+			return pmtuPayloadSize, nil
+		}, nil, pmtuPayloadSize, bhStart.Add(pmtuWriteWait))
+		if bhCalls > 65 {
+			t.Errorf("2s black-hole poll count = %d, want <= 65", bhCalls)
+		}
+	})
 }
 
 // A reset purges the send queue, so an empty queue after one reads as a fully

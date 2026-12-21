@@ -26,6 +26,8 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"user and password after a bare scheme", "", "", "", "auth basic alice:hunter2 rejected"},
 		{"key glued inside a value", "", "", "", "Password: abc%token: hunter2"},
 		{"account key glued inside a value", "", "", "", "token=x'user: hunter2 next"},
+		{"bracketed value after a bare scheme's key", "", "", "", "auth basic   secret=(hunter2 x) rejected"},
+		{"quoted value after a bare scheme's key", "", "", "", "auth basic passphrase='a hunter2 b' rejected"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := Snapshot{Checks: []Check{

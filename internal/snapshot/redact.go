@@ -1169,6 +1169,11 @@ func redactAuthValues(value string) string {
 			}
 			start, end = end+len(next)-len(strings.TrimSpace(next)), end+len(next)
 		}
+		// A word that is a key and its = leaves the = behind, so <redacted>= reads
+		// as a key and the credential pass takes the value after it.
+		if key := valueKeyAtRE.FindStringIndex(value[start:end]); key != nil && key[1] == end-start {
+			end = start + len(strings.TrimRight(value[start:end], "="))
+		}
 		b.WriteString(value[:loc[0]] + value[loc[2]:loc[3]] + " <redacted>")
 		value = value[end:]
 	}

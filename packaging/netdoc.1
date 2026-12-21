@@ -996,6 +996,14 @@ working. An empty value selects
 any other value is rejected. There are no other presets and no keybinding
 configuration file.
 .TP
+.B \-case-preview
+Offer the experimental Case view after a supported interactive diagnosis.
+The result must be complete.
+When the result shows the prompt, press Shift+C. The preview requires
+at least 80 columns by 24 rows and a spare row for the prompt.
+The selection is for one run; it does not change the default,
+probes, history settings, or update settings.
+.TP
 .BI \-timeout " duration"
 Per-check probe timeout, as a Go duration string such as
 .B 2s

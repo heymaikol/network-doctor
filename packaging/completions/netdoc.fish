@@ -72,6 +72,7 @@ complete -c netdoc -o skip -l skip -r -f -d 'Skip stable probe IDs (comma-separa
     -a "(__fish_complete_list , \"printf '%s\n' $netdoc_probes\")"
 complete -c netdoc -o no-reference-egress -l no-reference-egress -d "Don't contact netdoc's own built-in reference services"
 complete -c netdoc -o no-history -l no-history -d "Don't read or write the saved target history"
+complete -c netdoc -o case-preview -l case-preview -d "Offer the experimental interactive Case view"
 complete -c netdoc -o version -l version -d 'Print version and exit'
 complete -c netdoc -s h -o help -l help -d 'Print usage and exit'
 

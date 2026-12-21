@@ -111,6 +111,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	noReferenceEgress := fs.Bool("no-reference-egress", false, "make no connections to netdoc's own built-in reference services; the target, profile endpoints, and this machine's configured DNS and routing still apply")
 	noHistory := fs.Bool("no-history", false, "don't read or write the saved target history")
 	keys := fs.String("keys", "", "keybinding `preset` for the TUI: "+strings.Join(ui.KeyPresets(), " or "))
+	casePreview := fs.Bool("case-preview", false, "offer an experimental Case view from supported results; interactive only")
 	listChecks := fs.Bool("list-checks", false, "list stable probe IDs accepted by -check and -skip, then exit")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	updateCheck := fs.Bool("update-check", false, "check GitHub for a newer stable netdoc release, print the answer, then exit")
@@ -153,6 +154,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		args = fs.Args()[1:]
 	}
 	set := setFlagNames(fs)
+	if *casePreview && (*jsonOut || *toolbox || *watch || *viaDest != "" || *save != "" ||
+		*support != "" || *profileName != "" || *compareMode || *twoSided || *explain ||
+		*peerConnect || len(peerListen) != 0 || set["bluetooth"] || *verifySSH ||
+		*updateCheck || set["import-frr-ospf"] || set["import-frr-bgp"] ||
+		set["import-tunnels"] || set["write-topology"]) {
+		fmt.Fprintln(stderr, "netdoc: --case-preview needs a regular interactive diagnosis")
+		return 2
+	}
 	if set["bluetooth"] {
 		if !*bluetooth || fs.NFlag() != 1 || len(positional) > 1 || len(positional) == 1 && positional[0] != "device" {
 			fmt.Fprintln(stderr, bluetoothUsage)
@@ -587,8 +596,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if notice := updateNotice(*noUpdateCheck, *noReferenceEgress); notice != nil {
 		uiOpts = append(uiOpts, notice)
 	}
-	p := tea.NewProgram(ui.NewWithSelection(t, sources, *toolbox, *watch, historyFile(*noHistory), version, *publicDNS, publicDNSAuto, selection, uiOpts...), tea.WithAltScreen())
+	model := ui.NewWithSelection(t, sources, *toolbox, *watch, historyFile(*noHistory), version, *publicDNS, publicDNSAuto, selection, uiOpts...)
+	if *casePreview {
+		model = ui.WithCasePreviewModel(model)
+	}
+	p := tea.NewProgram(model, tea.WithAltScreen())
 	final, err := p.Run()
+	if *casePreview {
+		final = ui.CasePreviewStockModel(final)
+	}
 	// Every way out of Run lands here, including the ones that never reached
 	// the model's own quit path.
 	ui.Cleanup(final)

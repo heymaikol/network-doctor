@@ -319,8 +319,8 @@ func (p *casePreview) caseView() string {
 		frame = append(frame, columns...)
 		frame = append(frame, "", m.casePilotDNSObservation(),
 			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.")
-		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" {
-			caption := keys + ": Selected check details"
+		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" && m.actionAvailable(actCheckDetails) {
+			caption := keys + ": Open " + m.probes[m.selected].Name + " details and leave Case"
 			if casePilotSafeSubject(caption, m.width) {
 				frame = append(frame, caption)
 			}

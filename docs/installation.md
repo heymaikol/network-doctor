@@ -22,11 +22,11 @@ Choose your operating system:
 ### Windows ZIP (no package manager needed)
 
 1. Find **System type**: **Settings → System → About → Device specifications**.
-2. [Download the ZIP](https://github.com/heymaikol/network-doctor/releases/latest) that matches:
+2. If **System type** says 32-bit Windows, stop. Otherwise match your processor:
    - **x64-based processor (Intel or AMD):** `_windows_amd64.zip`
-   - **ARM-based processor:** `_windows_arm64.zip`
+   - **ARM-based processor (ARM64):** `_windows_arm64.zip`
 
-   No 32-bit support. Using GitHub CLI? [Verify before extracting](#verify-a-windows-zip-in-powershell) (optional).
+   In **Assets** on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest), choose the `netdoc_` file with that exact ending. Skip `.sbom.json` and **Source code (zip)**. Using GitHub CLI? [Verify before extracting](#verify-a-windows-zip-in-powershell) (optional).
 3. Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`.
    In the address bar, type `powershell`, press Enter, and run:
 

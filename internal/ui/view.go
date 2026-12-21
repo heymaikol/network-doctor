@@ -1277,7 +1277,7 @@ func (m *model) detailRows(deferred bool, width int) []string {
 	if deferred {
 		return []string{
 			m.st.renderPanelTitle("Details"),
-			m.st.renderFaint("Nothing to show yet: the checks haven't run."),
+			m.st.renderFaint("Run checks to see details."),
 		}
 	}
 	// No row to describe: --check and --skip can between them select nothing

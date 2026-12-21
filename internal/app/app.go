@@ -191,6 +191,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if set["watch-interval"] {
 		if !*watch {
 			fmt.Fprintln(stderr, "netdoc: -watch-interval requires -watch")
+			interactiveArgumentHint(stdout, stderr, *jsonOut, "For one check, remove --watch-interval.")
 			return 2
 		}
 		if err := ui.ValidateWatchInterval(*watchInterval); err != nil {
@@ -501,6 +502,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		parsed, err := diagnostic.ParseTarget(positional[0])
 		if err != nil {
 			fmt.Fprintln(stderr, "netdoc:", err)
+			interactiveArgumentHint(stdout, stderr, *jsonOut, "")
 			return 2 // bad args / validation reject
 		}
 		t = parsed

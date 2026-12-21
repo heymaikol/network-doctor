@@ -1749,6 +1749,12 @@ func (r *redactor) knownSpans(value string) []span {
 		for len(scoped) > 0 && scoped[0][1] <= i {
 			scoped = scoped[1:]
 		}
+		// No known value stands alone from inside a word: standsAlone's test
+		// of where one begins, made once here for every value.
+		if i > 0 && identifierByte(value[i-1]) && identifierByte(value[i]) {
+			i++
+			continue
+		}
 		for _, pair := range pairs {
 			if pair.from == "" || !strings.HasPrefix(value[i:], pair.from) ||
 				!standsAlone(value, i, len(pair.from)) || splitsSchemeSeparator(value, i, len(pair.from)) {

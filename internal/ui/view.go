@@ -166,10 +166,6 @@ func clipLines(s string, maxLines int) string {
 	return s
 }
 
-// wrapText is ansi.Wrap without the trailing space it leaves on a line it
-// breaks after a word that exactly fills the width. That space costs the line a
-// column it was never given, and a block padded out to it spills past the
-// terminal it was wrapped for.
 // hasEscapeOrC1 reports whether s contains an ESC introducer, a raw/UTF-8 C1
 // control, or invalid UTF-8 bytes that could leave x/ansi's parser in a
 // non-ground state across a newline boundary.
@@ -195,6 +191,10 @@ func hasEscapeOrC1(s string) bool {
 	return false
 }
 
+// wrapText is ansi.Wrap without the trailing space it leaves on a line it
+// breaks after a word that exactly fills the width. That space costs the line a
+// column it was never given, and a block padded out to it spills past the
+// terminal it was wrapped for.
 func wrapText(s string, width int) string {
 	if width > 0 {
 		if maxW, _, trailingSpace, _, ok := fastTextMetrics(s); ok && !trailingSpace && maxW <= width {
@@ -398,7 +398,8 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// shrink re-renders the selected supporting region inside a row budget.
 	// Both regions follow their existing cursor, so moving through a short
 	// window never leaves the selection outside it.
-	shrink := func(rows int) string { return m.bodyViewRows(deferred, rows, shown, hiddenPass, hiddenNA) }
+	var bodyPlan bodyLayout
+	shrink := func(rows int) string { return bodyPlan.render(m, deferred, rows, shown, hiddenPass, hiddenNA) }
 	bodyFloor := bodyMinRows
 	if m.networkMap {
 		shrink = m.networkMapViewRows
@@ -847,142 +848,75 @@ func (m *model) headerView() string {
 // own content, and the block is as tall as the taller of the two.
 func (m *model) bodyView(deferred bool, rows int) string {
 	shown, hiddenPass, hiddenNA := m.compactRows()
-	return m.bodyViewRows(deferred, rows, shown, hiddenPass, hiddenNA)
+	var plan bodyLayout
+	return plan.render(m, deferred, rows, shown, hiddenPass, hiddenNA)
 }
 
-func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
-	// The cursor row is always in shown, so the windowed section still scrolls
-	// to the row the Details section is describing.
-	sel := max(slices.Index(shown, m.selected), 0)
-	// Which of the failed rows the diagnosis has already explained as
-	// downstream of another one, from the analysis of this result revision.
-	collateral := m.currentAnalysis().collateral
+// bodyLayout memoizes budget-independent body computations across the one or
+// more render attempts a single layout() call makes (for example tryFull
+// followed by applyShrink). It lives strictly on layout's stack so there is no
+// cross-frame cache state to invalidate.
+type bodyLayout struct {
+	initDone        bool
+	deferred        bool
+	shown           []int
+	sel             int
+	collateral      map[diagnostic.ProbeID]bool
+	changed         string
+	consequence     string
+	bothLabels      string
+	selMarker       string
+	collateralGlyph string
+	hasCollapsed    bool
+	collapsedRow    string
+	totalItems      int
 
-	changed := m.st.renderFaint(changedLabel)
-	consequence := m.st.renderFaint(consequenceLabel)
-	bothLabels := changed + "  " + consequence
-	selMarker := m.st.renderSel("› ")
-	collateralGlyph := m.st.renderFaint(probeGlyph(diagnostic.StatusFail))
-	hasCollapsed := hiddenPass+hiddenNA > 0
-	collapsedRow := ""
-	if hasCollapsed {
-		collapsedRow = m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
-	}
-	totalItems := len(shown)
-	if hasCollapsed {
-		totalItems++
-	}
+	stacked      bool
+	leftW        int
+	rightW       int
+	head         string
+	items        []string
+	itemsDone    []bool
+	rightRows    []string
+	rightLines   []string
+	rightRowEnds []int
+	rightWrapped int
+}
 
-	// hangIndent is the marker and glyph a probe row opens with, so a
-	// continuation indented by it lands under the probe name.
-	const hangIndent = 4
-	// hang wraps a row the section is too narrow to hold on one line, with its
-	// continuation under the probe name rather than back at the left margin,
-	// where the marker column reads it as a row of its own. Only a terminal
-	// with no columns to spare gets here: a wider one gave those columns to
-	// the section instead. ansi.Wrap leaves the row alone when it fits, and
-	// the indent is dropped rather than eating the whole column when the
-	// section is narrower than the indent itself.
-	hang := func(row string, width int) string {
-		if width <= hangIndent*2 || textWidth(row) <= width {
-			return row
-		}
-		indent := padSpaces(hangIndent)
-		return strings.ReplaceAll(wrapText(row, width-hangIndent), "\n", "\n"+indent)
+func (p *bodyLayout) init(m *model, deferred bool, shown []int, hiddenPass, hiddenNA int) {
+	if p.initDone {
+		return
 	}
-	formatItem := func(j, width int) string {
-		if j == len(shown) {
-			return hang(collapsedRow, width)
-		}
-		i := shown[j]
-		probe := m.probes[i]
-		if deferred {
-			return hang(m.st.renderFaint("  · "+probe.Name), width)
-		}
-		marker, name := "  ", probe.Name
-		if i == m.selected {
-			marker, name = selMarker, m.st.renderSel(name)
-		}
-		// A collateral failure keeps its glyph and its Fail status; only the
-		// red comes off it, so the row still carrying red is the one the
-		// reader has something to do about.
-		glyph := m.glyph(probe.ID)
-		if collateral[probe.ID] {
-			glyph = collateralGlyph
-		}
-		row := marker + glyph + " " + name
-		if m.watch && len(m.runHistory[probe.ID]) > 0 {
-			row += "  " + m.statusSparkline(probe.ID, 8)
-		}
-		row = hang(row, width)
-		isChanged := m.changedRow(probe.ID)
-		isCollateral := collateral[probe.ID]
-		switch {
-		case isChanged && isCollateral:
-			row = labelRight(row, bothLabels, width)
-		case isChanged:
-			row = labelRight(row, changed, width)
-		case isCollateral:
-			row = labelRight(row, consequence, width)
-		}
-		return row
+	p.initDone = true
+	p.deferred = deferred
+	p.shown = shown
+	p.sel = max(slices.Index(shown, m.selected), 0)
+	p.collateral = m.currentAnalysis().collateral
+	p.changed = m.st.renderFaint(changedLabel)
+	p.consequence = m.st.renderFaint(consequenceLabel)
+	p.bothLabels = p.changed + "  " + p.consequence
+	p.selMarker = m.st.renderSel("› ")
+	p.collateralGlyph = m.st.renderFaint(probeGlyph(diagnostic.StatusFail))
+	p.hasCollapsed = hiddenPass+hiddenNA > 0
+	if p.hasCollapsed {
+		p.collapsedRow = m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
 	}
-	checksRowsAt := func(width, budget int) []string {
-		head := sectionHeadRow(&m.st, m.st.renderPanelTitle("Checks"), width)
-		if budget > 0 {
-			return windowItems(&m.st, head, totalItems, sel, budget, width, func(j int) string {
-				return formatItem(j, width)
-			})
-		}
-		out := make([]string, 0, totalItems+1)
-		out = append(out, head)
-		for j := range totalItems {
-			out = append(out, formatItem(j, width))
-		}
-		return out
+	p.totalItems = len(shown)
+	if p.hasCollapsed {
+		p.totalItems++
 	}
 
-	// detailsSection is the Details rows once the section width is settled.
-	// Like checksRowsAt above it is called from inside each layout branch
-	// rather than before them, because the evidence packs its grouped
-	// measurement lists against the column it actually landed in.
-	detailsSection := func(width int) []string { return m.detailRows(deferred, width) }
-
-	if m.width < 80 { // too narrow for two columns, so stack
-		// Full bleed: with no frame to pay for, the section is the terminal.
-		// The fallback is for the first render, before a size is known.
+	if m.width < 80 {
+		p.stacked = true
 		w := m.width
 		if w <= 0 {
 			w = 24
 		}
-		rightRows := sectionHeadInPlace(&m.st, detailsSection(w), w)
-		stack := func(left, right []string) string {
-			leftStr := strings.Join(columnLines(w, left), "\n")
-			if len(right) == 0 {
-				return leftStr
-			}
-			// A blank row between them: stacked, the gap is what says where
-			// one section ends and the next begins.
-			return leftStr + "\n\n" + strings.Join(columnLines(w, right), "\n")
-		}
-		if rows <= 0 {
-			return stack(checksRowsAt(w, 0), rightRows)
-		}
-		// Stacked, the gap row is the only chrome to pay for. Details keeps at
-		// most half of what is left, so a long attempt list cannot squeeze the
-		// checks out, and it gives its section up entirely when the two of them
-		// still do not fit. Whether they fit is measured rather than predicted:
-		// a probe row that wraps costs a display row no row count can see
-		// coming.
-		inner := rows - 1
-		if right := sectionBody(fitRows(rightRows, max(inner/2, 1), w)); len(right) > 0 {
-			both := stack(checksRowsAt(w, inner-displayRows(right, w)), right)
-			if lipgloss.Height(both) <= rows {
-				return both
-			}
-		}
-		// Checks on its own, so there is no gap row to pay for.
-		return fitBlock(stack(checksRowsAt(w, rows), nil), rows)
+		p.leftW = w
+		p.rightW = w
+		p.head = sectionHeadRow(&m.st, m.st.renderPanelTitle("Checks"), w)
+		p.rightRows = sectionHeadInPlace(&m.st, m.detailRows(deferred, w), w)
+		return
 	}
 
 	// want is the width the widest Checks row would need to stay on one line,
@@ -1002,7 +936,7 @@ func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, h
 			w = 4 + textWidth(probe.Name)
 		} else {
 			gw := 1
-			if !collateral[probe.ID] {
+			if !p.collateral[probe.ID] {
 				if _, ok := m.results[probe.ID]; !ok && m.started[probe.ID] {
 					if spinnerW < 0 {
 						spinnerW = textWidth(m.spinner.View())
@@ -1020,7 +954,7 @@ func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, h
 			if m.changedRow(probe.ID) {
 				lblW = len(changedLabel)
 			}
-			if collateral[probe.ID] {
+			if p.collateral[probe.ID] {
 				if lblW > 0 {
 					lblW += 2 + len(consequenceLabel)
 				} else {
@@ -1039,8 +973,8 @@ func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, h
 			}
 		}
 	}
-	if want < maxLeftW && hasCollapsed {
-		want = max(want, textWidth(collapsedRow))
+	if want < maxLeftW && p.hasCollapsed {
+		want = max(want, textWidth(p.collapsedRow))
 	}
 	if want > leftW {
 		// A long target name, a watch sparkline or a label pushes the widest
@@ -1051,18 +985,212 @@ func (m *model) bodyViewRows(deferred bool, rows int, shown []int, hiddenPass, h
 		// the wrap instead.
 		leftW = min(want, maxLeftW)
 	}
-	leftRows := checksRowsAt(leftW, rows)
-	rightW := max(m.width-leftW-bodyGutter, detailsMinWidth)
-	rightRows := sectionHeadInPlace(&m.st, detailsSection(rightW), rightW)
-	if rows > 0 {
-		rightRows = sectionBody(fitRows(rightRows, rows, rightW))
+	p.leftW = leftW
+	p.rightW = max(m.width-leftW-bodyGutter, detailsMinWidth)
+	p.head = sectionHeadRow(&m.st, m.st.renderPanelTitle("Checks"), p.leftW)
+	p.rightRows = sectionHeadInPlace(&m.st, m.detailRows(deferred, p.rightW), p.rightW)
+}
+
+func (p *bodyLayout) fitRightLines(rows int) []string {
+	if len(p.rightRows) == 0 {
+		return nil
 	}
-	left := columnLines(leftW, leftRows)
-	if len(rightRows) == 0 {
+	if p.rightRowEnds == nil {
+		p.rightLines = make([]string, 0, len(p.rightRows)+4)
+		p.rightRowEnds = make([]int, len(p.rightRows))
+	}
+	// Wrap lazily only as many rightRows as needed to reach rows (or all rows
+	// when rows <= 0), avoiding work on detail rows truncated on short screens.
+	for p.rightWrapped < len(p.rightRows) && (rows <= 0 || len(p.rightLines) < rows) {
+		i := p.rightWrapped
+		p.rightLines = appendColumnRow(p.rightLines, p.rightW, p.rightRows[i])
+		p.rightRowEnds[i] = len(p.rightLines)
+		p.rightWrapped++
+	}
+	if rows <= 0 {
+		return p.rightLines
+	}
+	kept := p.rightWrapped
+	for i := range p.rightWrapped {
+		if p.rightRowEnds[i] > rows {
+			kept = i
+			break
+		}
+	}
+	if kept < 2 || len(sectionBody(p.rightRows[:kept])) == 0 {
+		return nil
+	}
+	return p.rightLines[:p.rightRowEnds[kept-1]]
+}
+
+func (p *bodyLayout) itemAt(m *model, j int) string {
+	if p.itemsDone == nil {
+		p.items = make([]string, p.totalItems)
+		p.itemsDone = make([]bool, p.totalItems)
+	}
+	if p.itemsDone[j] {
+		return p.items[j]
+	}
+	// hangIndent is the marker and glyph a probe row opens with, so a
+	// continuation indented by it lands under the probe name.
+	const hangIndent = 4
+	w := p.leftW
+	hang := func(row string) string {
+		if w <= hangIndent*2 || textWidth(row) <= w {
+			return row
+		}
+		indent := padSpaces(hangIndent)
+		return strings.ReplaceAll(wrapText(row, w-hangIndent), "\n", "\n"+indent)
+	}
+	var row string
+	if j == len(p.shown) {
+		row = hang(p.collapsedRow)
+	} else {
+		i := p.shown[j]
+		probe := m.probes[i]
+		if p.deferred {
+			row = hang(m.st.renderFaint("  · " + probe.Name))
+		} else {
+			marker, name := "  ", probe.Name
+			if i == m.selected {
+				marker, name = p.selMarker, m.st.renderSel(name)
+			}
+			// A collateral failure keeps its glyph and its Fail status; only the
+			// red comes off it, so the row still carrying red is the one the
+			// reader has something to do about.
+			glyph := m.glyph(probe.ID)
+			if p.collateral[probe.ID] {
+				glyph = p.collateralGlyph
+			}
+			var hist []diagnostic.Status
+			if m.watch {
+				hist = m.runHistory[probe.ID]
+				if len(hist) > 8 {
+					hist = hist[len(hist)-8:]
+				}
+			}
+			var rb strings.Builder
+			need := len(marker) + len(glyph) + 1 + len(name)
+			if len(hist) > 0 {
+				need += 2
+				for _, st := range hist {
+					need += len(m.st.renderStatusGlyph(st))
+				}
+			}
+			rb.Grow(need)
+			rb.WriteString(marker)
+			rb.WriteString(glyph)
+			rb.WriteByte(' ')
+			rb.WriteString(name)
+			if len(hist) > 0 {
+				rb.WriteString("  ")
+				for _, st := range hist {
+					rb.WriteString(m.st.renderStatusGlyph(st))
+				}
+			}
+			row = hang(rb.String())
+			isChanged := m.changedRow(probe.ID)
+			isCollateral := p.collateral[probe.ID]
+			switch {
+			case isChanged && isCollateral:
+				row = labelRight(row, p.bothLabels, w)
+			case isChanged:
+				row = labelRight(row, p.changed, w)
+			case isCollateral:
+				row = labelRight(row, p.consequence, w)
+			}
+		}
+	}
+	p.items[j] = row
+	p.itemsDone[j] = true
+	return row
+}
+
+func (p *bodyLayout) checksRowsAt(m *model, budget int) []string {
+	if budget > 0 {
+		return windowItems(&m.st, p.head, p.totalItems, p.sel, budget, p.leftW, func(j int) string {
+			return p.itemAt(m, j)
+		})
+	}
+	out := make([]string, 0, p.totalItems+1)
+	out = append(out, p.head)
+	for j := range p.totalItems {
+		out = append(out, p.itemAt(m, j))
+	}
+	return out
+}
+
+func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
+	p.init(m, deferred, shown, hiddenPass, hiddenNA)
+	if p.stacked {
+		w := p.leftW
+		stack := func(left []string, rightLines []string) string {
+			leftStr := strings.Join(columnLines(w, left), "\n")
+			if len(rightLines) == 0 {
+				return leftStr
+			}
+			// A blank row between them: stacked, the gap is what says where
+			// one section ends and the next begins.
+			return leftStr + "\n\n" + strings.Join(rightLines, "\n")
+		}
+		if rows <= 0 {
+			return stack(p.checksRowsAt(m, 0), p.fitRightLines(0))
+		}
+		// Stacked, the gap row is the only chrome to pay for. Details keeps at
+		// most half of what is left, so a long attempt list cannot squeeze the
+		// checks out, and it gives its section up entirely when the two of them
+		// still do not fit. Whether they fit is measured rather than predicted:
+		// a probe row that wraps costs a display row no row count can see
+		// coming.
+		inner := rows - 1
+		if right := p.fitRightLines(max(inner/2, 1)); len(right) > 0 {
+			both := stack(p.checksRowsAt(m, inner-len(right)), right)
+			if lipgloss.Height(both) <= rows {
+				return both
+			}
+		}
+		// Checks on its own, so there is no gap row to pay for.
+		return fitBlock(stack(p.checksRowsAt(m, rows), nil), rows)
+	}
+
+	leftRows := p.checksRowsAt(m, rows)
+	left := columnLines(p.leftW, leftRows)
+	right := p.fitRightLines(rows)
+	if len(right) == 0 {
 		return fitBlock(strings.Join(left, "\n"), rows)
 	}
-	right := columnLines(rightW, rightRows)
-	return fitBlock(joinColumns(left, leftW, padSpaces(bodyGutter), right, rightW), rows)
+	return fitBlock(joinColumns(left, p.leftW, padSpaces(bodyGutter), right, p.rightW), rows)
+}
+
+func appendColumnRow(out []string, width int, r string) []string {
+	if maxW, lines, _, unclosedSGR, ok := fastTextMetrics(r); ok && !unclosedSGR && maxW <= width {
+		if lines == 1 {
+			return append(out, r+padSpaces(width-maxW))
+		}
+		for part := range strings.SplitSeq(r, "\n") {
+			out = append(out, part+padSpaces(width-textWidth(part)))
+		}
+		return out
+	}
+	if fast, ok := appendWrappedColumnFast(out, r, width); ok {
+		return fast
+	}
+	// cellbuf.Wrap can leave a trailing space on the line that breaks at a
+	// hyphen, and lipgloss then pads the whole block out to that over-wide
+	// line, so a "Run: ifconfig -a" row would spill a column past the
+	// section at any width. Trim and cap that edge, then pad to the requested
+	// width so layout geometry does not depend on visible section chrome.
+	wrapped := lipgloss.NewStyle().Width(width).Render(r)
+	for l := range strings.SplitSeq(wrapped, "\n") {
+		l = strings.TrimRight(l, " ")
+		w := textWidth(l)
+		if w > width {
+			l = ansi.Cut(l, 0, width)
+			w = textWidth(l)
+		}
+		out = append(out, l+padSpaces(width-w))
+	}
+	return out
 }
 
 // columnLines lays a section out in its own width, wrapping rows that exceed
@@ -1073,31 +1201,7 @@ func columnLines(width int, rows []string) []string {
 	}
 	out := make([]string, 0, len(rows)+2)
 	for _, r := range rows {
-		if maxW, lines, _, unclosedSGR, ok := fastTextMetrics(r); ok && !unclosedSGR && maxW <= width {
-			if lines == 1 {
-				out = append(out, r+padSpaces(width-maxW))
-				continue
-			}
-			for part := range strings.SplitSeq(r, "\n") {
-				out = append(out, part+padSpaces(width-textWidth(part)))
-			}
-			continue
-		}
-		// cellbuf.Wrap can leave a trailing space on the line that breaks at a
-		// hyphen, and lipgloss then pads the whole block out to that over-wide
-		// line, so a "Run: ifconfig -a" row would spill a column past the
-		// section at any width. Trim and cap that edge, then pad to the requested
-		// width so layout geometry does not depend on visible section chrome.
-		wrapped := lipgloss.NewStyle().Width(width).Render(r)
-		for l := range strings.SplitSeq(wrapped, "\n") {
-			l = strings.TrimRight(l, " ")
-			w := textWidth(l)
-			if w > width {
-				l = ansi.Cut(l, 0, width)
-				w = textWidth(l)
-			}
-			out = append(out, l+padSpaces(width-w))
-		}
+		out = appendColumnRow(out, width, r)
 	}
 	return out
 }
@@ -1188,7 +1292,17 @@ func (m *model) detailRows(deferred bool, width int) []string {
 			return sectionBody(rows)
 		}
 	}
-	var body strings.Builder
+	rows := make([]string, 0, 12)
+	rows = append(rows, m.st.renderPanelTitle("Details: "+probe.Name))
+	appendRow := func(s string) {
+		if !strings.Contains(s, "\n") {
+			rows = append(rows, s)
+			return
+		}
+		for part := range strings.SplitSeq(s, "\n") {
+			rows = append(rows, part)
+		}
+	}
 	if r, ok := m.results[probe.ID]; ok {
 		// Outcome first, always: the status word and the finding it belongs to
 		// are what the reader came for, and everything under them is read in
@@ -1199,13 +1313,13 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// diagnosis focuses, clipped to a single line; that is a pointer into
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
-		body.WriteString(m.outcomeLine(r) + "\n")
+		appendRow(m.outcomeLine(r))
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
 		// call is Collateral's, the same one the Checks marker is drawn from.
 		if line := m.consequenceLine(probe.ID, r.Status); line != "" {
-			body.WriteString(line + "\n")
+			appendRow(line)
 		}
 		// A working http:// proxy row keeps its earned status, so its advice
 		// would otherwise never be shown: the cleartext observation is the one
@@ -1216,7 +1330,7 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
 		if (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
-			body.WriteString(m.st.renderSkip("Fix: ") + r.Fix + "\n")
+			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}
 		// The remediation belongs to the diagnosis rather than to any one row,
 		// so it is shown on the row the diagnosis focuses and nowhere else:
@@ -1225,7 +1339,15 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// per-attempt evidence, because a run with sixteen connection attempts
 		// must not push the one actionable block off the section.
 		if answered && advised {
-			body.WriteString(m.formatRemediationBlock(rem))
+			if rem.Why != "" {
+				appendRow(m.st.renderFaint(rem.Why))
+			}
+			for _, step := range rem.Steps {
+				appendRow("· " + step)
+			}
+			if rem.Expect != "" {
+				appendRow(m.st.renderFaint("Expect: " + rem.Expect))
+			}
 		}
 		// The mechanics last, under a word that says what they are. Nothing is
 		// dropped: measurements a probe reported the same outcome for are said
@@ -1236,16 +1358,17 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// attempts still reads as one block of measurements rather than as the
 		// section itself.
 		for _, line := range observedLines(r, width) {
-			body.WriteString(m.st.renderFaint(line) + "\n")
+			appendRow(m.st.renderFaint(line))
 		}
 	} else {
-		body.WriteString(m.spinner.View() + m.st.renderFaint(" checking…") + "\n")
+		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
 	}
 	if history := m.historyLine(probe.ID); history != "" {
-		body.WriteString(history + "\n")
+		appendRow(history)
 	}
-	rows := append([]string{m.st.renderPanelTitle("Details: " + probe.Name)},
-		strings.Split(strings.TrimRight(body.String(), "\n"), "\n")...)
+	for len(rows) > 1 && rows[len(rows)-1] == "" {
+		rows = rows[:len(rows)-1]
+	}
 	return sectionBody(rows)
 }
 
@@ -1365,16 +1488,44 @@ func routeRuns(routes []diagnostic.RouteDecision) []observedRun {
 // whether the attempts were measured by the pass on screen. A reused row's
 // attempts carry no time, so they are listed by address alone rather than as 0ms.
 func attemptRuns(attempts []diagnostic.Attempt, timed bool) []observedRun {
-	var runs []observedRun
+	if len(attempts) == 0 {
+		return nil
+	}
+	runs := make([]observedRun, 0, 2)
+	var buf [64]byte
 	for _, a := range attempts {
-		outcome := attemptOutcome(a)
-		member := a.IP.String()
+		ip := a.IP.String()
+		outcome := attemptOutcomeWithIP(a, ip)
+		member := ip
 		if timed {
-			member = fmt.Sprintf("%s %dms", a.IP, diagnostic.Ms(a.Dur))
+			b := append(buf[:0], ip...)
+			b = append(b, ' ')
+			b = strconv.AppendInt(b, diagnostic.Ms(a.Dur), 10)
+			b = append(b, 'm', 's')
+			member = string(b)
 		}
-		runs = appendRun(runs, outcome, member+" "+outcome, member)
+		if n := len(runs); n > 0 && runs[n-1].outcome == outcome {
+			runs[n-1].members = append(runs[n-1].members, member)
+			continue
+		}
+		runs = append(runs, observedRun{outcome: outcome, solo: member + " " + outcome, members: []string{member}})
 	}
 	return runs
+}
+
+func attemptOutcomeWithIP(a diagnostic.Attempt, ip string) string {
+	if a.Err == nil {
+		return "ok"
+	}
+	text := a.Err.Error()
+	cut := strings.Index(text, ": ")
+	if cut < 0 || !strings.Contains(text[:cut], ip) {
+		return text
+	}
+	if rest := text[cut+2:]; strings.TrimSpace(rest) != "" {
+		return rest
+	}
+	return text
 }
 
 // attemptOutcome is what one connection attempt reported, with the leading
@@ -1391,18 +1542,7 @@ func attemptRuns(attempts []diagnostic.Attempt, timed bool) []observedRun {
 // An address family that writes ":" without a following space, which is every
 // IPv6 literal, cannot move that cut.
 func attemptOutcome(a diagnostic.Attempt) string {
-	if a.Err == nil {
-		return "ok"
-	}
-	text := a.Err.Error()
-	cut := strings.Index(text, ": ")
-	if cut < 0 || !strings.Contains(text[:cut], a.IP.String()) {
-		return text
-	}
-	if rest := text[cut+2:]; strings.TrimSpace(rest) != "" {
-		return rest
-	}
-	return text
+	return attemptOutcomeWithIP(a, a.IP.String())
 }
 
 // observedRunLines draws the runs: a lone measurement as the single line it
@@ -1446,23 +1586,36 @@ const observedListMinWidth = 24
 // packEntries lays entries out as a comma list, breaking to a new line at
 // width rather than per entry. Every entry is kept, in order.
 func packEntries(entries []string, width int, indent string) []string {
+	if len(entries) == 0 {
+		return []string{indent}
+	}
 	width = max(width, observedListMinWidth)
-	var out []string
-	line := indent
+	out := make([]string, 0, max(len(entries)/2, 1))
+	var b strings.Builder
+	b.Grow(width + 8)
+	b.WriteString(indent)
 	for i, entry := range entries {
+		extra := 0
 		if i < len(entries)-1 {
-			entry += ","
+			extra = 1
 		}
 		switch {
-		case line == indent:
-			line += entry
-		case len(line)+1+len(entry) <= width:
-			line += " " + entry
+		case b.Len() == len(indent):
+			b.WriteString(entry)
+		case b.Len()+1+len(entry)+extra <= width:
+			b.WriteByte(' ')
+			b.WriteString(entry)
 		default:
-			out, line = append(out, line), indent+entry
+			out = append(out, b.String())
+			b.Reset()
+			b.WriteString(indent)
+			b.WriteString(entry)
+		}
+		if extra == 1 {
+			b.WriteByte(',')
 		}
 	}
-	return append(out, line)
+	return append(out, b.String())
 }
 
 func (m *model) whyLines() []string {
@@ -1877,6 +2030,9 @@ func rowCost(row string, width int) int {
 	if maxW, lines, _, _, ok := fastTextMetrics(row); ok && maxW <= width {
 		return lines
 	}
+	if lines, ok := countWrappedFast(row, width); ok {
+		return lines
+	}
 	return lipgloss.Height(lipgloss.NewStyle().Width(width).Render(row))
 }
 
@@ -2004,8 +2160,15 @@ func (m *model) statusSparkline(id diagnostic.ProbeID, limit int) string {
 	if limit > 0 && len(history) > limit {
 		history = history[len(history)-limit:]
 	}
+	if len(history) == 0 {
+		return ""
+	}
+	totalLen := 0
+	for _, status := range history {
+		totalLen += len(m.st.renderStatusGlyph(status))
+	}
 	var spark strings.Builder
-	spark.Grow(len(history) * 16)
+	spark.Grow(totalLen)
 	for _, status := range history {
 		spark.WriteString(m.st.renderStatusGlyph(status))
 	}

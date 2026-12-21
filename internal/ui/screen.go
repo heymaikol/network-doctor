@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 )
 
 // altScreenMinFrameInterval bounds burst repaint rate while keeping the first
@@ -233,15 +234,17 @@ type fastScreenModel struct {
 	flushNow bool
 }
 
-func (m fastScreenModel) Init() tea.Cmd {
-	defer func() {
-		if p := recover(); p != nil {
-			if m.teardown != nil {
-				m.teardown()
-			}
-			panic(p)
+func (m fastScreenModel) recoverPanic(p any) {
+	if p != nil {
+		if m.teardown != nil {
+			m.teardown()
 		}
-	}()
+		panic(p)
+	}
+}
+
+func (m fastScreenModel) Init() tea.Cmd {
+	defer func() { m.recoverPanic(recover()) }()
 	cmd := m.inner.Init()
 	if m.initSize != nil {
 		ws := *m.initSize
@@ -255,14 +258,7 @@ func (m fastScreenModel) Init() tea.Cmd {
 }
 
 func (m fastScreenModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	defer func() {
-		if p := recover(); p != nil {
-			if m.teardown != nil {
-				m.teardown()
-			}
-			panic(p)
-		}
-	}()
+	defer func() { m.recoverPanic(recover()) }()
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.screen.Resize(msg.Width, msg.Height)
@@ -278,16 +274,38 @@ func (m fastScreenModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m fastScreenModel) View() string {
-	defer func() {
-		if p := recover(); p != nil {
-			if m.teardown != nil {
-				m.teardown()
-			}
-			panic(p)
-		}
-	}()
+	defer func() { m.recoverPanic(recover()) }()
 	m.screen.Write(m.inner.View(), m.flushNow)
 	return ""
+}
+
+func terminalSize(f term.File) (int, int) {
+	if w, h, err := term.GetSize(f.Fd()); err == nil && w > 0 && h > 0 {
+		return w, h
+	}
+	return 0, 0
+}
+
+func openTerminalInput(in io.Reader, openFallback func() (*os.File, error)) (ttyIn io.Reader, rawFile term.File, openedTTY *os.File, err error) {
+	ttyIn = in
+	f, isFile := in.(term.File)
+	if !isFile {
+		return ttyIn, nil, nil, nil
+	}
+	if term.IsTerminal(f.Fd()) {
+		return ttyIn, f, nil, nil
+	}
+	if in != os.Stdin {
+		return ttyIn, nil, nil, nil
+	}
+	tty, err := openFallback()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if term.IsTerminal(tty.Fd()) {
+		return tty, tty, tty, nil
+	}
+	return tty, nil, tty, nil
 }
 
 type terminalSession struct {

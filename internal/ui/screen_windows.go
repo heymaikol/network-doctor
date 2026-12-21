@@ -17,17 +17,21 @@ func prepareTerminal(in io.Reader, out io.Writer) (terminalSession, bool, error)
 		return terminalSession{}, false, nil
 	}
 
-	var w, h int
-	if gw, gh, err := term.GetSize(outFile.Fd()); err == nil && gw > 0 && gh > 0 {
-		w, h = gw, gh
+	w, h := terminalSize(outFile)
+	ttyIn, inFile, openedTTY, err := openTerminalInput(in, func() (*os.File, error) {
+		tty, err := os.OpenFile("CONIN$", os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("error opening file: %w", err)
+		}
+		return tty, nil
+	})
+	if err != nil {
+		return terminalSession{}, false, err
 	}
 
 	var (
-		ttyIn        = in
-		inFile       term.File
 		prevInState  *term.State
 		prevOutState *term.State
-		openedTTY    *os.File
 	)
 
 	restoreMode := func() {
@@ -46,22 +50,6 @@ func prepareTerminal(in io.Reader, out io.Writer) (terminalSession, bool, error)
 	cleanupOnErr := func() {
 		restoreMode()
 		closeTTY()
-	}
-
-	if f, isFile := in.(term.File); isFile {
-		if term.IsTerminal(f.Fd()) {
-			inFile = f
-		} else if in == os.Stdin {
-			tty, err := os.OpenFile("CONIN$", os.O_RDWR, 0o600)
-			if err != nil {
-				return terminalSession{}, false, fmt.Errorf("error opening file: %w", err)
-			}
-			openedTTY = tty
-			ttyIn = tty
-			if term.IsTerminal(tty.Fd()) {
-				inFile = tty
-			}
-		}
 	}
 
 	if inFile != nil {

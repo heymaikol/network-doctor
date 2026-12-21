@@ -19,33 +19,19 @@ func prepareTerminal(in io.Reader, out io.Writer) (terminalSession, bool, error)
 		return terminalSession{}, false, nil
 	}
 
-	var w, h int
-	if gw, gh, err := term.GetSize(outFile.Fd()); err == nil && gw > 0 && gh > 0 {
-		w, h = gw, gh
-	}
-
-	var (
-		ttyIn     = in
-		rawFile   term.File
-		prevState *term.State
-		openedTTY *os.File
-	)
-
-	if f, isFile := in.(term.File); isFile {
-		if term.IsTerminal(f.Fd()) {
-			rawFile = f
-		} else if in == os.Stdin {
-			tty, err := os.Open("/dev/tty")
-			if err != nil {
-				return terminalSession{}, false, fmt.Errorf("could not open a new TTY: %w", err)
-			}
-			openedTTY = tty
-			ttyIn = tty
-			if term.IsTerminal(tty.Fd()) {
-				rawFile = tty
-			}
+	w, h := terminalSize(outFile)
+	ttyIn, rawFile, openedTTY, err := openTerminalInput(in, func() (*os.File, error) {
+		tty, err := os.Open("/dev/tty")
+		if err != nil {
+			return nil, fmt.Errorf("could not open a new TTY: %w", err)
 		}
+		return tty, nil
+	})
+	if err != nil {
+		return terminalSession{}, false, err
 	}
+
+	var prevState *term.State
 
 	if rawFile != nil {
 		state, err := term.MakeRaw(rawFile.Fd())

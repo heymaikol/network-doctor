@@ -1252,21 +1252,33 @@ func (r *redactor) redactSpans(value string) string {
 	})
 
 	var text *valueText
-	var reads map[int]int
-	// followed returns where what the passes after this one read next ends,
-	// when it begins at end, or -1. A URL, certificate name or path is read
-	// only after a delimiter, and a name or marker written over that delimiter
-	// would join it to the word before, as an alias for the SSID ":" does in
-	// ":https://x", where "ssid-1https://x" holds no URL the URL pass reads.
-	followed := func(end int) int {
-		if end >= len(value) || value[end] != '/' && (value[end]|0x20 < 'a' || value[end]|0x20 > 'z') {
-			return -1
-		}
+	var reads [][2]int
+	// readPast returns where what the passes after this one read ends, when
+	// it begins inside or right after [start, end), which is written over,
+	// and runs on past it; -1 when nothing does. A URL, certificate name or
+	// path is read only from its start, after a delimiter, and once that is
+	// written over what is left of it is read as nothing: an alias for the
+	// SSID ":" in ":https://x" leaves "ssid-1https://x", which holds no URL
+	// the URL pass reads, and a marker for the credential in "basic
+	// certificate is for x" leaves no certificate name.
+	//
+	// A region read again as it grows is read on from where it was left.
+	lastStart, lastRead, lastPast := -1, 0, 0
+	readPast := func(start, end int) int {
 		if reads == nil {
 			reads = laterReads(value)
 		}
-		if e, ok := reads[end]; ok {
-			return e
+		i, past := lastRead, max(lastPast, end)
+		if start != lastStart {
+			i, _ = slices.BinarySearchFunc(reads, start, func(read [2]int, at int) int { return cmp.Compare(read[0], at) })
+			past = end
+		}
+		for ; i < len(reads) && reads[i][0] <= past; i++ {
+			past = max(past, reads[i][1])
+		}
+		lastStart, lastRead, lastPast = start, i, past
+		if past > end {
+			return past
 		}
 		return -1
 	}
@@ -1299,20 +1311,23 @@ func (r *redactor) redactSpans(value string) string {
 			for _, s := range component {
 				rEnd = max(rEnd, s.redactedEnd())
 			}
+			if e := readPast(rStart, rEnd); e >= 0 {
+				rEnd = e
+			}
 			continue
 		}
 		if redacting {
 			write(rStart, rEnd, rText)
 			redacting = false
 		}
-		if ops, ok := r.nameSpans(value, component); ok && !gluesInside(ops, followed) {
+		if ops, ok := r.nameSpans(value, component); ok && !readsPastInside(ops, readPast) {
 			for _, op := range ops {
 				write(op.start, op.end, op.lead)
 			}
-			// What a name was written against is redacted after it, and a
-			// later span inside that joins the redaction.
+			// What the last name was written over the start of is redacted
+			// after it, and a later span inside that joins the redaction.
 			if n := len(ops); n > 0 {
-				if e := followed(ops[n-1].end); e >= 0 {
+				if e := readPast(ops[n-1].start, ops[n-1].end); e >= 0 {
 					redacting, rStart, rEnd, rText = true, ops[n-1].end, e, "<redacted>"
 				}
 			}
@@ -1358,7 +1373,7 @@ func (r *redactor) redactSpans(value string) string {
 			}
 			rEnd = at + n
 		}
-		for e := followed(rEnd); e >= 0; e = followed(rEnd) {
+		if e := readPast(rStart, rEnd); e >= 0 {
 			rEnd = e
 		}
 		// Only userinfo is dropped without a marker, and only on its own.
@@ -1374,32 +1389,33 @@ func (r *redactor) redactSpans(value string) string {
 	return b.String()
 }
 
-// gluesInside reports whether a name other than the last of ops is written
-// against what the passes after this one read next.
-func gluesInside(ops []span, followed func(int) int) bool {
+// readsPastInside reports whether a name other than the last of ops is
+// written over the start of what the passes after this one read.
+func readsPastInside(ops []span, readPast func(start, end int) int) bool {
 	for _, op := range ops[:max(len(ops)-1, 0)] {
-		if followed(op.end) >= 0 {
+		if readPast(op.start, op.end) >= 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// laterReads returns where, in value, the passes after redactSpans begin to
-// read a URL, a certificate name or a path, each to where it ends. Each is
+// laterReads returns where, in value, the passes after redactSpans read a
+// URL, a certificate name or a path, ordered by where each begins. Each is
 // read only after a delimiter.
-func laterReads(value string) map[int]int {
-	reads := map[int]int{}
+func laterReads(value string) [][2]int {
+	reads := [][2]int{}
 	for _, re := range [...]*regexp.Regexp{urlTextRE, certificateHostRE} {
 		for _, loc := range re.FindAllStringIndex(value, -1) {
-			reads[loc[0]] = loc[1]
+			reads = append(reads, [2]int{loc[0], loc[1]})
 		}
 	}
 	for _, re := range [...]*regexp.Regexp{unixPathRE, windowsPathRE} {
 		for _, loc := range re.FindAllStringSubmatchIndex(value, -1) {
-			reads[loc[4]] = loc[5]
+			reads = append(reads, [2]int{loc[4], loc[5]})
 		}
 	}
+	slices.SortFunc(reads, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
 	return reads
 }
 

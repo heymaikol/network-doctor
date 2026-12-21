@@ -63,6 +63,9 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"name written against a certificate name", "Lab ", "tls Lab certificate is for SYNTH_G4, not x", "tls ssid-1<redacted>, not x", []string{"SYNTH_G4"}},
 		{"marker written against a path", "", `malformed HTTP status code "x"/home/SYNTH_G5/a`, "malformed HTTP status code <redacted>", []string{"SYNTH_G5"}},
 		{"name written against a word that begins nothing", "Caf\u00e9", "Caf\u00e9bar ok", "ssid-1bar ok", nil},
+		{"credential that begins a certificate name", "", "basic certificate is for SYNTH_G7 ok", "basic <redacted> ok", []string{"SYNTH_G7"}},
+		{"identity value that begins a certificate name", "", "user=certificate is for SYNTH_G8 ok", "user=user-2<redacted> ok", []string{"SYNTH_G8"}},
+		{"name that begins a certificate name", "My certificate", "My certificate is for SYNTH_G9 ok", "ssid-1<redacted> ok", []string{"SYNTH_G9"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

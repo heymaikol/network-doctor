@@ -335,6 +335,16 @@ func (s *styles) renderSpan(ts textStyle, text string, fallback *lipgloss.Style)
 	return ts.render(text, fallback)
 }
 
+func (s *styles) writeSpan(dst *strings.Builder, ts textStyle, text string, fallback *lipgloss.Style) {
+	if !s.matchesRenderer() || strings.ContainsAny(text, "\n\r\t") {
+		dst.WriteString(fallback.Render(text))
+		return
+	}
+	dst.WriteString(ts.prefix)
+	dst.WriteString(text)
+	dst.WriteString(ts.suffix)
+}
+
 func (s *styles) renderPass(text string) string  { return s.renderSpan(s.passSpan, text, &s.pass) }
 func (s *styles) renderFail(text string) string  { return s.renderSpan(s.failSpan, text, &s.fail) }
 func (s *styles) renderSkip(text string) string  { return s.renderSpan(s.skipSpan, text, &s.skip) }

@@ -299,6 +299,7 @@ type model struct {
 
 	helping bool // ?: full-screen key cheatsheet
 	helpVP  textViewport
+	help    helpCache
 
 	// Actions menu (space): the actions and tools that fit the current state,
 	// drawn where the help bar goes. actionsSelID is the action the cursor is

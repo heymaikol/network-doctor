@@ -23,6 +23,9 @@ func (m *model) observedNow() time.Time {
 	return m.incidentNow()
 }
 
+// watchStartGuidance is a next step, not a failed check or a completed action.
+const watchStartGuidance = "Start checks before pausing"
+
 // toggleWatchPause pauses a running Watch session or resumes a paused one. The
 // caller has already checked that this is a Watch run.
 func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
@@ -30,9 +33,7 @@ func (m model) toggleWatchPause() (tea.Model, tea.Cmd) {
 		return m.resumeWatch()
 	}
 	if !m.pauseAvailable() {
-		// A toolbox chain waits for r. Nothing is running to pause, and the
-		// notice names the key that starts it.
-		return m, m.setNotice("press "+m.keys.label(ctxList, actRestart)+" to start the checks before pausing", false)
+		return m, m.setNotice(watchStartGuidance, false)
 	}
 	m.paused, m.pausedAt = true, m.incidentNow()
 	// A tick armed before the pause must not start a pass after it.

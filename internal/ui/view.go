@@ -370,6 +370,15 @@ func (m model) View() string {
 	if m.viewing {
 		return m.outputView()
 	}
+	if m.actionsOpen {
+		if screen, restricted := m.compactActionsScreen(); restricted {
+			if m.height == 1 {
+				return screen // make the only available exit visible
+			}
+			verdict, _, _ := strings.Cut(m.wrap(m.banner()), "\n")
+			return verdict + "\n" + clipLines(screen, m.height-1)
+		}
+	}
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the

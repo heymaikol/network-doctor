@@ -305,9 +305,11 @@ type model struct {
 	// on and actionsSel the row it was last on, the fallback for when that
 	// action stops applying. It is discovery, not a second command system:
 	// every row runs through the same dispatch its key does.
-	actionsOpen  bool
-	actionsSel   int
-	actionsSelID actionID
+	actionsOpen           bool
+	actionsSel            int
+	actionsSelID          actionID
+	actionsCompactOrigin  bool // a selected compact menu crossed a resize
+	actionsCompactRetired bool // a selected compact action was invalidated
 
 	// theme is this model's own palette and the styles every view draws
 	// with. Both are values rather than package state, so a second model or a
@@ -743,6 +745,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
 	case tea.WindowSizeMsg:
+		// Remember the compact selection across resize without changing the
+		// ordinary fallback policy for menus not selected in a compact view.
+		if m.actionsOpen && m.actionsCompact() && m.actionsSelID != (actionID{}) {
+			m.actionsCompactOrigin = true
+			m.retireCompactAction(false)
+		}
 		m.width, m.height = msg.Width, msg.Height
 		if m.helping {
 			m.refreshHelpViewport(false)
@@ -889,6 +897,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The graph is rebuilt, not reused: its route and interface caches
 		// belong to the graph, so a reused one would answer this pass from the
 		// last one. Headless Watch rebuilds on every pass for the same reason.
+		m.retireCompactAction(true)
 		m.applyTarget(m.target, false)
 		cmd := m.restartRun()
 		if m.viewing {
@@ -919,6 +928,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			diagnostic.Finalize(m.results)
 		}
 		m.refreshAnalysis()
+		m.retireCompactAction(false)
 		if m.allDone() && m.pass != nil && !m.pass.Publish(m.results) {
 			// The pass reused a row and changed a status or cause, so it is
 			// evidence to confirm, not a result: it is not recorded. The next
@@ -1030,6 +1040,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		done.status, done.dropped, done.active = msg.Status, msg.Dropped, nil
 		done.lanLimited = msg.LANLimited
 		done.dur = time.Since(done.start)
+		m.retireCompactAction(false)
 		if m.pending != nil && !m.jobsRunning() {
 			p := m.pending
 			m.pending = nil

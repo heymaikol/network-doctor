@@ -1,0 +1,36 @@
+package snapshot
+
+import (
+	"strings"
+	"testing"
+)
+
+// A name the snapshot knows is replaced everywhere it appears, and it must not
+// take a secret's syntax with it, nor leave a keyword that swallows the key after
+// it. Each detail holds hunter2 once, as a credential or an account name, so a
+// run passes only if the sanitized snapshot no longer contains it.
+func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, c := range []struct{ name, ssid, iface, other, detail string }{
+		{"key-named SSID", "password", "", "", "password=hunter2"},
+		{"header-named SSID", "Cookie", "", "", "Cookie: session=hunter2"},
+		{"scheme-named SSID", "Bearer", "", "", "Authorization failed: Bearer hunter2"},
+		{"key-named interface", "", "RSA", "", "-----BEGIN RSA PRIVATE KEY-----\nhunter2\n-----END RSA PRIVATE KEY-----"},
+		{"keyword SSID before a key", "SecretGarden", "", "", "SecretGarden: Password: hunter2"},
+		{"keyword interface before a key", "", "wg-secret", "", "wg-secret: api_key = hunter2"},
+		{"keyword path before a key", "", "", "read /etc/passwd ok", "cat /etc/passwd: token = hunter2"},
+		{"key glued inside a value", "", "", "", "Password: abc%token: hunter2"},
+		{"account key glued inside a value", "", "", "", "token=x'user: hunter2 next"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := Snapshot{Checks: []Check{
+				{ID: "w", Observed: &Observed{SSID: c.ssid, Interface: c.iface}},
+				{ID: "x", Detail: c.detail},
+				{ID: "o", Detail: c.other},
+			}}
+			if out := SanitizeForSupport(s).Checks[1].Detail; strings.Contains(out, "hunter2") {
+				t.Fatalf("SanitizeForSupport(%q) = %q, which keeps the secret", c.detail, out)
+			}
+		})
+	}
+}

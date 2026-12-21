@@ -1138,6 +1138,14 @@ func (r *redactor) text(value string) string {
 	return r.failedScopes(value)
 }
 
+var (
+	keySeparatorRE = regexp.MustCompile(`^\\?["']?\s*[:=][:=>]*\s*`)
+	// A key a credential value can swallow: a credential key, or one
+	// identityTextRE reads.
+	valueKeyRE   = regexp.MustCompile(credentialKeyRE.String() + `|\b(?:username|user|hostname|host|machine|ssid)\s*[:=]\s*`)
+	valueKeyAtRE = regexp.MustCompile(`^(?:` + valueKeyRE.String() + `)`)
+)
+
 // redactCredentialValues replaces the value after every credential-named key.
 // The key is found by pattern, but where its value ends is read here, because
 // no single character class can: a quoted passphrase holds spaces, and an
@@ -1152,7 +1160,7 @@ func redactCredentialValues(value string) string {
 			return b.String()
 		}
 		rest := value[loc[1]:]
-		n := credentialValueEnd(rest)
+		n := credentialValueSpan(rest)
 		if n == 0 {
 			// A key with nothing after its separator names no value.
 			b.WriteString(value[:loc[1]])
@@ -1161,6 +1169,50 @@ func redactCredentialValues(value string) string {
 		}
 		value = rest[n:]
 	}
+}
+
+// credentialValueSpan is credentialValueEnd for a value that holds another
+// key, as "SecretGarden: password: x" does when a name only contains a keyword,
+// or "a%token: x" and "a'Host :alice" when a key is glued inside the word. The
+// value runs on through that key's value, for the reason credentialValueEnd
+// keeps the later end: the key would otherwise be gone with the value, and the
+// value after it left unredacted.
+//
+// Only a key's value that can end past the value read so far is read: one
+// after a separator that reaches past it, or one whose quote or bracket does.
+// A key inside a quote or bracket already read is left to it. Each search
+// covers only the value read so far and a separator after it, and each quote
+// is read once, so the whole read is linear.
+func credentialValueSpan(s string) int {
+	n := credentialValueEnd(s)
+	window := n + len(keySeparatorRE.FindString(s[n:]))
+	quotedTo := credentialQuoteEnd(s)
+	for off := 0; off < n; {
+		inner := valueKeyRE.FindStringIndex(s[off:window])
+		if inner == nil {
+			break
+		}
+		// The key again from its start, so whitespace after its separator is
+		// not read as part of the value.
+		key := valueKeyAtRE.FindStringIndex(s[off+inner[0]:])
+		if key == nil {
+			break
+		}
+		if off += inner[0] + key[1]; off < quotedTo {
+			continue
+		}
+		q := credentialQuoteEnd(s[off:])
+		quotedTo = off + q
+		if off < n && off+q <= n {
+			continue
+		}
+		v := credentialValueEnd(s[off:])
+		if off+v > n {
+			n = off + v
+			window = n + len(keySeparatorRE.FindString(s[n:]))
+		}
+	}
+	return n
 }
 
 // credentialValueEnd returns how much of s, which follows a credential key and
@@ -1175,6 +1227,17 @@ func redactCredentialValues(value string) string {
 // the later end is kept: reading a value as too long costs a few words of the
 // sentence after it, too short the rest of the secret.
 func credentialValueEnd(s string) int {
+	n := credentialQuoteEnd(s)
+	word := s[n:]
+	if end := strings.IndexAny(word, " \t\n\f\r"); end >= 0 {
+		word = word[:end]
+	}
+	return n + len(strings.TrimRight(word, ",;"))
+}
+
+// credentialQuoteEnd returns where the quoted or bracketed value at the start
+// of s ends, as credentialValueEnd reads it, or 0 when s starts with neither.
+func credentialQuoteEnd(s string) int {
 	n := 0
 	switch {
 	case strings.HasPrefix(s, `\"`):
@@ -1201,11 +1264,7 @@ func credentialValueEnd(s string) int {
 			}
 		}
 	}
-	word := s[n:]
-	if end := strings.IndexAny(word, " \t\n\f\r"); end >= 0 {
-		word = word[:end]
-	}
-	return n + len(strings.TrimRight(word, ",;"))
+	return n
 }
 
 // quotedEnd reads the value quoted at the start of s under one convention and

@@ -77,7 +77,7 @@ func barScreens(t *testing.T) []struct {
 		{"checks with a job", false, checkAndJob,
 			[]string{"select", "details", "full output", "actions", "help", "quit"}},
 		{"network map", false, func(t *testing.T) model { return mapModel(t) },
-			[]string{"select device", "open device", "checks", "actions: rescan", "help", "quit"}},
+			[]string{"select device", "check ports", "checks", "actions: rescan", "help", "quit"}},
 		{"opened device", false, func(t *testing.T) model { return openedDevice(t, mapModel(t)) },
 			[]string{"select service", "diagnose it", "devices", "checks", "actions: rescan", "help", "quit"}},
 		{"toolbox", true, func(t *testing.T) model { return newModel(mustTarget(t, "example.com:443"), true) },
@@ -135,7 +135,7 @@ func TestHelpBarKeysMatchTheActivePreset(t *testing.T) {
 	chips := barChips(t, m, false)
 	want := map[string]string{
 		"select device": m.keys.pairLabel(ctxList, actUp, actDown),
-		"open device":   m.keys.label(ctxList, actOpen),
+		"check ports":   m.keys.label(ctxList, actOpen),
 		"checks":        m.keys.label(ctxList, actNetworkMap),
 		"help":          m.keys.label(ctxList, actHelp),
 		"quit":          m.keys.label(ctxList, actQuit),
@@ -489,7 +489,7 @@ func TestContextualHelpChips(t *testing.T) {
 			full := barChips(t, m, false)
 			check("full", full)
 			if m.networkMap {
-				desc := "open device"
+				desc := "check ports"
 				if m.svc.host != "" {
 					desc = "diagnose it"
 				}

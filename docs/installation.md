@@ -21,31 +21,32 @@ Choose your operating system:
 
 ### Windows ZIP (no package manager needed)
 
-1. Open **Settings → System → About** and find **System type** under Device specifications.
-2. In the [latest release](https://github.com/heymaikol/network-doctor/releases/latest),
-   match **System type** to the ZIP filename:
+1. Find **System type**: **Settings → System → About → Device specifications**.
+2. [Download the ZIP](https://github.com/heymaikol/network-doctor/releases/latest) that matches:
    - **x64-based processor (Intel or AMD):** `_windows_amd64.zip`
    - **ARM-based processor:** `_windows_arm64.zip`
 
-   Neither ZIP runs on 32-bit Windows.
-3. If you already use GitHub CLI, you can [verify the ZIP](#verify-a-windows-zip-in-powershell) before extracting it.
-   Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`,
-   type `powershell` in the address bar, and press Enter. Then run:
+   No 32-bit support. Using GitHub CLI? [Verify before extracting](#verify-a-windows-zip-in-powershell) (optional).
+3. Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`.
+   In the address bar, type `powershell`, press Enter, and run:
 
    ```powershell
    .\netdoc.exe --version
    ```
 
-If PowerShell can’t find `.\netdoc.exe`, check the folder before reinstalling.
-In File Explorer, open the extracted folder where you can see `netdoc.exe`,
-type `powershell` in the address bar again, and retry.
+**In the same window, run one check:**
 
-From the same PowerShell window, choose your first check:
-
-- **Reference checks and public DNS allowed:** `.\netdoc.exe`
-- **Restricted network:** If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=`. This does not establish internet reachability.
+- **Online checks allowed:** This can contact built-in test services and a public DNS resolver. Run `.\netdoc.exe`.
+- **Restricted network:** Ask first if unsure. This skips built-in test services and public DNS comparison, but can still contact your configured DNS server. It does not test internet reachability. If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=`.
 
 [Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
+
+<details>
+  <summary>PowerShell can’t find netdoc.exe?</summary>
+  <p>In File Explorer, open the extracted folder where you can see <code>netdoc.exe</code>.
+  Type <code>powershell</code> in the address bar, press Enter, and retry
+  <code>.\netdoc.exe --version</code>. You don’t need to reinstall.</p>
+</details>
 
 ### Already use Scoop?
 

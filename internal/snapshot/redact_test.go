@@ -139,6 +139,12 @@ func TestSupportRedactsWholeCredentialValues(t *testing.T) {
 		{text: `resolver answered Content-Type "text/plain; token=\"SYNTH_CANARY_A\"\" SYNTH_CANARY_B\" afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password='SYNTH_CANARY_A\\' SYNTH_CANARY_B' afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password=\"SYNTH_CANARY_A\\\"\" SYNTH_CANARY_B\" afterwards"`},
+		// A scheme word after a scheme word, and a key inside a value already read.
+		{text: "auth basic\nBearer SYNTH_CANARY_A rejected", want: "auth basic <redacted> rejected"},
+		{text: "auth Bearer basic SYNTH_CANARY_A afterwards", want: "auth Bearer <redacted> afterwards"},
+		{text: "auth basic bearer", want: "auth basic <redacted>"},
+		{text: "password='SYNTH_CANARY_A token=SYNTH_CANARY_B c' afterwards", want: "password=<redacted> afterwards"},
+		{text: "password=SYNTH_CANARY_A,token='SYNTH_CANARY_B'c afterwards", want: "password=<redacted> afterwards"},
 	}
 	for _, test := range cases {
 		s := supportFixture()

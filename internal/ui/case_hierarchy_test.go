@@ -46,13 +46,16 @@ func TestCasePreviewKeepsTargetAndScopeWithItsNextStep(t *testing.T) {
 }
 
 func TestCasePreviewKeepsTargetWithinFrame(t *testing.T) {
-	for lenLabel := 59; lenLabel <= 60; lenLabel++ {
-		t.Run(string(rune('A'+lenLabel-59)), func(t *testing.T) {
-			subject := strings.Repeat("a", lenLabel) + ".example.:443"
+	for _, tc := range []struct {
+		name     string
+		lenLabel int
+	}{{"fits", 59}, {"too-wide", 60}} {
+		t.Run(tc.name, func(t *testing.T) {
+			subject := strings.Repeat("a", tc.lenLabel) + ".example.:443"
 			m := casePilotFixture(t, subject)
 			m.width, m.height = 80, 24
 			p := WithCasePreviewModel(m).(casePreview)
-			if lenLabel == 60 {
+			if tc.lenLabel == 60 {
 				if p.entryAvailable() || strings.Contains(p.View(), casePreviewCue) {
 					t.Fatal("overwide target offered a Case")
 				}

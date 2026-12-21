@@ -2894,7 +2894,9 @@ func (m *model) renderHelpView(deferred bool) string {
 	case m.networkMap:
 		if hosts > 0 {
 			add(m.keys.pairLabel(ctxList, actUp, actDown), "select device")
-			add(m.keys.label(ctxList, actOpen), "open device")
+			if m.selectedMapServiceAddressValid() {
+				add(m.keys.label(ctxList, actOpen), "check ports")
+			}
 		}
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case deferred:
@@ -2972,7 +2974,9 @@ func (m *model) compactHelpView(deferred bool) string {
 	case m.networkMap:
 		if len(m.cur.lanHosts) > 0 {
 			add(m.keys.pairLabel(ctxList, actUp, actDown), "select device")
-			add(m.keys.label(ctxList, actOpen), "open device")
+			if m.selectedMapServiceAddressValid() {
+				add(m.keys.label(ctxList, actOpen), "check ports")
+			}
 		}
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case deferred:

@@ -99,7 +99,7 @@
         "address_families": { "$ref": "#/$defs/Families" },
         "ms": {
           "type": "integer",
-          "description": "Wall time in milliseconds, truncated but floored at 1, so 0 means the check never ran."
+          "description": "Measured wall time in whole milliseconds, rounded down with a minimum of 1. Zero means no new timing was recorded; in one-shot reports the check did not run, and in Watch NDJSON an earlier check result may have been reused without a per-check marker."
         },
         "detail": {
           "type": "string",

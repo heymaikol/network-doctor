@@ -296,7 +296,7 @@ func TestDetailsPanelComesBackWithContent(t *testing.T) {
 		{"healthy run", wifiModel, "interface wlan0 is up"},
 		{"failing row", evidenceModel, "198.51.100.10"},
 		{"checks not run yet", func(t *testing.T) model { return newModel(mustTarget(t, "example.com:443"), true) },
-			"the checks haven't run"},
+			"Run checks to see details."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, v := renderAt(t, tc.build(t))

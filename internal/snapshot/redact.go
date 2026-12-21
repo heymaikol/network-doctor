@@ -24,7 +24,7 @@ var (
 	credentialMaskRE   = regexp.MustCompile(`<redacted>|<private-key-redacted>`)
 	credentialHeaderRE = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|cookie|set-cookie)\\?["']?\s*[:=]\s*[^\r\n]*`)
 	malformedStatusRE  = regexp.MustCompile(`(malformed HTTP status code )"(?:[^"\\]|\\.)*"`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)(\b[A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*|<redacted>)\\?["']?\s*[:=][:=>]*\s*`)
+	credentialKeyRE    = regexp.MustCompile(`(?i)(\b[A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*|\b(?:bearer|basic) <redacted>)\\?["']?\s*[:=][:=>]*\s*`)
 	authValueRE        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]+)`)
 	privateKeyRE       = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	urlTextRE          = regexp.MustCompile(`(?i)\b(?:https?|socks5h?|ssh)://[^\s"'<>\x00-\x1f]+`)

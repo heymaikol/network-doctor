@@ -7,8 +7,8 @@ import (
 
 // A name the snapshot knows is replaced everywhere it appears, and it must not
 // take a secret's syntax with it, nor leave a keyword that swallows the key after
-// it. Each detail holds hunter2 once, as a credential or an account name, so a
-// run passes only if the sanitized snapshot no longer contains it.
+// it. Each case holds hunter2 as a credential or an account name, so a run
+// passes only if no sanitized detail contains it.
 func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 	pinLocalIdentity(t)
 	for _, c := range []struct{ name, ssid, iface, other, detail string }{
@@ -30,6 +30,7 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"quoted value after a bare scheme's key", "", "", "", "auth basic passphrase='a hunter2 b' rejected"},
 		{"SSID in a URL's scheme", "https", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
 		{"punctuation SSID in a URL's scheme", "://", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
+		{"literal marker before an account key", "", "", "then hunter2", "<redacted>: user=hunter2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := Snapshot{Checks: []Check{
@@ -37,8 +38,10 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 				{ID: "x", Detail: c.detail},
 				{ID: "o", Detail: c.other},
 			}}
-			if out := SanitizeForSupport(s).Checks[1].Detail; strings.Contains(out, "hunter2") {
-				t.Fatalf("SanitizeForSupport(%q) = %q, which keeps the secret", c.detail, out)
+			for _, check := range SanitizeForSupport(s).Checks {
+				if strings.Contains(check.Detail, "hunter2") {
+					t.Fatalf("SanitizeForSupport(%q, %q) left %q, which keeps the secret", c.detail, c.other, check.Detail)
+				}
 			}
 		})
 	}

@@ -42,6 +42,8 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
 		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
+		// A marker a later pass would read as a name.
+		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},
 		// Prose that only names a scheme.
 		{"word naming a scheme", "", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", nil},
 		{"word naming a scheme before a credential", "", "Basic proxy SYNTH_S16 rejected", "Basic <redacted> rejected", []string{"SYNTH_S16"}},

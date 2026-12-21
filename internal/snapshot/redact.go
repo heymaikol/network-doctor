@@ -2080,6 +2080,11 @@ func (r *redactor) redactIdentity(match string) string {
 	if len(parts) != 3 {
 		return match
 	}
+	// A marker is what an earlier step wrote for a secret the identity's
+	// value held, not a name, and stays one.
+	if parts[2] == "<redacted>" || parts[2] == "<private-key-redacted>" {
+		return parts[1] + "=" + parts[2]
+	}
 	return parts[1] + "=" + r.alias(identityKind(parts[1]), parts[2])
 }
 

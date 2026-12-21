@@ -56,10 +56,17 @@ func TestShortDNSKeepsItsExitAndFullEvidence(t *testing.T) {
 				if cmd != nil || !asModel(t, detail).detailsViewing {
 					t.Fatal("Details did not open")
 				}
-				// The whole existing evidence remains in the native scrollable Details.
+				// Compare with the existing platform-specific inspection advice.
+				// It remains available verbatim, but it does not run.
+				rem, advised := m.remediation()
+				if !advised {
+					t.Fatal("fixture did not select the stock remediation")
+				}
+				inspection := rem.CommandLine()
 				v := asModel(t, detail)
 				content := ansi.Strip(v.detailsContent())
-				if !strings.Contains(content, "cat /etc/resolv.conf") || !strings.Contains(content, "Synthetic no A or AAAA record") {
+				if !strings.Contains(content, "Synthetic no A or AAAA record") ||
+					(inspection != "" && !strings.Contains(content, inspection)) {
 					t.Fatal(content)
 				}
 				bigger, cmd := detail.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -67,7 +74,7 @@ func TestShortDNSKeepsItsExitAndFullEvidence(t *testing.T) {
 					t.Fatal("Details resize scheduled an effect")
 				}
 				wideBack, cmd := bigger.Update(tea.KeyMsg{Type: tea.KeyEsc})
-				if cmd != nil || !strings.Contains(ansi.Strip(wideBack.View()), "cat /etc/resolv.conf") {
+				if cmd != nil || (inspection != "" && !strings.Contains(ansi.Strip(wideBack.View()), inspection)) {
 					t.Fatal("full stock result lost the inspection when resizing")
 				}
 				ret, cmd := detail.Update(tea.KeyMsg{Type: tea.KeyEsc})

@@ -1115,7 +1115,7 @@ func (r *redactor) text(value string) string {
 	// Before the key pass, which would otherwise take the scheme word of
 	// "token=Bearer <credential>" as the whole value and leave the credential.
 	value = redactAuthValues(value)
-	value = redactCredentialValues(value)
+	value = redactCredentialValues(value, r.spacedNames(value))
 	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
 	// leaves to the host pattern, and after a scheme run into the word before
 	// it, as in "x_postgres://", which no word boundary separates.
@@ -1184,9 +1184,14 @@ func redactAuthValues(value string) string {
 // no single character class can: a quoted passphrase holds spaces, and an
 // unquoted token can hold a comma or a semicolon. The key itself can be
 // quoted, and its separator spelled with several characters, as in := or =>.
-func redactCredentialValues(value string) string {
+//
+// names are where value holds a known name with a space in it. A value that
+// ends inside one runs on to its end, as "passphrase: Home WiFi" does for the
+// SSID "Home WiFi". Otherwise the words after the mask are no longer the
+// whole name, so nothing replaces them and they stay as written.
+func redactCredentialValues(value string, names [][2]int) string {
 	var b strings.Builder
-	for {
+	for at := 0; ; {
 		loc := credentialKeyRE.FindStringSubmatchIndex(value)
 		if loc == nil {
 			b.WriteString(value)
@@ -1194,6 +1199,15 @@ func redactCredentialValues(value string) string {
 		}
 		rest := value[loc[1]:]
 		n := credentialValueSpan(rest)
+		// names is sorted by start and read forward once: every name that
+		// starts before the value's end either ends inside it or extends it.
+		for start := at + loc[1]; len(names) > 0 && names[0][0] < start+n; names = names[1:] {
+			if end := start + n; n > 0 && names[0][0] < end && end < names[0][1] {
+				n = names[0][1] - start
+				n += credentialValueSpan(rest[n:])
+			}
+		}
+		at += loc[1] + n
 		if n == 0 {
 			// A key with nothing after its separator names no value.
 			b.WriteString(value[:loc[1]])
@@ -1359,6 +1373,28 @@ func (r *redactor) replacementTable() []replacement {
 	})
 	r.replacements = pairs
 	return pairs
+}
+
+// spacedNames returns where value holds a known name with a space in it,
+// standing alone as replaceKnown would replace it.
+func (r *redactor) spacedNames(value string) [][2]int {
+	var spans [][2]int
+	for _, pair := range r.replacementTable() {
+		if !strings.ContainsAny(pair.from, " \t\n\f\r") {
+			continue
+		}
+		for i := 0; ; i++ {
+			j := strings.Index(value[i:], pair.from)
+			if j < 0 {
+				break
+			}
+			if i += j; standsAlone(value, i, len(pair.from)) {
+				spans = append(spans, [2]int{i, i + len(pair.from)})
+			}
+		}
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
+	return spans
 }
 
 func (r *redactor) replaceKnown(value string) string {

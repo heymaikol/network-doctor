@@ -31,6 +31,7 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"SSID in a URL's scheme", "https", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
 		{"punctuation SSID in a URL's scheme", "://", "", "", "hook https://hooks.example/services/T0/hunter2 done"},
 		{"literal marker before an account key", "", "", "then hunter2", "<redacted>: user=hunter2"},
+		{"spaced SSID as a credential value", "Home hunter2", "", "", "passphrase: Home hunter2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := Snapshot{Checks: []Check{

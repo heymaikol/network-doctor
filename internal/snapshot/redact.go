@@ -1116,10 +1116,10 @@ func (r *redactor) text(value string) string {
 	// "token=Bearer <credential>" as the whole value and leave the credential.
 	value = authValueRE.ReplaceAllString(value, "$1 <redacted>")
 	value = redactCredentialValues(value)
-	value = r.replaceKnown(value)
 	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
 	// leaves to the host pattern.
 	value = urlUserinfoRE.ReplaceAllString(value, "$1")
+	value = r.replaceKnown(value)
 	value = urlTextRE.ReplaceAllStringFunc(value, r.sanitizeURL)
 	value = r.textAddresses(value, scopedInput)
 	value = hostTextRE.ReplaceAllStringFunc(value, func(host string) string {

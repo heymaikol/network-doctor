@@ -19,6 +19,8 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		{"keyword SSID before a key", "SecretGarden", "", "", "SecretGarden: Password: hunter2"},
 		{"keyword interface before a key", "", "wg-secret", "", "wg-secret: api_key = hunter2"},
 		{"keyword path before a key", "", "", "read /etc/passwd ok", "cat /etc/passwd: token = hunter2"},
+		{"known path in userinfo", "", "", "next=/admin then user=/admin", "connect postgres://admin:hunter2@db.internal/app failed"},
+		{"punctuation SSID in userinfo", "//", "", "", "proxy https://bob:hunter2@proxy.example/ failed"},
 		{"key glued inside a value", "", "", "", "Password: abc%token: hunter2"},
 		{"account key glued inside a value", "", "", "", "token=x'user: hunter2 next"},
 	} {

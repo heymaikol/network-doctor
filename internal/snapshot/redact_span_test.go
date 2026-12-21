@@ -44,6 +44,10 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
 		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
 		{"quote closing an empty value", "", `api_key": ""SYNTH_S20 SYNTH_S21" ok`, `api_key=<redacted> ok`, []string{"SYNTH_S20", "SYNTH_S21"}},
+		{"scheme word after a quoted newline", "", `"basic\nBearer SYNTH_S22\tBASIC  SYNTH_S23"`, `"basic <redacted>\tBASIC <redacted>"`, []string{"SYNTH_S22", "SYNTH_S23"}},
+		{"quoted malformed status", "", `"malformed HTTP status code \"SYNTH_S24\" ok"`, `"malformed HTTP status code <redacted> ok"`, []string{"SYNTH_S24"}},
+		{"header after a quoted tab", "", `"x\tAuthorization: Basic SYNTH_S25\nnext"`, `"x\tAuthorization: <redacted>"`, []string{"SYNTH_S25"}},
+		{"name after a quoted tab", "Home Lab", `"joined\tHome Lab"`, `"joined\tssid-1"`, []string{"Home", "Lab"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

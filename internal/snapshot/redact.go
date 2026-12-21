@@ -1195,6 +1195,24 @@ func (s span) redactedEnd() int {
 //     identity's key and part of its value, redacts the component instead.
 func (r *redactor) redactSpans(value string) string {
 	secrets, known := secretSpans(value), r.knownSpans(value)
+	// Text quoted the way Go quotes it, as an error's %q of a line it read
+	// is, spells a newline \n and a quote \", where a key, scheme word or
+	// name next to them is not found. It is also read as the text it
+	// quotes, and what that reading finds is redacted where it is written.
+	if decoded, at, ok := goDecoded(value); ok {
+		secrets = append(secrets, atSpans(secretSpans(decoded), at)...)
+		known = append(known, atSpans(r.knownSpans(decoded), at)...)
+		slices.SortFunc(known, func(a, b span) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end)) })
+		// A known value both readings find, or one inside a longer one, is
+		// the longer one's.
+		kept := known[:0]
+		for _, k := range known {
+			if len(kept) == 0 || k.end > kept[len(kept)-1].end {
+				kept = append(kept, k)
+			}
+		}
+		known = kept
+	}
 	if len(secrets) == 0 && len(known) == 0 {
 		return value
 	}
@@ -1375,7 +1393,57 @@ func (r *redactor) nameSpans(value string, component []span) ([]span, bool) {
 		}
 	}
 	slices.SortFunc(ops, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	// Names that overlap cannot each be written whole.
+	for i := 1; i < len(ops); i++ {
+		if ops[i].start < ops[i-1].end {
+			return nil, false
+		}
+	}
 	return ops, true
+}
+
+// goDecoded returns value read as the inside of a Go-quoted string, and for
+// each byte of that reading, and for its end, where in value it is written.
+// ok is false when value has no escape to read.
+func goDecoded(value string) (decoded string, at []int, ok bool) {
+	if strings.IndexByte(value, '\\') < 0 {
+		return "", nil, false
+	}
+	b := make([]byte, 0, len(value))
+	at = make([]int, 0, len(value)+1)
+	for i := 0; i < len(value); {
+		if value[i] == '\\' {
+			if c, multibyte, tail, err := strconv.UnquoteChar(value[i:], '"'); err == nil {
+				switch {
+				case multibyte:
+					b = utf8.AppendRune(b, c)
+				case c >= 0 && c <= 0xff:
+					// \x and octal escapes spell a byte.
+					b = append(b, byte(c))
+				}
+				for len(at) < len(b) {
+					at = append(at, i)
+				}
+				i = len(value) - len(tail)
+				ok = true
+				continue
+			}
+		}
+		b = append(b, value[i])
+		at = append(at, i)
+		i++
+	}
+	return string(b), append(at, len(value)), ok
+}
+
+// atSpans moves spans found in a reading of a text to where at says that
+// reading's bytes are written in the text.
+func atSpans(spans []span, at []int) []span {
+	for i := range spans {
+		s := &spans[i]
+		s.from, s.start, s.end, s.value, s.reach = at[s.from], at[s.start], at[s.end], at[s.value], at[s.reach]
+	}
+	return spans
 }
 
 // insideKnown reports whether [from, end) lies inside one known value.

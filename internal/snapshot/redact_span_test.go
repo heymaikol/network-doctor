@@ -25,10 +25,10 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"scheme word inside a credential", "", "Bearer abc/bearer\nSYNTH_S18 next", "Bearer <redacted> next", []string{"SYNTH_S18"}},
 		{"scheme word glued after padding", "", "basic dG9r==/BASIC  SYNTH_S19: x", "basic <redacted>: x", []string{"SYNTH_S19"}},
 		// A spaced name that ends in a key word.
-		{"name ending in a credential key", "Home token", "passphrase: Home token: SYNTH_S5", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S5", "Home"}},
-		{"name ending in a key before a spaced separator", "Corp password", "passphrase: Corp password = SYNTH_S6", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S6", "Corp"}},
+		{"name ending in a credential key", "Home token", "passphrase: Home token: SYNTH_S5", "passphrase=<redacted>", []string{"SYNTH_S5", "Home"}},
+		{"name ending in a key before a spaced separator", "Corp password", "passphrase: Corp password = SYNTH_S6", "passphrase=<redacted>", []string{"SYNTH_S6", "Corp"}},
 		{"name ending in an account key", "Guest user", "passphrase: Guest user: SYNTH_A7", "passphrase=<redacted>", []string{"SYNTH_A7", "Guest"}},
-		{"name ending in a key before a quoted value", "Home secret", "passphrase: Home secret: 'SYNTH_S8 two'", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S8", "two", "Home"}},
+		{"name ending in a key before a quoted value", "Home secret", "passphrase: Home secret: 'SYNTH_S8 two'", "passphrase=<redacted>", []string{"SYNTH_S8", "two", "Home"}},
 		{"name ending in an account key with no secret", "Guest user", "joined Guest user: SYNTH_A9 today", "joined ssid-1=user-2 today", []string{"SYNTH_A9", "Guest"}},
 		// A name a scheme word, a header, a marker or a URL splits.
 		{"spaced name after a scheme word", "Home SYNTH_W1", "auth basic Home SYNTH_W1", "auth basic <redacted>", []string{"SYNTH_W1"}},
@@ -54,6 +54,9 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path (ok)", []string{"SYNTH_I4"}},
 		{"identity in a URL's query", "", "see https://x.example/a?user=SYNTH_I5 ok", "see https://host-2.invalid/path ok", []string{"SYNTH_I5"}},
 		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1: hostname=host-2.invalid", []string{"SYNTH_I6"}},
+		{"value given to a name a key's value ran into", "Corp SYNTH_N1 WiFi", "passphrase: Corp SYNTH_N1 WiFi = SYNTH_S26 ok", "passphrase=<redacted> ok", []string{"SYNTH_S26", "SYNTH_N1"}},
+		{"value given to a scheme credential a key's value ran into", "Bearer SYNTH_N2", "passphrase: Bearer SYNTH_N2: SYNTH_S27 ok", "passphrase=<redacted> ok", []string{"SYNTH_S27", "SYNTH_N2"}},
+		{"text after a scheme credential's colon", "", "basic SYNTH_S28: connection refused", "basic <redacted>: connection refused", []string{"SYNTH_S28"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

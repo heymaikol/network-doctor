@@ -1118,6 +1118,9 @@ func (r *redactor) text(value string) string {
 	return r.failedScopes(value)
 }
 
+// continuedValueRE reads a separator on the line after a redacted secret.
+var continuedValueRE = regexp.MustCompile(`^[ \t]*[:=][:=>]*[ \t]*`)
+
 // authNextRE reads the word after a word naming a scheme, as in "Basic proxy x".
 var authNextRE = regexp.MustCompile(`^\s+(?:[A-Za-z0-9._~+/=-]+|["'])`)
 
@@ -1248,6 +1251,7 @@ func (r *redactor) redactSpans(value string) string {
 		return cmp.Or(cmp.Compare(a.overlapStart(), b.overlapStart()), cmp.Compare(b.end, a.end))
 	})
 
+	quotes := [2]int{strings.LastIndexByte(value, '"'), strings.LastIndexByte(value, '\'')}
 	var b strings.Builder
 	written := 0
 	write := func(start, end int, text string) {
@@ -1290,7 +1294,7 @@ func (r *redactor) redactSpans(value string) string {
 			continue
 		}
 		redacting, rStart, rEnd = true, len(value), 0
-		lead, marker := "", ""
+		lead, marker, keyed := "", "", false
 		for _, s := range component {
 			rEnd = max(rEnd, s.redactedEnd())
 			start := s.start
@@ -1306,6 +1310,25 @@ func (r *redactor) redactSpans(value string) string {
 			if marker == "" && s.kind == spanSecret {
 				marker = s.marker
 			}
+			// Only a key's value can be given one of its own; a scheme's
+			// credential is one word, and what follows it is the text's.
+			keyed = keyed || s.kind == spanSecret && s.lead == "="
+		}
+		// A separator after a key's value, or after a name the value ran on
+		// into, as in "passphrase: Home Lab = x" or "passphrase: Bearer x: y",
+		// gives it a value of its own, which is read as the key's value is
+		// and redacted with it.
+		for keyed {
+			sep := continuedValueRE.FindStringIndex(value[rEnd:])
+			if sep == nil {
+				break
+			}
+			at := rEnd + sep[1]
+			n := credentialValueEnd(value[at:], [2]int{quotes[0] - at, quotes[1] - at})
+			if n == 0 {
+				break
+			}
+			rEnd = at + n
 		}
 		// Only userinfo is dropped without a marker, and only on its own.
 		if marker == "" && len(component) > 1 {

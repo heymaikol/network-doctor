@@ -141,3 +141,23 @@ func TestSupportTextKeepsNoPartOfACrossedName(t *testing.T) {
 		t.Errorf("sanitized as %q, want %q", got.Checks[1].Detail, want)
 	}
 }
+
+// TestCredentialValuesAreReadOnce pins that the values read from the keys of
+// one text, nested as deeply as the text allows, visit each place a read can
+// be in once between them. A read that walked on again from each key took
+// quadratic time: 16,000 keys took tens of seconds.
+func TestCredentialValuesAreReadOnce(t *testing.T) {
+	for _, unit := range []string{`token=a"`, `token=""a`, `token='\'`, `token=\"`, "token=", "token=(", `token=a"b"`} {
+		value := "password=a," + strings.Repeat(unit, 2000)
+		text := newValueText(value)
+		visited, reads := 0, 0
+		for _, loc := range credentialKeyRE.FindAllStringIndex(value, -1) {
+			text.valueEnd(loc[1])
+			visited += len(text.path)
+			reads++
+		}
+		if reads < 2000 || visited > len(value)+1 {
+			t.Errorf("%q x 2000: %d reads visited %d places, over the text's %d", unit, reads, visited, len(value)+1)
+		}
+	}
+}

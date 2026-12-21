@@ -1251,7 +1251,7 @@ func (r *redactor) redactSpans(value string) string {
 		return cmp.Or(cmp.Compare(a.overlapStart(), b.overlapStart()), cmp.Compare(b.end, a.end))
 	})
 
-	quotes := [2]int{strings.LastIndexByte(value, '"'), strings.LastIndexByte(value, '\'')}
+	var text *valueText
 	var b strings.Builder
 	written := 0
 	write := func(start, end int, text string) {
@@ -1324,7 +1324,10 @@ func (r *redactor) redactSpans(value string) string {
 				break
 			}
 			at := rEnd + sep[1]
-			n := credentialValueEnd(value[at:], [2]int{quotes[0] - at, quotes[1] - at})
+			if text == nil {
+				text = newValueText(value)
+			}
+			n := text.valueEnd(at)
 			if n == 0 {
 				break
 			}
@@ -1476,6 +1479,7 @@ func insideKnown(known []span, from, end int) bool {
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker.
 func secretSpans(value string) []span {
+	t := newValueText(value)
 	var spans []span
 	secret := func(from, start, end int, lead, marker string) {
 		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, lead: lead, marker: marker})
@@ -1509,24 +1513,23 @@ func secretSpans(value string) []span {
 			break
 		}
 		from, scheme, start := at+loc[0], at+loc[3], at+loc[4]
-		word := authWord(value[start:])
+		word := t.authWord(start)
 		for schemeNames[strings.ToLower(word)] {
 			next := authNextRE.FindString(value[start+len(word):])
 			if next == "" {
 				break
 			}
 			start += len(word) + len(next) - len(strings.TrimLeft(next, "\t\n\f\r "))
-			word = authWord(value[start:])
+			word = t.authWord(start)
 		}
 		if word != "" && !schemeNames[strings.ToLower(word)] {
 			secret(from, scheme, start+len(word), " ", "<redacted>")
 		}
 		at = scheme
 	}
-	quotes := [2]int{strings.LastIndexByte(value, '"'), strings.LastIndexByte(value, '\'')}
 	for _, loc := range credentialKeyRE.FindAllStringSubmatchIndex(value, -1) {
 		// A key with nothing after its separator names no value.
-		if n := credentialValueEnd(value[loc[1]:], [2]int{quotes[0] - loc[1], quotes[1] - loc[1]}); n > 0 {
+		if n := t.valueEnd(loc[1]); n > 0 {
 			secret(loc[0], loc[3], loc[1]+n, "=", "<redacted>")
 		}
 	}
@@ -1542,8 +1545,10 @@ func secretSpans(value string) []span {
 // authWord returns the credential at the start of s, which follows a scheme
 // word: a quoted one through its closing quote, any other to the next
 // whitespace, without the punctuation that ends the sentence around it.
-func authWord(s string) string {
-	n := credentialQuoteEnd(s)
+func (t *valueText) authWord(from int) string {
+	t.index()
+	s := t.s[from:]
+	n := t.runs[from] - from
 	word := s[n:]
 	if end := strings.IndexAny(word, " \t\n\f\r"); end >= 0 {
 		word = word[:end]
@@ -1570,25 +1575,29 @@ func urlSpans(value string) []span {
 	return spans
 }
 
-// credentialValueEnd returns how much of s, which follows a credential key and
-// its separator, is the value. A quoted value runs past its closing quote, one
-// quoted inside a Go-quoted string past its closing \", and a bracketed one
-// past its closing bracket, or to the end of s when it never closes. Every
-// value then runs on to the next whitespace, so a quote used in a way no
-// reading below accepts cannot end it early, and only a "," or ";" that ends
-// the word is left to the sentence around it.
+// valueEnd returns how much of the text from from, which follows a credential
+// key and its separator, is the value. A quoted value runs past its closing
+// quote, one quoted inside a Go-quoted string past its closing \", and a
+// bracketed one past its closing bracket, or to the end of the text when it
+// never closes. Every value then runs on to the next whitespace, so a quote
+// used in a way no reading below accepts cannot end it early, and only a ","
+// or ";" that ends the word is left to the sentence around it.
 //
 // Text rarely says which quoting convention it follows, and where two disagree
 // the later end is kept: reading a value as too long costs a few words of the
 // sentence after it, too short the rest of the secret.
-//
-// last is where the last " and ' of s are, or before it: whether a quote
-// inside the word can close depends only on them, and the caller finds them
-// once for all the values of a text.
-func credentialValueEnd(s string, last [2]int) int {
-	for at := 0; ; {
-		n := at + credentialQuoteEnd(s[at:])
-		if n > at+1 && opensQuote(s, n-1, last) {
+func (t *valueText) valueEnd(from int) int {
+	t.index()
+	s, path := t.s, t.path[:0]
+	end := 0
+	for at := from; ; {
+		if e := t.ends[at]; e > 0 {
+			end = e - 1
+			break
+		}
+		path = append(path, at)
+		n := t.runs[at]
+		if n > at+1 && t.opensQuote(n-1) {
 			// A quote that closes a quoted run and is followed by more of the
 			// word can as well open one, as the second quote of ""a b" does,
 			// and the later end is kept.
@@ -1598,93 +1607,149 @@ func credentialValueEnd(s string, last [2]int) int {
 			}
 			continue
 		}
-		i := n
-		for i < len(s) && strings.IndexByte(" \t\n\f\r", s[i]) < 0 && !opensQuote(s, i, last) {
-			i++
-		}
-		if i == len(s) || !opensQuote(s, i, last) {
-			return n + len(strings.TrimRight(s[n:i], ",;"))
+		i := t.stops[n]
+		if i == len(s) || !t.opensQuote(i) {
+			end = max(n, t.trims[i])
+			break
 		}
 		// A quote opened inside the word, as in foo"a b", quotes the rest of
 		// the value the way a shell reads it, so the value runs on past its
-		// close. Each quote is read once, so the read stays linear.
+		// close.
 		at = i
 		if s[i] == '"' && i > n && s[i-1] == '\\' {
 			at--
 		}
 	}
+	for _, at := range path {
+		t.ends[at] = end + 1
+	}
+	t.path = path
+	return end - from
+}
+
+// valueText is a text whose credential values are read. A value is read from
+// each key on its own, and the keys of a text can sit inside each other's
+// values, as in "token=token=x", so what the reads need is found once for the
+// whole text and each read is a few lookups. A text with many keys is then
+// read in time linear in its length.
+type valueText struct {
+	s string
+	// last is where the last " and ' are: whether a quote inside a word can
+	// close depends only on them.
+	last [2]int
+	// runs[i] is where the quoted or bracketed run opened at i ends, or i.
+	runs []int
+	// stops[i] is the first whitespace or opening quote at or after i.
+	stops []int
+	// trims[i] is where the "," and ";" just before i begin.
+	trims []int
+	// ends[i] is one past where a value read from i ends, or 0 before one is.
+	ends []int
+	path []int
+}
+
+func newValueText(s string) *valueText {
+	return &valueText{s: s, last: [2]int{strings.LastIndexByte(s, '"'), strings.LastIndexByte(s, '\'')}}
 }
 
 // opensQuote reports whether s[i] is a quote that opens a quoted part of a
-// word: one a later quote of its kind can close, last holding where the last
-// " and ' of s are. One that ends the word, as the closing quote of the
-// Go-quoted "token=abc" does, closes text around the value instead, and one
-// nothing closes, as in x'user, is part of the word.
-func opensQuote(s string, i int, last [2]int) bool {
+// word: one a later quote of its kind can close. One that ends the word, as
+// the closing quote of the Go-quoted "token=abc" does, closes text around the
+// value instead, and one nothing closes, as in x'user, is part of the word.
+func (t *valueText) opensQuote(i int) bool {
+	s := t.s
 	switch {
-	case s[i] == '"' && i < last[0], s[i] == '\'' && i < last[1]:
+	case s[i] == '"' && i < t.last[0], s[i] == '\'' && i < t.last[1]:
 		return i+1 < len(s) && strings.IndexByte(" \t\n\f\r,;:.)]}", s[i+1]) < 0
 	}
 	return false
 }
 
-// credentialQuoteEnd returns where the quoted or bracketed value at the start
-// of s ends, as credentialValueEnd reads it, or 0 when s starts with neither.
-func credentialQuoteEnd(s string) int {
-	n := 0
-	switch {
-	case strings.HasPrefix(s, `\"`):
-		// Inside a Go-quoted string the value's own backslash is spelled \\.
-		n = max(quotedEnd(s, `\"`, ""), quotedEnd(s, `\"`, `\\`))
-	case s != "" && (s[0] == '"' || s[0] == '\''):
-		n = max(quotedEnd(s, s[:1], ""), quotedEnd(s, s[:1], `\`))
-		if s[0] == '\'' {
-			// Go-quoting leaves ' as it is, so a single-quoted value can sit
-			// inside a Go-quoted string, where its backslash is spelled \\.
-			n = max(n, quotedEnd(s, s[:1], `\\`))
-		}
-	case s != "" && strings.IndexByte("{[(", s[0]) >= 0:
-		n = len(s)
-		closer, depth := "}])"[strings.IndexByte("{[(", s[0])], 0
-		for i := 0; i < len(s); i++ {
-			if s[i] == s[0] {
-				depth++
-			} else if s[i] == closer {
-				if depth--; depth == 0 {
-					n = i + 1
-					break
-				}
-			}
-		}
-	}
-	return n
+// quotingConventions are the ways a quoted run is read, for the quote that
+// opens it. Inside a Go-quoted string a quote is spelled \" and the value's
+// own backslash \\, and Go-quoting leaves ' as it is, so a single-quoted value
+// can sit inside a Go-quoted string, where its backslash is spelled \\.
+var quotingConventions = []struct{ quote, escape string }{
+	{`\"`, ""}, {`\"`, `\\`}, {`"`, ""}, {`"`, `\`}, {`'`, ""}, {`'`, `\`}, {`'`, `\\`},
 }
 
-// quotedEnd reads the value quoted at the start of s under one convention and
-// returns where it ends: past its closing quote, or at the end of s when
-// nothing closes it. A doubled quote is one quote of the value, as SQL, CSV and
-// YAML write it. A non-empty escape is a backslash as the text spells it, and
-// takes the character after it into the value, as JSON and Go write a quote.
-func quotedEnd(s, quote, escape string) int {
-	for i := len(quote); i < len(s); {
-		switch {
-		case escape != "" && strings.HasPrefix(s[i:], escape):
-			i += len(escape)
-			// Go-quoting spells the escaped character \" or \\ as well.
-			if i < len(s) && s[i] == '\\' {
-				i += len(escape)
-			} else {
-				i++
-			}
-		case !strings.HasPrefix(s[i:], quote):
-			i++
-		case strings.HasPrefix(s[i+len(quote):], quote):
-			i += 2 * len(quote)
-		default:
-			return i + len(quote)
+// index finds, once for the text, what valueEnd and authWord look up.
+func (t *valueText) index() {
+	if t.runs != nil {
+		return
+	}
+	s, n := t.s, len(t.s)
+	t.runs, t.stops, t.trims, t.ends = make([]int, n+1), make([]int, n+1), make([]int, n+1), make([]int, n+1)
+	for i := range t.runs {
+		t.runs[i] = i
+	}
+	// A bracket closes at the first closer of its kind that leaves none of its
+	// kind open after it, or at the end of the text.
+	var open [3][]int
+	for i := range n {
+		if k := strings.IndexByte("{[(", s[i]); k >= 0 {
+			open[k] = append(open[k], i)
+			t.runs[i] = n
+		} else if k := strings.IndexByte("}])", s[i]); k >= 0 && len(open[k]) > 0 {
+			t.runs[open[k][len(open[k])-1]] = i + 1
+			open[k] = open[k][:len(open[k])-1]
 		}
 	}
-	return len(s)
+	ends := make([]int, n+1)
+	for _, c := range quotingConventions {
+		if !strings.Contains(s, c.quote) {
+			continue
+		}
+		quotedEnds(s, c.quote, c.escape, ends)
+		for i := range n {
+			// A " or ' after a backslash opens a run of its own as well.
+			if strings.HasPrefix(s[i:], c.quote) {
+				t.runs[i] = max(t.runs[i], ends[i+len(c.quote)])
+			}
+		}
+	}
+	t.stops[n] = n
+	for i := n - 1; i >= 0; i-- {
+		t.stops[i] = t.stops[i+1]
+		if strings.IndexByte(" \t\n\f\r", s[i]) >= 0 || t.opensQuote(i) {
+			t.stops[i] = i
+		}
+	}
+	for i := 1; i <= n; i++ {
+		t.trims[i] = i
+		if s[i-1] == ',' || s[i-1] == ';' {
+			t.trims[i] = t.trims[i-1]
+		}
+	}
+}
+
+// quotedEnds sets ends[i], for each i of s, to where a quoted run whose content
+// starts at i ends under one convention: past its closing quote, or at the end
+// of s when nothing closes it. A doubled quote is one quote of the value, as
+// SQL, CSV and YAML write it. A non-empty escape is a backslash as the text
+// spells it, and takes the character after it into the value, as JSON and Go
+// write a quote; Go-quoting spells the escaped character \" or \\ as well.
+func quotedEnds(s, quote, escape string, ends []int) {
+	n := len(s)
+	ends[n] = n
+	for i := n - 1; i >= 0; i-- {
+		switch {
+		case escape != "" && strings.HasPrefix(s[i:], escape):
+			j := i + len(escape)
+			if j < n && s[j] == '\\' {
+				j += len(escape)
+			} else {
+				j++
+			}
+			ends[i] = ends[min(j, n)]
+		case !strings.HasPrefix(s[i:], quote):
+			ends[i] = ends[i+1]
+		case strings.HasPrefix(s[i+len(quote):], quote):
+			ends[i] = ends[i+2*len(quote)]
+		default:
+			ends[i] = i + len(quote)
+		}
+	}
 }
 
 func (r *redactor) redactCertificateHost(match string) string {
@@ -2199,11 +2264,18 @@ type textIdentity struct {
 func identityKeys(value string) []textIdentity {
 	read := func(text string, at []int) []textIdentity {
 		var ids []textIdentity
+		// Keys come in order, so the separator that ends one value ends every
+		// value that starts before it, and is found once for all of them.
+		sep := -1
 		for _, loc := range identityKeyRE.FindAllStringSubmatchIndex(text, -1) {
-			n := strings.IndexAny(text[loc[1]:], " \t\n\f\r,;")
-			if n < 0 {
-				n = len(text) - loc[1]
+			if sep < loc[1] {
+				sep = strings.IndexAny(text[loc[1]:], " \t\n\f\r,;")
+				if sep < 0 {
+					sep = len(text) - loc[1]
+				}
+				sep += loc[1]
 			}
+			n := sep - loc[1]
 			if n == 0 {
 				continue
 			}

@@ -197,7 +197,10 @@ Use the same `./` path in place of `netdoc` when you [run your first diagnosis](
    This is a standalone file; there’s nothing to extract.
 2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
    [Verify the standalone Mac file](#verify-the-standalone-mac-file).
-3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
+3. Check your network’s rules before running the tool. If you’re not sure, ask.
+   If diagnostic tools aren’t allowed, stop here.
+
+   Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
    executable and check its version:
 
    ```sh
@@ -205,9 +208,7 @@ Use the same `./` path in place of `netdoc` when you [run your first diagnosis](
    ./netdoc_VERSION_darwin_ARCH --version
    ```
 
-In the same Terminal window, use the filename you just verified. Check your
-network’s rules first. If you’re not sure, ask before running a check. If
-diagnostic tools aren’t allowed, stop here.
+In the same Terminal window, choose the check your network allows:
 
 - **Online checks allowed:** This can contact built-in test services and a
   public DNS resolver. Run `./netdoc_VERSION_darwin_ARCH`.

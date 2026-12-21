@@ -77,6 +77,19 @@ func (p *casePreview) canAppendEntry(stock string) bool {
 	return true
 }
 func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Mirror stock's typing semantics, but pass each rune back through
+	// the preview so a batch can enter Case or use its local controls.
+	// Stock Help owns its whole message, and paste is never replayed.
+	if k, ok := msg.(tea.KeyMsg); ok && k.Type == tea.KeyRunes && !k.Paste && len(k.Runes) > 1 && !p.inner.helping {
+		var commands []tea.Cmd
+		cur := tea.Model(p)
+		for _, r := range k.Runes {
+			var cmd tea.Cmd
+			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			commands = append(commands, cmd)
+		}
+		return cur, tea.Batch(commands...)
+	}
 	if k, ok := msg.(tea.KeyMsg); ok && p.panel == 0 && !k.Paste && k.String() == casePreviewKey && p.entryAvailable() && p.canAppendEntry(p.inner.View()) {
 		if stamp, ok := p.makeStamp(); ok {
 			p.panel, p.stamp = 1, stamp

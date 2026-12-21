@@ -113,3 +113,53 @@ func TestDirectCasePreviewRebuiltGuards(t *testing.T) {
 		t.Fatal("entering view scheduled work")
 	}
 }
+
+func TestDirectCasePreviewHandlesRapidBatchedKeys(t *testing.T) {
+	m := casePilotFixture(t, "example.com.:443")
+	m.width, m.height = 80, 24
+	p := WithCasePreviewModel(m).(casePreview)
+	batched := func(s string, paste bool) tea.KeyMsg {
+		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Paste: paste}
+	}
+	next, cmd := p.Update(batched("jC", false))
+	caseM := next.(casePreview)
+	if cmd != nil || caseM.panel != 1 {
+		t.Fatal("ordinary movement plus a rapidly typed Case key did not open Case")
+	}
+	next, cmd = caseM.Update(batched("qq", false))
+	if cmd == nil || next.(casePreview).panel != 0 {
+		t.Fatal("rapidly repeating the stock quit key did not leave Case and request quit")
+	}
+	next, cmd = p.Update(batched("jC", true))
+	if cmd != nil || next.(casePreview).panel != 0 {
+		t.Fatal("pasted input opened Case as if typed")
+	}
+}
+
+func TestDirectCasePreviewPreservesStockHelpAndBatchedCustomQuit(t *testing.T) {
+	m := casePilotFixture(t, "https://example.com.:443")
+	m.width, m.height = 80, 24
+	keys := clonePreset(defaultPreset)
+	keys[ctxList][actQuit] = []string{"g q"}
+	m.keys = newKeymap(keys)
+	p := WithCasePreviewModel(m).(casePreview)
+	n, c := p.Update(keyPress("C"))
+	if c != nil || n.(casePreview).panel != 1 {
+		t.Fatal("fixture did not enter Case")
+	}
+	n, c = n.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("gq")})
+	if c == nil || n.(casePreview).panel != 0 {
+		t.Fatal("rapid custom quit chord was swallowed")
+	}
+	opened, _ := m.Update(keyPress("?"))
+	before := asModel(t, opened)
+	if !before.helping {
+		t.Fatal("fixture did not enter Help")
+	}
+	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("jC")}
+	want, wc := before.Update(msg)
+	got, gc := WithCasePreviewModel(before).Update(msg)
+	if (wc == nil) != (gc == nil) || got.(casePreview).inner.View() != want.View() || got.(casePreview).panel != 0 {
+		t.Fatal("preview wrapper took a batched key away from stock Help")
+	}
+}

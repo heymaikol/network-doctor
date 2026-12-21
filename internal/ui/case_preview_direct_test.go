@@ -163,3 +163,51 @@ func TestDirectCasePreviewPreservesStockHelpAndBatchedCustomQuit(t *testing.T) {
 		t.Fatal("preview wrapper took a batched key away from stock Help")
 	}
 }
+
+func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
+	m := casePilotFixture(t, "case-workbench.invalid.:443")
+	m.width, m.height = 80, 34
+	m.keys, _ = PresetKeymap("default")
+	for i, probe := range m.probes {
+		if probe.ID == diagnostic.ProbeIface {
+			m.selected = i
+			break
+		}
+	}
+	if m.probes[m.selected].ID != diagnostic.ProbeIface {
+		t.Fatal("fixture lacks Interface")
+	}
+	for _, tc := range []struct {
+		name string
+		sel  int
+		want string
+	}{
+		{"interface", m.selected, "D: Open Interface details and leave Case"},
+		{"invalid", -1, ""},
+		{"too long", m.selected, ""},
+		{"unsafe", m.selected, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := m
+			n.selected = tc.sel
+			n.probes = append([]diagnostic.Probe(nil), m.probes...)
+			if tc.name == "too long" {
+				n.probes[n.selected].Name = strings.Repeat("X", 84)
+			}
+			if tc.name == "unsafe" {
+				n.probes[n.selected].Name = "Interface\x1b[0m"
+			}
+			p := WithCasePreviewModel(n).(casePreview)
+			stamp, ok := p.makeStamp()
+			if !ok {
+				t.Fatal("failed to seed unchanged receipt")
+			}
+			p.panel, p.stamp = 2, stamp
+			text := ansi.Strip(p.View())
+			if (tc.want != "" && !strings.Contains(text, tc.want)) || (tc.want == "" && strings.Contains(text, "and leave Case")) ||
+				!strings.Contains(text, "Right: Stats for Nerds   Esc: Back to case") {
+				t.Fatal(text)
+			}
+		})
+	}
+}

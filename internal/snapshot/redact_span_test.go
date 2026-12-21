@@ -22,6 +22,8 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"bracketed value after a glued scheme word", "", "passwd=a,b;\"basic\nsecret=(SYNTH_S2 x)", "passwd=<redacted>", []string{"SYNTH_S2"}},
 		{"quoted value after a glued scheme word", "", "password=foo,bearer token='SYNTH_S3 bar'", "password=<redacted>", []string{"SYNTH_S3", "bar"}},
 		{"account and password after a glued scheme word", "", "api_key=abc/basic alice:SYNTH_S4", "api_key=<redacted>", []string{"SYNTH_S4", "alice"}},
+		{"scheme word inside a credential", "", "Bearer abc/bearer\nSYNTH_S18 next", "Bearer <redacted> next", []string{"SYNTH_S18"}},
+		{"scheme word glued after padding", "", "basic dG9r==/BASIC  SYNTH_S19: x", "basic <redacted>: x", []string{"SYNTH_S19"}},
 		// A spaced name that ends in a key word.
 		{"name ending in a credential key", "Home token", "passphrase: Home token: SYNTH_S5", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S5", "Home"}},
 		{"name ending in a key before a spaced separator", "Corp password", "passphrase: Corp password = SYNTH_S6", "passphrase=<redacted>=<redacted>", []string{"SYNTH_S6", "Corp"}},

@@ -1119,7 +1119,7 @@ func (r *redactor) text(value string) string {
 	return r.failedScopes(value)
 }
 
-// authNextRE reads the word after a scheme word, as in "basic\nBearer x".
+// authNextRE reads the word after a word naming a scheme, as in "Basic proxy x".
 var authNextRE = regexp.MustCompile(`^\s+(?:[A-Za-z0-9._~+/=-]+|["'])`)
 
 // schemeNames are words that, after "basic" or "bearer", name the scheme
@@ -1410,8 +1410,11 @@ func secretSpans(value string) []span {
 	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
 		secret(loc[0], loc[3], loc[1], ": ", "<redacted>")
 	}
-	// The word after a bare "bearer" or "basic", read past a second scheme
-	// word or a word naming the scheme, as in "basic\nBearer x".
+	// The word after each bare "bearer" or "basic", read past words naming
+	// the scheme, as in "Basic proxy x". The search goes on from each scheme
+	// word, not from the end of its credential, so a scheme word inside a
+	// credential, as "Bearer" is in "basic x/Bearer y" and "basic\nBearer y",
+	// is read too, and the credentials overlap.
 	for at := 0; ; {
 		loc := authValueRE.FindStringSubmatchIndex(value[at:])
 		if loc == nil {
@@ -1419,7 +1422,7 @@ func secretSpans(value string) []span {
 		}
 		from, scheme, start := at+loc[0], at+loc[3], at+loc[4]
 		word := authWord(value[start:])
-		for strings.EqualFold(word, "bearer") || strings.EqualFold(word, "basic") || schemeNames[strings.ToLower(word)] {
+		for schemeNames[strings.ToLower(word)] {
 			next := authNextRE.FindString(value[start+len(word):])
 			if next == "" {
 				break
@@ -1427,13 +1430,10 @@ func secretSpans(value string) []span {
 			start += len(word) + len(next) - len(strings.TrimLeft(next, "\t\n\f\r "))
 			word = authWord(value[start:])
 		}
-		at = start + len(word)
 		if word != "" && !schemeNames[strings.ToLower(word)] {
-			secret(from, scheme, at, " ", "<redacted>")
+			secret(from, scheme, start+len(word), " ", "<redacted>")
 		}
-		if at == from {
-			at++
-		}
+		at = scheme
 	}
 	quotes := [2]int{strings.LastIndexByte(value, '"'), strings.LastIndexByte(value, '\'')}
 	for _, loc := range credentialKeyRE.FindAllStringSubmatchIndex(value, -1) {

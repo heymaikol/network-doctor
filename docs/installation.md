@@ -197,7 +197,10 @@ Use the same `./` path in place of `netdoc` when you [run your first diagnosis](
    This is a standalone file; there’s nothing to extract.
 2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
    [Verify the standalone Mac file](#verify-the-standalone-mac-file).
-3. Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
+3. Check your network’s rules before running the tool. If you’re not sure, ask.
+   If diagnostic tools aren’t allowed, stop here.
+
+   Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
    executable and check its version:
 
    ```sh
@@ -205,10 +208,14 @@ Use the same `./` path in place of `netdoc` when you [run your first diagnosis](
    ./netdoc_VERSION_darwin_ARCH --version
    ```
 
-From the same Terminal window, use the filename you just verified:
+In the same Terminal window, choose the check your network allows:
 
-- **Reference checks and public DNS allowed:** `./netdoc_VERSION_darwin_ARCH`
-- **Restricted network:** If local checks are allowed, add `--no-reference-egress --public-dns=` after the filename. This does not establish internet reachability.
+- **Online checks allowed:** This can contact built-in test services and a
+  public DNS resolver. Run `./netdoc_VERSION_darwin_ARCH`.
+- **Only local checks allowed:** Run
+  `./netdoc_VERSION_darwin_ARCH --no-reference-egress --public-dns=` without
+  adding a site name. This skips built-in online checks and public DNS
+  comparison. It cannot tell whether the internet is reachable.
 
 [Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 

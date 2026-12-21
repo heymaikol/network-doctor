@@ -46,6 +46,7 @@ const (
 	actVerifySSH
 	actHelp
 	actQuit
+	numKeyActions
 )
 
 type keyContext int
@@ -266,13 +267,59 @@ func PresetKeymap(name string) (Keymap, error) {
 
 // Keymap resolves keys to actions. Its zero value is the default keymap.
 type Keymap struct {
+	hash   uint64
 	keys   keyPreset
 	byKey  [numContexts]map[string]keyAction
 	prefix [numContexts]map[string]bool
 }
 
+const (
+	fnvOffset64 = 14695981039346656037
+	fnvPrime64  = 1099511628211
+)
+
+func fnvAddUint64(h, v uint64) uint64 {
+	for range 8 {
+		h ^= v & 0xff
+		h *= fnvPrime64
+		v >>= 8
+	}
+	return h
+}
+
+func fnvAddString(h uint64, s string) uint64 {
+	h = fnvAddUint64(h, uint64(len(s)))
+	for i := range len(s) {
+		h ^= uint64(s[i])
+		h *= fnvPrime64
+	}
+	return h
+}
+
+func hashKeyPreset(bindings keyPreset) uint64 {
+	h := uint64(fnvOffset64)
+	for ctx := range numContexts {
+		h = fnvAddUint64(h, uint64(ctx))
+		for act := range numKeyActions {
+			seqs := bindings[ctx][act]
+			if len(seqs) == 0 {
+				continue
+			}
+			h = fnvAddUint64(h, uint64(act))
+			h = fnvAddUint64(h, uint64(len(seqs)))
+			for _, seq := range seqs {
+				h = fnvAddString(h, seq)
+			}
+		}
+	}
+	return h
+}
+
 func newKeymap(bindings keyPreset) Keymap {
-	km := Keymap{keys: clonePreset(bindings)}
+	km := Keymap{
+		hash: hashKeyPreset(bindings),
+		keys: clonePreset(bindings),
+	}
 	for ctx := range numContexts {
 		km.byKey[ctx] = map[string]keyAction{}
 		km.prefix[ctx] = map[string]bool{}
@@ -303,6 +350,11 @@ func (k Keymap) lookup(ctx keyContext, seq []string) (keyAction, bool) {
 	return act, ok
 }
 
+func (k Keymap) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
+	act, ok := k.resolved().byKey[ctx][seq]
+	return act, ok
+}
+
 func (k Keymap) isPrefix(ctx keyContext, seq []string) bool {
 	return k.resolved().prefix[ctx][strings.Join(seq, " ")]
 }
@@ -317,6 +369,12 @@ func (k Keymap) bound(ctx keyContext, act keyAction) bool {
 
 func (k Keymap) label(ctx keyContext, act keyAction) string {
 	seqs := k.keysFor(ctx, act)
+	switch len(seqs) {
+	case 0:
+		return ""
+	case 1:
+		return displaySeq(seqs[0])
+	}
 	out := make([]string, len(seqs))
 	for i, seq := range seqs {
 		out[i] = displaySeq(seq)
@@ -352,7 +410,36 @@ func splitSeq(seq string) []string {
 	return strings.Fields(seq)
 }
 
+func isSimpleKeyToken(seq string) bool {
+	if seq == "" {
+		return false
+	}
+	for i := range len(seq) {
+		if seq[i] <= 0x20 || seq[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
 func displaySeq(seq string) string {
+	if seq == " " {
+		return "space"
+	}
+	if isSimpleKeyToken(seq) {
+		switch seq {
+		case "up":
+			return "↑"
+		case "down":
+			return "↓"
+		case "left":
+			return "←"
+		case "right":
+			return "→"
+		default:
+			return seq
+		}
+	}
 	var b strings.Builder
 	for _, key := range splitSeq(seq) {
 		switch key {

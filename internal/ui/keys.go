@@ -55,6 +55,14 @@ func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 	return act, ok
 }
 
+func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
+	act, ok := m.keys.lookupSeq(ctx, seq)
+	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
+		return actNone, false
+	}
+	return act, ok
+}
+
 // quit is the stop-everything path, reached by its binding and by the second
 // Ctrl+C. Running jobs are cancelled first and the quit deferred until their
 // terminal events land.
@@ -331,8 +339,14 @@ func (m model) confirmLANDiscovery() (tea.Model, tea.Cmd) {
 // handleHelpKey reserves the viewer's movement keys while a clipped
 // cheatsheet needs them. Every other key keeps the original close behavior.
 func (m model) handleHelpKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if !m.helpScrolls() {
+	m.st.syncRenderer()
+	if !m.helpCacheHit() {
+		m.refreshHelpViewport(m.helpVP.TotalLineCount() == 0)
+	}
+	if !m.help.scrolls {
 		m.helping = false
+		m.help = helpCache{}
+		m.helpVP = textViewport{}
 		m.pendingKeys = nil
 		return m, nil
 	}
@@ -360,6 +374,8 @@ func (m model) handleHelpKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.helpVP.HalfPageDown()
 	default:
 		m.helping = false
+		m.help = helpCache{}
+		m.helpVP = textViewport{}
 		m.pendingKeys = nil
 	}
 	return m, nil

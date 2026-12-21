@@ -156,6 +156,7 @@ _netdoc() {
         -public-dns --public-dns
         -no-history --no-history
         -keys --keys
+        -case-preview --case-preview
         -timeout --timeout
         -version --version
         -h -help --help

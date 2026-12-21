@@ -111,6 +111,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	noReferenceEgress := fs.Bool("no-reference-egress", false, "make no connections to netdoc's own built-in reference services; the target, profile endpoints, and this machine's configured DNS and routing still apply")
 	noHistory := fs.Bool("no-history", false, "don't read or write the saved target history")
 	keys := fs.String("keys", "", "keybinding `preset` for the TUI: "+strings.Join(ui.KeyPresets(), " or "))
+	casePreview := fs.Bool("case-preview", false, "offer an experimental Case view in Actions for supported diagnoses; interactive only")
 	listChecks := fs.Bool("list-checks", false, "list stable probe IDs accepted by -check and -skip, then exit")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	updateCheck := fs.Bool("update-check", false, "check GitHub for a newer stable netdoc release, print the answer, then exit")
@@ -153,6 +154,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		args = fs.Args()[1:]
 	}
 	set := setFlagNames(fs)
+	if *casePreview && (*jsonOut || *toolbox || *watch || *viaDest != "" || *save != "" ||
+		*support != "" || *profileName != "" || *compareMode || *twoSided || *explain ||
+		*peerConnect || len(peerListen) != 0 || set["bluetooth"] || *verifySSH ||
+		*updateCheck || set["import-frr-ospf"] || set["import-frr-bgp"] ||
+		set["import-tunnels"] || set["write-topology"]) {
+		fmt.Fprintln(stderr, "netdoc: --case-preview needs a regular interactive diagnosis")
+		return 2
+	}
 	if set["bluetooth"] {
 		if !*bluetooth || fs.NFlag() != 1 || len(positional) > 1 || len(positional) == 1 && positional[0] != "device" {
 			fmt.Fprintln(stderr, bluetoothUsage)
@@ -583,6 +592,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	uiOpts := []ui.Option{
 		ui.WithKeymap(keymap), ui.WithProbeTimeout(*timeout), ui.WithThemeFile(themeFile()),
 		ui.WithSnapshotSelection(checks.strings(), skips.strings()), ui.WithRouteEvents(), ui.WithWatchInterval(interval),
+	}
+	if *casePreview {
+		uiOpts = append(uiOpts, ui.WithCaseWorkbenchPreview())
 	}
 	if notice := updateNotice(*noUpdateCheck, *noReferenceEgress); notice != nil {
 		uiOpts = append(uiOpts, notice)

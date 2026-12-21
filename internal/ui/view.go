@@ -3385,10 +3385,6 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	if verdict == diagnostic.VerdictNetwork {
 		portal = len(a.diagnosis.Findings) > 0 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisCaptivePortal
 		if portal {
-			summary = "The expected reference reply was not received."
-			if !elaborate {
-				summary = "A reference check received a sign-in-style response."
-			}
 			plain.TryFirst = "" // One trust-first action below, independent of geometry.
 		}
 	}

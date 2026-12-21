@@ -87,7 +87,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisCaptivePortal: {
 		"This network may require sign-in",
-		"A reference check received a sign-in-style response. It does not identify who sent that response.",
+		"That reference reply does not identify who sent it or show whether a website works.",
 		"If you recognize and trust this network, look for your device's network sign-in prompt. If unsure, confirm the network with its operator first.",
 	},
 	DiagnosisOffline:                 plainOffline,

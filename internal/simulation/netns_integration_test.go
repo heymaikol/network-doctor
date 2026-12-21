@@ -2810,16 +2810,13 @@ func TestCaptivePortalScenario(t *testing.T) {
 		}
 	}
 
-	// Precedence, stated as the two summaries netdoc reserves for a portal. The
-	// generic run has a working resolver, so without the portal branch it would
-	// read as a filtered network; the targeted run has every rung under the
-	// target passing, so it would read as online.
-	if summary := generic.Diagnosis.Summary; !strings.HasPrefix(summary, "Behind a captive portal") {
-		t.Errorf("generic summary = %q, want the captive-portal one", summary)
-	}
-	if summary := targeted.Diagnosis.Summary; !strings.HasPrefix(summary, "Behind a captive portal") ||
-		!strings.Contains(summary, "example.test") {
-		t.Errorf("targeted summary = %q, want the captive-portal one naming the target", summary)
+	// The reference response is the same observation in both runs, even
+	// though generic DNS and the targeted endpoint provide other evidence.
+	const referenceReply = "A reference check received a sign-in-style response."
+	for _, summary := range []string{generic.Diagnosis.Summary, targeted.Diagnosis.Summary} {
+		if summary != referenceReply {
+			t.Errorf("summary = %q, want the observation-only reference reply", summary)
+		}
 	}
 	// The rungs the portal verdict outranked, named rather than implied.
 	for _, id := range []diagnostic.ProbeID{diagnostic.ProbeDNS, diagnostic.ProbeTargetTCP, diagnostic.ProbeHTTP} {

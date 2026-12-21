@@ -1410,25 +1410,69 @@ func readsPastInside(ops []span, readPast func(start, end int) int) bool {
 // a name written before it, as "ssid-1" is in "ssid-12001:db8::1", runs into.
 // An address that begins where a write does is the address written there, a
 // known address, which the address pass reads again with its port.
+//
+// A read is listed wherever a pass could begin one, also inside another: a
+// write can end the read that held it, and it is then read from there. In
+// "https://u:p~q@h/a\u00a0Lab,https://x/y", Go-quoted, the userinfo's marker
+// ends the first URL, and the second is read from its scheme, which an alias
+// for "Lab," written against it would hide.
 func laterReads(value string) [][3]int {
 	reads := [][3]int{}
+	// runEnd returns where the run of bytes stop does not end, from from on,
+	// ends. Reads are listed in order, so one run is scanned once.
+	runFrom, runTo := -1, -1
+	runEnd := func(from int, stop func(byte) bool) int {
+		if from >= runFrom && from <= runTo {
+			return runTo
+		}
+		runFrom, runTo = from, from
+		for runTo < len(value) && !stop(value[runTo]) {
+			runTo++
+		}
+		return runTo
+	}
 	if strings.Contains(value, "://") {
-		for _, loc := range urlTextRE.FindAllStringIndex(value, -1) {
-			reads = append(reads, [3]int{loc[0], loc[1], 0})
+		for at := 0; ; {
+			k := strings.Index(value[at:], "://")
+			if k < 0 {
+				break
+			}
+			k += at
+			at = k + 3
+			s := k
+			for s > 0 && k-s < 8 && regexpWordByte(value[s-1]) {
+				s--
+			}
+			if s > 0 && regexpWordByte(value[s-1]) || !urlTextScheme(value[s:k]) {
+				continue
+			}
+			if end := runEnd(k+3, urlStop); end > k+3 {
+				reads = append(reads, [3]int{s, end, 0})
+			}
 		}
 	}
+	runFrom, runTo = -1, -1
 	if strings.Contains(value, " is for") {
-		for _, loc := range certificateHostRE.FindAllStringIndex(value, -1) {
-			reads = append(reads, [3]int{loc[0], loc[1], 0})
+		for _, loc := range certificatePrefixRE.FindAllStringIndex(value, -1) {
+			if end := runEnd(loc[1], certificateHostStop); end > loc[1] {
+				reads = append(reads, [3]int{loc[0], end, 0})
+			}
 		}
 	}
-	for _, path := range [...]struct {
-		re   *regexp.Regexp
-		mark string
-	}{{unixPathRE, "/"}, {windowsPathRE, `:\`}} {
-		if strings.Contains(value, path.mark) {
-			for _, loc := range path.re.FindAllStringSubmatchIndex(value, -1) {
-				reads = append(reads, [3]int{loc[4], loc[5], 0})
+	runFrom, runTo = -1, -1
+	if strings.IndexByte(value, '/') >= 0 {
+		for p := 0; p < len(value); p++ {
+			if value[p] == '/' && (p == 0 || pathDelimiter(value[p-1])) {
+				reads = append(reads, [3]int{p, runEnd(p+1, pathStop), 0})
+			}
+		}
+	}
+	runFrom, runTo = -1, -1
+	if strings.Contains(value, `:\`) {
+		for p := 0; p+2 < len(value); p++ {
+			c := value[p] | 0x20
+			if c >= 'a' && c <= 'z' && value[p+1] == ':' && value[p+2] == '\\' && (p == 0 || pathDelimiter(value[p-1])) {
+				reads = append(reads, [3]int{p, runEnd(p+3, pathStop), 0})
 			}
 		}
 	}
@@ -1454,6 +1498,47 @@ func laterReads(value string) [][3]int {
 	}
 	slices.SortFunc(reads, func(a, b [3]int) int { return cmp.Compare(a[0], b[0]) })
 	return reads
+}
+
+// certificatePrefixRE reads what certificateHostRE reads before the name.
+var certificatePrefixRE = regexp.MustCompile(`(?i)\bcert(?:ificate)? is for\s+`)
+
+// urlTextScheme reports whether urlTextRE reads scheme as a URL's.
+func urlTextScheme(scheme string) bool {
+	for _, s := range [...]string{"http", "https", "socks5", "socks5h", "ssh"} {
+		if strings.EqualFold(scheme, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// regexpWordByte reports whether c is a word character to a regexp \b.
+func regexpWordByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+}
+
+// regexpSpace reports whether c is \s to a regexp.
+func regexpSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+}
+
+// urlStop, certificateHostStop and pathStop report where urlTextRE, the name
+// certificateHostRE reads, and unixPathRE and windowsPathRE end a read.
+func urlStop(c byte) bool {
+	return regexpSpace(c) || c < 0x20 || c == '"' || c == '\'' || c == '<' || c == '>'
+}
+
+func certificateHostStop(c byte) bool {
+	return regexpSpace(c) || c == ',' || c == ':' || c == ';'
+}
+
+func pathStop(c byte) bool { return regexpSpace(c) || c == ',' || c == ';' || c == ')' }
+
+// pathDelimiter reports whether unixPathRE and windowsPathRE read a path
+// after c.
+func pathDelimiter(c byte) bool {
+	return regexpSpace(c) || c == '(' || c == '"' || c == '\'' || c == '='
 }
 
 // addressByte reports whether ipTextRE reads c as part of an address.

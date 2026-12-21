@@ -70,6 +70,9 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"name written against a scoped address", "Lab ", "joined Lab fe80::1c2b:3cff:fe4d:5e6f%wlan0 ok", "joined ssid-1<redacted> ok", []string{"1c2b", "5e6f"}},
 		{"marker written against an address", "", `malformed HTTP status code "x"2001:db8:aa::77`, "malformed HTTP status code <redacted>", []string{"aa::77"}},
 		{"name written against a bracketed address", "(", "connect ([2001:db8:aa::77]:443) failed", "connect ssid-1[2001:db8::1]:443) failed", []string{"aa::77"}},
+		{"name written against a URL a longer one held", "//", `"https://alice:SYNTH_G19P~x@db.example/app\u00a0//https://hooks.example/services/SYNTH_G19"`, `"https://<redacted>host-2.invalid/app\u00a0ssid-1<redacted>"`, []string{"SYNTH_G19", "hooks.example"}},
+		{"name written against a certificate name a longer one held", "(", "certificate is for a.example\u00a0(certificate is for SYNTH_G20 ok", "certificate is for host-3.invalid ok", []string{"SYNTH_G20"}},
+		{"secret written over a certificate name a longer one held", "", `malformed HTTP status code "SYNTH_G21A"certificate is for a.example` + "\u00a0" + `certificate is for SYNTH_G21 ok`, "malformed HTTP status code <redacted> ok", []string{"SYNTH_G21"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

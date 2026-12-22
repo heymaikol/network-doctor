@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d" width="380" height="252" viewBox="0 0 380 252">
+<title id="t">How to practice in Challenge Mode</title>
+<desc id="d">Read the briefing, investigate the simulated network, and commit to your diagnosis. This is a guide, not a product screenshot or a solution.</desc>
+<rect x="1" y="1" width="378" height="250" rx="14" fill="#101c29" stroke="#788492" stroke-width="2"/>
+<g fill="none" stroke="#5fd7d7" stroke-width="2">
+ <path d="M60 68v22m-5-4 5 5 5-5m-5 58v22m-5-4 5 5 5-5"/>
+ <path d="M52 43h16m-16 6h12m-12 6h8M53 119l5 5-5 5m8 0h8M52 203l4 4 10-10"/>
+ <circle cx="60" cy="48" r="19"/><circle cx="60" cy="124" r="19"/><circle cx="60" cy="200" r="19"/>
+</g>
+<g font-family="system-ui,sans-serif">
+ <text x="103" y="56" fill="#f1fbfd" font-size="24" font-weight="720">Read the briefing</text>
+ <text x="103" y="132" fill="#f1fbfd" font-size="24" font-weight="720">Investigate</text>
+ <text x="103" y="208" fill="#f1fbfd" font-size="24" font-weight="720">Commit your diagnosis</text>
+</g>
+</svg>

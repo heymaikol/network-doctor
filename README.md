@@ -10,13 +10,13 @@ A free, open-source terminal app.
 
 ## See a diagnosis
 
-**The device stopped responding, then came back.** Watch recorded both events in this simulation.
+**A check failed twice, then passed.** Watch recorded this simulated drop and recovery.
 
-<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-field-cover.svg"><img src="assets/readme/watch-recovery-incident.png" width="760" alt="Play the Watch Mode demo: the actual incident view shows two failing passes before the simulated connection recovered."></picture></a>
+<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the selected check shows pass, fail, fail, pass and the last incident recovered."></picture></a>
 
 [Play the 37-second recording](https://www.youtube.com/watch?v=t8G7p20Nuxc) · [Read the text walkthrough](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
 
-Watch shows what it observed, not what happened between checks.
+The still is from a separate simulated run. Watch shows what it observed, not what happened between checks.
 
 <details>
 <summary>Another example: a name that does not resolve</summary>
@@ -130,9 +130,9 @@ If the connection keeps dropping, run `netdoc --watch` to see when checks fail a
 
 ### Catch the change with Watch
 
-For a connection that drops and comes back, capture what changed. **What to notice:** In this separate sample, Watch recorded an HTTPS error reply. The page and sign-in were not tested; a gap in the record does not establish uptime.
+For a connection that drops and comes back, open the incident to see when the change was recorded. **What to notice:** The same example records two failing passes and a recovery. It does not show what happened between checks.
 
-<a href="assets/readme/watch-mode-evidence.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-mode-evidence.svg"><img src="assets/readme/watch-mode-mobile.svg" alt="Open the full Watch capture: an HTTPS error reply was recorded, but the page and sign-in were not tested." width="660"></picture></a>
+<a href="assets/readme/watch-details-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-details-desktop.svg"><img src="assets/readme/watch-details-mobile.svg" alt="Open the full Watch incident capture: the record lists two failing passes and a recovery." width="660"></picture></a>
 
 [Use Watch for intermittent drops](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
 
@@ -140,7 +140,7 @@ For a connection that drops and comes back, capture what changed. **What to noti
 
 See which checks changed. **What to notice:** DNS changed from fail to pass between two runs. That does not prove what caused the change or whether your fix worked.
 
-[![Retest comparison showing that DNS changed from fail to pass in two sample runs.](assets/readme/retest-evidence.svg)](assets/readme/retest-evidence.svg)
+<a href="assets/readme/retest-result-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/retest-result-desktop.svg"><img src="assets/readme/retest-result-mobile.svg" alt="Open the full Retest capture: the selected DNS check passed after failing in the earlier run." width="660"></picture></a>
 
 [Understand retest comparisons](https://networkdoctor.dev/docs/reference/#manual-retest-comparison)
 
@@ -148,19 +148,19 @@ See which checks changed. **What to notice:** DNS changed from fail to pass betw
 
 View a snapshot of a network you’re authorized to check. **What to notice:** This saved scan marked one host reachable. The other entries were cached neighbors. This does not show which devices are online now.
 
-<a href="assets/readme/discovery-map-evidence.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/discovery-map-evidence.svg"><img src="assets/readme/discovery-map-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
+<a href="assets/readme/map-snapshot-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/map-snapshot-desktop.svg"><img src="assets/readme/map-snapshot-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
 
 [Read the Network Map controls](https://networkdoctor.dev/docs/reference/#usage-details)
 
 ### Practice on a simulated network
 
-Challenge Mode gives you a simulated network to investigate. **What to notice:** The briefing asks you to find what’s wrong and gives you a target to check, not the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
+Challenge Mode gives you a simulated network to investigate. **What to notice:** Read the question and target, investigate, then commit to a diagnosis. The briefing does not give you the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
 
-<a href="assets/readme/challenge-briefing.png"><picture><source media="(min-width: 560px)" srcset="assets/readme/challenge-briefing.png"><img src="assets/readme/challenge-briefing-mobile.png" alt="Open the full Challenge briefing: an easy challenge asks what is wrong on the simulated network, without showing the solution." width="660"></picture></a>
+<img src="assets/readme/challenge-practice-route.svg" width="380" alt="Challenge Mode practice route: read the briefing, investigate the simulated network, then commit to a diagnosis. No solution is shown.">
 
 [See how Challenge Mode works](https://networkdoctor.dev/wiki/Challenge-Mode/)
 
-The terminal examples are controlled captures, not live measurements from your network.
+The terminal examples show Network Doctor’s Harbor theme in controlled runs, not measurements from your network. The practice diagram illustrates the steps; it is not a terminal capture.
 
 <a name="what-can-network-doctor-help-with"></a>
 

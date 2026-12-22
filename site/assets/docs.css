@@ -223,3 +223,71 @@
 .docs-page .prose .map-run-scope > p { margin: 0; }
 .docs-page .prose .map-run-scope > p + p { margin-block-start: 0.45rem; }
 .docs-page .prose .map-run-scope + .map-evidence-legend { margin-block-start: 0.75rem; }
+
+.docs-page .prose .watch-pass-example {
+  margin-block: 1.125rem;
+  margin-inline: 0;
+}
+.docs-page .prose .watch-pass-example figcaption {
+  line-height: 1.45;
+}
+.docs-page .prose .watch-pass-example > ol {
+  display: grid;
+  gap: .875rem;
+  margin-block: .75rem;
+  padding-inline-start: 1.35rem;
+  line-height: 1.45;
+}
+.docs-page .prose .watch-pass-example > ol > li {
+  min-inline-size: 0;
+  margin: 0;
+  border-block-start: 2px solid var(--doc-accent, currentColor);
+  padding-block-start: .35rem;
+}
+.docs-page .prose .watch-pass-example > ol > li::marker {
+  font-weight: 700;
+}
+.docs-page .prose .watch-pass-example > p {
+  margin-block: .65rem 0;
+}
+.docs-page .prose .watch-pass-timing > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: .2rem;
+}
+@media (min-width: 48rem) {
+  .docs-page .prose .watch-pass-example > ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 1.625rem;
+  }
+}
+@media (forced-colors: active) {
+  .docs-page .prose .watch-pass-example > ol > li {
+    border-block-start-color: currentColor;
+  }
+}
+
+/* Group only the second-device evidence. The first check needs no panel. */
+.docs-page .prose .wifi-start { margin-block: 0.4rem 0.65rem; }
+.docs-page .prose .wifi-result-key {
+  border-inline-start: 2px solid var(--doc-accent, currentColor);
+  margin-block: 0.6rem;
+  padding-inline-start: 0.75rem;
+}
+.docs-page .prose .wifi-result-key > div + div { margin-block-start: 0.35rem; }
+.docs-page .prose .wifi-result-key dt { font-weight: 700; }
+.docs-page .prose .wifi-result-key dd { margin: 0; }
+.docs-page .prose .wifi-phone-settings > summary:focus-visible,
+.docs-page .prose .wifi-result-key a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (min-width: 48rem) {
+  .docs-page .prose .wifi-result-key > div {
+    display: grid;
+    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+}
+@media (forced-colors: active) {
+  .docs-page .prose .wifi-result-key { border-inline-start-color: currentColor; }
+}

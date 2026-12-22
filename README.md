@@ -6,7 +6,7 @@
 A free, open-source terminal app.
 
 **Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
-[First run](#try-it) · [Documentation](#documentation) · [Explore features](#four-ways-to-investigate)
+[First run](#try-it) · [Documentation](#documentation)
 
 ## See a diagnosis
 

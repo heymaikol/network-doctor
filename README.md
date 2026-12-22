@@ -110,11 +110,11 @@ netdoc
 
 If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
 
-**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](docs/reference.md#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
+**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
 
 If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
 
-**Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
+**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 
 <a name="what-can-network-doctor-help-with"></a>
 
@@ -127,14 +127,15 @@ Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-St
 <a name="exit-codes"></a>
 <a name="how-it-diagnoses"></a>
 
-For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](docs/reference.md).
+For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](https://networkdoctor.dev/docs/reference/).
 
 <details>
 <summary>Troubleshooting and advanced reference</summary>
 
 - [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
-- [How it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
-- [Bluetooth diagnostics on Linux](docs/reference.md#bluetooth-on-linux).
+- [How it diagnoses](https://networkdoctor.dev/docs/reference/#how-it-diagnoses), [extra tools](https://networkdoctor.dev/docs/reference/#drill-down-tools), [JSON output](https://networkdoctor.dev/docs/reference/#json-output), and [exit codes](https://networkdoctor.dev/docs/reference/#exit-codes).
+- [Bluetooth diagnostics on Linux](https://networkdoctor.dev/docs/reference/#bluetooth-on-linux).
+- [Reference Markdown source](docs/reference.md).
 
 </details>
 

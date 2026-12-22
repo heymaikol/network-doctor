@@ -37,7 +37,7 @@ Choose your operating system:
 **In the same window, run one check:**
 
 - **Online checks allowed:** This can contact built-in test services and a public DNS resolver. Run `.\netdoc.exe`.
-- **Restricted network:** Ask first if unsure. This skips built-in test services and public DNS comparison, but can still contact your configured DNS server. It does not test internet reachability. If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=`.
+- **Restricted network:** Ask first if unsure. If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=` without adding a site name. This skips built-in test services and public DNS comparison; it checks local interface and link state, not internet reachability. Adding a site name can contact that site and use your configured DNS server.
 
 [Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 

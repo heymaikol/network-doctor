@@ -384,12 +384,12 @@ The comparison shows what changed, not what caused it. It appears only on screen
   <p class="retest-scope"><strong>If both records exist:</strong> match the target, IPv6 zone, ordered checks and run settings.</p>
   <ul class="retest-outcomes" role="list" aria-label="Comparison outcomes">
     <li><strong>Both accepted and matching:</strong> Press <kbd>Space</kbd>, then choose <strong>Compare with last retest</strong>.</li>
-    <li><strong>Either missing or they don’t match:</strong> Actions won’t list Compare. Read the current result. Without a comparison, change is unknown.</li>
+    <li><strong>Either missing or they don’t match:</strong> Read the current result. Without a new comparison, change is unknown. Actions may still show an earlier comparison.</li>
   </ul>
   <p>Observed differences do not prove a cause or a repair.</p>
   <details><summary>Technical details: when records are excluded</summary>
-    <p>Every check must finish in both runs. No earlier record exists if you retest before the first run finishes. Starting a new question with <kbd>r</kbd>, even for the same target, choosing a service from the Network Map or publishing a healthy straddled pass clears the earlier record. See <a href="#runs-that-are-left-out">Runs that are left out</a>.</p>
-    <p>When no pair exists, no inline comparison summary appears.</p>
+    <p>Every check must finish in both runs. A retest started before its first eligible run finishes has no earlier record to compare. Starting a new question with <kbd>r</kbd>, even for the same target, choosing a service from the Network Map or publishing a healthy straddled pass clears the earlier record. See <a href="#runs-that-are-left-out">Runs that are left out</a>.</p>
+    <p>A run without a new pair shows no inline comparison summary.</p>
   </details>
 </div>
 

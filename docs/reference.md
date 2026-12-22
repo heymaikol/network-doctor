@@ -375,14 +375,23 @@ The comparison shows what changed, not what caused it. It appears only on screen
 
 #### When a comparison exists
 
-A retest produces a comparison only when all of these hold:
-
-- The retest finished as a run that is accepted (see [Runs that are left out](#runs-that-are-left-out)).
-- The run it repeats was accepted earlier in the same session, for the same question. That run is kept until something starts a different question. That includes `r`, even when you type the same target again, and diagnosing a service picked on the network map. Publishing a healthy straddled pass also clears it, as [Runs that are left out](#runs-that-are-left-out) describes. A retest started before any run had finished has nothing to compare with, so it shows its result without a summary.
-- Both runs are for the same target, including the same IPv6 zone.
-- Both runs list the same checks in the same order, every check finished in both, and the run settings match.
-
-When no comparison exists, the Actions menu omits `Compare with last retest` and no summary is drawn.
+<div class="retest-lesson">
+  <p><strong>Two accepted runs are needed.</strong> Accepted means finished and recorded, not that every check passed.</p>
+  <ol class="retest-receipts" role="list" aria-label="Required records">
+    <li><strong>Earlier run:</strong> Accepted in this session for the same question.</li>
+    <li><strong>Retest:</strong> Finished and accepted.</li>
+  </ol>
+  <p class="retest-scope"><strong>If both records exist:</strong> match the target, IPv6 zone, ordered checks and run settings.</p>
+  <ul class="retest-outcomes" role="list" aria-label="Comparison outcomes">
+    <li><strong>Both accepted and matching:</strong> Press <kbd>Space</kbd>, then choose <strong>Compare with last retest</strong>.</li>
+    <li><strong>Either missing or they don’t match:</strong> Actions won’t list Compare. Read the current result. Without a comparison, change is unknown.</li>
+  </ul>
+  <p>Observed differences do not prove a cause or a repair.</p>
+  <details><summary>Technical details: when records are excluded</summary>
+    <p>Every check must finish in both runs. No earlier record exists if you retest before the first run finishes. Starting a new question with <kbd>r</kbd>, even for the same target, choosing a service from the Network Map or publishing a healthy straddled pass clears the earlier record. See <a href="#runs-that-are-left-out">Runs that are left out</a>.</p>
+    <p>When no pair exists, no inline comparison summary appears.</p>
+  </details>
+</div>
 
 #### Runs that are left out
 

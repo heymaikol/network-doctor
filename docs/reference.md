@@ -1097,9 +1097,33 @@ unsupported system (including macOS and Windows), or an output error exits
 
 ### Local devices
 
-With no earlier LAN scan, `v` confirms and runs built-in discovery on the private IPv4 source's interface. The sweep stays inside both the interface subnet and the source's `/24`. The map shows the `/24` cap. The first sweep and Actions menu **Rescan network** use the same confirmation. Later `v` presses show or hide the newest cached map. Use Retest after changing networks to refresh the diagnostic source and LAN context.
+<div class="map-run-scope">
+  <p><strong>Run or reopen.</strong> Press <code>v</code>, then confirm to run the first scan. <strong>Actions → Rescan network</strong> also asks for confirmation. After a scan, <code>v</code> shows or hides the newest cached map.</p>
+  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, inside both its subnet and the source’s <code>/24</code>. The map shows the cap. After changing networks, use Retest to refresh the diagnostic source and LAN context.</p>
+</div>
 
-A fresh ICMP echo reply, successful TCP connect, or TCP refusal on port 80 or 443 marks the address **reachable** at the time of the scan. TCP uses ordinary connect calls. A valid link-layer mapping in the local table marks the address as a **cached neighbor** even if it appears during the scan. Repeated observations update the same row and the job output records their sources. A responder or intermediary can answer on an address's behalf. The map identifies addresses and cannot guarantee that every device is present. Silence leaves reachability unknown.
+<dl class="map-evidence-legend">
+  <div>
+    <dt><span aria-hidden="true">●</span> Reachable in this scan</dt>
+    <dd>A check got a reply or refusal for this address.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">○</span> Cached neighbor</dt>
+    <dd>The operating system has a record for the address. That does not prove a fresh reply or reachability.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">?</span> No response</dt>
+    <dd>Reachability is unknown. Silence does not prove it is offline. This is not a map badge.</dd>
+  </div>
+</dl>
+
+<p><strong>The map records addresses, not a complete list of devices.</strong> Another device or intermediary can answer for an address.</p>
+
+<details class="map-evidence-details">
+  <summary>What counts as evidence?</summary>
+  <p>A fresh ICMP echo reply, a successful TCP connect, or a TCP refusal on port 80 or 443 marks the address reachable at the time of the scan. TCP uses ordinary connect calls.</p>
+  <p>A valid link-layer mapping in the local table marks the address as a cached neighbor even if the mapping appears during the scan. Repeated observations update the same row, and the job output records their sources.</p>
+</details>
 
 The active methods run in parallel, with up to 32 requests per method and a 750 ms budget per request. The job retains its 60-second overall limit. The scanner uses the Windows IP Helper echo API and neighbor table, macOS datagram ICMP and routing information base, and Linux datagram ICMP and `/proc/net/arp`. Linux ICMP depends on the kernel's [ping group policy](https://docs.kernel.org/networking/ip-sysctl.html). An older or restricted Linux kernel can deny [unprivileged binding to an interface](https://github.com/torvalds/linux/commit/c427bfec18f2190b8f4718785ee8ed2db4f84ee6). The targeted `n` port scan still requires Nmap.
 

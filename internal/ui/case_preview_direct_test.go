@@ -288,10 +288,9 @@ func TestCaseEvidenceStockDetailsBackBridge(t *testing.T) {
 			}
 			parity(standalone, stockStep(ordinary, esc))
 
-			// An identical resize still refreshes the real stock viewport.
-			// The opt-in handoff conservatively expires even on a benign
-			// non-key event; it must never block the stock refresh or back.
+			// Changing checks or refreshing the viewport expires the Case return.
 			for _, msg := range []tea.Msg{
+				tea.KeyMsg{Type: tea.KeyRight},
 				tea.WindowSizeMsg{Width: m.width, Height: m.height},
 				tea.WindowSizeMsg{Width: m.width, Height: 24},
 				noticeDoneMsg{},

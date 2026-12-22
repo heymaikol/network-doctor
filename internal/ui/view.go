@@ -3686,10 +3686,11 @@ func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
 		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
 	}
-	name, at, total := "selected check", 0, len(m.checkRows())
+	rows := m.checkRows()
+	name, at, total := "selected check", 0, len(rows)
 	if m.selected >= 0 && m.selected < len(m.probes) {
 		name = m.probes[m.selected].Name
-		at = slices.Index(m.checkRows(), m.selected) + 1
+		at = slices.Index(rows, m.selected) + 1
 	}
 	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
 }
@@ -3750,8 +3751,15 @@ func (m *model) detailsView() string {
 	if m.width > 0 {
 		context = ansi.Truncate(context, m.width, "")
 	}
+	context = m.st.renderFaint(context)
+	if m.canBrowseDetails() {
+		hint := m.st.renderKey("←/→") + " change check"
+		if textWidth(context)+textWidth(hint) < m.width {
+			context = labelRight(context, hint, m.width)
+		}
+	}
 	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		m.st.faint.Render(context) + "\n" + m.quitNoticeFooter(m.detailsFooter())
+		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
 }
 
 func (m *model) noticeView() string {

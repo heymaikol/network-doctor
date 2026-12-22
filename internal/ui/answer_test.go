@@ -257,6 +257,9 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 			banner := ansi.Strip(m.banner())
 			prev := -1
 			for _, bl := range strings.Split(banner, "\n") {
+				if bl == "" {
+					continue // The gap after the first step. See TestTheFirstStepHasItsKeysNextToIt.
+				}
 				lead := answerLead(bl)
 				at := lineWith(lines, lead)
 				if at < 0 || at >= panel || at <= prev {
@@ -287,7 +290,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				r := m.results[s.blamed]
 				rem, advised := m.remediation()
 				if advised {
-					if strings.Contains(banner, "Fix: ") || !strings.Contains(ansi.Strip(strings.Join(m.answerRemediation(), "\n")), "Do: "+rem.Action) {
+					if strings.Contains(banner, "Fix: ") || !strings.Contains(ansi.Strip(strings.Join(m.answerRemediation(true), "\n")), "Do: "+rem.Action) {
 						t.Errorf("advised answer wrong:\n%s", banner)
 					}
 				} else if r.Fix != "" && !strings.Contains(banner, "Fix: "+r.Fix) {
@@ -419,7 +422,7 @@ func TestAnswerRemediationSplitAndTextReport(t *testing.T) {
 		t.Fatalf("remediation = %q (ok=%v) row=%q", rem.ID, ok, m.probes[m.answerRow()].ID)
 	}
 
-	answer := ansi.Strip(strings.Join(m.answerRemediation(), "\n"))
+	answer := ansi.Strip(strings.Join(m.answerRemediation(true), "\n"))
 	for _, want := range []string{"Do: " + rem.Action, "Run: " + rem.CommandLine(), "Then press R to retest"} {
 		if !strings.Contains(answer, want) {
 			t.Errorf("answer missing %q:\n%s", want, answer)
@@ -461,7 +464,7 @@ func TestAnswerRemediationSplitAndTextReport(t *testing.T) {
 	// Healthy and unfinished runs have no remediation in UI or report.
 	healthy := newModel(nil, false)
 	finishedRun(&healthy, nil)
-	if _, ok := healthy.remediation(); ok || healthy.remediationBlock() != "" || len(healthy.answerRemediation()) != 0 || strings.Contains(healthy.report(), "next action:") {
+	if _, ok := healthy.remediation(); ok || healthy.remediationBlock() != "" || len(healthy.answerRemediation(true)) != 0 || strings.Contains(healthy.report(), "next action:") {
 		t.Error("healthy run produced remediation")
 	}
 	running := newModel(nil, false)
@@ -479,7 +482,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
 		summary, _ := m.diagnose()
 		prev := -1
-		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Technical: " + answerLead(summary), "Need help? Press w to save a report"} {
+		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Press R to retest, or w to save a report", "Technical: " + answerLead(summary)} {
 			at := lineWith(lines, w)
 			if at < 0 || at <= prev || at >= firstBodyLine(lines) {
 				t.Errorf("plain answer line %q at %d (prev=%d body=%d)", w, at, prev, firstBodyLine(lines))
@@ -487,15 +490,16 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 			prev = at
 		}
 
-		// Healthy run states limits without offering Try first / Need help.
+		// Healthy run states limits without offering a first step or a report.
 		_, hv := renderAt(t, answerScenarios(t)[0].build(t))
 		htext := ansi.Strip(hv)
 		if !strings.Contains(htext, "✓ No obvious problem found") || !strings.Contains(htext, "does not guarantee") ||
-			strings.Contains(htext, "Try first:") || strings.Contains(htext, "Need help?") {
+			strings.Contains(htext, "Try first:") || strings.Contains(htext, "save a report") {
 			t.Errorf("healthy plain answer unexpected:\n%s", htext)
 		}
 
-		// Multi-line answer has blank separator below and none inside; Watch context sits below answer.
+		// Multi-line answer has blank separator below, and one inside that parts the first step from the
+		// technical account; Watch context sits below answer.
 		bh := blackHoleFocused(t)
 		bh.watch = true
 		for _, p := range bh.probes {
@@ -503,7 +507,9 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		}
 		bm, blines := sized(t, bh, 100, 40)
 		ah := len(viewLines(bm.answerBlock()))
-		if strings.TrimSpace(blines[ah]) != "" || slices.ContainsFunc(blines[:ah], func(l string) bool { return strings.TrimSpace(l) == "" }) {
+		gap := slices.IndexFunc(blines, func(l string) bool { return strings.TrimSpace(l) == "" })
+		if strings.TrimSpace(blines[ah]) != "" || !strings.HasPrefix(blines[gap+1], "  Technical: ") ||
+			slices.ContainsFunc(blines[gap+1:ah], func(l string) bool { return strings.TrimSpace(l) == "" }) {
 			t.Error("answer separation blank row violated")
 		}
 		if wRow := lineWith(blines, "watch"); wRow <= ah {
@@ -511,7 +517,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		}
 
 		// Hanging 2-space indent survives narrow wrap and answerWrap never overflows width.
-		logical := append(strings.Split(bh.banner(), "\n"), bh.answerRemediation()...)
+		logical := append(strings.Split(bh.banner(), "\n"), bh.answerRemediation(true)...)
 		indented := 0
 		for _, w := range []int{40, 60, 80} {
 			nm, _ := sized(t, bh, w, 40)

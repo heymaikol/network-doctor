@@ -14,6 +14,7 @@ import (
 
 type casePreview struct {
 	inner              model
+	firstHTTPSPrompt   *diagnostic.Target
 	panel, beforeStats uint8
 	stamp              casePilotStamp
 	statIndex          int
@@ -171,6 +172,19 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	next, cmd := p.inner.Update(msg)
+	// Trust the stock prompt's committed transition, not its draft input or
+	// a requested (possibly deferred) restart. This one explicit website
+	// question may follow an accepted general run, but never another target.
+	if p.inner.generation == 0 && p.inner.target == nil && p.inner.entering &&
+		!p.inner.watch && !p.inner.toolbox && p.inner.pending == nil {
+		if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyEnter && !key.Alt && !key.Paste {
+			if m, ok := next.(model); ok && cmd != nil && !m.entering && m.starting &&
+				m.generation == 1 && m.pending == nil && m.accepted == nil &&
+				caseHTTPSNamedTarget(m.target) {
+				p.firstHTTPSPrompt = m.target
+			}
+		}
+	}
 	return p.receive(next, cmd)
 }
 func (p casePreview) openStockCheckDetails() (tea.Model, tea.Cmd) {
@@ -250,6 +264,9 @@ func (p casePreview) updateBorrowedDetails(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (p casePreview) receive(next tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	if m, ok := next.(model); ok {
 		p.inner = m
+		if p.firstHTTPSPrompt != nil && (m.generation != 1 || m.target != p.firstHTTPSPrompt) {
+			p.firstHTTPSPrompt = nil
+		}
 		if p.panel != 0 && !p.receiptCurrent() {
 			p.close()
 		}
@@ -334,6 +351,10 @@ type caseHTTPSObservation struct {
 	row                         int
 }
 
+func caseHTTPSNamedTarget(t *diagnostic.Target) bool {
+	return t != nil && t.IP == nil && t.Proto == diagnostic.ProtoTLSHTTP && strings.HasPrefix(t.Raw, "https://")
+}
+
 func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
 	m := &p.inner
 	t := m.target
@@ -342,12 +363,12 @@ func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
 	if m.notice != "" {
 		return caseHTTPSObservation{}, false
 	}
-	// Only the initial regular run. A Retest can accept a result without
-	// forming a pair, so absence of a pair alone cannot prove a single run.
-	if t == nil || t.IP != nil || t.Proto != diagnostic.ProtoTLSHTTP ||
-		m.generation != 0 || m.accepted == nil || m.pass != nil ||
+	// A Retest can complete without forming a pair. Admit only a launch
+	// target or the one direct, first website prompt transition above.
+	firstWebsite := m.generation == 0 || (m.generation == 1 && t == p.firstHTTPSPrompt)
+	if !caseHTTPSNamedTarget(t) || !firstWebsite || m.accepted == nil || m.pass != nil ||
 		m.pending != nil || m.retesting != nil || m.retestResult != nil ||
-		!strings.HasPrefix(t.Raw, "https://") || !m.chainRan() || !m.allDone() {
+		!m.chainRan() || !m.allDone() {
 		return caseHTTPSObservation{}, false
 	}
 	http, https := m.results[diagnostic.ProbeHTTP], m.results[diagnostic.ProbeHTTPS]
@@ -372,9 +393,20 @@ func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
 		r, ok := m.results[probe.ID]
 		_, reused := r.ReusedFrom()
 		check := &a.snap.Checks[i]
-		if !ok || r.ID != probe.ID || !m.started[probe.ID] || r.Status != diagnostic.StatusPass ||
-			reused || r.Portal != nil || check.ID != string(probe.ID) ||
-			check.Status != saved.StatusPass {
+		if !ok || r.ID != probe.ID || !m.started[probe.ID] ||
+			reused || r.Portal != nil || check.ID != string(probe.ID) {
+			return caseHTTPSObservation{}, false
+		}
+		// A measured auxiliary N/A is not evidence that the target failed,
+		// nor do we claim it proves proxy absence, a wired link, or browser
+		// behavior. Other N/A rows leave the receipt ineligible.
+		if (probe.ID == diagnostic.ProbeProxy || probe.ID == diagnostic.ProbeSSID) &&
+			r.Status == diagnostic.StatusNA && check.Status == saved.StatusNA &&
+			r.Dur > 0 && check.Ran && r.Cause == "" && check.Cause == "" &&
+			r.Fix == "" && check.Fix == "" && r.HTTPStatusCode == 0 {
+			continue
+		}
+		if r.Status != diagnostic.StatusPass || check.Status != saved.StatusPass {
 			return caseHTTPSObservation{}, false
 		}
 		switch probe.ID {

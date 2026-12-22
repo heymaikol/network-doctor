@@ -3095,6 +3095,79 @@ func (m *model) chordHint(help string) string {
 	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
 }
 
+type helpCacheKey struct {
+	width          int
+	height         int
+	keymapHash     uint64
+	toolsHash      uint64
+	toolsLen       int
+	watch          bool
+	pauseAvailable bool
+	bluetooth      bool
+	networkMap     bool
+	svcOpen        bool
+	hasLANHosts    bool
+	renderer       *lipgloss.Renderer
+	colorProfile   int
+	darkBg         bool
+	keySpan        textStyle
+	faintSpan      textStyle
+	titleSpan      textStyle
+}
+
+type helpCache struct {
+	key        helpCacheKey
+	valid      bool
+	scrolls    bool
+	fullView   string
+	scrollFoot string
+}
+
+func helpToolsHash(tools []Tool) uint64 {
+	h := fnvAddUint64(fnvOffset64, uint64(len(tools)))
+	for _, t := range tools {
+		h = fnvAddString(h, t.Key)
+		h = fnvAddString(h, t.Name)
+	}
+	return h
+}
+
+func (m *model) currentHelpCacheKey() (helpCacheKey, bool) {
+	if !m.st.matchesRenderer() {
+		return helpCacheKey{}, false
+	}
+	return helpCacheKey{
+		width:          m.width,
+		height:         m.height,
+		keymapHash:     m.keys.resolved().hash,
+		toolsHash:      helpToolsHash(m.tools),
+		toolsLen:       len(m.tools),
+		watch:          m.watch,
+		pauseAvailable: m.pauseAvailable(),
+		bluetooth:      m.actionAvailable(actBluetooth),
+		networkMap:     m.networkMap,
+		svcOpen:        m.svc.host != "",
+		hasLANHosts:    len(m.cur.lanHosts) > 0,
+		renderer:       m.st.spanRenderer,
+		colorProfile:   m.st.spanProfile,
+		darkBg:         m.st.spanDarkBg,
+		keySpan:        m.st.keySpan,
+		faintSpan:      m.st.faintSpan,
+		titleSpan:      m.st.panelTitleSpan,
+	}, true
+}
+
+func (m *model) helpCacheHit() bool {
+	if !m.help.valid {
+		return false
+	}
+	if m.help.scrolls && m.helpVP.TotalLineCount() == 0 {
+		return false
+	}
+	key, ok := m.currentHelpCacheKey()
+	return ok && m.help.key == key
+}
+
 // helpBound reports whether a key in this mode resolves to act. A binding that
 // only one mode answers, such as pause in Watch Mode, is not listed elsewhere.
 func (m *model) helpBound(ctx keyContext, act keyAction) bool {
@@ -3104,7 +3177,14 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 		return false
 	}
 	for _, seq := range m.keys.keysFor(ctx, act) {
-		if got, ok := m.lookupKey(ctx, splitSeq(seq)); ok && got == act {
+		var got keyAction
+		var ok bool
+		if seq == " " || isSimpleKeyToken(seq) {
+			got, ok = m.lookupSeq(ctx, seq)
+		} else {
+			got, ok = m.lookupKey(ctx, splitSeq(seq))
+		}
+		if ok && got == act {
 			return true
 		}
 	}
@@ -3113,10 +3193,13 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m *model) helpContent() string {
+	var labels [numContexts][numKeyActions]string
 	keyWidth := 8
 	for _, def := range actionDefs {
 		for ctx := range def.help {
-			keyWidth = max(keyWidth, lipgloss.Width(m.keys.label(ctx, def.act)))
+			lbl := m.keys.label(ctx, def.act)
+			labels[ctx][def.act] = lbl
+			keyWidth = max(keyWidth, textWidth(lbl))
 		}
 	}
 	// A description wraps in its own column, with a hanging indent, rather than
@@ -3124,15 +3207,33 @@ func (m *model) helpContent() string {
 	// it into are not in MaxHeight's accounting, so they would push the bottom
 	// of the sheet off the screen. A terminal narrower than that indent falls
 	// back to wrapping the whole row.
-	indent := strings.Repeat(" ", 2+keyWidth+2)
-	row := func(k, desc string) string {
-		prefix := "  " + m.st.key.Render(k) + strings.Repeat(" ", max(keyWidth-lipgloss.Width(k), 0)+2)
-		desc = m.st.faint.Render(desc)
-		if m.width > 0 && m.width <= len(indent) {
-			return wrapText(prefix+desc, m.width) + "\n"
+	indentLen := 2 + keyWidth + 2
+	indent := padSpaces(indentLen)
+	writeRow := func(dst *strings.Builder, k, desc string) {
+		keyPad := padSpaces(max(keyWidth-textWidth(k), 0) + 2)
+		if m.width > 0 && m.width <= indentLen {
+			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), m.width))
+			dst.WriteByte('\n')
+			return
 		}
-		desc = wrapText(desc, m.width-len(indent))
-		return prefix + strings.ReplaceAll(desc, "\n", "\n"+indent) + "\n"
+		wrapped := wrapText(desc, m.width-indentLen)
+		dst.WriteString("  ")
+		m.st.writeSpan(dst, m.st.keySpan, k, &m.st.key)
+		dst.WriteString(keyPad)
+		if !strings.Contains(wrapped, "\n") {
+			m.st.writeSpan(dst, m.st.faintSpan, wrapped, &m.st.faint)
+		} else {
+			first := true
+			for ln := range strings.SplitSeq(wrapped, "\n") {
+				if !first {
+					dst.WriteByte('\n')
+					dst.WriteString(indent)
+				}
+				first = false
+				m.st.writeSpan(dst, m.st.faintSpan, ln, &m.st.faint)
+			}
+		}
+		dst.WriteByte('\n')
 	}
 	// Both sections are generated from the same table dispatch indexes.
 	listed := func(ctx keyContext, def actionDef) (actionHelp, bool) {
@@ -3143,41 +3244,50 @@ func (m *model) helpContent() string {
 		return help, true
 	}
 	var b strings.Builder
-	b.WriteString(m.wrap(m.st.panelTitle.Render("Keys")) + "\n")
+	b.Grow(4096)
+	b.WriteString(m.wrap(m.st.renderPanelTitle("Keys")))
+	b.WriteByte('\n')
 	// The list context is sectioned by the same groups the Actions menu is
 	// sorted into, so the sheet and the menu teach one hierarchy rather than
 	// two orders of the same keys. It is also what separates the drill-down
 	// tools from the built-in actions: as one flat list they read as more
 	// vocabulary to learn rather than as the installed binaries they are.
 	for group := range groupNames {
-		var rows strings.Builder
+		wroteHeader := false
+		writeGroupHeader := func() {
+			if !wroteHeader {
+				wroteHeader = true
+				b.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
+				b.WriteByte('\n')
+			}
+		}
 		for _, def := range actionDefs {
 			help, ok := listed(ctxList, def)
 			if !ok || m.actionGroupFor(def.act) != actionGroup(group) {
 				continue
 			}
-			rows.WriteString(row(m.keys.label(ctxList, def.act), help.details))
+			writeGroupHeader()
+			writeRow(&b, labels[ctxList][def.act], help.details)
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
+				writeGroupHeader()
 				// In Watch Mode a built-in key resolves before a tool hotkey, so
 				// the tool has no key there and only the Actions menu reaches it.
-				if _, builtIn := m.lookupKey(ctxList, []string{tool.Key}); builtIn {
-					rows.WriteString(row("", "run "+tool.Name+" (Actions menu only in Watch Mode)"))
+				if _, builtIn := m.lookupSeq(ctxList, tool.Key); builtIn {
+					writeRow(&b, "", "run "+tool.Name+" (Actions menu only in Watch Mode)")
 					continue
 				}
-				rows.WriteString(row(tool.Key, "run "+tool.Name))
+				writeRow(&b, tool.Key, "run "+tool.Name)
 			}
 		}
-		if rows.Len() == 0 {
-			continue
-		}
-		b.WriteString(m.wrap(m.st.faint.Render(groupNames[group])) + "\n" + rows.String())
 	}
-	b.WriteString("\n" + m.wrap(m.st.panelTitle.Render("Output viewer")) + "\n")
+	b.WriteByte('\n')
+	b.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
+	b.WriteByte('\n')
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			b.WriteString(row(m.keys.label(ctxViewer, def.act), help.details))
+			writeRow(&b, labels[ctxViewer][def.act], help.details)
 		}
 	}
 	return b.String()
@@ -3202,41 +3312,71 @@ func (m *model) helpFullView() string {
 }
 
 func (m *model) helpScrolls() bool {
-	return m.height > 0 && lipgloss.Height(m.helpFullView()) > m.height
+	m.st.syncRenderer()
+	if m.helpCacheHit() {
+		return m.help.scrolls
+	}
+	return m.height > 0 && strings.Count(m.helpFullView(), "\n")+1 > m.height
 }
 
 func (m *model) refreshHelpViewport(reset bool) {
-	offset := m.helpVP.YOffset
-	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = 20
-	if m.height > 0 {
-		m.helpVP.Height = max(m.height-1-lipgloss.Height(m.helpScrollFooter()), 1)
+	m.st.syncRenderer()
+	if m.helpCacheHit() {
+		if reset && m.help.scrolls {
+			m.helpVP.GotoTop()
+		}
+		return
 	}
-	m.helpVP.SetContent(m.helpContent())
+	key, cacheable := m.currentHelpCacheKey()
+	content := m.helpContent()
+	fullView := content + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
+	scrolls := m.height > 0 && strings.Count(fullView, "\n")+1 > m.height
+	if !scrolls {
+		m.helpVP = newTextViewport(max(m.width, 1), 1)
+		m.help = helpCache{
+			key:      key,
+			valid:    cacheable,
+			scrolls:  false,
+			fullView: fullView,
+		}
+		return
+	}
+	offset := m.helpVP.YOffset
+	foot := m.helpScrollFooter()
+	m.helpVP.Width = max(m.width, 1)
+	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
 	} else {
 		m.helpVP.SetYOffset(offset)
+	}
+	m.help = helpCache{
+		key:        key,
+		valid:      cacheable,
+		scrolls:    true,
+		scrollFoot: foot,
 	}
 }
 
 // helpOverlay shows the complete sheet when it fits, otherwise the same
 // viewport controls used by the output and incident viewers reveal every row.
 func (m model) helpOverlay() string {
-	if !m.helpScrolls() {
-		return m.helpFullView()
+	m.st.syncRenderer()
+	if !m.helpCacheHit() {
+		m.refreshHelpViewport(m.helpVP.TotalLineCount() == 0)
 	}
-	if m.helpVP.TotalLineCount() == 0 {
-		m.refreshHelpViewport(true)
+	if !m.help.scrolls {
+		return m.help.fullView
 	}
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
-	if m.width > 0 {
+	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.faint.Render(context) + "\n" + m.helpScrollFooter()
+	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
 }
 
 func (m *model) detailsHeader() string {

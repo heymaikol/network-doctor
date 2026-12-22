@@ -1101,9 +1101,9 @@ func (r *redactor) text(value string) string {
 	}
 	scopedInput := strings.Contains(value, "%")
 	value = r.redactSpans(value)
-	value = urlTextRE.ReplaceAllStringFunc(value, r.sanitizeURL)
+	value = replaceReads(value, passURL, urlTextRE, r.sanitizeURL)
 	value = r.textAddresses(value, scopedInput)
-	value = hostTextRE.ReplaceAllStringFunc(value, func(host string) string {
+	value = replaceReads(value, passHost, hostTextRE, func(host string) string {
 		// A name under .invalid is normally an alias, or a longer name that
 		// a known value built around one, and is kept. One the collection pass
 		// found in the original text is someone's hostname all the same.
@@ -1112,10 +1112,57 @@ func (r *redactor) text(value string) string {
 		}
 		return r.alias("host", host)
 	})
-	value = certificateHostRE.ReplaceAllStringFunc(value, r.redactCertificateHost)
-	value = unixPathRE.ReplaceAllStringFunc(value, func(match string) string { return r.redactPath(match, "/") })
-	value = windowsPathRE.ReplaceAllStringFunc(value, func(match string) string { return r.redactPath(match, `:\`) })
+	value = replaceReads(value, passCertificate, certificateHostRE, r.redactCertificateHost)
+	value = replaceReads(value, passPath, unixPathRE, func(match string) string { return r.redactPath(match, "/") })
+	value = replaceReads(value, passWindowsPath, windowsPathRE, func(match string) string { return r.redactPath(match, `:\`) })
 	return r.failedScopes(value)
+}
+
+// The passes text runs after redactSpans, in order.
+const (
+	passURL = iota
+	passAddress
+	passHost
+	passCertificate
+	passPath
+	passWindowsPath
+)
+
+// replaceReads writes re's matches in value as replace gives them, for the
+// pass after redactSpans that is pass. A match that holds the start of what
+// this pass or a later one reads, or ends right before it, and that runs on
+// past the match, would hide it, as an alias for the URL in
+// "https://h/x\u00a0certificate is for y" hides the certificate's name: what
+// runs past is redacted after the match's replacement.
+func replaceReads(value string, pass int, re *regexp.Regexp, replace func(string) string) string {
+	matches := re.FindAllStringIndex(value, -1)
+	if matches == nil {
+		return value
+	}
+	reads := laterReads(value, pass)
+	var b strings.Builder
+	written, next := 0, 0
+	for _, m := range matches {
+		if m[0] < written {
+			continue
+		}
+		b.WriteString(value[written:m[0]])
+		b.WriteString(replace(value[m[0]:m[1]]))
+		written = m[1]
+		for next < len(reads) && reads[next][0] <= m[0] {
+			next++
+		}
+		past := m[1]
+		for i := next; i < len(reads) && reads[i][0] <= past; i++ {
+			past = max(past, reads[i][1])
+		}
+		if past > m[1] {
+			b.WriteString("<redacted>")
+			written = past
+		}
+	}
+	b.WriteString(value[written:])
+	return b.String()
 }
 
 // continuedValueRE reads a separator on the line after a redacted secret.
@@ -1266,7 +1313,7 @@ func (r *redactor) redactSpans(value string) string {
 	lastStart, lastRead, lastPast := -1, 0, 0
 	readPast := func(start, end int) int {
 		if reads == nil {
-			reads = laterReads(value)
+			reads = laterReads(value, passURL)
 		}
 		i, past := lastRead, max(lastPast, end)
 		if start != lastStart {
@@ -1402,7 +1449,7 @@ func readsPastInside(ops []span, readPast func(start, end int) int) bool {
 	return false
 }
 
-// laterReads returns where, in value, the passes after redactSpans read a
+// laterReads returns where, in value, pass and the passes after it read a
 // URL, a certificate name, a path or an address, ordered by where each
 // begins, and how far after a write's start one must begin to be read past
 // it. Each is read only from its start: a URL, certificate name or path after
@@ -1416,7 +1463,7 @@ func readsPastInside(ops []span, readPast func(start, end int) int) bool {
 // "https://u:p~q@h/a\u00a0Lab,https://x/y", Go-quoted, the userinfo's marker
 // ends the first URL, and the second is read from its scheme, which an alias
 // for "Lab," written against it would hide.
-func laterReads(value string) [][3]int {
+func laterReads(value string, pass int) [][3]int {
 	reads := [][3]int{}
 	// runEnd returns where the run of bytes stop does not end, from from on,
 	// ends. Reads are listed in order, so one run is scanned once.
@@ -1431,7 +1478,7 @@ func laterReads(value string) [][3]int {
 		}
 		return runTo
 	}
-	if strings.Contains(value, "://") {
+	if pass <= passURL && strings.Contains(value, "://") {
 		for at := 0; ; {
 			k := strings.Index(value[at:], "://")
 			if k < 0 {
@@ -1452,7 +1499,7 @@ func laterReads(value string) [][3]int {
 		}
 	}
 	runFrom, runTo = -1, -1
-	if strings.Contains(value, " is for") {
+	if pass <= passCertificate && strings.Contains(value, " is for") {
 		for _, loc := range certificatePrefixRE.FindAllStringIndex(value, -1) {
 			if end := runEnd(loc[1], certificateHostStop); end > loc[1] {
 				reads = append(reads, [3]int{loc[0], end, 0})
@@ -1460,7 +1507,7 @@ func laterReads(value string) [][3]int {
 		}
 	}
 	runFrom, runTo = -1, -1
-	if strings.IndexByte(value, '/') >= 0 {
+	if pass <= passPath && strings.IndexByte(value, '/') >= 0 {
 		for p := 0; p < len(value); p++ {
 			if value[p] == '/' && (p == 0 || pathDelimiter(value[p-1])) {
 				reads = append(reads, [3]int{p, runEnd(p+1, pathStop), 0})
@@ -1468,7 +1515,7 @@ func laterReads(value string) [][3]int {
 		}
 	}
 	runFrom, runTo = -1, -1
-	if strings.Contains(value, `:\`) {
+	if pass <= passWindowsPath && strings.Contains(value, `:\`) {
 		for p := 0; p+2 < len(value); p++ {
 			c := value[p] | 0x20
 			if c >= 'a' && c <= 'z' && value[p+1] == ':' && value[p+2] == '\\' && (p == 0 || pathDelimiter(value[p-1])) {
@@ -1478,7 +1525,7 @@ func laterReads(value string) [][3]int {
 	}
 	// ipTextRE reads an unbracketed address as the whole run of the
 	// characters one is written in, with any zone after it.
-	for i := 0; i < len(value); {
+	for i := 0; pass <= passAddress && i < len(value); {
 		if !addressByte(value[i]) {
 			i++
 			continue
@@ -2123,12 +2170,22 @@ func identifierByte(c byte) bool {
 func (r *redactor) textAddresses(value string, scopedInput bool) string {
 	var b strings.Builder
 	afterScoped := false
+	// What a written address and a zone dropped after it would hide is
+	// redacted after them, as replaceReads does. An address is read as a
+	// whole run, so only what the passes after this one read can run past it.
+	input := value
+	var reads [][3]int
+	next := 0
 	for {
 		loc := ipTextRE.FindStringIndex(value)
 		if loc == nil {
 			b.WriteString(value)
 			return b.String()
 		}
+		if reads == nil {
+			reads = laterReads(input, passHost)
+		}
+		at := len(input) - len(value)
 		b.WriteString(value[:loc[0]])
 		if loc[0] > 0 {
 			afterScoped = false
@@ -2141,11 +2198,8 @@ func (r *redactor) textAddresses(value string, scopedInput bool) string {
 			// after a scoped value. Keep the alias's last letter and colon.
 			address, _ := r.textAddress(run[colon+1:])
 			b.WriteString(run[:colon+1] + address)
-			value = rest
 			afterScoped = false
-			continue
-		}
-		if address, ok := r.textAddress(run); ok {
+		} else if address, ok := r.textAddress(run); ok {
 			if afterScoped && loc[0] == 0 && strings.HasPrefix(run, "[") && !strings.HasPrefix(address, "[") {
 				// Here the brackets separate two adjacent addresses. Keep
 				// them so failedScopes can still read the first one.
@@ -2193,6 +2247,18 @@ func (r *redactor) textAddresses(value string, scopedInput bool) string {
 				b.WriteString(run)
 			}
 			afterScoped = strings.Contains(run, "%")
+		}
+		end := len(input) - len(rest)
+		for next < len(reads) && reads[next][0] <= at+loc[0] {
+			next++
+		}
+		past := end
+		for i := next; i < len(reads) && reads[i][0] <= past; i++ {
+			past = max(past, reads[i][1])
+		}
+		if past > end {
+			b.WriteString("<redacted>")
+			rest = input[past:]
 		}
 		value = rest
 	}

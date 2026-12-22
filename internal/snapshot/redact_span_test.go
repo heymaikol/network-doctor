@@ -73,6 +73,12 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"name written against a URL a longer one held", "//", `"https://alice:SYNTH_G19P~x@db.example/app\u00a0//https://hooks.example/services/SYNTH_G19"`, `"https://<redacted>host-2.invalid/app\u00a0ssid-1<redacted>"`, []string{"SYNTH_G19", "hooks.example"}},
 		{"name written against a certificate name a longer one held", "(", "certificate is for a.example\u00a0(certificate is for SYNTH_G20 ok", "certificate is for host-3.invalid ok", []string{"SYNTH_G20"}},
 		{"secret written over a certificate name a longer one held", "", `malformed HTTP status code "SYNTH_G21A"certificate is for a.example` + "\u00a0" + `certificate is for SYNTH_G21 ok`, "malformed HTTP status code <redacted> ok", []string{"SYNTH_G21"}},
+		{"URL read on into a certificate name", "", "get https://h.example/x\u00a0certificate is for SYNTH_G22 ok", "get https://host-2.invalid/path<redacted> ok", []string{"SYNTH_G22"}},
+		{"certificate name read on into another", "", "certificate is for a.example\u00a0certificate is for SYNTH_G23 ok", "certificate is for host-3.invalid<redacted> ok", []string{"SYNTH_G23"}},
+		{"certificate name read on into a Windows drive", "", `certificate is for a.example(C:\Users\SYNTH_G24\x ok`, "certificate is for host-3.invalid<redacted> ok", []string{"SYNTH_G24"}},
+		{"host name read on into a certificate name", "", "x.certificate is for SYNTH_G25 ok", "host-2.invalid<redacted> ok", []string{"SYNTH_G25"}},
+		{"address zone read on into a certificate name", "", "fe80::1%certificate is for SYNTH_G26 ok", "fe80::2<redacted> ok", []string{"SYNTH_G26"}},
+		{"certificate name and a path after it", "", "certificate is for a.example (/home/SYNTH_G27/x) ok", "certificate is for host-2.invalid (path-1) ok", []string{"SYNTH_G27"}},
 		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
 		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},

@@ -104,23 +104,45 @@ scoop install network-doctor
 
 ## Try it
 
-Using the Windows ZIP? Open PowerShell in the extracted folder and run `.\netdoc.exe` instead of `netdoc` in the examples below.
+**Only run diagnostics if this network allows them.** A normal run can contact your chosen target and public services.
 
-By default, Network Doctor can contact your chosen target and public services to compare results. If your network permits local checks only, run `netdoc --no-reference-egress --public-dns=` instead. This cannot tell whether the internet is reachable. If you’re not allowed to run diagnostic tools on this network, don’t run them.
+### 1. Run a diagnosis
 
-Open Terminal (Linux or macOS) or PowerShell (Windows). To check your connection, type this and press Enter:
+Open Terminal (Linux/macOS) or PowerShell (Windows).
+
+<details>
+<summary>Local checks only</summary>
+
+If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. Substitute the ZIP or standalone executable name if needed (see below). This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
+
+</details>
+
+**Package install, with online checks allowed:**
 
 ```sh
 netdoc
 ```
 
-If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
+**Using a ZIP or standalone download?** Open PowerShell in the extracted Windows folder containing `netdoc.exe`, then use `.\netdoc.exe`. For a standalone Linux or Mac download, open Terminal in the folder with the binary and use `./FILENAME` with its exact filename. Follow the same permission rules above.
 
-**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
+### 2. Read the result
 
-If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
+Start at the **summary**. If there’s a **Try first** line, use it for the next step. Select a failed check for its explanation, or press `?` for the controls.
 
-**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
+**Read without installing:** Recorded example from the deliberately nonexistent `printer.invalid`, not a test of your network.
+
+![Cropped recorded example. The summary reads “Website names are not being found.” The first suggestion reads “Try first: Check that the name is spelled correctly.” The target is the deliberately nonexistent printer.invalid.](assets/readme/first-run-read-excerpt.png)
+
+<details>
+<summary>One site, intermittent drops, or a skipped check</summary>
+
+- **One website won’t load and online checks are allowed:** Run `netdoc github.com`, replacing `github.com` with that site’s name.
+- **The connection keeps dropping and online checks are allowed:** Run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
+- **SKIP:** The check didn’t run, so you can’t tell whether it would have passed. If the **Target path** shows it, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. Leave the reason unknown if you can’t establish the prerequisite.
+
+</details>
+
+**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn’t anonymous. Network Doctor doesn’t upload reports. Review yours before sharing.
 
 <a name="what-you-can-do"></a>
 

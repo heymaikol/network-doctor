@@ -160,3 +160,29 @@
 
 /* Keep long table notes legible without constraining short columns. */
 .docs-page .prose .table-wrap td { max-inline-size: 66ch; }
+
+.retest-lesson {--r-fg:#24312c;--r-bg:#f6f8f5;--r-border:#70837a;--r-result:#e5efe9;color:var(--r-fg);font-size:1rem;line-height:1.55;overflow-wrap:anywhere}
+.retest-lesson .retest-receipts,.retest-lesson .retest-outcomes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0;gap:0.75rem;list-style:none}
+.retest-lesson li,.retest-lesson .retest-scope{padding:.75rem 1rem;background:var(--r-bg);border:1px solid var(--r-border);border-radius:.25rem}
+.retest-lesson .retest-outcomes li:first-child{background:var(--r-result)}
+.retest-lesson summary:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:39rem){.retest-lesson .retest-receipts,.retest-lesson .retest-outcomes{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){.retest-lesson {--r-fg:#eff3f0;--r-bg:#1c2823;--r-border:#94b09f;--r-result:#22392e}}
+@media(forced-colors:active){.retest-lesson{--r-fg:CanvasText;--r-bg:Canvas;--r-border:CanvasText;--r-result:Canvas}}
+/* On phones, keep the two decisions in one continuous reading rail. */
+@media(max-width:39rem) {
+ .retest-lesson {line-height:1.45}
+ .retest-lesson > p,.retest-lesson .retest-receipts,.retest-lesson .retest-outcomes {margin:.45rem 0}
+ .retest-lesson .retest-receipts,.retest-lesson .retest-outcomes {
+  gap:.2rem;
+  padding:0 0 0 .65rem;
+  border-inline-start:2px solid var(--r-border)
+ }
+ .retest-lesson .retest-receipts li,.retest-lesson .retest-outcomes li,.retest-lesson .retest-scope {
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  margin:0
+ }
+}

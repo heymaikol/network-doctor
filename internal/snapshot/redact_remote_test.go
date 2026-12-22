@@ -136,6 +136,27 @@ func TestSupportSubdomainKeepsOneAlias(t *testing.T) {
 	}
 }
 
+// A host the run knows needs no dot or letters to be told by, and what is
+// written around it is as much a part of a name or a URL as with any other.
+func TestSupportKnownHostIsReadWithWhatIsAroundIt(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, c := range []struct{ detail, want string }{
+		{"lookup db.nas01 failed, nas01 ok", "lookup host-3.invalid failed, host-2.invalid ok"},
+		{"see nas01:8443/reset/SYNTH ok", "see host-2.invalid:8443/path ok"},
+		{"see NAS01/reset/SYNTH ok", "see host-2.invalid/path ok"},
+		{"see SYNTH.nas01:8443/reset/SYNTH ok", "see host-3.invalid:8443/path ok"},
+		{"see nas01.SYNTH9 ok", "see host-3.invalid ok"},
+		{"dial https://db.nas01/x: lookup db.nas01.", "dial https://host-3.invalid/path: lookup host-3.invalid."},
+		{"proxy nas01:3128 refused, nas01-SYNTHx", "proxy host-2.invalid:3128 refused, nas01-SYNTHx"},
+	} {
+		s := freeTextSnapshot("failed", c.detail, "")
+		s.Target = &Target{Raw: "nas01:443", Host: "nas01", Port: 443, Protocol: "tcp", PortExplicit: true}
+		if got := SanitizeForSupport(s).Checks[0].Detail; got != c.want {
+			t.Errorf("sanitized %q as %q, want %q", c.detail, got, c.want)
+		}
+	}
+}
+
 // A name only one field marks as one is replaced in the fields before it too.
 func TestSupportNameIsReplacedBeforeItIsMarked(t *testing.T) {
 	pinLocalIdentity(t)

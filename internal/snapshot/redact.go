@@ -2096,7 +2096,7 @@ func (r *redactor) replacementTable() *[256][]replacement {
 // "lo" must not turn "hello" into "helX".
 func (r *redactor) knownSpans(value string) []span {
 	pairs := r.replacementTable()
-	var spans []span
+	var spans, hosts []span
 	for i := 0; i < len(value); {
 		// No known value stands alone from inside a word: standsAlone's test
 		// of where one begins, made once here for every value.
@@ -2117,12 +2117,38 @@ func (r *redactor) knownSpans(value string) []span {
 			// be written whole, and the two are resolved together.
 			if end := i + n; len(spans) == 0 || end > spans[len(spans)-1].end {
 				spans = append(spans, span{kind: spanKnown, from: i, start: i, end: end, known: pair})
+				if _, host := r.aliases["host"][pair.from]; host && (len(hosts) == 0 || end > hosts[len(hosts)-1].end) {
+					// "db.nas01" is a host of its own, and what follows a
+					// host as a port and a path is a URL's.
+					from, to := hostRun(value, i, end)
+					last, tail := pathTail(value, to)
+					if from < i || last > end {
+						hosts = append(hosts, span{kind: spanHost, from: from, start: from, end: last, text: value[from:to], tail: tail})
+					}
+				}
 			}
 			break
 		}
 		i++
 	}
-	return spans
+	return append(spans, hosts...)
+}
+
+// hostRun returns the whole of a dotted name that has a known host at
+// value[start:end].
+func hostRun(value string, start, end int) (int, int) {
+	label := func(c byte) bool { return identifierByte(c) || c >= utf8.RuneSelf }
+	for start > 1 && value[start-1] == '.' && label(value[start-2]) {
+		for start--; start > 0 && label(value[start-1]); {
+			start--
+		}
+	}
+	for end+1 < len(value) && value[end] == '.' && label(value[end+1]) {
+		for end++; end < len(value) && label(value[end]); {
+			end++
+		}
+	}
+	return start, end
 }
 
 // knownAlias returns what a known value is written as.
@@ -2321,7 +2347,8 @@ func hostSpans(value string) []span {
 	for _, loc := range hostPlaceRE.FindAllStringSubmatchIndex(value, -1) {
 		start, end := max(loc[2], loc[4]), max(loc[3], loc[5])
 		if name := value[start:end]; name != "failed" {
-			spans = append(spans, span{kind: spanHost, from: start, start: start, end: end, text: name})
+			end, tail := pathTail(value, end)
+			spans = append(spans, span{kind: spanHost, from: start, start: start, end: end, text: name, tail: tail})
 		}
 	}
 	return spans

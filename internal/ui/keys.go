@@ -744,14 +744,17 @@ func (m model) retest() (tea.Model, tea.Cmd) {
 		p := *restarted.pending
 		p.retest = true
 		restarted.pending = &p
-	} else {
-		restarted.retesting = &retestIntent{gen: restarted.generation, base: base}
 	}
 	what := "the general checks"
 	if restarted.target != nil {
 		what = restarted.targetHP()
 	}
 	notice := restarted.setNotice("retesting "+what, true)
+	if !deferred {
+		restarted.retesting = &retestIntent{
+			gen: restarted.generation, base: base, progressNoticeUntil: restarted.noticeDeadline,
+		}
+	}
 	return restarted, tea.Batch(cmd, notice)
 }
 

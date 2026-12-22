@@ -3419,11 +3419,12 @@ type helpCacheKey struct {
 }
 
 type helpCache struct {
-	key        helpCacheKey
-	valid      bool
-	scrolls    bool
-	fullView   string
-	scrollFoot string
+	key         helpCacheKey
+	valid       bool
+	scrolls     bool
+	fullView    string
+	scrollFoot  string
+	compactFoot bool
 }
 
 func helpToolsHash(tools []Tool) uint64 {
@@ -3610,6 +3611,61 @@ func (m *model) helpScrollFooter() string {
 	return renderHelpKeys(&m.st, m.width, append(kv, "other key", "close")...)
 }
 
+func (m *model) helpViewerChordContains(key string) bool {
+	for i := range numKeyActions {
+		for _, seq := range m.keys.keysFor(ctxViewer, keyAction(i)) {
+			parts := splitSeq(seq)
+			if len(parts) > 1 && slices.Contains(parts, key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// compactHelpFooter keeps the actual scroll key and close cue ahead of
+// optional aliases. It is only used when the stock footer cannot fit.
+func (m *model) compactHelpFooter() string {
+	closeLabel := "Esc"
+	if m.keys.isPrefix(ctxViewer, []string{"esc"}) {
+		closeLabel = "other key"
+	}
+	for i := range numKeyActions {
+		act := keyAction(i)
+		movement := act == actDown || act == actPageDown || act == actUp || act == actPageUp ||
+			act == actHalfPageDown || act == actHalfPageUp || act == actTop || act == actBottom
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			if (movement || seq != "esc") && slices.Contains(splitSeq(seq), "esc") {
+				closeLabel = "other key"
+			}
+		}
+	}
+	closeCue := closeLabel + " close"
+	for _, act := range []keyAction{actDown, actPageDown, actUp} {
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			keys := splitSeq(seq)
+			if len(keys) != 1 {
+				continue // An exact shorter binding can shadow a chord.
+			}
+			if got, ok := m.lookupKey(ctxViewer, keys); !ok || got != act {
+				continue
+			}
+			// A pending viewer chord can consume this key instead.
+			if m.helpViewerChordContains(keys[0]) {
+				continue
+			}
+			label := displaySeq(seq)
+			if textWidth(label+" scroll  ·  "+closeCue) <= m.width {
+				return renderHelpKeys(&m.st, m.width, label, "scroll", closeLabel, "close")
+			}
+		}
+	}
+	if textWidth(closeCue) <= m.width {
+		return renderHelpKeys(&m.st, m.width, closeLabel, "close")
+	}
+	return ""
+}
+
 func (m *model) helpFullView() string {
 	return m.helpContent() + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
 }
@@ -3646,8 +3702,20 @@ func (m *model) refreshHelpViewport(reset bool) {
 	}
 	offset := m.helpVP.YOffset
 	foot := m.helpScrollFooter()
+	reserved := strings.Count(foot, "\n") + 2 // stock footer plus position
+	compact := m.height <= reserved
+	if compact {
+		foot, reserved = "", 0
+		// Keep at least one content row even in a one-row terminal.
+		if m.height > 1 {
+			foot = m.compactHelpFooter()
+			if foot != "" {
+				reserved = 1
+			}
+		}
+	}
 	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.Height = max(m.height-reserved, 1)
 	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
@@ -3655,10 +3723,11 @@ func (m *model) refreshHelpViewport(reset bool) {
 		m.helpVP.SetYOffset(offset)
 	}
 	m.help = helpCache{
-		key:        key,
-		valid:      cacheable,
-		scrolls:    true,
-		scrollFoot: foot,
+		key:         key,
+		valid:       cacheable,
+		scrolls:     true,
+		scrollFoot:  foot,
+		compactFoot: compact,
 	}
 }
 
@@ -3671,6 +3740,12 @@ func (m model) helpOverlay() string {
 	}
 	if !m.help.scrolls {
 		return m.help.fullView
+	}
+	if m.help.compactFoot {
+		if m.help.scrollFoot == "" {
+			return m.helpVP.View()
+		}
+		return m.helpVP.View() + "\n" + m.help.scrollFoot
 	}
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1

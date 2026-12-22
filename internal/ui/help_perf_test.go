@@ -83,6 +83,32 @@ func referenceHelpOverlay(m model) string {
 		return full
 	}
 	foot := m.helpScrollFooter()
+	if m.height < lipgloss.Height(foot)+2 {
+		// This parity matrix changes list bindings only; its viewer is
+		// default or Vim. Custom viewer chord cases live in the focused
+		// compact Help tests, not in this independent reference.
+		compact := ""
+		if m.height > 1 {
+			switch {
+			case m.width >= lipgloss.Width("↓ scroll  ·  Esc close"):
+				compact = m.st.key.Render("↓") + " " + m.st.faint.Render("scroll") +
+					m.st.faint.Render("  ·  ") + m.st.key.Render("Esc") + " " + m.st.faint.Render("close")
+			case m.width >= lipgloss.Width("Esc close"):
+				compact = m.st.key.Render("Esc") + " " + m.st.faint.Render("close")
+			}
+		}
+		rows := m.height
+		if compact != "" {
+			rows--
+		}
+		vp := newTextViewport(max(m.width, 1), rows)
+		vp.SetContent(referenceHelpContent(&m))
+		vp.SetYOffset(m.helpVP.YOffset)
+		if compact != "" {
+			return vp.View() + "\n" + compact
+		}
+		return vp.View()
+	}
 	vp := newTextViewport(max(m.width, 1), max(m.height-1-lipgloss.Height(foot), 1))
 	vp.SetContent(referenceHelpContent(&m))
 	vp.SetYOffset(m.helpVP.YOffset)
@@ -141,6 +167,26 @@ func TestHelpOverlayParity(t *testing.T) {
 			if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
 				t.Fatalf("warm helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
+			}
+			if hm.height > 0 && hm.height < lipgloss.Height(hm.helpScrollFooter())+2 && hm.helpScrolls() {
+				frame := hm.View()
+				if lipgloss.Height(frame) > hm.height {
+					t.Fatalf("compact Help overflows height (%s geom=%dx%d): %q", label, g[0], g[1], frame)
+				}
+				for _, row := range strings.Split(frame, "\n") {
+					if lipgloss.Width(row) > hm.width {
+						t.Fatalf("compact Help overflows width (%s geom=%dx%d): %q", label, g[0], g[1], row)
+					}
+				}
+				moved, cmd := hm.Update(keyPress("down"))
+				dm := asModel(t, moved)
+				if cmd != nil || !dm.helping || dm.helpVP.YOffset <= hm.helpVP.YOffset {
+					t.Fatalf("compact Help lost its stock Down binding (%s geom=%dx%d)", label, g[0], g[1])
+				}
+				back, cmd := dm.Update(keyPress("esc"))
+				if cmd != nil || asModel(t, back).helping {
+					t.Fatalf("compact Help lost Esc close (%s geom=%dx%d)", label, g[0], g[1])
+				}
 			}
 			if hm.helpScrolls() {
 				u, _ = hm.Update(keyPress("pgdown"))

@@ -1435,10 +1435,12 @@ const maxDirectory = 100
 
 // userFilesRE reads the start of a path under which people name directories,
 // and pathGoesOnRE the rest of a name with spaces in it. A separator after a
-// space begins another path.
+// space begins another path. pathRootRE reads what a path starts from other
+// than a separator: "./", "$HOME/", "%APPDATA%\\".
 var (
-	userFilesRE  = regexp.MustCompile(`^/(?:home|Users|Volumes|media|run/media|mnt)/`)
+	userFilesRE  = regexp.MustCompile(`(?i)^/(?:home|Users|Volumes|media|run/media|mnt)/`)
 	ioRE         = regexp.MustCompile(`^i/o\b`)
+	pathRootRE   = regexp.MustCompile(`(?:^|[^\w./\\~$%])(\.{1,2}|\$(?:env:)?\{?\w+\}?|%\w+%)[/\\]+[^\s/\\]`)
 	pathGoesOnRE = regexp.MustCompile(`^ [^\\/:*?"<>|\r\n]*[^\\/:*?"<>|\s][\\/]`)
 )
 
@@ -1451,7 +1453,15 @@ func pathReads(value string) [][]int {
 	}
 	var reads [][]int
 	word := wordReader{value: value}
+	roots := pathRootRE.FindAllStringSubmatchIndex(value, -1)
 	for p := 0; p < len(value); p++ {
+		if len(roots) > 0 && roots[0][2] <= p {
+			// What follows the root can all be the text's, as in `.\"`.
+			if end := word.end(roots[0][2]); end > roots[0][3]+1 {
+				reads = append(reads, []int{roots[0][2], end})
+			}
+			roots = roots[1:]
+		}
 		c := value[p]
 		if c != '/' && c != '\\' && c != '~' && !letter(c) || !pathStart(value[:p]) {
 			continue
@@ -1472,9 +1482,7 @@ func pathReads(value string) [][]int {
 			}
 			home = n < len(value) && value[n] == '/'
 		}
-		// The "//" after a ":" is a URL's.
-		slash := c == '/' && (at(1) != '/' || p == 0 || value[p-1] != ':')
-		if !slash && !drive && !share && !home {
+		if c != '/' && !drive && !share && !home {
 			continue
 		}
 		// A bare separator names nothing, and registering one as a known value
@@ -1498,7 +1506,7 @@ func pathReads(value string) [][]int {
 			continue
 		}
 		// The "</html>" of a web page is a tag.
-		if p > 0 && value[p-1] == '<' && !strings.Contains(value[p+1:end], "/") {
+		if c == '/' && p > 0 && value[p-1] == '<' && !strings.Contains(value[p+1:end], "/") {
 			continue
 		}
 		// The "/0" of "::/0" is a prefix length.
@@ -1524,7 +1532,7 @@ func prefixLength(s string) bool {
 // host, a relative path or a prefix ends in goes on with a "/" of its own.
 func pathStart(before string) bool {
 	c, _ := utf8.DecodeLastRuneInString(before)
-	return before == "" || !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune(`_-./\%~+@`, c)
+	return before == "" || !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune(`_./\%~+@`, c)
 }
 
 // addressByte reports whether an address can hold c.

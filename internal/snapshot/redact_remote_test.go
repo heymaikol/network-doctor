@@ -99,6 +99,10 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"text between two paths", nil, `read C:\Logs\SYNTH.log - /run/SYNTH, /home/SYNTH/x token=SYNTH1 | \\\\srv\SYNTH`, "read path-1 - path-2, path-3 token=<redacted> | path-4"},
 		{"error after a path", nil, `C:\Logs\SYNTH.log i/o timeout, /home/SYNTH/x - i/o timeout`, "path-1 i/o timeout, path-2 - i/o timeout"},
 		{"home directory with a space", nil, "open /Users/Ana SYNTH/x: denied", "open path-1: denied"},
+		{"directory in a variable", nil, `open $HOME/SYNTH, ${HOME}/SYNTH, %APPDATA%\SYNTH, ./SYNTH or ..\SYNTH: denied`, "open path-1, path-2, path-3, path-4 or path-5: denied"},
+		{"path after a dash", nil, "run cmd-../SYNTH or cmd-/home/SYNTH1/x ok", "run cmd-path-1 or cmd-path-2 ok"},
+		{"root with nothing after it", nil, `a=b;.\, and $x/, ok`, `a=b;.\, and $x/, ok`},
+		{"share in angle brackets", nil, `see <\\SYNTH\x> or 10.77.0.3://SYNTH/x ok`, "see <path-1> or 10.0.0.1:path-2 ok"},
 		{"hardware address", nil, "neighbor de:ad:be:ef:12:34 stale", "neighbor <redacted> stale"},
 		{"default route", nil, "a route (::/0) at the gateway", "a route (2001:db8::1/0) at the gateway"},
 		// A generated secret that nothing names.

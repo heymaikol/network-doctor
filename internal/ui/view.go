@@ -574,7 +574,7 @@ type shortDNSFields struct{ subject, details, actions string }
 // shortDNSContent verifies receipt and fit before building any styled
 // rows. The same scope also makes the retained lookup inspection visible.
 func (m *model) shortDNSContent() (shortDNSFields, bool) {
-	if m.height != 8 || m.width < 40 || m.width >= 60 || m.target == nil ||
+	if m.height < 8 || m.width < 40 || !m.actionsCompact() || m.target == nil ||
 		m.target.IP != nil || m.target.Proto != diagnostic.ProtoTLSHTTP || !m.allDone() ||
 		!m.chainRan() || m.watch || m.toolbox || m.networkMap || m.hasJob() ||
 		!m.keys.bound(ctxList, actActions) || !m.keys.bound(ctxList, actCheckDetails) {
@@ -620,8 +620,7 @@ func (m *model) shortDNSContent() (shortDNSFields, bool) {
 }
 
 func (m *model) shortDNSActions() (string, bool) {
-	if m.height != 8 || m.width < 40 || m.width >= 60 ||
-		m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing ||
+	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining ||
 		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
 		m.confirmTool != nil || len(m.pendingKeys) != 0 {
 		return "", false
@@ -630,23 +629,32 @@ func (m *model) shortDNSActions() (string, bool) {
 	if !ok {
 		return "", false
 	}
-	const headline = "Couldn't look up this site's name"
+	keys := []string{f.details, "details", f.actions, "actions"}
+	if retest := m.keys.label(ctxList, actRetest); retest != "" {
+		keys = append(keys, retest, "retest")
+	}
+	if move := m.keys.pairLabel(ctxList, actUp, actDown); move != "" {
+		keys = append(keys, move, "checks")
+	}
+	footer := renderHelpKeys(&m.st, m.width, keys...)
+	for len(keys) > 4 && strings.ContainsRune(footer, '\n') {
+		keys = keys[:len(keys)-2]
+		footer = renderHelpKeys(&m.st, m.width, keys...)
+	}
 	lines := []string{
-		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" "+headline),
+		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" Couldn't look up this site's name"),
 		"Target: " + f.subject,
-		"No address was found in this check.",
-		"Website connection not tested.",
 		m.st.renderPanelTitle("Next step:") + " Check the site name.",
 		"Keep required VPN and DNS settings.",
+		"",
+		"Website connection not tested.",
 		"A separate test connection worked.",
-		renderHelpKeys(&m.st, m.width, f.details, "details", f.actions, "actions"),
 	}
-	for _, line := range lines {
-		if textWidth(line) > m.width || strings.ContainsRune(line, '\n') {
-			return "", false
-		}
+	if m.height > 8 {
+		lines = append(lines, "")
 	}
-	return strings.Join(lines, "\n"), true
+	out := strings.Join(append(lines, footer), "\n")
+	return out, textWidth(out) <= m.width && lipgloss.Height(out) <= m.height
 }
 
 // layout is the main screen with the answer block elaborated or not, and

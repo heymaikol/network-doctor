@@ -25,21 +25,29 @@ func shortDNSFixture(t *testing.T) model {
 }
 func TestShortDNSKeepsItsExitAndFullEvidence(t *testing.T) {
 	for _, preset := range KeyPresets() {
-		for _, dim := range [][2]int{{40, 8}, {41, 8}, {59, 8}, {39, 8}, {40, 7}, {40, 9}, {80, 24}} {
+		for _, dim := range [][2]int{{40, 8}, {41, 8}, {59, 8}, {60, 8}, {39, 8}, {40, 7}, {40, 9}, {40, 10}, {80, 11}, {120, 12}, {40, 13}, {80, 24}} {
 			id := fmt.Sprintf("%s-%dx%d", preset, dim[0], dim[1])
 			t.Run(id, func(t *testing.T) {
 				m := shortDNSFixture(t)
 				m.width, m.height = dim[0], dim[1]
 				m.keys, _ = PresetKeymap(preset)
 				base := m.View()
-				expect := dim[0] >= 40 && dim[0] < 60 && dim[1] == 8
+				expect := dim[0] >= 40 && dim[1] >= 8 && dim[1] <= 12
 				if strings.Contains(ansi.Strip(base), "Website connection not tested.") != expect {
 					t.Fatalf("scope changed unexpectedly\n%s", base)
 				}
 				if !expect {
 					return
 				}
-				for _, want := range []string{"Target: example.com:443", "Couldn't look up this site's name", "A separate test connection worked.", "Check the site name.", "Keep required VPN and DNS settings.", "D details", "space actions"} {
+				assertViewFits(t, m)
+				lines := viewLines(base)
+				if lineWith(lines, "Couldn't look up this site's name") != 0 || lineWith(lines, "Target: example.com:443") != 1 || lineWith(lines, "Next step: Check the site name.") != 2 {
+					t.Fatal("result, target and first action must lead", lines)
+				}
+				if m.width >= 55 && lineWith(lines, "↑/↓ checks") < 0 {
+					t.Fatal("lost check navigation", lines)
+				}
+				for _, want := range []string{"A separate test connection worked.", "Keep required VPN and DNS settings.", "R retest", "D details", "space actions"} {
 					if !strings.Contains(ansi.Strip(base), want) {
 						t.Fatal(want, base)
 					}
@@ -87,7 +95,7 @@ func TestShortDNSKeepsItsExitAndFullEvidence(t *testing.T) {
 }
 
 func TestShortDNSYieldsInsteadOfDroppingMandatoryChrome(t *testing.T) {
-	for _, tc := range []string{"notice", "chord", "watch", "prompt", "unbound-actions", "unmeasured-target", "different-selection", "missing-reference", "warning-other", "contradictory-skipped"} {
+	for _, tc := range []string{"notice", "chord", "watch", "prompt", "expanded", "explaining", "unbound-actions", "unmeasured-target", "different-selection", "missing-reference", "warning-other", "contradictory-skipped"} {
 		t.Run(tc, func(t *testing.T) {
 			m := shortDNSFixture(t)
 			m.width, m.height = 40, 8
@@ -100,6 +108,10 @@ func TestShortDNSYieldsInsteadOfDroppingMandatoryChrome(t *testing.T) {
 				m.watch = true
 			case "prompt":
 				m.entering = true
+			case "expanded":
+				m.expanded = true
+			case "explaining":
+				m.explaining = true
 			case "unbound-actions":
 				keys := clonePreset(defaultPreset)
 				delete(keys[ctxList], actActions)

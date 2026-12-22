@@ -433,3 +433,27 @@ func TestCheckDetailsRefreshesFirstDispatchedCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckDetailsToolboxDoesNotShowUnscheduledChecksAsWaiting(t *testing.T) {
+	for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}} {
+		t.Run(fmt.Sprintf("%dx%d", dim.width, dim.height), func(t *testing.T) {
+			m := newModel(mustTarget(t, "deferred-details.invalid:443"), true)
+			m.width, m.height = dim.width, dim.height
+			selected := m.selected
+			next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+			m = next.(model)
+			if cmd != nil || !m.detailsViewing || m.chainRan() {
+				t.Fatal("opening Details must not start Toolbox checks")
+			}
+			rendered := ansi.Strip(m.detailsVP.View())
+			if !strings.Contains(rendered, "Run checks to see details.") || strings.Contains(rendered, "Waiting to run.") || strings.Contains(rendered, "checking") {
+				t.Fatalf("unscheduled Toolbox check shown as pending or active: %q", rendered)
+			}
+			next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			m = next.(model)
+			if cmd != nil || m.detailsViewing || m.chainRan() || m.selected != selected {
+				t.Fatal("Esc must return to the same deferred Toolbox selection")
+			}
+		})
+	}
+}

@@ -110,10 +110,12 @@ scoop install network-doctor
 
 Open Terminal (Linux/macOS) or PowerShell (Windows).
 
+**Using a ZIP or standalone download?** Follow the setup for [Windows ZIP](docs/installation.md#windows-zip-no-package-manager-needed), [standalone Linux](docs/installation.md#run-the-standalone-linux-binary), or [standalone Mac](docs/installation.md#run-the-standalone-mac-download) first. Run the examples from the folder containing the program. In every example under **Try it**, replace only `netdoc`: use `.\netdoc.exe` for Windows ZIP or `./FILENAME` for standalone Linux or Mac, using the exact filename.
+
 <details>
 <summary>Local checks only</summary>
 
-If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. Substitute the ZIP or standalone executable name if needed (see below). This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
+If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
 
 </details>
 
@@ -122,8 +124,6 @@ If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` wi
 ```sh
 netdoc
 ```
-
-**Using a ZIP or standalone download?** Open PowerShell in the extracted Windows folder containing `netdoc.exe`, then use `.\netdoc.exe`. For a standalone Linux or Mac download, open Terminal in the folder with the binary and use `./FILENAME` with its exact filename. Follow the same permission rules above.
 
 ### 2. Read the result
 

@@ -43,9 +43,9 @@ Choose your operating system:
 
 <details>
   <summary>PowerShell can’t find netdoc.exe?</summary>
-  <p>In File Explorer, open the extracted folder where you can see <code>netdoc.exe</code>.
-  Type <code>powershell</code> in the address bar, press Enter, and retry
-  <code>.\netdoc.exe --version</code>. You don’t need to reinstall.</p>
+  <p>Open the folder containing <code>netdoc.exe</code>. Use the address bar, not Search.
+  Enter <code>powershell</code>, then retry the version command above. No reinstall needed.</p>
+  <img src="https://networkdoctor.dev/assets/windows-zip-powershell-location.svg" width="300" height="136" alt="" loading="lazy">
 </details>
 
 ### Already use Scoop?

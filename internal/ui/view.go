@@ -3621,7 +3621,16 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	// The plain-language answer leads, for a reader with no networking
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
-	lines := []string{m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)}
+	// An empty plan completed without measuring anything. Keep its technical
+	// verdict and exit status, but do not draw the successful-check symbol.
+	emptyPlan := len(a.order) == 0
+	var headline string
+	if emptyPlan {
+		headline = m.st.renderTitle("Connection not checked")
+	} else {
+		headline = m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)
+	}
+	lines := []string{headline}
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {
@@ -3648,6 +3657,9 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 		lines = append(lines, "  The page and sign-in were not tested.")
 	} else {
 		lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
+	}
+	if emptyPlan {
+		return strings.Join(lines, "\n")
 	}
 	// All three lines under the verdict follow the row the diagnosis blames
 	// rather than the first failing row: a path MTU black hole fails TLS but

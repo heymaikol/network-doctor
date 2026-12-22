@@ -94,3 +94,21 @@ func TestSubdomainOfAKnownHostIsAliasedWhole(t *testing.T) {
 		t.Fatalf("subdomain aliases %q and %q, target %q: want one alias of its own", first, second, out.Target.Host)
 	}
 }
+
+// A name text runs straight into an alias is a name of its own. Ending in the
+// alias's ".invalid" does not make it one, and keeping it would publish every
+// label in front.
+func TestHostRunIntoAnAliasIsAliasedWhole(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, s := range []Snapshot{
+		{Checks: []Check{{ID: "x", Detail: "hostname=/edge; lookup db.corp.example.com/edge failed"}}},
+		{Target: &Target{Raw: "/edge", Host: "/edge", Port: 443, Protocol: "https"}, Checks: []Check{
+			{ID: "x", Detail: "lookup db.corp.example.com/edge failed"},
+		}},
+	} {
+		out := SanitizeForSupport(s)
+		if detail := out.Checks[0].Detail; strings.Contains(detail, "corp") || strings.Contains(detail, "db.") {
+			t.Errorf("SanitizeForSupport(%q) = %q, kept a label", s.Checks[0].Detail, detail)
+		}
+	}
+}

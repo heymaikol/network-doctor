@@ -53,6 +53,7 @@ func newRedactor() *redactor {
 	r := &redactor{
 		collecting:        true,
 		aliases:           map[string]map[string]string{},
+		hostAliases:       map[string]string{},
 		originalAliases:   map[string]map[string]bool{},
 		ips:               map[string]string{},
 		issuedIPAliases:   map[string]bool{},
@@ -222,6 +223,7 @@ type redactor struct {
 	// patterns will find is reserved by the same code that later rewrites it.
 	collecting        bool
 	aliases           map[string]map[string]string
+	hostAliases       map[string]string // issued host alias, by aliasKey, to its original
 	originalAliases   map[string]map[string]bool
 	aliasOrder        []aliasedValue
 	reservedOrder     []aliasedValue
@@ -679,11 +681,8 @@ func (r *redactor) typedValue(semantics valueSemantics, value string) string {
 // "db.corp.host-2.invalid" where example.com is host-2.invalid.
 func (r *redactor) underHostAlias(host string) string {
 	for i := strings.IndexByte(host, '.'); i >= 0; {
-		suffix := aliasKey("host", host[i+1:])
-		for original, alias := range r.aliases["host"] {
-			if aliasKey("host", alias) == suffix {
-				return host[:i+1] + original
-			}
+		if original, ok := r.hostAliases[aliasKey("host", host[i+1:])]; ok {
+			return host[:i+1] + original
 		}
 		next := strings.IndexByte(host[i+1:], '.')
 		if next < 0 {
@@ -753,6 +752,9 @@ func (r *redactor) alias(kind, value string) string {
 		}
 	}
 	r.mapAlias(values, value, alias)
+	if kind == "host" {
+		r.hostAliases[aliasKey(kind, alias)] = value
+	}
 	return alias
 }
 
@@ -1124,16 +1126,16 @@ func (r *redactor) text(value string) string {
 	value = replaceReads(value, passURL, urlTextRE, r.sanitizeURL)
 	value = r.textAddresses(value, scopedInput)
 	value = replaceReads(value, passHost, hostTextRE, func(host string) string {
-		// A name under .invalid is normally an alias, and is kept. A longer
-		// name a known host's alias was written into is the host it was
-		// written as, and keeping it would publish its other labels. One the
-		// collection pass found in the original text is someone's hostname
-		// all the same.
-		if strings.HasSuffix(strings.ToLower(host), ".invalid") && !r.collecting && !r.originalAliases["host"][aliasKey("host", host)] {
-			if original := r.underHostAlias(host); original != "" {
-				return r.alias("host", original)
-			}
+		// Only an alias this redactor issued is kept: aliases are disjoint
+		// from originals, so that is never someone's name. Any other name is,
+		// also one an alias was written into. Labels in front of an alias are
+		// the host it was written as, and take that host's alias; an alias
+		// written against more of a name than that leaves a name of its own.
+		if _, issued := r.hostAliases[aliasKey("host", host)]; issued {
 			return host
+		}
+		if original := r.underHostAlias(host); original != "" {
+			return r.alias("host", original)
 		}
 		return r.alias("host", host)
 	})

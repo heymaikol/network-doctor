@@ -203,7 +203,7 @@ func TestSpecificExplanations(t *testing.T) {
 	cases := []struct {
 		name, headline, try string
 	}{
-		{"link down", "No usable interface was observed", "interface state"},
+		{"link down", "not connected to a network", "Turn Wi-Fi on"},
 		{"unavailable interface inventory", "could not be verified", "Interface check"},
 		{"source absent from observed inventory", "source addresses did not match", "--iface"},
 		{"generic offline", "cannot reach the internet", "other devices"},
@@ -242,6 +242,18 @@ func TestSpecificExplanations(t *testing.T) {
 	v6 := matrixCaseNamed(t, "target reachable over IPv6 only")
 	if e := Explain(v6.target, v6.order, v6.res); !strings.Contains(e.Meaning, "answered over IPv6 but not over IPv4") {
 		t.Errorf("IPv6-only reachability explained as %q", e.Meaning)
+	}
+}
+
+// TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected keeps a selected
+// interface that is down from being told as the whole computer being offline.
+func TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected(t *testing.T) {
+	for cause, whole := range map[string]bool{ifaceNoUsableLink: true, ifaceBoundLinkDown: false} {
+		order, res := []ProbeID{ProbeIface}, map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: cause}}
+		e := Explain(nil, order, res)
+		if got := strings.Contains(e.Headline, "This computer is not connected"); got != whole {
+			t.Errorf("%s: headline %q", cause, e.Headline)
+		}
 	}
 }
 

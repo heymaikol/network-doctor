@@ -304,6 +304,15 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			TryFirst: "Keep required VPN and DNS settings. For a work site, check which lookup your IT team expects.",
 		}
 	}
+	// Every link was listed and none was up. The same finding about a selected
+	// interface says nothing about the others.
+	if f.ID == DiagnosisNoUsableInterface && res[ProbeIface].Cause == ifaceNoUsableLink {
+		e = Explanation{
+			Headline: "This computer is not connected to a network",
+			Meaning:  "No Wi-Fi, cable, or other network connection is active, so this computer cannot reach the internet or other devices.",
+			TryFirst: "Turn Wi-Fi on and join your network, or check that the network cable is plugged in at both ends.",
+		}
+	}
 	// Uncorroborated findings about the QUIC row are about a sibling path,
 	// not the target, and the connection itself works.
 	if f.ID == DiagnosisUncorroboratedEndpointFailure && f.Focus == ProbeQUIC {

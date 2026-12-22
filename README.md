@@ -4,7 +4,7 @@
 
 Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows. It checks your connection, shows what it found, and tells you what to try next. If the evidence can’t explain the problem, it says so.
 
-**Install:** [Linux](#linux) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
+**Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
 [First run](#try-it) · [Documentation](#documentation)
 
 ## See a diagnosis

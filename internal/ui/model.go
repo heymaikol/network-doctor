@@ -608,34 +608,33 @@ func saveHistory(path string, hist []string) {
 	if len(hist) > histMax {
 		hist = hist[len(hist)-histMax:]
 	}
-	writeConfigFile(path, strings.Join(hist, "\n")+"\n")
+	_ = writeConfigFile(path, strings.Join(hist, "\n")+"\n")
 }
 
 // writeConfigFile replaces one small convenience file in the config directory.
-// Shared by the target history and the theme preference, both of which are
-// nice to have and neither of which is worth failing a run over, so every
-// error path here simply leaves the file as it was.
-func writeConfigFile(path, content string) {
+// History stays best-effort; the theme picker uses the error to say whether
+// the choice was saved or only applied to this run.
+func writeConfigFile(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return
+		return err
 	}
 	// os.WriteFile would follow a symlink planted at path and truncate whatever
 	// it points at. Renaming a sibling temp file over the name replaces the link
 	// itself, and costs nothing beyond the write we were doing anyway.
 	f, err := os.CreateTemp(dir, filepath.Base(path)+"-*") // 0600 by definition
 	if err != nil {
-		return
+		return err
 	}
 	defer func() { _ = os.Remove(f.Name()) }() // no-op once the rename lands
 	if _, err := f.WriteString(content); err != nil {
 		_ = f.Close()
-		return
+		return err
 	}
 	if err := f.Close(); err != nil {
-		return
+		return err
 	}
-	_ = os.Rename(f.Name(), path)
+	return os.Rename(f.Name(), path)
 }
 
 func (m model) Init() tea.Cmd {

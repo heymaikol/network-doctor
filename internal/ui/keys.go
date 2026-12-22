@@ -503,7 +503,12 @@ func (m model) handleThemeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.setTheme(themes[m.themeSel])
 	case "enter":
 		m.theming = false
-		saveTheme(m.themePath, m.theme.Name)
+		if m.themePath == "" {
+			return m, m.setNotice("Theme kept for this run only.", true)
+		}
+		if err := saveTheme(m.themePath, m.theme.Name); err != nil {
+			return m, m.setNotice("Theme kept for this run; couldn't save it.", false)
+		}
 		return m, m.setNotice("theme: "+m.theme.Name, true)
 	case "esc":
 		m.theming = false

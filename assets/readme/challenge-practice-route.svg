@@ -10,6 +10,6 @@
 <g font-family="system-ui,sans-serif">
  <text x="103" y="56" fill="#f1fbfd" font-size="24" font-weight="720">Read the briefing</text>
  <text x="103" y="132" fill="#f1fbfd" font-size="24" font-weight="720">Investigate</text>
- <text x="103" y="208" fill="#f1fbfd" font-size="24" font-weight="720">Commit your diagnosis</text>
+ <text x="103" y="195" fill="#f1fbfd" font-size="24" font-weight="720">Commit your<tspan x="103" dy="28">diagnosis</tspan></text>
 </g>
 </svg>

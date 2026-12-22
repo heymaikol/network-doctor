@@ -104,23 +104,54 @@ scoop install network-doctor
 
 ## Try it
 
-Using the Windows ZIP? Open PowerShell in the extracted folder and run `.\netdoc.exe` instead of `netdoc` in the examples below.
+**Only run diagnostics if this network allows them.** A normal run can contact your chosen target and public services.
 
-By default, Network Doctor can contact your chosen target and public services to compare results. If your network permits local checks only, run `netdoc --no-reference-egress --public-dns=` instead. This cannot tell whether the internet is reachable. If you’re not allowed to run diagnostic tools on this network, don’t run them.
+### 1. Run a diagnosis
 
-Open Terminal (Linux or macOS) or PowerShell (Windows). To check your connection, type this and press Enter:
+Already have a diagnosis from setup? Skip to **2. Read the result** below.
+
+Open Terminal (Linux/macOS) or PowerShell (Windows).
+
+<details>
+<summary>ZIP or standalone setup</summary>
+
+Follow the setup for [Windows ZIP](docs/installation.md#windows-zip-no-package-manager-needed), [standalone Linux](docs/installation.md#run-the-standalone-linux-binary), or [standalone Mac](docs/installation.md#run-the-standalone-mac-download) first. Run the examples from the folder containing the program. In every example under **Try it**, replace only `netdoc`: use `.\netdoc.exe` for Windows ZIP or `./FILENAME` for standalone Linux or Mac, using the exact filename.
+
+</details>
+
+<details>
+<summary>Local checks only</summary>
+
+If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. Using a download? Use the executable from ZIP or standalone setup above. This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
+
+</details>
+
+**Package install, with online checks allowed:**
 
 ```sh
 netdoc
 ```
 
-If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
+### 2. Read the result
 
-**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
+Start at the **summary**. If there’s a **Try first** line, use it for the next step. Select a failed check for its explanation, or press `?` for the controls.
 
-If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
+**Read without installing:** Recorded example from the deliberately nonexistent `printer.invalid`, not a test of your network.
 
-**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
+![Cropped recorded example. The summary reads “Website names are not being found.” The first suggestion reads “Try first: Check that the name is spelled correctly.” The target is the deliberately nonexistent printer.invalid.](assets/readme/first-run-read-excerpt.png)
+
+<details>
+<summary>One site, intermittent drops, or a skipped check</summary>
+
+Using a download? Use the executable from ZIP or standalone setup above.
+
+- **One website won’t load and online checks are allowed:** Run `netdoc github.com`, replacing `github.com` with that site’s name.
+- **The connection keeps dropping and online checks are allowed:** Run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
+- **SKIP:** The check didn’t run, so you can’t tell whether it would have passed. If the **Target path** shows it, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. Leave the reason unknown if you can’t establish the prerequisite.
+
+</details>
+
+**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn’t anonymous. Network Doctor doesn’t upload reports. Review yours before sharing.
 
 <a name="what-you-can-do"></a>
 

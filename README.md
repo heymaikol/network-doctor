@@ -110,12 +110,17 @@ scoop install network-doctor
 
 Open Terminal (Linux/macOS) or PowerShell (Windows).
 
-**Using a ZIP or standalone download?** Follow the setup for [Windows ZIP](docs/installation.md#windows-zip-no-package-manager-needed), [standalone Linux](docs/installation.md#run-the-standalone-linux-binary), or [standalone Mac](docs/installation.md#run-the-standalone-mac-download) first. Run the examples from the folder containing the program. In every example under **Try it**, replace only `netdoc`: use `.\netdoc.exe` for Windows ZIP or `./FILENAME` for standalone Linux or Mac, using the exact filename.
+<details>
+<summary>ZIP or standalone setup</summary>
+
+Follow the setup for [Windows ZIP](docs/installation.md#windows-zip-no-package-manager-needed), [standalone Linux](docs/installation.md#run-the-standalone-linux-binary), or [standalone Mac](docs/installation.md#run-the-standalone-mac-download) first. Run the examples from the folder containing the program. In every example under **Try it**, replace only `netdoc`: use `.\netdoc.exe` for Windows ZIP or `./FILENAME` for standalone Linux or Mac, using the exact filename.
+
+</details>
 
 <details>
 <summary>Local checks only</summary>
 
-If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
+If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. Using a download? Use the executable from ZIP or standalone setup above. This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
 
 </details>
 
@@ -135,6 +140,8 @@ Start at the **summary**. If there’s a **Try first** line, use it for the next
 
 <details>
 <summary>One site, intermittent drops, or a skipped check</summary>
+
+Using a download? Use the executable from ZIP or standalone setup above.
 
 - **One website won’t load and online checks are allowed:** Run `netdoc github.com`, replacing `github.com` with that site’s name.
 - **The connection keeps dropping and online checks are allowed:** Run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.

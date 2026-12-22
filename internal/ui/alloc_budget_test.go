@@ -1,0 +1,220 @@
+// Deterministic allocation budgets for hot TUI rendering paths.
+//
+// Everything here counts heap allocations and allocated bytes under a pinned
+// TrueColor Lip Gloss renderer and fixed tool inventory rather than measuring
+// wall-clock latency, so CI runner load and host PATH/OS differences cannot
+// turn a gate into a flake. Ceilings include portable headroom over measured
+// baselines while paired scaling assertions catch O(visible) views reverting
+// to O(total) work or cache invalidation regressions.
+
+package ui
+
+import (
+	"runtime"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/muesli/termenv"
+)
+
+// Package-level sink prevents the compiler from optimizing away rendered frames.
+var allocBudgetSink string
+
+// Fixed tool inventory isolates allocation budgets from host PATH lookups and
+// OS-specific tool availability (e.g., whether traceroute is installed).
+var fixedBudgetTools = []Tool{
+	{Key: "I", Name: "route table", Available: true},
+	{Key: "s", Name: "open sockets", Available: true},
+	{Key: "p", Name: "ping the host", Available: true},
+	{Key: "d", Name: "DNS lookup", Available: true},
+	{Key: "t", Name: "trace the path", Available: true},
+}
+
+func pinBudgetTools(m model) model {
+	m.tools = fixedBudgetTools
+	return m
+}
+
+// measureAllocsAndBytes counts allocations and allocated bytes per call.
+// Callers must stay sequential (never t.Parallel) while reading global MemStats.
+func measureAllocsAndBytes(t *testing.T, name string, runs uint64, maxAllocs float64, fn func()) (allocs, bytes float64) {
+	t.Helper()
+	prev := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prev)
+	fn() // warm up one-time lazy initializers before counting
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		fn()
+	}
+	runtime.ReadMemStats(&after)
+	// Match testing.AllocsPerRun's integer division so a single stray runtime
+	// or background allocation cannot turn a 0-alloc check into 0.02 > 0.
+	allocs = float64((after.Mallocs - before.Mallocs) / runs)
+	bytes = float64((after.TotalAlloc - before.TotalAlloc) / runs)
+	t.Logf("%s: %.0f allocs/op, %.0f B/op (budget <= %.0f allocs/op)", name, allocs, bytes, maxAllocs)
+	if allocs > maxAllocs {
+		t.Errorf("%s allocated %.0f times/op, over budget %.0f", name, allocs, maxAllocs)
+	}
+	return allocs, bytes
+}
+
+// assertScalingBytes enforces a TotalAlloc bytes/op delta on non-race runs.
+// Under -race, Go's sync.Pool.Put randomly drops 25% of pooled buffers
+// (fastrandn(4) == 0), injecting +/-20 KB/op noise into TotalAlloc; allocs/op
+// ceilings and alloc-count scaling deltas still run under -race.
+func assertScalingBytes(t *testing.T, label string, smallBytes, largeBytes, maxDelta float64) {
+	t.Helper()
+	if raceDetectorEnabled {
+		return
+	}
+	if delta := largeBytes - smallBytes; delta > maxDelta {
+		t.Errorf("%s bytes grew by %.0f B/op (%.0f -> %.0f), over O(visible) delta %.0f",
+			label, delta, smallBytes, largeBytes, maxDelta)
+	}
+}
+
+func TestRenderAllocBudgets(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+
+	t.Run("ChecksUnchanged", func(t *testing.T) {
+		m := pinBudgetTools(renderBenchModel(t))
+		measureAllocsAndBytes(t, "ChecksUnchanged/120x40", 50, 220, func() {
+			allocBudgetSink = m.View()
+		})
+	})
+
+	t.Run("ChecksCursorStep", func(t *testing.T) {
+		var tm tea.Model = pinBudgetTools(renderBenchModel(t))
+		down, up := tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyUp}
+		step := 0
+		measureAllocsAndBytes(t, "ChecksCursorStep/120x40", 50, 230, func() {
+			key := down
+			if step%2 == 1 {
+				key = up
+			}
+			step++
+			tm, _ = tm.Update(key)
+			allocBudgetSink = tm.View()
+		})
+	})
+
+	t.Run("NetworkMapVisibleScaling", func(t *testing.T) {
+		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.
+		m24 := pinBudgetTools(renderBenchModel(t))
+		setLANBenchN(&m24, 24)
+		a24, b24 := measureAllocsAndBytes(t, "NetworkMap/24hosts", 50, 270, func() {
+			allocBudgetSink = m24.View()
+		})
+
+		m254 := pinBudgetTools(renderBenchModel(t))
+		setLANBenchN(&m254, 254)
+		a254, b254 := measureAllocsAndBytes(t, "NetworkMap/254hosts", 50, 270, func() {
+			allocBudgetSink = m254.View()
+		})
+
+		const maxScalingAllocs = 10
+		if delta := a254 - a24; delta > maxScalingAllocs {
+			t.Errorf("NetworkMap allocs grew by %.1f from 24 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
+				delta, a24, a254, maxScalingAllocs)
+		}
+		assertScalingBytes(t, "NetworkMap (24 -> 254 hosts)", b24, b254, 4096)
+	})
+
+	t.Run("HelpOverlay", func(t *testing.T) {
+		baseFit := pinBudgetTools(renderBenchModel(t))
+		baseFit.width, baseFit.height = 120, 60
+		openKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}}
+
+		measureAllocsAndBytes(t, "HelpOverlay/OpenAndRenderFit", 50, 55, func() {
+			u, _ := baseFit.Update(openKey)
+			allocBudgetSink = u.View()
+		})
+
+		openedFit, _ := baseFit.Update(openKey)
+		_, redrawBytes := measureAllocsAndBytes(t, "HelpOverlay/RedrawFitCached", 50, 0, func() {
+			allocBudgetSink = openedFit.View()
+		})
+		if redrawBytes > 0 {
+			t.Errorf("HelpOverlay/RedrawFitCached allocated %.0f B/op, want 0", redrawBytes)
+		}
+
+		baseScroll := pinBudgetTools(renderBenchModel(t))
+		baseScroll.width, baseScroll.height = 80, 24
+		openedScroll, _ := baseScroll.Update(openKey)
+		down, up := tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyUp}
+		step := 0
+		measureAllocsAndBytes(t, "HelpOverlay/ScrollStep", 50, 20, func() {
+			key := down
+			if step%2 == 1 {
+				key = up
+			}
+			step++
+			openedScroll, _ = openedScroll.Update(key)
+			allocBudgetSink = openedScroll.View()
+		})
+	})
+
+	t.Run("OutputViewerStreamingScaling", func(t *testing.T) {
+		// Over-width lines (>120 cols) ensure any regression back to full-buffer
+		// wrapping explodes both allocations and allocated bytes with buffer size.
+		m500, msg500 := benchStreamingOutputModel(t, 500, true, true)
+		m500 = pinBudgetTools(m500)
+		a500, b500 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/500lines", 30, 240, func() {
+			tm, _ := m500.Update(msg500)
+			allocBudgetSink = tm.View()
+		})
+
+		m5000, msg5000 := benchStreamingOutputModel(t, maxJobLines, true, true)
+		m5000 = pinBudgetTools(m5000)
+		a5000, b5000 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/5000lines", 30, 240, func() {
+			tm, _ := m5000.Update(msg5000)
+			allocBudgetSink = tm.View()
+		})
+
+		const maxScalingAllocs = 15
+		if delta := a5000 - a500; delta > maxScalingAllocs {
+			t.Errorf("OutputViewer streaming allocs grew by %.1f from 500 lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
+				delta, a500, maxJobLines, a5000, maxScalingAllocs)
+		}
+		assertScalingBytes(t, "OutputViewer streaming (500 -> 5000 lines)", b500, b5000, 16384)
+	})
+
+	t.Run("JobPaneVisibleScaling", func(t *testing.T) {
+		mSmall := pinBudgetTools(benchJobPaneModel(t, jobTailLines, true))
+		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/14lines", 50, 290, func() {
+			allocBudgetSink = mSmall.View()
+		})
+
+		mStress := pinBudgetTools(benchJobPaneModel(t, maxJobLines, true))
+		aStress, bStress := measureAllocsAndBytes(t, "JobPane/5000lines", 50, 290, func() {
+			allocBudgetSink = mStress.View()
+		})
+
+		const maxScalingAllocs = 15
+		if delta := aStress - aSmall; delta > maxScalingAllocs {
+			t.Errorf("JobPane allocs grew by %.1f from %d lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
+				delta, jobTailLines, aSmall, maxJobLines, aStress, maxScalingAllocs)
+		}
+		assertScalingBytes(t, "JobPane (14 -> 5000 lines)", bSmall, bStress, 4096)
+	})
+
+	t.Run("WatchChecksVisibleScaling", func(t *testing.T) {
+		m20 := pinBudgetTools(benchWatchChecksModel(t, 20))
+		a20, b20 := measureAllocsAndBytes(t, "WatchChecks/20rows", 30, 520, func() {
+			allocBudgetSink = m20.View()
+		})
+
+		m100 := pinBudgetTools(benchWatchChecksModel(t, 100))
+		a100, b100 := measureAllocsAndBytes(t, "WatchChecks/100rows", 30, 520, func() {
+			allocBudgetSink = m100.View()
+		})
+
+		const maxScalingAllocs = 20
+		if delta := a100 - a20; delta > maxScalingAllocs {
+			t.Errorf("WatchChecks allocs grew by %.1f from 20 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
+				delta, a20, a100, maxScalingAllocs)
+		}
+		assertScalingBytes(t, "WatchChecks (20 -> 100 rows)", b20, b100, 8192)
+	})
+}

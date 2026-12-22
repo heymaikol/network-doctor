@@ -18,6 +18,13 @@ type casePreview struct {
 	statIndex          int
 	evidenceVP         textViewport
 	pendingKeys        []string
+	detailsReturn      *caseDetailsReturn
+}
+
+type caseDetailsReturn struct {
+	stamp                   casePilotStamp
+	selected, width, height int
+	check                   diagnostic.ProbeID
 }
 
 const casePreviewKey = "C"
@@ -77,6 +84,9 @@ func (p *casePreview) canAppendEntry(stock string) bool {
 	return true
 }
 func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if p.detailsReturn != nil {
+		return p.updateBorrowedDetails(msg)
+	}
 	// Mirror stock's typing semantics, but pass each rune back through
 	// the preview so a batch can enter Case or use its local controls.
 	// Stock Help owns its whole message, and paste is never replayed.
@@ -145,7 +155,9 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			act, pending := routing.resolveKey(ctxList, m.String())
 			p.pendingKeys = pending
 			switch act {
-			case actHelp, actCheckDetails, actQuit:
+			case actCheckDetails:
+				return p.openStockCheckDetails()
+			case actHelp, actQuit:
 				p.close()
 				next, cmd := p.inner.runAction(act)
 				return p.receive(next, cmd)
@@ -157,6 +169,74 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := p.inner.Update(msg)
 	return p.receive(next, cmd)
 }
+func (p casePreview) openStockCheckDetails() (tea.Model, tea.Cmd) {
+	m := p.inner
+	var back *caseDetailsReturn
+	// Only the Case evidence frame advertises this selected-check handoff.
+	// Keep the other Case panels' previous stock leave behavior.
+	if p.panel == 2 && p.canArmDetailsBack() && p.receiptCurrent() && m.actionAvailable(actCheckDetails) {
+		back = &caseDetailsReturn{stamp: p.stamp, selected: m.selected,
+			width: m.width, height: m.height, check: m.probes[m.selected].ID}
+	}
+	p.close()
+	next, cmd := m.runAction(actCheckDetails) // stock owns the open and its feedback
+	if opened, ok := next.(model); back != nil && ok && cmd == nil && opened.detailsViewing &&
+		opened.bluetooth == nil && opened.notice == "" && back.matches(&opened) {
+		p.detailsReturn = back
+	}
+	return p.receive(next, cmd)
+}
+
+func (p *casePreview) canArmDetailsBack() bool {
+	m := &p.inner
+	if m.notice != "" || m.pending != nil || len(m.pendingKeys) != 0 {
+		return false
+	}
+	act, pending := m.resolveKey(ctxViewer, "esc")
+	return len(pending) == 0 && (act == actBack || act == actClearFilter)
+}
+
+func (b *caseDetailsReturn) matches(m *model) bool {
+	return m.width == b.width && m.height == b.height && m.generation == b.stamp.gen &&
+		m.selected == b.selected && m.selected >= 0 && m.selected < len(m.probes) &&
+		m.probes[m.selected].ID == b.check
+}
+
+func (p casePreview) updateBorrowedDetails(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prior, back := p.inner, p.detailsReturn
+	// No preview key routing while stock Details owns the input. In
+	// particular its entire batch, paste, chords and quit pass through.
+	next, cmd := prior.Update(msg)
+	m, ok := next.(model)
+	if !ok {
+		return next, cmd
+	}
+	p.inner = m
+	k, key := msg.(tea.KeyMsg)
+	// Any non-key mutation, geometry change, command or notice forfeits the
+	// conditional handoff. The stock viewer or result remains available.
+	if !key || k.Type == tea.KeyCtrlC || cmd != nil || prior.notice != "" || m.notice != "" ||
+		!prior.detailsViewing || prior.bluetooth != nil || m.bluetooth != nil || !back.matches(&m) {
+		p.detailsReturn = nil
+		return p, cmd
+	}
+	if m.detailsViewing {
+		return p, cmd
+	}
+	p.detailsReturn = nil
+	// Observe a successful stock close, never implement or change the
+	// viewer's Back binding. Non-Escape closes continue directly to stock.
+	if k.Type == tea.KeyEsc && !k.Alt && !k.Paste && len(m.pendingKeys) == 0 {
+		p.stamp = back.stamp
+		if p.receiptCurrent() {
+			p.panel = 2
+		} else {
+			p.close()
+		}
+	}
+	return p, cmd
+}
+
 func (p casePreview) receive(next tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 	if m, ok := next.(model); ok {
 		p.inner = m
@@ -170,6 +250,7 @@ func (p casePreview) receive(next tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
 func (p *casePreview) close() {
 	p.panel, p.beforeStats, p.statIndex = 0, 0, 0
 	p.stamp, p.evidenceVP, p.pendingKeys = casePilotStamp{}, textViewport{}, nil
+	p.detailsReturn = nil
 }
 
 type casePilotStamp struct {
@@ -299,41 +380,65 @@ func (p *casePreview) caseView() string {
 		return p.statsView()
 	}
 	target := "Target: " + p.stamp.subject
-	const cellWidth = 36
-	cell := func(s string, role func(string) string) string {
-		// Figure cards contain only these fixed, printable ASCII labels.
-		return role(s) + strings.Repeat(" ", cellWidth-len(s))
-	}
-	plain := func(s string) string { return s }
-	pair := func(left, right string, leftRole, rightRole func(string) string) string {
-		return cell(left, leftRole) + " | " + rightRole(right)
-	}
-	columns := []string{
-		pair("WEBSITE YOU ENTERED", "NAME LOOKUP ONLY", m.st.renderPanelTitle, m.st.renderPanelTitle),
-		pair("Website connection not tested", "Does not test website access", plain, plain),
-		pair("Configured lookup failed", "Separate lookup: same name", m.st.renderFail, plain),
-		pair("", "Returned an address", plain, plain),
-	}
-	frame := []string{m.st.renderPanelTitle("Case Workbench"), target}
+	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
+	statsAction := action("Right", "Stats for Nerds")
 	if p.panel == 2 {
-		frame[0] = m.st.renderPanelTitle("Case evidence")
-		frame = append(frame, "", "Recorded evidence:", "")
+		const cellWidth = 36
+		cell := func(s string, role func(string) string) string {
+			// Figure cards contain only these fixed, printable ASCII labels.
+			return role(s) + strings.Repeat(" ", cellWidth-len(s))
+		}
+		plain := func(s string) string { return s }
+		pair := func(left, right string, leftRole, rightRole func(string) string) string {
+			return cell(left, leftRole) + " | " + rightRole(right)
+		}
+		columns := []string{
+			pair("WEBSITE YOU ENTERED", "NAME LOOKUP ONLY", m.st.renderPanelTitle, m.st.renderPanelTitle),
+			pair("Website connection not tested", "Does not test website access", plain, plain),
+			pair("Configured lookup failed", "Separate lookup: same name", m.st.renderFail, plain),
+			pair("", "Returned an address", plain, plain),
+		}
+		frame := []string{m.st.renderPanelTitle("Case evidence"), target, "", "Recorded evidence:", ""}
 		frame = append(frame, columns...)
 		frame = append(frame, "", m.casePilotDNSObservation(),
-			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.")
-		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" {
-			caption := keys + ": Selected check details"
+			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.",
+			"", statsAction)
+		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" && m.actionAvailable(actCheckDetails) {
+			label := "Open " + m.probes[m.selected].Name + " in Check Details"
+			caption := keys + ": " + label
 			if casePilotSafeSubject(caption, m.width) {
+				// Brackets are one column wider. Keep the original caption
+				// when it just fits rather than hiding a valid shortcut.
+				if casePilotSafeSubject("["+keys+"] "+label, m.width) {
+					caption = action(keys, label)
+				}
 				frame = append(frame, caption)
+				if p.canArmDetailsBack() {
+					frame = append(frame, "Esc may return here if this Case is unchanged.")
+				} else {
+					frame = append(frame, "Leaving Check Details returns to results.")
+				}
 			}
 		}
-		frame = append(frame, "", "Right: Stats for Nerds   Esc: Back to case")
+		frame = append(frame, action("Esc", "Back to case"))
 		return m.quitNoticeFooter(strings.Join(frame, "\n"))
 	}
-	frame = append(frame, "Couldn't look up this website. Cause not known.", "",
-		m.st.renderPanelTitle("Try first:")+" Check the site name.", "Keep required VPN and DNS settings.", "")
-	frame = append(frame, columns...)
-	frame = append(frame, "", "> "+m.st.renderSel("Enter: Case evidence")+"   Esc: Back to results", m.st.renderFaint("Right arrow: Stats for Nerds (technical checks)"))
+	frame := []string{
+		m.st.renderPanelTitle("Couldn't look up the website name."),
+		target,
+		m.st.renderPanelTitle("Next step: Check the site name."),
+		"           Keep required VPN and DNS settings.",
+		"",
+		"Website connection not tested. Cause not known.",
+		"",
+		m.st.renderPanelTitle("NAME LOOKUP ONLY"),
+		"  " + m.st.renderFail("✗") + " Usual lookup: failed",
+		"  · Separate lookup: same name, returned an address",
+		"",
+		m.st.renderFaint("Case Workbench"),
+		action("Enter", "Case evidence") + "   " + statsAction,
+		action("Esc", "Back to results"),
+	}
 	return m.quitNoticeFooter(strings.Join(frame, "\n"))
 }
 

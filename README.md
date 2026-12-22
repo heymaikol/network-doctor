@@ -1,16 +1,31 @@
-# Network Doctor
+<a name="network-doctor"></a>
+<h1><img src="assets/readme/field-wordmark-compact.svg" width="560" alt="Network Doctor"></h1>
 
-<img src="site/assets/network-doctor-logo-128.png" alt="" width="32" height="32"> **Find out what stopped working when a site won’t load or your connection drops.**
+**Troubleshoot your connection.** A free terminal app.
 
-Network Doctor is a free, open-source tool for Linux, macOS and Windows. Run one command to check your connection, see what the checks found, and learn what to try next. If the checks can’t tell what’s wrong, it says so.
-
-**[Install Network Doctor](#install)** · [Official website](https://networkdoctor.dev/)
+**Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
+[First run](#try-it) · [Documentation](#documentation)
 
 ## See a diagnosis
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><strong>Play the demo</strong><br><img src="assets/hero-poster.png" alt="Terminal preview showing a failed DNS lookup" width="320"></a>
+**A check failed twice, then passed.** Watch recorded this simulated drop and recovery.
 
-[Read what happened and what to try](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo).
+<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the selected check shows pass, fail, fail, pass and the last incident recovered."></picture></a>
+
+[Play the 37-second recording](https://www.youtube.com/watch?v=t8G7p20Nuxc) · [Read the text walkthrough](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
+
+The still is from a separate simulated run. Watch shows what it observed, not what happened between checks.
+
+<details>
+<summary>Another example: a name that does not resolve</summary>
+
+**The example name didn’t resolve.** This recording uses the deliberately nonexistent `printer.invalid`. Checks that needed its address didn’t run. This result doesn’t establish a DNS outage or show whether other sites work.
+
+[Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read the diagnosis and next steps](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
+
+<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor recording: printer.invalid did not resolve, so checks that needed an address did not run." width="760"></a>
+
+</details>
 
 ## Install
 
@@ -101,31 +116,70 @@ netdoc
 
 If only one website won't load, run `netdoc github.com`, replacing `github.com` with that site's name. Read the summary first. If a check failed, select it to see what happened and what to try. Press `?` for controls.
 
-**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](docs/reference.md#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
+**SKIP** means the check didn't run, so you can't tell whether it would have passed. If the **Target path** shows that check, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. If you can't establish which prerequisite blocked the check, leave it unknown.
 
 If the connection keeps dropping, run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
 
-**Before sharing:** Reports saved with `w` may contain private details. A [support report](docs/reference.md#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
+**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
+
+<a name="what-you-can-do"></a>
+
+## Four ways to investigate
+
+### Catch the change with Watch
+
+For a connection that drops and comes back, open the incident to see when the change was recorded. **What to notice:** The same example records two failing passes and a recovery. It does not show what happened between checks.
+
+<a href="assets/readme/watch-details-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-details-desktop.svg"><img src="assets/readme/watch-details-mobile.svg" alt="Open the full Watch incident capture: the record lists two failing passes and a recovery." width="660"></picture></a>
+
+[Use Watch for intermittent drops](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
+
+### Compare what the retest measured
+
+See which checks changed. **What to notice:** DNS changed from fail to pass between two runs. That does not prove what caused the change or whether your fix worked.
+
+<a href="assets/readme/retest-result-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/retest-result-desktop.svg"><img src="assets/readme/retest-result-mobile.svg" alt="Open the full Retest capture: the selected DNS check passed after failing in the earlier run." width="660"></picture></a>
+
+[Understand retest comparisons](https://networkdoctor.dev/docs/reference/#manual-retest-comparison)
+
+### See devices in a network snapshot
+
+View a snapshot of a network you’re authorized to check. **What to notice:** This saved scan marked one host reachable. The other entries were cached neighbors. This does not show which devices are online now.
+
+<a href="assets/readme/map-snapshot-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/map-snapshot-desktop.svg"><img src="assets/readme/map-snapshot-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
+
+[Read the Network Map controls](https://networkdoctor.dev/docs/reference/#usage-details)
+
+### Practice on a simulated network
+
+Challenge Mode gives you a simulated network to investigate. **What to notice:** Read the question and target, investigate, then commit to a diagnosis. The briefing does not give you the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
+
+<img src="assets/readme/challenge-practice-route.svg" width="380" alt="Challenge Mode practice route: read the briefing, investigate the simulated network, then commit to a diagnosis. No solution is shown.">
+
+[See how Challenge Mode works](https://networkdoctor.dev/wiki/Challenge-Mode/)
+
+The terminal examples show Network Doctor’s Harbor theme in controlled runs, not measurements from your network. The practice diagram illustrates the steps; it is not a terminal capture.
 
 <a name="what-can-network-doctor-help-with"></a>
 
 ## Documentation
 
-Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result.
+Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result. [Project website](https://networkdoctor.dev/).
 
 <a name="drill-down-tools"></a>
 <a name="json-output"></a>
 <a name="exit-codes"></a>
 <a name="how-it-diagnoses"></a>
 
-For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](docs/reference.md).
+For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](https://networkdoctor.dev/docs/reference/).
 
 <details>
 <summary>Troubleshooting and advanced reference</summary>
 
 - [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
-- [How it diagnoses](docs/reference.md#how-it-diagnoses), [extra tools](docs/reference.md#drill-down-tools), [JSON output](docs/reference.md#json-output), and [exit codes](docs/reference.md#exit-codes).
-- [Bluetooth diagnostics on Linux](docs/reference.md#bluetooth-on-linux).
+- [How it diagnoses](https://networkdoctor.dev/docs/reference/#how-it-diagnoses), [extra tools](https://networkdoctor.dev/docs/reference/#drill-down-tools), [JSON output](https://networkdoctor.dev/docs/reference/#json-output), and [exit codes](https://networkdoctor.dev/docs/reference/#exit-codes).
+- [Bluetooth diagnostics on Linux](https://networkdoctor.dev/docs/reference/#bluetooth-on-linux).
+- [Reference Markdown source](docs/reference.md).
 
 </details>
 
@@ -146,13 +200,15 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 
 ## Contributing
 
+If this open-source project helped you, use **Star** at the top of this repository to help others discover it.
+
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 
 ## Support
 
 Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
 
-[Support development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
+[Sponsor once](https://github.com/sponsors/heymaikol?frequency=one-time) or [sponsor monthly](https://github.com/sponsors/heymaikol).
 
 ## Project status
 

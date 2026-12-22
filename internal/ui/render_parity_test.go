@@ -496,7 +496,10 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.height > 0 && avail() < minAvail && body != "" {
 		body, bodyKept = "", false
 		if ordinaryHelp {
-			tail = m.hiddenRegionHelp(deferred) + "\n"
+			// Count the eager layout's actual retained prefix independently
+			// of the production layout's incremental topLines accounting.
+			rows := m.height - strings.Count(answer+gap+header+path+inline, "\n")
+			tail = m.collapsedRegionHelp(deferred, rows) + "\n"
 		}
 	}
 	job := m.jobView(avail())

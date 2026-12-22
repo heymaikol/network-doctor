@@ -8,20 +8,15 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
 )
 
-func benchmarkCompareFixture(b *testing.B, findings int, mutate bool) {
-	b.Helper()
-	// #nosec G304 -- goldenSnapshot is a fixed repository-owned fixture path.
-	data, err := os.ReadFile(goldenSnapshot)
+func buildCompareSnapshot(tb testing.TB, data []byte, findings int) snapshot.Snapshot {
+	tb.Helper()
+	snap, err := snapshot.Decode(data)
 	if err != nil {
-		b.Fatalf("read fixture: %v", err)
-	}
-	before, err := snapshot.Decode(data)
-	if err != nil {
-		b.Fatalf("decode fixture: %v", err)
+		tb.Fatalf("decode fixture: %v", err)
 	}
 	for i := range findings {
 		id := fmt.Sprintf("finding_%d", i)
-		before.Diagnosis.Findings = append(before.Diagnosis.Findings, snapshot.Finding{
+		snap.Diagnosis.Findings = append(snap.Diagnosis.Findings, snapshot.Finding{
 			ID:         id,
 			Verdict:    "network",
 			Summary:    "target unreachable",
@@ -54,12 +49,30 @@ func benchmarkCompareFixture(b *testing.B, findings int, mutate bool) {
 			},
 		})
 	}
-	after := before
+	return snap
+}
+
+func compareBenchFixtures(tb testing.TB, findings int, mutate bool) (snapshot.Snapshot, snapshot.Snapshot) {
+	tb.Helper()
+	// #nosec G304 -- goldenSnapshot is a fixed repository-owned fixture path.
+	data, err := os.ReadFile(goldenSnapshot)
+	if err != nil {
+		tb.Fatalf("read fixture: %v", err)
+	}
+	// Build before and after independently so nested pointers (e.g.
+	// *snapshot.Counterfactual) are never shared between the two snapshots.
+	before := buildCompareSnapshot(tb, data, findings)
+	after := buildCompareSnapshot(tb, data, findings)
 	if mutate {
-		after.Diagnosis.Findings = append([]snapshot.Finding(nil), before.Diagnosis.Findings...)
 		last := len(after.Diagnosis.Findings) - 1
 		after.Diagnosis.Findings[last].Verdict = "dns"
 	}
+	return before, after
+}
+
+func benchmarkCompareFixture(b *testing.B, findings int, mutate bool) {
+	b.Helper()
+	before, after := compareBenchFixtures(b, findings, mutate)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,5 +162,234 @@ func TestDirectCasePreviewPreservesStockHelpAndBatchedCustomQuit(t *testing.T) {
 	got, gc := WithCasePreviewModel(before).Update(msg)
 	if (wc == nil) != (gc == nil) || got.(casePreview).inner.View() != want.View() || got.(casePreview).panel != 0 {
 		t.Fatal("preview wrapper took a batched key away from stock Help")
+	}
+}
+
+func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
+	m := casePilotFixture(t, "case-workbench.invalid.:443")
+	m.width, m.height = 80, 34
+	m.keys, _ = PresetKeymap("default")
+	for i, probe := range m.probes {
+		if probe.ID == diagnostic.ProbeIface {
+			m.selected = i
+			break
+		}
+	}
+	if m.probes[m.selected].ID != diagnostic.ProbeIface {
+		t.Fatal("fixture lacks Interface")
+	}
+	for _, tc := range []struct {
+		name string
+		sel  int
+		want string
+	}{
+		{"interface", m.selected, "[D] Open Interface in Check Details"},
+		{"invalid", -1, ""},
+		{"exact width", m.selected, "D: Open " + strings.Repeat("X", m.width-len("D: Open  in Check Details")) + " in Check Details"},
+		{"too long", m.selected, ""},
+		{"unsafe", m.selected, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := m
+			n.selected = tc.sel
+			n.probes = append([]diagnostic.Probe(nil), m.probes...)
+			if tc.name == "exact width" {
+				n.probes[n.selected].Name = strings.Repeat("X", m.width-len("D: Open  in Check Details"))
+			}
+			if tc.name == "too long" {
+				n.probes[n.selected].Name = strings.Repeat("X", 84)
+			}
+			if tc.name == "unsafe" {
+				n.probes[n.selected].Name = "Interface\x1b[0m"
+			}
+			p := WithCasePreviewModel(n).(casePreview)
+			stamp, ok := p.makeStamp()
+			if !ok {
+				t.Fatal("failed to seed unchanged receipt")
+			}
+			p.panel, p.stamp = 2, stamp
+			text := ansi.Strip(p.View())
+			if (tc.want != "" && (!strings.Contains(text, tc.want) || !strings.Contains(text, "Esc may return here if this Case is unchanged."))) ||
+				(tc.want == "" && (strings.Contains(text, " in Check Details") || strings.Contains(text, "Esc may return here"))) ||
+				!strings.Contains(text, "[Right] Stats for Nerds") || !strings.HasSuffix(text, "[Esc] Back to case") {
+				t.Fatal(text)
+			}
+		})
+	}
+}
+
+func TestCaseEvidenceStockDetailsBackBridge(t *testing.T) {
+	for _, preset := range []string{"default", "vim"} {
+		t.Run(preset, func(t *testing.T) {
+			m := casePilotFixture(t, "case-workbench.invalid.:443")
+			m.width, m.height = 80, 34
+			m.expanded = true
+			m.keys, _ = PresetKeymap(preset)
+			for i, p := range m.probes {
+				if p.ID == diagnostic.ProbeIface {
+					m.selected = i
+					break
+				}
+			}
+			if m.probes[m.selected].ID != diagnostic.ProbeIface {
+				t.Fatal("missing selected Interface check")
+			}
+			stockStep := func(m model, msg tea.Msg) model {
+				t.Helper()
+				next, cmd := m.Update(msg)
+				if cmd != nil {
+					t.Fatalf("unexpected stock command from %T", msg)
+				}
+				return next.(model)
+			}
+			caseStep := func(m casePreview, msg tea.Msg) casePreview {
+				t.Helper()
+				next, cmd := m.Update(msg)
+				if cmd != nil {
+					t.Fatalf("unexpected Case command from %T", msg)
+				}
+				return next.(casePreview)
+			}
+			parity := func(p casePreview, stock model) {
+				t.Helper()
+				if p.inner.View() != stock.View() || p.inner.selected != stock.selected ||
+					p.inner.detailsViewing != stock.detailsViewing || p.inner.detailsVP.YOffset != stock.detailsVP.YOffset ||
+					p.inner.notice != stock.notice || !slices.Equal(p.inner.pendingKeys, stock.pendingKeys) {
+					t.Fatal("Case wrapper changed the stock Details state, cursor, or visible key")
+				}
+			}
+			open := func(m model) (casePreview, casePreview, model) {
+				t.Helper()
+				preview := WithCasePreviewModel(m).(casePreview)
+				p := caseStep(caseStep(preview, keyPress("C")), tea.KeyMsg{Type: tea.KeyEnter})
+				s := stockStep(m, keyPress("D"))
+				o := caseStep(p, keyPress("D"))
+				if p.panel != 2 || !s.detailsViewing || !o.inner.detailsViewing {
+					t.Fatal("did not reach real Case evidence and stock Details")
+				}
+				parity(o, s)
+				return p, o, s
+			}
+			esc := tea.KeyMsg{Type: tea.KeyEsc}
+			figure, borrowed, ordinary := open(m)
+			if borrowed.detailsReturn == nil {
+				t.Fatal("no return despite a successful stock Details and stock Esc back")
+			}
+			back := caseStep(borrowed, esc)
+			if back.panel != 2 || back.View() != figure.View() {
+				t.Fatal("successful stock Esc did not restore the exact Case figure")
+			}
+			parity(back, stockStep(ordinary, esc))
+			standalone := caseStep(WithCasePreviewModel(m).(casePreview), keyPress("D"))
+			parity(standalone, ordinary)
+			standalone = caseStep(standalone, esc)
+			if standalone.panel != 0 || standalone.detailsReturn != nil {
+				t.Fatal("ordinary stock Details acquired a Case return")
+			}
+			parity(standalone, stockStep(ordinary, esc))
+
+			// An identical resize still refreshes the real stock viewport.
+			// The opt-in handoff conservatively expires even on a benign
+			// non-key event; it must never block the stock refresh or back.
+			for _, msg := range []tea.Msg{
+				tea.WindowSizeMsg{Width: m.width, Height: m.height},
+				tea.WindowSizeMsg{Width: m.width, Height: 24},
+				noticeDoneMsg{},
+			} {
+				o, s := caseStep(borrowed, msg), stockStep(ordinary, msg)
+				if o.detailsReturn != nil || !o.inner.detailsViewing {
+					t.Fatalf("after %T expected stock Details and an expired return", msg)
+				}
+				parity(o, s)
+				o, s = caseStep(o, esc), stockStep(s, esc)
+				if o.panel != 0 || o.inner.detailsViewing {
+					t.Fatalf("after %T expected stock back, not Case or hidden Details", msg)
+				}
+				parity(o, s)
+			}
+
+			custom := m
+			keys := clonePreset(defaultPreset)
+			if preset == "vim" {
+				keys = clonePreset(vimPreset)
+			}
+			keys[ctxViewer][actBack] = []string{"g q"}
+			custom.keys = newKeymap(keys)
+			_, o, s := open(custom)
+			for _, key := range []string{"g", "q"} {
+				o, s = caseStep(o, keyPress(key)), stockStep(s, keyPress(key))
+				parity(o, s)
+			}
+			if o.panel != 0 || o.inner.detailsViewing || o.detailsReturn != nil {
+				t.Fatal("custom stock Back chord did not return to stock")
+			}
+			keys[ctxViewer][actClearFilter] = []string{"b"}
+			custom.keys = newKeymap(keys)
+			f, o, s := open(custom)
+			if o.detailsReturn != nil || strings.Contains(ansi.Strip(f.View()), "Esc may return here") {
+				t.Fatal("remapped Esc still advertised or armed a Case return")
+			}
+			o, s = caseStep(o, keyPress("b")), stockStep(s, keyPress("b"))
+			if o.panel != 0 || o.inner.detailsViewing {
+				t.Fatal("remapped stock Back did not leave Details")
+			}
+			parity(o, s)
+		})
+	}
+}
+
+func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
+	for _, preset := range []string{"default", "vim"} {
+		t.Run(preset, func(t *testing.T) {
+			m := casePilotFixture(t, "case-workbench.invalid.:443")
+			m.width, m.height = 80, 24
+			m.keys, _ = PresetKeymap(preset)
+			m.selected = slices.IndexFunc(m.probes, func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeIface })
+			if m.selected < 0 {
+				t.Fatal("fixture must distinguish the stock selection from the diagnosis")
+			}
+			click := func(in tea.Model, msg tea.Msg) tea.Model {
+				t.Helper()
+				next, cmd := in.Update(msg)
+				if cmd != nil {
+					t.Fatal("read-only action returned a command")
+				}
+				return next
+			}
+			stock := WithCasePreviewModel(m)
+			casePanel := click(stock, keyPress("C"))
+			summary := ansi.Strip(casePanel.View())
+			const statsAction = "[Right] Stats for Nerds"
+			if !strings.Contains(summary, "[Enter] Case evidence   "+statsAction+"\n[Esc] Back to results") ||
+				strings.Contains(summary, "> Enter") || !strings.Contains(summary, "Next step: Check the site name.") {
+				t.Fatalf("summary did not group read-only actions below the diagnosis: %s", summary)
+			}
+			evidence := click(casePanel, tea.KeyMsg{Type: tea.KeyEnter})
+			figure := ansi.Strip(evidence.View())
+			if !strings.Contains(figure, statsAction+"\n[D] Open Interface in Check Details") ||
+				!strings.HasSuffix(figure, "[Esc] Back to case") {
+				t.Fatalf("Figure lost scoped details or the Stats rail: %s", figure)
+			}
+			for _, caller := range []tea.Model{casePanel, evidence} {
+				opened := click(caller, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
+				if opened.panel != 3 || opened.inner.probes[opened.statIndex].ID != diagnostic.ProbeDNS {
+					t.Fatal("Stats used the underlying stock cursor instead of the diagnosis")
+				}
+				scanned := click(opened, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
+				if scanned.panel != 3 || scanned.statIndex != opened.statIndex+1 {
+					t.Fatal("second Right did not move one Stats check")
+				}
+				returned := click(scanned, tea.KeyMsg{Type: tea.KeyEsc})
+				if returned.View() != caller.View() {
+					t.Fatal("Esc did not restore the exact caller")
+				}
+			}
+			for _, size := range []tea.WindowSizeMsg{{Width: 79, Height: 24}, {Width: 80, Height: 23}} {
+				plain := click(m, size)
+				if after := click(casePanel, size); after.View() != plain.View() {
+					t.Fatalf("fallback changed at %dx%d", size.Width, size.Height)
+				}
+			}
+		})
 	}
 }

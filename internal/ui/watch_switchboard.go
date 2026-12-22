@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -30,17 +31,6 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 		return "", false
 	}
 	_, verdict := m.diagnose()
-	var status string
-	switch verdict {
-	case diagnostic.VerdictNetwork, diagnostic.VerdictService, diagnostic.VerdictDNS:
-		status = m.st.renderFail("Failing")
-	case diagnostic.VerdictDegraded:
-		status = m.st.renderWarn("Warning")
-	case diagnostic.VerdictOK:
-		status = m.st.renderPass("Passed")
-	default:
-		return "", false
-	}
 	// Formatting retains date and seconds when the latest sample is not on
 	// the same UTC day as the observation gap.
 	current := m.lastPassAt.UTC()
@@ -49,10 +39,6 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 	if !sameDay {
 		clock = current.Format("2006-01-02 15:04:05") + watchZone
 	}
-	gap := "   ? No Watch result between " + watchSwitchInterval(m.gapFrom, m.gapTo)
-	// Keep the full verdict as one field until the width check below.
-	// Taking the first wrapped line can silently drop the failure itself.
-	heading, _, _ := strings.Cut(m.bannerFor(false), "\n")
 	focus := "Selected check: none"
 	var hints []string
 	if keys := m.keys.pairLabel(ctxList, actUp, actDown); keys != "" && len(m.probes) > 1 {
@@ -72,7 +58,36 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 		hints = append(hints, key, "actions")
 	}
 	footer := m.quitNoticeFooter(m.chordHint(renderHelpKeys(&m.st, m.width, hints...)))
-	lines := []string{heading, m.st.renderPanelTitle("What Watch knows"), "   + Recorded: " + status + " at " + clock, gap, "", truncateText(focus, m.width, "…"), footer}
+	interval := watchSwitchInterval(m.gapFrom, m.gapTo)
+	selected := truncateText(focus, m.width, "…")
+	replyCode := m.watchFreshHTTPSReplyError(verdict)
+	var lines []string
+	if replyCode != 0 {
+		lines = []string{
+			m.st.renderPanelTitle("Watch: latest HTTPS check"),
+			fmt.Sprintf("%s | Check got an error reply (%d)", clock, replyCode),
+			"Page and sign-in were not tested.",
+			"",
+			"No Watch result between " + interval,
+			selected,
+			footer,
+		}
+	} else {
+		var status string
+		switch verdict {
+		case diagnostic.VerdictNetwork, diagnostic.VerdictService, diagnostic.VerdictDNS:
+			status = m.st.renderFail("Failing")
+		case diagnostic.VerdictDegraded:
+			status = m.st.renderWarn("Warning")
+		case diagnostic.VerdictOK:
+			status = m.st.renderPass("Passed")
+		default:
+			return "", false
+		}
+		// Keep the full verdict until the width gate; don't clip it.
+		heading, _, _ := strings.Cut(m.bannerFor(false), "\n")
+		lines = []string{heading, m.st.renderPanelTitle("What Watch knows"), "   + Recorded: " + status + " at " + clock, "   ? No Watch result between " + interval, "", selected, footer}
+	}
 	if strings.Count(footer, "\n")+len(lines) > m.height {
 		return "", false
 	}
@@ -82,6 +97,23 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 		}
 	}
 	return strings.Join(lines, "\n"), true
+}
+
+// A readable HTTP error can still be a passing transport check. Use the
+// selected fresh HTTPS reply only when it matches the published result.
+func (m *model) watchFreshHTTPSReplyError(verdict string) int {
+	if m.published[diagnostic.ProbeHTTPS].HTTPStatusCode < 500 {
+		return 0
+	}
+	recorded, fresh := m.published[diagnostic.ProbeHTTPS].FreshHTTPResponseCode()
+	if !fresh {
+		return 0
+	}
+	label, code, reused := m.httpAnswer(verdict)
+	if label != "HTTPS" || reused || code != recorded {
+		return 0
+	}
+	return code
 }
 
 func watchSwitchInterval(a, b time.Time) string {

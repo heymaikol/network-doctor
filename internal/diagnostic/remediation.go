@@ -141,6 +141,12 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
 		}
 	}
+	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
+		r.action = "Keep required VPN and DNS settings"
+		r.why = "The usual lookup found an address and the separate lookup did not. This does not establish that either lookup is wrong."
+		r.steps = []string{"Keep required VPN and DNS settings. For a work site, verify the expected name lookup with your IT team."}
+		r.expect = "The observed lookup results match the network's intended policy."
+	}
 	out := Remediation{
 		ID:      r.id,
 		Action:  r.action,
@@ -341,13 +347,13 @@ var remedies = map[remedyKey]remedy{
 	},
 	{id: DiagnosisCaptivePortal}: {
 		id:     RemedySignInToPortal,
-		action: "Sign in to the network",
-		why:    "Something on this network answered a request addressed elsewhere, which is how a sign-in portal announces itself. Nothing below that point means what it says until the sign-in is done.",
+		action: "On a known, trusted network, look for your device's network sign-in prompt.",
+		why:    "A reference check received a sign-in-style response instead of the expected reply. That does not establish who sent it.",
 		steps: []string{
-			"Open a browser, load any plain http:// page, and complete the portal's sign-in.",
-			"Where the interception advertised a sign-in URL, the egress row carries it.",
+			"If you recognize and trust the network, look for your device's network sign-in prompt. If unsure, confirm the network with its operator first.",
+			"If you are allowed to use the intended sign-in, you can run the check again afterward.",
 		},
-		expect: "Checks that reach the real internet rather than the portal.",
+		expect: "A fresh check shows whether the reference response changed.",
 	},
 
 	// Direct egress. The route causes come from the local routing and neighbor

@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/peer"
@@ -191,6 +190,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if set["watch-interval"] {
 		if !*watch {
 			fmt.Fprintln(stderr, "netdoc: -watch-interval requires -watch")
+			interactiveArgumentHint(stdout, stderr, *jsonOut, "For one check, remove --watch-interval.")
 			return 2
 		}
 		if err := ui.ValidateWatchInterval(*watchInterval); err != nil {
@@ -501,6 +501,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		parsed, err := diagnostic.ParseTarget(positional[0])
 		if err != nil {
 			fmt.Fprintln(stderr, "netdoc:", err)
+			interactiveArgumentHint(stdout, stderr, *jsonOut, "")
 			return 2 // bad args / validation reject
 		}
 		t = parsed
@@ -513,10 +514,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		reference := diagnostic.ReferenceEgressProbes(t != nil || profilePlan != nil, !publicDNSAuto)
 		// The safety property is absolute, so a selector that asks for one of
 		// these is a contradiction rather than a later word that wins. Refused
-		// before a probe runs, and named, so it is clear which half to drop.
+		// before a probe runs. Interactive guidance keeps the egress restriction.
 		for _, id := range reference {
 			if _, requested := selection.Check[id]; requested {
-				fmt.Fprintf(stderr, "netdoc: -check %s runs a built-in reference service, which -no-reference-egress forbids; drop one of the two\n", id)
+				if useInteractiveArgumentHint(stdout, stderr, *jsonOut) {
+					fmt.Fprintf(stderr, "netdoc: -check %s conflicts with --no-reference-egress\n", id)
+					fmt.Fprintln(stderr, "No network checks ran.")
+					fmt.Fprintln(stderr, "Keep --no-reference-egress.")
+					fmt.Fprintln(stderr, "Specify only the checks you intend.")
+					fmt.Fprintln(stderr, "Without --check, default checks run.")
+				} else {
+					fmt.Fprintf(stderr, "netdoc: -check %s runs a built-in reference service, which -no-reference-egress forbids; drop one of the two\n", id)
+				}
 				return 2
 			}
 		}
@@ -600,8 +609,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *casePreview {
 		model = ui.WithCasePreviewModel(model)
 	}
-	p := tea.NewProgram(model, tea.WithAltScreen())
-	final, err := p.Run()
+	final, err := ui.Run(model, os.Stdin, stdout)
 	if *casePreview {
 		final = ui.CasePreviewStockModel(final)
 	}

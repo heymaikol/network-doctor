@@ -189,7 +189,7 @@ func (m *model) actionName(def actionDef) string {
 				return "Diagnose service"
 			}
 			if len(m.cur.lanHosts) > 0 {
-				return "Open device"
+				return "Check device ports"
 			}
 		}
 	case actCancelJob:
@@ -490,4 +490,12 @@ func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.selectRow(items, len(items)-1)
 	}
 	return m, nil
+}
+
+// The footer names the existing active observation only when the visible
+// selected address is directly eligible for the original IPv4 entry path.
+// Enter dispatch, confirmation, and network scope are unchanged.
+func (m *model) selectedMapServiceAddressValid() bool {
+	return m.networkMap && m.svc.host == "" && m.mapSelected >= 0 && m.mapSelected < len(m.cur.lanHosts) &&
+		m.cur.lanHosts[m.mapSelected].IP.Is4()
 }

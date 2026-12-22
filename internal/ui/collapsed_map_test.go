@@ -1,0 +1,104 @@
+package ui
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+)
+
+func TestNarrowMapKeepsFreshnessBeforeSelection(t *testing.T) {
+	m := lanLifecycleModel(t)
+	m.networkMap = true
+	at := time.Date(2026, 12, 21, 16, 30, 0, 0, time.UTC)
+	m.now = func() time.Time { return at.Add(5 * time.Minute) }
+	m.cur = lanSnapshot(at, JobDone, "")
+	m.cur.lanHosts = []diagnostic.LANObservation{
+		{IP: netip.MustParseAddr("192.0.2.12"), Evidence: diagnostic.LANTCP},
+		{IP: netip.MustParseAddr("192.0.2.13"), Evidence: diagnostic.LANNeighbor},
+	}
+	m.width = 40
+	cue := m.wrap(m.snapshotLine(true))
+	for _, h := range []int{6, 7, 8, 9} {
+		m.width, m.height = 40, h
+		for sel, fact := range []string{"Replied", "Unverified"} {
+			m.mapSelected = sel
+			ip := m.cur.lanHosts[sel].IP.String()
+			frame := ansi.Strip(m.View())
+			row := "Map · v checks · " + ip + " · " + fact
+			cueAt := strings.Index(frame, cue)
+			if full := strings.Index(frame, ip); full >= 0 && (cueAt < 0 || cueAt >= full) {
+				t.Fatalf("address %s visible without earlier complete freshness at height %d: %q", ip, h, frame)
+			}
+			if h == 8 && !strings.Contains(frame, row) {
+				t.Fatalf("40-by-8 frame hid selected identity or Back: %q", frame)
+			}
+			assertViewFits(t, m)
+		}
+	}
+
+	m.width, m.height, m.mapSelected = 40, 8, 1
+	before := ansi.Strip(m.View())
+	m.notice = ctrlCNotice
+	if got := m.narrowMapSelection(8); got != "" || strings.Contains(ansi.Strip(m.View()), " · Unverified") {
+		t.Fatalf("orientation displaced quit warning: %q", got)
+	}
+	m.notice = ""
+	if got := ansi.Strip(m.View()); got != before || m.mapSelected != 1 {
+		t.Fatalf("clearing notice lost original selection and frame: %q", got)
+	}
+	m.pendingKeys = []string{"g"}
+	if got := m.narrowMapSelection(8); got != "" {
+		t.Fatalf("orientation displaced pending chord: %q", got)
+	}
+	m.pendingKeys = nil
+	m.svc = serviceChoice{host: "192.0.2.13"}
+	if got := m.narrowMapSelection(8); got != "" {
+		t.Fatalf("device orientation displaced service chooser: %q", got)
+	}
+}
+
+func TestNarrowMapRequiresAnIntactBindingAndAddress(t *testing.T) {
+	m := lanLifecycleModel(t)
+	m.networkMap, m.width = true, 40
+	m.cur = jobState{status: JobDone, lanHosts: []diagnostic.LANObservation{
+		{IP: netip.MustParseAddr("192.0.2.13"), Evidence: diagnostic.LANNeighbor},
+	}}
+	keys := clonePreset(defaultPreset)
+	keys[ctxList][actNetworkMap] = []string{"ctrl+x ctrl+b ctrl+p ctrl+z", "z"}
+	m.keys = newKeymap(keys)
+	if got := m.narrowMapSelection(8); !strings.Contains(got, "z checks · 192.0.2.13 · Unverified") {
+		t.Fatalf("a shorter configured Back did not fit: %q", got)
+	}
+	m.cur.lanHosts[0].IP = netip.MustParseAddr("2001:db8:ffff:ffff:ffff:ffff:ffff:fffe")
+	if got := m.narrowMapSelection(8); got != "" {
+		t.Fatalf("would show a partial address: %q", got)
+	}
+	m.cur.lanHosts[0].IP = netip.MustParseAddr("192.0.2.13")
+	keys[ctxList][actNetworkMap] = nil
+	m.keys = newKeymap(keys)
+	if got := m.narrowMapSelection(8); got != "" {
+		t.Fatalf("would advertise an unbound action: %q", got)
+	}
+}
+
+func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
+	m := lanLifecycleModel(t)
+	m.networkMap, m.width, m.height = true, 40, 6
+	clock := time.Date(2026, 12, 21, 17, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return clock }
+	m.cur = lanSnapshot(clock.Add(-5*time.Minute), JobDone, "")
+	m.cur.lanHosts = []diagnostic.LANObservation{
+		{IP: netip.MustParseAddr("192.0.2.12"), Evidence: diagnostic.LANTCP},
+		{IP: netip.MustParseAddr("192.0.2.13"), Evidence: diagnostic.LANNeighbor},
+	}
+	one := ansi.Strip(m.View())
+	m.mapSelected = 1
+	two := ansi.Strip(m.View())
+	if !strings.Contains(one, "Device 1/2") || !strings.Contains(two, "Device 2/2") || one == two {
+		t.Fatalf("the fallback must retain the visible selection, not freshness alone:\nfirst:\n%s\nsecond:\n%s", one, two)
+	}
+}

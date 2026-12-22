@@ -236,7 +236,10 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		{"site/personal-network-diagnosis.md", `id="prepare-the-report"`, 1},
 		{"site/personal-network-diagnosis.md", "https://tally.so/", 0},
 		{"site/index.md", "https://tally.so/", 0},
-		{"README.md", "https://github.com/sponsors/heymaikol", 1},
+		// README offers exactly the original monthly route and a direct one-time route.
+		{"README.md", "https://github.com/sponsors/heymaikol", 2},
+		{"README.md", "(https://github.com/sponsors/heymaikol)", 1},
+		{"README.md", "(https://github.com/sponsors/heymaikol?frequency=one-time)", 1},
 		// The shared layout has separate homepage and documentation footers.
 		{"site/_layouts/default.html", "https://github.com/sponsors/heymaikol", 2},
 		{".goreleaser.yaml", "https://github.com/sponsors/heymaikol", 1},
@@ -475,6 +478,18 @@ func deployGateError(data []byte) error {
 	return nil
 }
 
+// actualPagesActionUse locates the current pinned uses value for a test
+// mutation. The production workflow is still validated by deployGateError
+// before any mutation. Never treat a floating tag as a pin in this fixture.
+func actualPagesActionUse(workflow string, actionPrefix string) (string, error) {
+	pattern := regexp.MustCompile(`(?m)^        uses: (` + regexp.QuoteMeta(actionPrefix) + `[0-9a-f]{40}(?:[[:blank:]]+#.*)?)$`)
+	matches := pattern.FindAllStringSubmatch(workflow, -1)
+	if len(matches) != 1 {
+		return "", fmt.Errorf("expected one pinned %s step, found %d", actionPrefix, len(matches))
+	}
+	return matches[0][1], nil
+}
+
 // Each case edits the workflow in the repository, so a case fails only for the
 // reason its name gives. The last case is the one a substring check passes: the
 // right condition on a job after deploy, and none on deploy itself.
@@ -497,10 +512,16 @@ func TestPagesDeployGateIsReadFromTheDeployJob(t *testing.T) {
 		return strings.Replace(string(repoWorkflow), old, replacement, 1)
 	}
 	laterJob := "\n  publish:\n    runs-on: ubuntu-latest\n    if: " + pagesDeployCondition + "\n    steps:\n      - run: true\n"
-	const publishUses = "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1"
+	publishUses, err := actualPagesActionUse(string(repoWorkflow), pagesDeployAction)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deployUse := "        uses: " + publishUses + "\n"
 	uploadGate := "      - if: " + pagesDeployCondition + "\n        uses: " + pagesUploadAction
-	const uploadUses = "actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0"
+	uploadUses, err := actualPagesActionUse(string(repoWorkflow), pagesUploadAction)
+	if err != nil {
+		t.Fatal(err)
+	}
 	uploadStep := "      - if: " + pagesDeployCondition + "\n        uses: " + uploadUses + "\n        with:\n          path: _site\n"
 	// extraJob publishes from a job other than deploy, with the given if (none if empty).
 	extraJob := func(cond string) string {

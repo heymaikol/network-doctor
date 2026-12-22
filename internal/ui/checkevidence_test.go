@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -318,5 +320,140 @@ func TestWatchChangeStaysVisibleInTheEvidence(t *testing.T) {
 	_, v := renderAt(t, m)
 	if !strings.Contains(ansi.Strip(v), changedLabel) {
 		t.Errorf("the changed marker is gone from the screen:\n%s", v)
+	}
+}
+
+func TestCheckDetailsDistinguishesQueuedStartedAndRecordedSkip(t *testing.T) {
+	notRun := func(context.Context, map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
+		panic("test must never run a probe")
+	}
+	target := mustTarget(t, "waiting-details.invalid:443")
+	m := newModel(target, false)
+	m.width, m.height = 80, 24
+	m.probes = []diagnostic.Probe{
+		{ID: diagnostic.ProbeIface, Name: "Interface", Run: notRun},
+		{ID: diagnostic.ProbeDNS, Name: "DNS", Deps: []diagnostic.ProbeID{diagnostic.ProbeIface}, Run: notRun},
+		{ID: diagnostic.ProbeTargetTCP, Name: "Target TCP", Deps: []diagnostic.ProbeID{diagnostic.ProbeDNS}, Run: notRun},
+	}
+	m.selected, m.selMoved = 1, true
+	m.openDetailsViewer()
+	assertState := func(name, want, absent string) {
+		t.Helper()
+		inline := strings.Join(plainDetails(m), "\n")
+		viewer := ansi.Strip(m.detailsVP.View())
+		for _, text := range []string{inline, viewer} {
+			if !strings.Contains(text, want) || strings.Contains(text, absent) {
+				t.Errorf("%s: want %q without %q in %q", name, want, absent, text)
+			}
+		}
+	}
+	step := func(msg tea.Msg) tea.Cmd {
+		t.Helper()
+		next, cmd := m.Update(msg)
+		m = next.(model)
+		return cmd // Never dispatch commands. Completion messages below are synthetic.
+	}
+	assertState("before scheduler", "Waiting to run.", "checking")
+	if step(scheduleMsg{gen: m.generation}) == nil || !m.started[diagnostic.ProbeIface] || m.started[diagnostic.ProbeDNS] {
+		t.Fatal("scheduler should dispatch only the prerequisite")
+	}
+	defer func() {
+		if m.cancel != nil {
+			m.cancel()
+		}
+	}()
+	assertState("dependency in progress", "Waiting to run.", "checking")
+	if step(probeDoneMsg{id: diagnostic.ProbeIface, gen: m.generation, res: diagnostic.ProbeResult{Status: diagnostic.StatusPass}}) == nil ||
+		!m.started[diagnostic.ProbeDNS] {
+		t.Fatal("successful prerequisite should dispatch the selected check")
+	}
+	assertState("selected check dispatched", "checking", "Waiting to run.")
+	m.selected = 2
+	m.refreshDetailsViewport(true)
+	assertState("next dependency pending", "Waiting to run.", "checking")
+	// The scheduler marks a dequeued blocked ID in started as an identity
+	// guard, but the TUI records SkipPrereq synchronously without a runner.
+	if cmd := step(probeDoneMsg{id: diagnostic.ProbeDNS, gen: m.generation, res: diagnostic.ProbeResult{Status: diagnostic.StatusFail}}); cmd != nil {
+		t.Fatal("blocked target must not enqueue a runner")
+	}
+	if r, ok := m.results[diagnostic.ProbeTargetTCP]; !ok || r.Status != diagnostic.StatusSkip {
+		t.Fatal("expected a recorded target skip")
+	}
+	assertState("recorded skip takes precedence", "SKIP", "Waiting to run.")
+	assertState("recorded skip never spins", "SKIP", "checking")
+
+	toolbox := newModel(target, true)
+	rows := ansi.Strip(strings.Join(toolbox.detailRows(toolbox.toolbox && !toolbox.chainRan(), 80), "\n"))
+	if !strings.Contains(rows, "Run checks to see details.") || strings.Contains(rows, "Waiting to run.") {
+		t.Fatalf("changed deferred Toolbox help: %q", rows)
+	}
+}
+
+func TestCheckDetailsRefreshesFirstDispatchedCheck(t *testing.T) {
+	for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}} {
+		t.Run(fmt.Sprintf("%dx%d", dim.width, dim.height), func(t *testing.T) {
+			m := newModel(mustTarget(t, "waiting-details.invalid:443"), false)
+			m.width, m.height = dim.width, dim.height
+			m.probes = []diagnostic.Probe{{ID: diagnostic.ProbeIface, Name: "Interface", Run: func(context.Context, map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
+				panic("test must never run a probe")
+			}}}
+			m.selected, m.selMoved = 0, true
+			step := func(msg tea.Msg) tea.Cmd {
+				t.Helper()
+				next, cmd := m.Update(msg)
+				m = next.(model)
+				return cmd // Returned commands never run.
+			}
+			step(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+			if !m.detailsViewing {
+				t.Fatal("real D binding did not open Details")
+			}
+			inline := func() string { return strings.Join(plainDetails(m), "\n") }
+			rendered := func() string { return ansi.Strip(m.detailsVP.View()) }
+			before := rendered()
+			if !strings.Contains(inline(), "Waiting to run.") || !strings.Contains(before, "Waiting to run.") {
+				t.Fatalf("should show queued before first dispatch: %q", before)
+			}
+			if step(scheduleMsg{gen: m.generation + 1}) != nil || rendered() != before || m.started[diagnostic.ProbeIface] {
+				t.Fatal("stale schedule mutated the open viewer")
+			}
+			if step(scheduleMsg{gen: m.generation}) == nil || !m.started[diagnostic.ProbeIface] {
+				t.Fatal("current schedule must dispatch the root")
+			}
+			if m.cancel != nil {
+				defer m.cancel()
+			}
+			if !strings.Contains(inline(), "checking") || !strings.Contains(rendered(), "checking") || strings.Contains(rendered(), "Waiting to run.") {
+				t.Fatalf("first dispatch rendered stale details while inline advanced: viewer=%q inline=%q", rendered(), inline())
+			}
+			step(tea.KeyMsg{Type: tea.KeyEsc})
+			if m.detailsViewing || m.selected != 0 {
+				t.Fatal("Esc did not return to the original row")
+			}
+		})
+	}
+}
+
+func TestCheckDetailsToolboxDoesNotShowUnscheduledChecksAsWaiting(t *testing.T) {
+	for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}} {
+		t.Run(fmt.Sprintf("%dx%d", dim.width, dim.height), func(t *testing.T) {
+			m := newModel(mustTarget(t, "deferred-details.invalid:443"), true)
+			m.width, m.height = dim.width, dim.height
+			selected := m.selected
+			next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+			m = next.(model)
+			if cmd != nil || !m.detailsViewing || m.chainRan() {
+				t.Fatal("opening Details must not start Toolbox checks")
+			}
+			rendered := ansi.Strip(m.detailsVP.View())
+			if !strings.Contains(rendered, "Run checks to see details.") || strings.Contains(rendered, "Waiting to run.") || strings.Contains(rendered, "checking") {
+				t.Fatalf("unscheduled Toolbox check shown as pending or active: %q", rendered)
+			}
+			next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			m = next.(model)
+			if cmd != nil || m.detailsViewing || m.chainRan() || m.selected != selected {
+				t.Fatal("Esc must return to the same deferred Toolbox selection")
+			}
+		})
 	}
 }

@@ -368,7 +368,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		switch {
 		case intercepted(res):
-			return blame(DiagnosisCaptivePortal, ProbeInternet, "Behind a captive portal: traffic is intercepted until you sign in to the network.", VerdictNetwork)
+			return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
 		case directOK() && fail(ProbeDNS) && publicResolves:
 			evidence := addEvidence(supportRows(ProbeDNS, ProbeDNSPublic, ProbeInternet),
 				contradicts(DiagnosisDNSFailure, ProbeDNSPublic, ObservationDNSAnswers),
@@ -535,7 +535,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	case intercepted(res):
 		// Ahead of the DNS rung: behind a portal every rung below is answering
 		// for the portal, so nothing further down the stack means what it says.
-		return blame(DiagnosisCaptivePortal, ProbeInternet, "Behind a captive portal: sign in to the network before trusting anything about "+host+".", VerdictNetwork)
+		return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
 	case fail(ProbeDNS):
 		id := DiagnosisDNSFailure
 		v := "Cannot resolve " + host + ": DNS failure."
@@ -799,6 +799,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		}
 		return blame(DiagnosisDirectEgressDegraded, ProbeInternet, summary, VerdictDegraded, endpoint...)
 	case targetOK && dnsNamesComparable(res) && warn(ProbeDNSPublic) && has(ProbeDNS) && functional(res[ProbeDNS].Status):
+		if dnsComparisonHasNoPublicAddress(res) {
+			return blame(DiagnosisDNSDisagreement, ProbeDNSPublic, "System DNS supplied an address; the separate lookup supplied none for the same name. That comparison does not show whether the service works.", VerdictDegraded, ProbeDNS)
+		}
 		return blame(DiagnosisDNSDisagreement, ProbeDNSPublic, "The target works, but system DNS and public DNS disagree; split DNS or filtering may be intentional (see the DNS rows).", VerdictDegraded, ProbeDNS)
 	case targetOK && !anyFailed && degraded:
 		return plain("The target works, but some checks are degraded (see the ! rows for details).", VerdictDegraded)
@@ -1756,3 +1759,20 @@ func downgradeEgress(res map[ProbeID]ProbeResult) {
 	}
 	res[ProbeInternet] = r
 }
+
+// dnsComparisonHasNoPublicAddress is a typed comparison outcome, not an
+// inference from a failed lookup or from prose in a recorded result.
+func dnsComparisonHasNoPublicAddress(res map[ProbeID]ProbeResult) bool {
+	local, pub := res[ProbeDNS], res[ProbeDNSPublic]
+	_, localReused := local.ReusedFrom()
+	_, publicReused := pub.ReusedFrom()
+	// answerComparison only records comparisons between two address sets.
+	// Timings are not part of this fact: snapshot replay retains the typed
+	// observations, but may not reconstruct a ProbeResult duration.
+	return dnsNamesComparable(res) && !localReused && !publicReused &&
+		local.Status == StatusPass && len(local.Addrs) > 0 &&
+		pub.Status == StatusWarn && pub.DNSNotFound && len(pub.Addrs) == 0
+}
+
+// Summary is reused in reports and recorded snapshots. Advice belongs in Remediate.
+const captivePortalObservationSummary = "A reference check received a sign-in-style response."

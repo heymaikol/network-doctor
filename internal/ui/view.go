@@ -384,6 +384,9 @@ func (m model) View() string {
 			return board
 		}
 	}
+	if brief, ok := m.shortDNSActions(); ok {
+		return brief
+	}
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the
@@ -397,6 +400,86 @@ func (m model) View() string {
 	}
 	out, _ := m.layout(false)
 	return out
+}
+
+type shortDNSFields struct{ subject, details, actions string }
+
+// shortDNSContent verifies receipt and fit before building any styled
+// rows. The same scope also makes the retained lookup inspection visible.
+func (m *model) shortDNSContent() (shortDNSFields, bool) {
+	if m.height != 8 || m.width < 40 || m.width >= 60 || m.target == nil ||
+		m.target.IP != nil || m.target.Proto != diagnostic.ProtoTLSHTTP || !m.allDone() ||
+		!m.chainRan() || m.watch || m.toolbox || m.networkMap || m.hasJob() ||
+		!m.keys.bound(ctxList, actActions) || !m.keys.bound(ctxList, actCheckDetails) {
+		return shortDNSFields{}, false
+	}
+	d := m.diagnosis()
+	if len(d.Findings) != 1 || d.Findings[0].ID != diagnostic.DiagnosisDNSFailure ||
+		d.Focus() != diagnostic.ProbeDNS ||
+		m.selected < 0 || m.selected >= len(m.probes) || m.probes[m.selected].ID != diagnostic.ProbeDNS {
+		return shortDNSFields{}, false
+	}
+	dns := m.results[diagnostic.ProbeDNS]
+	_, dnsReused := dns.ReusedFrom()
+	ref := m.results[diagnostic.ProbeInternet]
+	_, refReused := ref.ReusedFrom()
+	if dns.Status != diagnostic.StatusFail || dns.Dur <= 0 || dnsReused ||
+		ref.Status != diagnostic.StatusPass || ref.Dur <= 0 || refReused || ref.Cause != "" || ref.Portal != nil ||
+		ref.Families == nil || (ref.Families.IPv4 != diagnostic.FamilyReachable && ref.Families.IPv6 != diagnostic.FamilyReachable) ||
+		ref.Families.IPv4 == diagnostic.FamilyUnreachable || ref.Families.IPv6 == diagnostic.FamilyUnreachable {
+		return shortDNSFields{}, false
+	}
+	for _, check := range m.probes {
+		r, ok := m.results[check.ID]
+		if !ok || r.Status == diagnostic.StatusWarn || (r.Status == diagnostic.StatusFail && check.ID != diagnostic.ProbeDNS) {
+			return shortDNSFields{}, false
+		}
+	}
+	for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeTargetTCP, diagnostic.ProbePMTU, diagnostic.ProbeTLS, diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS} {
+		r, ok := m.results[id]
+		if !ok || r.Status != diagnostic.StatusSkip || r.Dur != 0 || len(r.Attempts) != 0 || r.HTTPStatusCode != 0 ||
+			len(r.Addrs) != 0 || r.SelectedIP != nil || len(r.Routes) != 0 || r.Portal != nil || r.Families != nil {
+			return shortDNSFields{}, false
+		}
+	}
+	details := m.keys.label(ctxList, actCheckDetails)
+	actions := m.keys.label(ctxList, actActions)
+	if !casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) ||
+		strings.ContainsRune(details, '\n') || strings.ContainsRune(actions, '\n') ||
+		textWidth(details)+textWidth(actions)+len(" details    actions")+1 > m.width {
+		return shortDNSFields{}, false
+	}
+	return shortDNSFields{subject: m.target.Raw, details: details, actions: actions}, true
+}
+
+func (m *model) shortDNSActions() (string, bool) {
+	if m.height != 8 || m.width < 40 || m.width >= 60 ||
+		m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing ||
+		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
+		m.confirmTool != nil || len(m.pendingKeys) != 0 {
+		return "", false
+	}
+	f, ok := m.shortDNSContent()
+	if !ok {
+		return "", false
+	}
+	const headline = "Couldn't look up this site's name"
+	lines := []string{
+		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" "+headline),
+		"Target: " + f.subject,
+		"No address was found in this check.",
+		"Website connection not tested.",
+		m.st.renderPanelTitle("Next step:") + " Check the site name.",
+		"Keep required VPN and DNS settings.",
+		"A separate test connection worked.",
+		renderHelpKeys(&m.st, m.width, f.details, "details", f.actions, "actions"),
+	}
+	for _, line := range lines {
+		if textWidth(line) > m.width || strings.ContainsRune(line, '\n') {
+			return "", false
+		}
+	}
+	return strings.Join(lines, "\n"), true
 }
 
 // layout is the main screen with the answer block elaborated or not, and
@@ -631,7 +714,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		if needsBodyFit() {
 			body, bodyH, bodyKept = "", 0, false
 			if ordinaryHelp {
-				tail = m.hiddenRegionHelp(deferred) + "\n"
+				tail = m.collapsedRegionHelp(deferred, m.height-topLines) + "\n"
 				tailLines = strings.Count(tail, "\n")
 			}
 		}
@@ -1364,6 +1447,16 @@ func (m *model) detailRows(deferred bool, width int) []string {
 				appendRow(m.st.renderFaint("Expect: " + rem.Expect))
 			}
 		}
+		if m.detailsViewing && probe.ID == diagnostic.ProbeDNS {
+			if _, ok := m.shortDNSContent(); ok {
+				if rem, advised := m.remediation(); advised {
+					if command := rem.CommandLine(); command != "" {
+						appendRow("Read-only inspection:")
+						appendRow(command)
+					}
+				}
+			}
+		}
 		// The mechanics last, under a word that says what they are. Nothing is
 		// dropped: measurements a probe reported the same outcome for are said
 		// once with a count and the list of everything that had it, which is a
@@ -1375,8 +1468,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		for _, line := range observedLines(r, width) {
 			appendRow(m.st.renderFaint(line))
 		}
-	} else {
+	} else if m.started[probe.ID] {
 		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
+	} else {
+		appendRow(m.st.renderFaint("Waiting to run."))
 	}
 	if history := m.historyLine(probe.ID); history != "" {
 		appendRow(history)
@@ -1962,6 +2057,9 @@ func (m *model) answerRemediation() []string {
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
 	// custom keymap is free to leave it unbound.
+	if rem.ID == diagnostic.RemedySignInToPortal {
+		return append(lines, "  Unsure? Verify with the operator.")
+	}
 	if m.keys.bound(ctxList, actRetest) {
 		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
 			m.st.renderFaint(" to retest"))
@@ -2798,7 +2896,9 @@ func (m *model) renderHelpView(deferred bool) string {
 	case m.networkMap:
 		if hosts > 0 {
 			add(m.keys.pairLabel(ctxList, actUp, actDown), "select device")
-			add(m.keys.label(ctxList, actOpen), "open device")
+			if m.selectedMapServiceAddressValid() {
+				add(m.keys.label(ctxList, actOpen), "check ports")
+			}
 		}
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case deferred:
@@ -2876,7 +2976,9 @@ func (m *model) compactHelpView(deferred bool) string {
 	case m.networkMap:
 		if len(m.cur.lanHosts) > 0 {
 			add(m.keys.pairLabel(ctxList, actUp, actDown), "select device")
-			add(m.keys.label(ctxList, actOpen), "open device")
+			if m.selectedMapServiceAddressValid() {
+				add(m.keys.label(ctxList, actOpen), "check ports")
+			}
 		}
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case deferred:
@@ -2899,6 +3001,17 @@ func (m *model) compactHelpView(deferred bool) string {
 		return notice + "\n" + help
 	}
 	return help
+}
+
+// collapsedRegionHelp swaps in a richer footer only for Discovery, which
+// explicitly has no job pane and can give it the full remaining row budget.
+func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
+	if !deferred && m.networkMap && m.cur.name == lanDiscoveryName {
+		if footer := m.narrowMapSelection(rows); footer != "" {
+			return footer
+		}
+	}
+	return m.hiddenRegionHelp(deferred)
 }
 
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
@@ -2986,6 +3099,54 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	return m.chordHint(help)
 }
 
+// narrowMapSelection offers an alternate orientation row when the smallest
+// Map panel has already yielded. It does not advertise or gate network actions.
+// Keep the full source and time cue first and use this alternate only when
+// both the source cue and device row are guaranteed to fit.
+func (m *model) narrowMapSelection(rows int) string {
+	if rows < 2 || m.width < 1 || m.width > 48 || m.svc.host != "" || m.notice != "" || len(m.pendingKeys) != 0 || len(m.cur.lanHosts) == 0 {
+		return ""
+	}
+	obs := m.cur.lanHosts[min(max(m.mapSelected, 0), len(m.cur.lanHosts)-1)]
+	if !obs.IP.IsValid() {
+		return ""
+	}
+	// The fallback is useful only when both the complete provenance and
+	// selected row will be drawn. Otherwise retain the stock one-line cue.
+	cue := m.wrap(m.snapshotLine(true))
+	if strings.Count(cue, "\n")+2 > rows {
+		return ""
+	}
+	const sep = " · "
+	ip := obs.IP.String()
+	evidence := "Unverified"
+	if obs.Evidence.Confirmed() {
+		evidence = "Replied"
+	}
+	// One usable binding is enough. An earlier configured binding which is
+	// too long for the whole selection yields to a shorter valid alternative.
+	fallback := ""
+	for _, key := range m.keys.keysFor(ctxList, actNetworkMap) {
+		row := displaySeq(key) + " checks" + sep + ip
+		if textWidth(row) > m.width {
+			continue
+		}
+		if full := row + sep + evidence; textWidth(full) <= m.width {
+			if marked := "Map" + sep + full; textWidth(marked) <= m.width {
+				full = marked
+			}
+			return cue + "\n" + full
+		}
+		if fallback == "" {
+			fallback = row
+		}
+	}
+	if fallback != "" {
+		return cue + "\n" + fallback
+	}
+	return ""
+}
+
 // chordHint prefixes the help bar with a half-typed chord, as vim's showcmd
 // does, so the first key of one does not look like a dropped keypress.
 func (m *model) chordHint(help string) string {
@@ -2993,6 +3154,79 @@ func (m *model) chordHint(help string) string {
 		return help
 	}
 	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
+}
+
+type helpCacheKey struct {
+	width          int
+	height         int
+	keymapHash     uint64
+	toolsHash      uint64
+	toolsLen       int
+	watch          bool
+	pauseAvailable bool
+	bluetooth      bool
+	networkMap     bool
+	svcOpen        bool
+	hasLANHosts    bool
+	renderer       *lipgloss.Renderer
+	colorProfile   int
+	darkBg         bool
+	keySpan        textStyle
+	faintSpan      textStyle
+	titleSpan      textStyle
+}
+
+type helpCache struct {
+	key        helpCacheKey
+	valid      bool
+	scrolls    bool
+	fullView   string
+	scrollFoot string
+}
+
+func helpToolsHash(tools []Tool) uint64 {
+	h := fnvAddUint64(fnvOffset64, uint64(len(tools)))
+	for _, t := range tools {
+		h = fnvAddString(h, t.Key)
+		h = fnvAddString(h, t.Name)
+	}
+	return h
+}
+
+func (m *model) currentHelpCacheKey() (helpCacheKey, bool) {
+	if !m.st.matchesRenderer() {
+		return helpCacheKey{}, false
+	}
+	return helpCacheKey{
+		width:          m.width,
+		height:         m.height,
+		keymapHash:     m.keys.resolved().hash,
+		toolsHash:      helpToolsHash(m.tools),
+		toolsLen:       len(m.tools),
+		watch:          m.watch,
+		pauseAvailable: m.pauseAvailable(),
+		bluetooth:      m.actionAvailable(actBluetooth),
+		networkMap:     m.networkMap,
+		svcOpen:        m.svc.host != "",
+		hasLANHosts:    len(m.cur.lanHosts) > 0,
+		renderer:       m.st.spanRenderer,
+		colorProfile:   m.st.spanProfile,
+		darkBg:         m.st.spanDarkBg,
+		keySpan:        m.st.keySpan,
+		faintSpan:      m.st.faintSpan,
+		titleSpan:      m.st.panelTitleSpan,
+	}, true
+}
+
+func (m *model) helpCacheHit() bool {
+	if !m.help.valid {
+		return false
+	}
+	if m.help.scrolls && m.helpVP.TotalLineCount() == 0 {
+		return false
+	}
+	key, ok := m.currentHelpCacheKey()
+	return ok && m.help.key == key
 }
 
 // helpBound reports whether a key in this mode resolves to act. A binding that
@@ -3004,7 +3238,14 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 		return false
 	}
 	for _, seq := range m.keys.keysFor(ctx, act) {
-		if got, ok := m.lookupKey(ctx, splitSeq(seq)); ok && got == act {
+		var got keyAction
+		var ok bool
+		if seq == " " || isSimpleKeyToken(seq) {
+			got, ok = m.lookupSeq(ctx, seq)
+		} else {
+			got, ok = m.lookupKey(ctx, splitSeq(seq))
+		}
+		if ok && got == act {
 			return true
 		}
 	}
@@ -3013,10 +3254,13 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m *model) helpContent() string {
+	var labels [numContexts][numKeyActions]string
 	keyWidth := 8
 	for _, def := range actionDefs {
 		for ctx := range def.help {
-			keyWidth = max(keyWidth, lipgloss.Width(m.keys.label(ctx, def.act)))
+			lbl := m.keys.label(ctx, def.act)
+			labels[ctx][def.act] = lbl
+			keyWidth = max(keyWidth, textWidth(lbl))
 		}
 	}
 	// A description wraps in its own column, with a hanging indent, rather than
@@ -3024,15 +3268,33 @@ func (m *model) helpContent() string {
 	// it into are not in MaxHeight's accounting, so they would push the bottom
 	// of the sheet off the screen. A terminal narrower than that indent falls
 	// back to wrapping the whole row.
-	indent := strings.Repeat(" ", 2+keyWidth+2)
-	row := func(k, desc string) string {
-		prefix := "  " + m.st.key.Render(k) + strings.Repeat(" ", max(keyWidth-lipgloss.Width(k), 0)+2)
-		desc = m.st.faint.Render(desc)
-		if m.width > 0 && m.width <= len(indent) {
-			return wrapText(prefix+desc, m.width) + "\n"
+	indentLen := 2 + keyWidth + 2
+	indent := padSpaces(indentLen)
+	writeRow := func(dst *strings.Builder, k, desc string) {
+		keyPad := padSpaces(max(keyWidth-textWidth(k), 0) + 2)
+		if m.width > 0 && m.width <= indentLen {
+			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), m.width))
+			dst.WriteByte('\n')
+			return
 		}
-		desc = wrapText(desc, m.width-len(indent))
-		return prefix + strings.ReplaceAll(desc, "\n", "\n"+indent) + "\n"
+		wrapped := wrapText(desc, m.width-indentLen)
+		dst.WriteString("  ")
+		m.st.writeSpan(dst, m.st.keySpan, k, &m.st.key)
+		dst.WriteString(keyPad)
+		if !strings.Contains(wrapped, "\n") {
+			m.st.writeSpan(dst, m.st.faintSpan, wrapped, &m.st.faint)
+		} else {
+			first := true
+			for ln := range strings.SplitSeq(wrapped, "\n") {
+				if !first {
+					dst.WriteByte('\n')
+					dst.WriteString(indent)
+				}
+				first = false
+				m.st.writeSpan(dst, m.st.faintSpan, ln, &m.st.faint)
+			}
+		}
+		dst.WriteByte('\n')
 	}
 	// Both sections are generated from the same table dispatch indexes.
 	listed := func(ctx keyContext, def actionDef) (actionHelp, bool) {
@@ -3043,41 +3305,50 @@ func (m *model) helpContent() string {
 		return help, true
 	}
 	var b strings.Builder
-	b.WriteString(m.wrap(m.st.panelTitle.Render("Keys")) + "\n")
+	b.Grow(4096)
+	b.WriteString(m.wrap(m.st.renderPanelTitle("Keys")))
+	b.WriteByte('\n')
 	// The list context is sectioned by the same groups the Actions menu is
 	// sorted into, so the sheet and the menu teach one hierarchy rather than
 	// two orders of the same keys. It is also what separates the drill-down
 	// tools from the built-in actions: as one flat list they read as more
 	// vocabulary to learn rather than as the installed binaries they are.
 	for group := range groupNames {
-		var rows strings.Builder
+		wroteHeader := false
+		writeGroupHeader := func() {
+			if !wroteHeader {
+				wroteHeader = true
+				b.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
+				b.WriteByte('\n')
+			}
+		}
 		for _, def := range actionDefs {
 			help, ok := listed(ctxList, def)
 			if !ok || m.actionGroupFor(def.act) != actionGroup(group) {
 				continue
 			}
-			rows.WriteString(row(m.keys.label(ctxList, def.act), help.details))
+			writeGroupHeader()
+			writeRow(&b, labels[ctxList][def.act], help.details)
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
+				writeGroupHeader()
 				// In Watch Mode a built-in key resolves before a tool hotkey, so
 				// the tool has no key there and only the Actions menu reaches it.
-				if _, builtIn := m.lookupKey(ctxList, []string{tool.Key}); builtIn {
-					rows.WriteString(row("", "run "+tool.Name+" (Actions menu only in Watch Mode)"))
+				if _, builtIn := m.lookupSeq(ctxList, tool.Key); builtIn {
+					writeRow(&b, "", "run "+tool.Name+" (Actions menu only in Watch Mode)")
 					continue
 				}
-				rows.WriteString(row(tool.Key, "run "+tool.Name))
+				writeRow(&b, tool.Key, "run "+tool.Name)
 			}
 		}
-		if rows.Len() == 0 {
-			continue
-		}
-		b.WriteString(m.wrap(m.st.faint.Render(groupNames[group])) + "\n" + rows.String())
 	}
-	b.WriteString("\n" + m.wrap(m.st.panelTitle.Render("Output viewer")) + "\n")
+	b.WriteByte('\n')
+	b.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
+	b.WriteByte('\n')
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			b.WriteString(row(m.keys.label(ctxViewer, def.act), help.details))
+			writeRow(&b, labels[ctxViewer][def.act], help.details)
 		}
 	}
 	return b.String()
@@ -3102,41 +3373,71 @@ func (m *model) helpFullView() string {
 }
 
 func (m *model) helpScrolls() bool {
-	return m.height > 0 && lipgloss.Height(m.helpFullView()) > m.height
+	m.st.syncRenderer()
+	if m.helpCacheHit() {
+		return m.help.scrolls
+	}
+	return m.height > 0 && strings.Count(m.helpFullView(), "\n")+1 > m.height
 }
 
 func (m *model) refreshHelpViewport(reset bool) {
-	offset := m.helpVP.YOffset
-	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = 20
-	if m.height > 0 {
-		m.helpVP.Height = max(m.height-1-lipgloss.Height(m.helpScrollFooter()), 1)
+	m.st.syncRenderer()
+	if m.helpCacheHit() {
+		if reset && m.help.scrolls {
+			m.helpVP.GotoTop()
+		}
+		return
 	}
-	m.helpVP.SetContent(m.helpContent())
+	key, cacheable := m.currentHelpCacheKey()
+	content := m.helpContent()
+	fullView := content + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
+	scrolls := m.height > 0 && strings.Count(fullView, "\n")+1 > m.height
+	if !scrolls {
+		m.helpVP = newTextViewport(max(m.width, 1), 1)
+		m.help = helpCache{
+			key:      key,
+			valid:    cacheable,
+			scrolls:  false,
+			fullView: fullView,
+		}
+		return
+	}
+	offset := m.helpVP.YOffset
+	foot := m.helpScrollFooter()
+	m.helpVP.Width = max(m.width, 1)
+	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
 	} else {
 		m.helpVP.SetYOffset(offset)
+	}
+	m.help = helpCache{
+		key:        key,
+		valid:      cacheable,
+		scrolls:    true,
+		scrollFoot: foot,
 	}
 }
 
 // helpOverlay shows the complete sheet when it fits, otherwise the same
 // viewport controls used by the output and incident viewers reveal every row.
 func (m model) helpOverlay() string {
-	if !m.helpScrolls() {
-		return m.helpFullView()
+	m.st.syncRenderer()
+	if !m.helpCacheHit() {
+		m.refreshHelpViewport(m.helpVP.TotalLineCount() == 0)
 	}
-	if m.helpVP.TotalLineCount() == 0 {
-		m.refreshHelpViewport(true)
+	if !m.help.scrolls {
+		return m.help.fullView
 	}
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
-	if m.width > 0 {
+	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.faint.Render(context) + "\n" + m.helpScrollFooter()
+	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
 }
 
 func (m *model) detailsHeader() string {
@@ -3155,7 +3456,7 @@ func (m *model) detailsContent() string {
 	if m.bluetooth != nil {
 		return wrapText(m.bluetooth.text, max(m.width, 1))
 	}
-	rows := m.detailRows(false, max(m.width, 1))
+	rows := m.detailRows(m.toolbox && !m.chainRan(), max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
 	}
@@ -3282,9 +3583,16 @@ func (m *model) bannerFor(elaborate bool) string {
 // note that qualifies it while paused, and the guidance under it. w is the pause
 // state the note is drawn from.
 func (m *model) verdictBanner(elaborate bool, w watchPause) string {
-	summary, verdict := m.diagnose()
-	st := verdictStatus(verdict)
-	plain := m.currentAnalysis().explanation
+	a := m.currentAnalysis()
+	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
+	st, plain := verdictStatus(verdict), a.explanation
+	portal := false
+	if verdict == diagnostic.VerdictNetwork {
+		portal = len(a.diagnosis.Findings) > 0 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisCaptivePortal
+		if portal {
+			plain.TryFirst = "" // One trust-first action below, independent of geometry.
+		}
+	}
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
 		plain.Meaning = "This HEAD request reached a responder. It did not test whether the app works."
@@ -3371,8 +3679,10 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	if fix := m.results[blamed].Fix; fix != "" && !advised {
 		lines = append(lines, "  "+m.st.renderFaint("Fix: "+fix))
 	}
-	if next := m.nextStep(blamed); next != "" {
-		lines = append(lines, "  "+next)
+	if !portal {
+		if next := m.nextStep(blamed); next != "" {
+			lines = append(lines, "  "+next)
+		}
 	}
 	// The evidence comes last, because it is what supports the answer rather
 	// than what the reader does about it. One row: it is quoted here to save

@@ -1751,8 +1751,10 @@ snapshot nested in an incident.
 
 Redaction in text is best-effort. Unrecognized secrets can remain. Everything a
 text holds that support output does not keep is found in the text as it was
-written, and only then replaced, once. Where two findings overlap and neither
-holds the other, all of the overlap is redacted. Text is read in three ways:
+written, and only then replaced, once. Quoted text is also read as what it
+quotes, and characters that do not show are passed over. Where two findings
+overlap and neither holds the other, all of the overlap is redacted. Text is
+read in three ways:
 
 - **By what wrote it.** Text the server, proxy, or resolver sent is dropped
   whatever it says, because it can spell a secret in any way: anything quoted

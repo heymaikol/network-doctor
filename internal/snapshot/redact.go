@@ -35,9 +35,9 @@ var (
 	// These are words of a sentence as well, so only "=" makes one a key.
 	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:pass|pw|key|auth|credentials?|session|sess|sid|sig|signature|ticket|otp))=[=>]*\s*`)
 	// A flag takes its value from the next word.
-	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u)[ \t]+`)
-	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)[\s\p{Z}]+(\S)`)
-	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5} ?BEGIN [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}.*?(?:-{4,5} ?END [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}|$)`)
+	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
+	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
+	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5}\s*BEGIN\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}.*?(?:-{4,5}\s*END\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}|$)`)
 	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
 	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5,}\b`)
 	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
@@ -1110,15 +1110,30 @@ func (r *redactor) text(value string) string {
 // recognized returns what in value is a secret or a name, by its own shape or
 // by the words around it. Text quoted the way Go quotes it, as an error's %q
 // of a line it read is, spells a newline \n and a quote \", where a key,
-// scheme word or name next to them is not found. It is also read as the text it
-// quotes, and what that reading finds is replaced where it is written.
+// scheme word or name next to them is not found. So it is also read as the text
+// it shows, and what that reading finds is replaced where it is written.
 func (r *redactor) recognized(value string) []span {
 	spans := r.read(value)
-	if decoded, at, ok := goDecoded(value); ok {
-		for _, s := range r.read(decoded) {
+	// Quoted text can hold quoted text. What is written at a place in the
+	// last reading is at written[place] in value.
+	var written []int
+	for depth := range maxQuoting + 1 {
+		plain, at, ok := plainText(value, depth > 0)
+		if !ok && depth > 0 {
+			break
+		} else if !ok {
+			continue
+		}
+		for i, n := range at {
+			if written != nil {
+				at[i] = written[n]
+			}
+		}
+		for _, s := range r.read(plain) {
 			s.from, s.start, s.end = at[s.from], at[s.start], at[s.end]
 			spans = append(spans, s)
 		}
+		value, written = plain, at
 	}
 	return spans
 }
@@ -1411,6 +1426,9 @@ func (r *redactor) textURL(value string) string {
 	return r.sanitizeURL(value)
 }
 
+// maxQuoting is how many times quoted text is read for quoted text in it.
+const maxQuoting = 3
+
 // maxDirectory is how far a directory's name is read for the separator that
 // ends it. A regexp takes time in all the text it is given, matched or not.
 const maxDirectory = 100
@@ -1514,39 +1532,51 @@ func addressByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == ':' || c == '.'
 }
 
-// goDecoded returns value read as the inside of a Go-quoted string, and for
-// each byte of that reading, and for its end, where in value it is written.
-// ok is false when value has no escape to read.
-func goDecoded(value string) (decoded string, at []int, ok bool) {
-	if strings.IndexByte(value, '\\') < 0 {
+// plainText returns value as it reads once shown: without the characters and
+// terminal sequences that show nothing, with every space a plain one, and, when
+// quoted is set, as the inside of a string Go or JSON quoted. For each byte of
+// that reading, and for its end, at says where in value it is written. ok is
+// false when value reads the same.
+func plainText(value string, quoted bool) (plain string, at []int, ok bool) {
+	if strings.IndexFunc(value, func(c rune) bool { return quoted && c == '\\' || c == '\x1b' || c >= utf8.RuneSelf }) < 0 {
 		return "", nil, false
 	}
 	b := make([]byte, 0, len(value))
 	at = make([]int, 0, len(value)+1)
 	for i := 0; i < len(value); {
-		if value[i] == '\\' {
-			if c, multibyte, tail, err := strconv.UnquoteChar(value[i:], '"'); err == nil {
-				switch {
-				case multibyte:
-					b = utf8.AppendRune(b, c)
-				case c >= 0 && c <= 0xff:
-					// \x and octal escapes spell a byte.
-					b = append(b, byte(c))
+		c, n := utf8.DecodeRuneInString(value[i:])
+		text := value[i : i+n]
+		if quoted && c == '\\' {
+			if strings.HasPrefix(value[i:], `\/`) {
+				c, n, text = '/', 2, "/"
+			} else if u, multibyte, tail, err := strconv.UnquoteChar(value[i:], '"'); err == nil {
+				c, n, text = u, len(value)-i-len(tail), string(u)
+				if !multibyte && u >= utf8.RuneSelf {
+					// \x and octal escapes spell one byte of a character.
+					c, text = utf8.RuneError, string([]byte{byte(u & 0xff)})
 				}
-				for len(at) < len(b) {
-					at = append(at, i)
-				}
-				i = len(value) - len(tail)
-				ok = true
-				continue
 			}
 		}
-		b = append(b, value[i])
-		at = append(at, i)
-		i++
+		switch {
+		case c == '\x1b':
+			n, text = max(n, len(terminalRE.FindString(value[i:]))), ""
+		case unicode.Is(unicode.Cf, c):
+			text = ""
+		case c >= utf8.RuneSelf && unicode.IsSpace(c), unicode.Is(unicode.Zs, c):
+			text = " "
+		}
+		ok = ok || text != value[i:i+n]
+		b = append(b, text...)
+		for len(at) < len(b) {
+			at = append(at, i)
+		}
+		i += n
 	}
 	return string(b), append(at, len(value)), ok
 }
+
+// terminalRE reads a sequence that moves a terminal's cursor or colors it.
+var terminalRE = regexp.MustCompile(`^\x1b(?:\[[0-?]*[ -/]*[@-~])?`)
 
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker.

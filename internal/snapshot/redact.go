@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -13,27 +14,33 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
+
+// keyEnd reads from the end of a credential's key to its value: a quote that
+// closes the key, and a separator, each as text spells or escapes one.
+const keyEnd = `(?:\\*["']|%22|&quot;)?[\s\p{Z}]*(?:[:=>\x{FF1A}\x{FF1D}]|%3[AD]|&#(?:58|61|x3[ad]);)[:=>]*\s*`
 
 var (
 	sharedIPv4Prefix    = netip.MustParsePrefix("100.64.0.0/10")
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
-	credentialHeaderRE = regexp.MustCompile(`(?im)\b(authorization|proxy-authorization|cookie|set-cookie)\\?["']?\s*[:=]\s*[^\r\n]*`)
-	malformedStatusRE  = regexp.MustCompile(`(malformed HTTP status code )"(?:[^"\\]|\\.)*"`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)\b([A-Za-z0-9_-]*(?:password|passwd|passphrase|token|secret|api[-_]?key)[A-Za-z0-9_-]*)\\?["']?\s*[:=][:=>]*\s*`)
-	authValueRE        = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]+|["'])`)
-	privateKeyRE       = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
-	urlTextRE          = regexp.MustCompile(`(?i)\b(?:https?|socks5h?|ssh)://[^\s"'<>\x00-\x1f]+`)
-	urlUserinfoRE      = regexp.MustCompile(`://[^\s/?#"'<>]*@`)
-	ipTextRE           = regexp.MustCompile(`\[[0-9A-Fa-f:.]+(?:%[0-9A-Za-z._-]*[0-9A-Za-z_-])?\](?::[0-9]+)?|[0-9A-Fa-f:.]+(?:%[0-9A-Za-z._-]*[0-9A-Za-z_-])?`)
-	hostTextRE         = regexp.MustCompile(`(?i)\b[a-z0-9](?:[a-z0-9-]{0,62}\.)+(?:[a-z]{2,63}|local|internal|lan|home|test)\b`)
-	identityTextRE     = regexp.MustCompile(`(?i)\b(username|user|hostname|host|machine|ssid)\s*[:=]\s*([^\s,;]+)`)
-	certificateHostRE  = regexp.MustCompile(`(?i)\b(cert(?:ificate)? is for)\s+([^,:;\s]+)`)
-	unixPathRE         = regexp.MustCompile(`(?m)(^|[\s("'=])(/[^\s,;)]*)`)
-	windowsPathRE      = regexp.MustCompile(`(?im)(^|[\s("'=])([A-Z]:\\[^\s,;)]*)`)
+	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|cookie2?))` + keyEnd + `[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
+	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|api[-_]?key|private[-_]?key|access[-_]?key|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
+	// These are words of a sentence as well, so only "=" makes one a key.
+	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:pass|auth|credentials?|session|sess|sid|sig|signature|ticket|otp))=[=>]*\s*`)
+	// A flag takes its value from the next word.
+	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u)[ \t]+`)
+	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)[\s\p{Z}]+(\S)`)
+	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5} ?BEGIN [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}.*?(?:-{4,5} ?END [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}|$)`)
+	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
+	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
+	hostTextRE     = regexp.MustCompile(`(?i)(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
+	// A host with no dot in it is told by what Network Doctor and Go write
+	// before one.
+	hostPlaceRE = regexp.MustCompile(`\b(?:proxy ([^\s:,/"\[]+):\d|lookup ([^\s:,/"\[]+)(?::| on ))`)
 )
 
 // SanitizeForSupport returns a privacy-conscious copy of s. It builds every
@@ -53,7 +60,7 @@ func newRedactor() *redactor {
 	r := &redactor{
 		collecting:        true,
 		aliases:           map[string]map[string]string{},
-		hostAliases:       map[string]string{},
+		aliasKeys:         map[string]string{},
 		originalAliases:   map[string]map[string]bool{},
 		ips:               map[string]string{},
 		issuedIPAliases:   map[string]bool{},
@@ -68,6 +75,7 @@ func newRedactor() *redactor {
 		prefixIPCounts:    map[string]uint32{},
 		aliasCounters:     map[string]int{},
 		ipCounters:        map[string]uint32{},
+		shapes:            map[string][]span{},
 	}
 	r.seedLocalIdentity()
 	return r
@@ -81,46 +89,13 @@ func (r *redactor) finishCollection() {
 	for _, collected := range r.aliasOrder {
 		alias := r.alias(collected.kind, collected.value)
 		if collected.shortName != "" {
-			r.mapAlias(r.aliases[collected.kind], collected.shortName, alias)
+			r.mapAlias(collected.kind, collected.shortName, alias)
 		}
 	}
-	// A spelling reserved in multiple alias namespaces needs every candidate
-	// before free text can choose one. Allocate each affected namespace only
-	// through its last ambiguous original, preserving earlier alias numbers.
-	var ambiguous []aliasedValue
-	kinds := make([]string, 0, len(r.originalAliases))
-	for kind := range r.originalAliases {
-		kinds = append(kinds, kind)
-	}
-	sort.Strings(kinds)
-	reservedIndex := make(map[aliasedValue]int, len(r.reservedOrder))
-	for i, reserved := range r.reservedOrder {
-		reservedIndex[aliasedValue{kind: reserved.kind, value: aliasKey(reserved.kind, reserved.value)}] = i + 1
-	}
-	eagerThrough := map[string]int{}
+	// What only the text names is known before any of it is written as well, so
+	// a mention that nothing marks as a name is replaced in every field.
 	for _, reserved := range r.reservedOrder {
-		var matching []string
-		for _, kind := range kinds {
-			if r.originalAliases[kind][aliasKey(kind, reserved.value)] {
-				matching = append(matching, kind)
-			}
-		}
-		if len(matching) > 1 {
-			for _, kind := range matching {
-				eagerThrough[kind] = max(eagerThrough[kind], reservedIndex[aliasedValue{kind: kind, value: aliasKey(kind, reserved.value)}])
-				ambiguous = append(ambiguous, aliasedValue{kind: kind, value: reserved.value})
-			}
-		}
-	}
-	for i, reserved := range r.reservedOrder {
-		if i < eagerThrough[reserved.kind] {
-			r.alias(reserved.kind, reserved.value)
-		}
-	}
-	// A host's case-folded identity can match another namespace's spelling,
-	// even when that exact host spelling was never reserved as a host.
-	for _, candidate := range ambiguous {
-		r.alias(candidate.kind, candidate.value)
+		r.alias(reserved.kind, reserved.value)
 	}
 }
 
@@ -223,7 +198,7 @@ type redactor struct {
 	// patterns will find is reserved by the same code that later rewrites it.
 	collecting        bool
 	aliases           map[string]map[string]string
-	hostAliases       map[string]string // issued host alias, by aliasKey, to its original
+	aliasKeys         map[string]string // the alias of each mapped original and of each alias, by mapKey
 	originalAliases   map[string]map[string]bool
 	aliasOrder        []aliasedValue
 	reservedOrder     []aliasedValue
@@ -244,14 +219,32 @@ type redactor struct {
 	// replacements is aliases and ips as the sorted table knownSpans scans.
 	// It is nil until built and again after any write to either mapping, which
 	// is why every such write goes through mapAlias or mapIP.
-	replacements []replacement
+	replacements *[256][]replacement
+	// shapes is what read finds in a text without the known values. It depends
+	// on the text alone, and every text is read to collect and to write.
+	shapes map[string][]span
 }
 
-type replacement struct{ from, to string }
+type replacement struct {
+	from, to string
+	// fold is set for a name that is the same in any case, a host's or an
+	// account's.
+	fold bool
+}
 
-func (r *redactor) mapAlias(values map[string]string, value, alias string) {
-	values[value] = alias
+func (r *redactor) mapAlias(kind, value, alias string) {
+	if r.aliases[kind] == nil {
+		r.aliases[kind] = map[string]string{}
+	}
+	r.aliases[kind][value] = alias
+	r.aliasKeys[mapKey(kind, value)] = alias
+	r.aliasKeys[mapKey(kind, alias)] = alias
 	r.replacements = nil
+}
+
+// mapKey is aliasKey for a map that holds every namespace.
+func mapKey(kind, value string) string {
+	return kind + "\x00" + aliasKey(kind, value)
 }
 
 func (r *redactor) mapIP(key, alias string) {
@@ -396,8 +389,7 @@ func (r *redactor) collectAlias(kind, value string) {
 	r.aliasOrder = append(r.aliasOrder, aliasedValue{kind: kind, value: value})
 }
 
-// reserve records value as an original of kind's namespace. An unambiguous
-// value outside an affected namespace is allocated when output first meets it.
+// reserve records value as an original of kind's namespace.
 //
 // An original spelled like an address is also kept out of the address
 // pseudonyms, the only generated values that can spell one. An interface
@@ -676,23 +668,6 @@ func (r *redactor) typedValue(semantics valueSemantics, value string) string {
 	return r.alias("value", value)
 }
 
-// underHostAlias returns the name a known host's alias was written into when
-// host is labels in front of a host alias, as "db.corp.example.com" for
-// "db.corp.host-2.invalid" where example.com is host-2.invalid.
-func (r *redactor) underHostAlias(host string) string {
-	for i := strings.IndexByte(host, '.'); i >= 0; {
-		if original, ok := r.hostAliases[aliasKey("host", host[i+1:])]; ok {
-			return host[:i+1] + original
-		}
-		next := strings.IndexByte(host[i+1:], '.')
-		if next < 0 {
-			break
-		}
-		i += 1 + next
-	}
-	return ""
-}
-
 func (r *redactor) host(value string) string {
 	if value == "" {
 		return ""
@@ -713,25 +688,18 @@ func (r *redactor) alias(kind, value string) string {
 		r.reserve(kind, value)
 		return value
 	}
-	values := r.aliases[kind]
-	if values == nil {
-		values = map[string]string{}
-		r.aliases[kind] = values
-	}
-	if alias := values[value]; alias != "" {
+	if alias := r.aliases[kind][value]; alias != "" {
 		return alias
 	}
-	// Another spelling of a mapped identity takes its alias, and is kept under
-	// its own spelling too so knownSpans finds it in text.
 	key := aliasKey(kind, value)
-	for original, alias := range values {
+	if alias, ok := r.aliasKeys[mapKey(kind, value)]; ok {
 		if aliasKey(kind, alias) == key {
 			return value
 		}
-		if aliasKey(kind, original) == key {
-			r.mapAlias(values, value, alias)
-			return alias
-		}
+		// Another spelling of a mapped identity takes its alias, and is kept
+		// under its own spelling too so knownSpans finds it in text.
+		r.mapAlias(kind, value, alias)
+		return alias
 	}
 	// Skipping the names originals hold is what keeps aliases disjoint from
 	// them, and that disjointness is what makes the already-an-alias check
@@ -751,10 +719,7 @@ func (r *redactor) alias(kind, value string) string {
 			break
 		}
 	}
-	r.mapAlias(values, value, alias)
-	if kind == "host" {
-		r.hostAliases[aliasKey(kind, alias)] = value
-	}
+	r.mapAlias(kind, value, alias)
 	return alias
 }
 
@@ -1103,6 +1068,15 @@ func (r *redactor) sanitizeURL(value string) string {
 	if err != nil || u.Hostname() == "" {
 		return redactedURL
 	}
+	// In "https://alice:12/34@h", a "/" in the password ends the authority
+	// early, and what reads as a port is the start of the password.
+	// One cut off before its "@" can read as a port no host has.
+	if _, rest, _ := strings.Cut(value, "://"); u.User == nil && u.Port() != "" && strings.Contains(rest, "@") {
+		return redactedURL
+	}
+	if port, err := strconv.Atoi(u.Port()); u.Port() != "" && (err != nil || port > 65535) {
+		return redactedURL
+	}
 	host := r.host(u.Hostname())
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
@@ -1117,86 +1091,59 @@ func (r *redactor) sanitizeURL(value string) string {
 	return u.String()
 }
 
+// text returns value with everything support output does not keep replaced.
+// All of it is found in value as it was written, and only then is any of it
+// replaced, once, so nothing is read from a replacement and no replacement
+// hides what is written around it.
 func (r *redactor) text(value string) string {
 	if value == "" {
 		return ""
 	}
-	scopedInput := strings.Contains(value, "%")
-	value = r.redactSpans(value)
-	value = replaceReads(value, passURL, urlTextRE, r.sanitizeURL)
-	value = r.textAddresses(value, scopedInput)
-	value = replaceReads(value, passHost, hostTextRE, func(host string) string {
-		// Only an alias this redactor issued is kept: aliases are disjoint
-		// from originals, so that is never someone's name. Any other name is,
-		// also one an alias was written into. Labels in front of an alias are
-		// the host it was written as, and take that host's alias; an alias
-		// written against more of a name than that leaves a name of its own.
-		if _, issued := r.hostAliases[aliasKey("host", host)]; issued {
-			return host
-		}
-		if original := r.underHostAlias(host); original != "" {
-			return r.alias("host", original)
-		}
-		return r.alias("host", host)
-	})
-	value = replaceReads(value, passCertificate, certificateHostRE, r.redactCertificateHost)
-	value = replaceReads(value, passPath, unixPathRE, func(match string) string { return r.redactPath(match, "/") })
-	value = replaceReads(value, passWindowsPath, windowsPathRE, func(match string) string { return r.redactPath(match, `:\`) })
-	return r.failedScopes(value)
+	spans := r.recognized(value)
+	return r.write(value, append(spans, remoteSpans(value, spans)...))
 }
 
-// The passes text runs after redactSpans, in order.
-const (
-	passURL = iota
-	passAddress
-	passHost
-	passCertificate
-	passPath
-	passWindowsPath
-)
+// recognized returns what in value is a secret or a name, by its own shape or
+// by the words around it. Text quoted the way Go quotes it, as an error's %q
+// of a line it read is, spells a newline \n and a quote \", where a key,
+// scheme word or name next to them is not found. It is also read as the text it
+// quotes, and what that reading finds is replaced where it is written.
+func (r *redactor) recognized(value string) []span {
+	spans := r.read(value)
+	if decoded, at, ok := goDecoded(value); ok {
+		for _, s := range r.read(decoded) {
+			s.from, s.start, s.end = at[s.from], at[s.start], at[s.end]
+			spans = append(spans, s)
+		}
+	}
+	return spans
+}
 
-// replaceReads writes re's matches in value as replace gives them, for the
-// pass after redactSpans that is pass. A match that holds the start of what
-// this pass or a later one reads, or ends right before it, and that runs on
-// past the match, would hide it, as an alias for the URL in
-// "https://h/x\u00a0certificate is for y" hides the certificate's name: what
-// runs past is redacted after the match's replacement.
-func replaceReads(value string, pass int, re *regexp.Regexp, replace func(string) string) string {
-	matches := re.FindAllStringIndex(value, -1)
-	if matches == nil {
-		return value
+// read returns what recognized does, for one reading of a text.
+func (r *redactor) read(value string) []span {
+	shapes, ok := r.shapes[value]
+	if !ok {
+		shapes = slices.Concat(secretSpans(value), identitySpans(value),
+			wordSpans(spanURL, value, urlReads(value)), wordSpans(spanCertificate, value, certificateReads(value)),
+			wordSpans(spanPath, value, pathReads(value)), addressSpans(value), hostSpans(value))
+		r.shapes[value] = shapes
 	}
-	reads := laterReads(value, pass)
-	var b strings.Builder
-	written, next := 0, 0
-	for _, m := range matches {
-		if m[0] < written {
-			continue
-		}
-		b.WriteString(value[written:m[0]])
-		b.WriteString(replace(value[m[0]:m[1]]))
-		written = m[1]
-		for next < len(reads) && reads[next][0] <= m[0] {
-			next++
-		}
-		past := m[1]
-		for i := next; i < len(reads) && reads[i][0] <= past; i++ {
-			past = max(past, reads[i][1])
-		}
-		if past > m[1] {
-			b.WriteString("<redacted>")
-			written = past
-		}
+	return slices.Concat(r.knownSpans(value), shapes)
+}
+
+func wordSpans(kind int, value string, reads [][]int) []span {
+	spans := make([]span, 0, len(reads))
+	for _, w := range reads {
+		spans = append(spans, span{kind: kind, from: w[0], start: w[0], end: w[1], text: value[w[0]:w[1]]})
 	}
-	b.WriteString(value[written:])
-	return b.String()
+	return spans
 }
 
 // continuedValueRE reads a separator on the line after a redacted secret.
 var continuedValueRE = regexp.MustCompile(`^[ \t]*[:=][:=>]*[ \t]*`)
 
 // authNextRE reads the word after a word naming a scheme, as in "Basic proxy x".
-var authNextRE = regexp.MustCompile(`^\s+(?:[A-Za-z0-9._~+/=-]+|["'])`)
+var authNextRE = regexp.MustCompile(`^\s+\S`)
 
 // schemeNames are words that, after "basic" or "bearer", name the scheme
 // rather than carry its credential, as Network Doctor's own proxy findings
@@ -1204,499 +1151,363 @@ var authNextRE = regexp.MustCompile(`^\s+(?:[A-Za-z0-9._~+/=-]+|["'])`)
 // proxy authentication". The word after one is read as the scheme word's.
 var schemeNames = map[string]bool{"authentication": true, "challenge": true, "challenges": true, "proxy": true}
 
-// A span is text support output does not keep as written. Every span is
-// found in the original text before any is replaced, so no pattern reads
-// another's replacement: a marker one writes is never taken for a key, and
-// a name one would split is still whole when the next looks for it.
+// A span is text support output does not keep as written.
 type span struct {
 	kind int
-	// from is where what found the span begins: a secret's key, scheme word
-	// or header name, an identity's key, a URL's scheme. Something that holds
-	// all of [from, end) holds the whole thing found, not only its value.
-	from int
-	// [start, end) is what output replaces: a secret's separator and value,
-	// an identity's, a known value, a URL's scheme and "://".
-	start, end int
-	// value is where an identity's value begins, reach where a URL ends.
-	value, reach int
-	// lead and marker are written for a secret, lead first.
-	lead, marker string
-	// known is a known value's replacement; identity an identity's namespace.
+	// from is where what found the span begins, which for a credential or an
+	// identity is its key, scheme word or header name. That stays; [start,
+	// end) is what is replaced.
+	from, start, end int
+	// text is what is replaced, as the reading that found it reads it.
+	text string
+	// lead and marker are written for a secret, lead first, and lead before
+	// an identity's alias. tail follows a host's or an address's.
+	lead, marker, tail string
+	// known is a known value's replacement, identity an identity's namespace.
 	known    replacement
 	identity string
 }
 
+// The kinds of span, in the order that decides which one a text that is two
+// of them is written as.
 const (
-	spanSecret = iota + 1
-	spanIdentity
+	spanKnown = iota
+	spanSecret
 	spanURL
-	spanKnown
+	spanCertificate
+	spanIdentity
+	spanAddress
+	spanHost
+	spanPath
 )
 
-// overlapStart is where a span begins for the spans it can touch. An
-// identity's key counts: a known value or secret over it leaves the value
-// with no key the identity pass reads.
-func (s span) overlapStart() int {
-	if s.kind == spanIdentity {
-		return s.from
-	}
-	return s.start
-}
-
-// redactedEnd is where a span ends once it is redacted: a URL whose scheme a
-// name or secret overlaps loses the rest of the URL with it, which the URL
-// pass could no longer read.
-func (s span) redactedEnd() int {
-	if s.kind == spanURL {
-		return s.reach
-	}
-	return s.end
-}
-
-// redactSpans replaces the secrets and known values of value, and the
-// identities and URLs they touch, in one pass over spans read from the
-// original text. Spans that overlap form one component, decided as a whole:
-//
-//   - A secret, identity or URL that lies wholly inside a known value is part
-//     of that name, as "Cookie: x" is of the SSID "Lab Cookie: x", and goes
-//     with it. This is decided first.
-//   - A component that holds a secret is redacted from its first span to its
-//     last: a known value or identity that only overlaps a secret, as the
-//     SSID "Home WiFi" does the passphrase "Home" read in "passphrase: Home
-//     WiFi", cannot be written whole without writing part of the secret.
-//   - Otherwise each known value is replaced by its alias, and an identity or
-//     URL left whole is left to its own pass, unless a known value took the
-//     identity's key, as the SSID "Guest user" does in "Guest user: alice";
-//     its value is then named here. A name over a URL's scheme, or over an
-//     identity's key and part of its value, redacts the component instead.
-func (r *redactor) redactSpans(value string) string {
-	secrets, known, identities := secretSpans(value), r.knownSpans(value), identitySpans(value)
-	// Text quoted the way Go quotes it, as an error's %q of a line it read
-	// is, spells a newline \n and a quote \", where a key, scheme word or
-	// name next to them is not found. It is also read as the text it
-	// quotes, and what that reading finds is redacted where it is written.
-	if decoded, at, ok := goDecoded(value); ok {
-		secrets = append(secrets, atSpans(secretSpans(decoded), at)...)
-		known = append(known, atSpans(r.knownSpans(decoded), at)...)
-		slices.SortFunc(known, func(a, b span) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end)) })
-		// A known value both readings find, or one inside a longer one, is
-		// the longer one's.
-		kept := known[:0]
-		for _, k := range known {
-			if len(kept) == 0 || k.end > kept[len(kept)-1].end {
-				kept = append(kept, k)
-			}
+// replacement returns what support output has in place of s.
+func (r *redactor) replacement(s span) string {
+	switch s.kind {
+	case spanKnown:
+		return r.knownAlias(s.known)
+	case spanURL:
+		return r.textURL(s.text)
+	case spanCertificate:
+		return r.redactCertificateNames(s.text)
+	case spanIdentity:
+		if s.text == "<redacted>" {
+			return s.lead + s.text
 		}
-		known = kept
+		return s.lead + r.alias(s.identity, s.text)
+	case spanAddress:
+		return r.address(s.text) + s.tail
+	case spanHost:
+		return r.alias("host", s.text) + s.tail
+	case spanPath:
+		return r.alias("path", s.text)
 	}
-	if len(secrets) == 0 && len(known) == 0 && len(identities) == 0 {
+	return s.lead + s.marker
+}
+
+// write replaces spans in value. Spans that overlap are decided together. When
+// one of them holds all the others, it is what the text is: a URL whose
+// userinfo is a secret and whose host is a known name is that URL, and an SSID
+// spelled "Cookie: x" is that SSID. When none does, as where the SSID "Home
+// WiFi" overlaps the passphrase "Home" that "passphrase: Home WiFi" is read to
+// have, none can be written without writing part of another, and all of them
+// are redacted.
+func (r *redactor) write(value string, spans []span) string {
+	if len(spans) == 0 {
 		return value
 	}
-	var urls []span
-	if strings.Contains(value, "://") {
-		urls = urlSpans(value)
-		// A known value spelled as a URL's scheme, the SSID "https" in
-		// "https://", is that scheme there, and the URL pass reads it.
-		u := 0
-		known = slices.DeleteFunc(known, func(k span) bool {
-			for u < len(urls) && urls[u].end <= k.start {
-				u++
-			}
-			return u < len(urls) && urls[u].start <= k.start && k.end <= urls[u].end
-		})
-	}
-	spans := make([]span, 0, len(secrets)+len(known))
-	add := func(s span, end int) {
-		if !insideKnown(known, s.from, end) {
-			spans = append(spans, s)
-		}
-	}
-	for _, s := range secrets {
-		add(s, s.end)
-	}
-	for _, s := range identities {
-		add(s, s.end)
-	}
-	for _, s := range urls {
-		add(s, s.reach)
-	}
-	spans = append(spans, known...)
 	slices.SortStableFunc(spans, func(a, b span) int {
-		return cmp.Or(cmp.Compare(a.overlapStart(), b.overlapStart()), cmp.Compare(b.end, a.end))
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end), cmp.Compare(a.kind, b.kind))
 	})
-
-	var text *valueText
-	var reads [][3]int
-	// readPast returns where what the passes after this one read ends, when
-	// it begins inside or right after [start, end), which is written over,
-	// and runs on past it; -1 when nothing does. A URL, certificate name or
-	// path is read only from its start, after a delimiter, and once that is
-	// written over what is left of it is read as nothing: an alias for the
-	// SSID ":" in ":https://x" leaves "ssid-1https://x", which holds no URL
-	// the URL pass reads, and a marker for the credential in "basic
-	// certificate is for x" leaves no certificate name.
-	//
-	// A region read again as it grows is read on from where it was left.
-	lastStart, lastRead, lastPast := -1, 0, 0
-	readPast := func(start, end int) int {
-		if reads == nil {
-			reads = laterReads(value, passURL)
-		}
-		i, past := lastRead, max(lastPast, end)
-		if start != lastStart {
-			i, _ = slices.BinarySearchFunc(reads, start, func(read [3]int, at int) int { return cmp.Compare(read[0], at) })
-			past = end
-		}
-		for ; i < len(reads) && reads[i][0] <= past; i++ {
-			if reads[i][0] >= start+reads[i][2] {
-				past = max(past, reads[i][1])
-			}
-		}
-		lastStart, lastRead, lastPast = start, i, past
-		if past > end {
-			return past
-		}
-		return -1
-	}
+	values := sync.OnceValue(func() *valueText {
+		t := newValueText(value)
+		t.index()
+		return t
+	})
 	var b strings.Builder
 	written := 0
-	write := func(start, end int, text string) {
-		b.WriteString(value[written:start])
-		b.WriteString(text)
-		written = end
-	}
-	// redacting is a redacted region not yet written, which a later
-	// component can still extend: [rStart, rEnd), written as rText.
-	redacting, rStart, rEnd, rText := false, 0, 0, ""
 	for i := 0; i < len(spans); {
-		// Secrets that only touch are one component too, so a value read on
-		// past its key's, as in "wg-secret: api_key = x", is one marker.
-		j, end, secretEnd := i+1, spans[i].end, -1
-		if spans[i].kind == spanSecret {
-			secretEnd = spans[i].end
-		}
-		for ; j < len(spans) && (spans[j].overlapStart() < end || spans[j].kind == spanSecret && spans[j].start == secretEnd); j++ {
-			end = max(end, spans[j].end)
-			if spans[j].kind == spanSecret {
-				secretEnd = max(secretEnd, spans[j].end)
-			}
-		}
-		component := spans[i:j]
-		i = j
-		if redacting && component[0].overlapStart() < rEnd {
-			for _, s := range component {
-				rEnd = max(rEnd, s.redactedEnd())
-			}
-			if e := readPast(rStart, rEnd); e >= 0 {
-				rEnd = e
-			}
-			continue
-		}
-		if redacting {
-			write(rStart, rEnd, rText)
-			redacting = false
-		}
-		if ops, ok := r.nameSpans(value, component); ok && !readsPastInside(ops, readPast) {
-			for _, op := range ops {
-				write(op.start, op.end, op.lead)
-			}
-			// What the last name was written over the start of is redacted
-			// after it, and a later span inside that joins the redaction.
-			if n := len(ops); n > 0 {
-				if e := readPast(ops[n-1].start, ops[n-1].end); e >= 0 {
-					redacting, rStart, rEnd, rText = true, ops[n-1].end, e, "<redacted>"
+		first, start, end := i, spans[i].start, spans[i].end
+		secretEnd, nameEnd, from, keyed := -1, -1, start, false
+		// join takes in the spans that overlap [start, end). Secrets that only
+		// touch are one as well, so a value read on past its key's, as in
+		// "wg-secret: api_key = x", is one marker.
+		join := func() {
+			for ; i < len(spans) && (spans[i].start < end || spans[i].kind == spanSecret && spans[i].start == secretEnd); i++ {
+				end = max(end, spans[i].end)
+				if spans[i].kind == spanKnown {
+					nameEnd = max(nameEnd, spans[i].end)
+				}
+				if spans[i].kind == spanSecret {
+					secretEnd = max(secretEnd, spans[i].end)
+					from = min(from, spans[i].from)
+					// Only a key's value can be given one of its own. A
+					// scheme's credential is one word, and what follows it
+					// is the text's.
+					keyed = keyed || spans[i].lead == "="
 				}
 			}
-			continue
 		}
-		redacting, rStart, rEnd = true, len(value), 0
-		lead, marker, keyed := "", "", false
-		for _, s := range component {
-			rEnd = max(rEnd, s.redactedEnd())
-			start := s.start
-			if start < rStart {
-				rStart, lead = start, ""
-				switch s.kind {
-				case spanSecret:
-					lead = s.lead
-				case spanIdentity:
-					lead = "="
+		join()
+		whole := -1
+		// The ":" after a URL is the text's, though a key's value inside the URL
+		// takes it in.
+		colon := end
+		if value[end-1] == ':' {
+			colon--
+		}
+		for k := first; k < i && spans[k].start == start && spans[k].end >= colon; k++ {
+			// A name that is only a key's value is that key's.
+			if spans[k].kind == spanSecret && spans[k].end == end || spans[k].kind != spanSecret && start <= from {
+				whole = k
+				break
+			}
+		}
+		b.WriteString(value[written:start])
+		if whole >= 0 && spans[whole].kind != spanSecret {
+			// A URL with a key in it is a key's value itself before the
+			// separator the key has, as in "https://h/password:x: y". After
+			// "https://h/?token=x", a ":" comes before an error.
+			written = spans[whole].end
+			sep := continuedValueRE.FindString(value[written:])
+			goesOn := keyed && sep != "" && (strings.Contains(sep, "=") || !strings.Contains(value[from:secretEnd], "="))
+			if !goesOn || values().valueEnd(written+len(sep)) == 0 {
+				b.WriteString(r.replacement(spans[whole]))
+				continue
+			}
+			whole, nameEnd = -1, written
+		}
+		// A name the value ran on into, as in "passphrase: Home Lab", is part
+		// of the value to the end of its word and of a quote it opens. A
+		// separator after either, as in "passphrase: Home Lab = x" or
+		// "passphrase: Bearer x: y", gives it a value of its own, which is
+		// read as the key's value is and redacted with it.
+		for read := secretEnd; keyed; {
+			at := end
+			for ; read < end; read++ {
+				if values().opensQuote(read) {
+					at = max(at, values().runs[read])
 				}
 			}
-			if marker == "" && s.kind == spanSecret {
-				marker = s.marker
+			sep := continuedValueRE.FindString(value[at:])
+			if sep == "" && nameEnd == end-1 && at == end {
+				// The separator is written against the name, as in
+				// "passphrase: Home: x".
+				if sep = continuedValueRE.FindString(value[nameEnd:]); sep != "" {
+					sep = sep[1:]
+				}
 			}
-			// Only a key's value can be given one of its own; a scheme's
-			// credential is one word, and what follows it is the text's.
-			keyed = keyed || s.kind == spanSecret && s.lead == "="
-		}
-		// A separator after a key's value, or after a name the value ran on
-		// into, as in "passphrase: Home Lab = x" or "passphrase: Bearer x: y",
-		// gives it a value of its own, which is read as the key's value is
-		// and redacted with it.
-		for keyed {
-			sep := continuedValueRE.FindStringIndex(value[rEnd:])
-			if sep == nil {
+			if values().valueEnd(at+len(sep)) > 0 {
+				at += len(sep)
+			}
+			at += values().valueEnd(at)
+			if at == end {
 				break
 			}
-			at := rEnd + sep[1]
-			if text == nil {
-				text = newValueText(value)
-			}
-			n := text.valueEnd(at)
-			if n == 0 {
-				break
-			}
-			rEnd = at + n
+			end = at
+			join()
 		}
-		if e := readPast(rStart, rEnd); e >= 0 {
-			rEnd = e
+		s := spans[first]
+		if whole >= 0 {
+			s = spans[whole]
+		} else if s.marker == "" {
+			s.marker = "<redacted>"
 		}
-		// Only userinfo is dropped without a marker, and only on its own.
-		if marker == "" && (len(component) > 1 || component[0].kind != spanSecret) {
-			marker = "<redacted>"
-		}
-		rText = lead + marker
-	}
-	if redacting {
-		write(rStart, rEnd, rText)
+		b.WriteString(s.lead + s.marker)
+		written = end
 	}
 	b.WriteString(value[written:])
 	return b.String()
 }
 
-// readsPastInside reports whether a name other than the last of ops is
-// written over the start of what the passes after this one read.
-func readsPastInside(ops []span, readPast func(start, end int) int) bool {
-	for _, op := range ops[:max(len(ops)-1, 0)] {
-		if readPast(op.start, op.end) >= 0 {
-			return true
-		}
-	}
-	return false
-}
+// schemeEndRE reads the "://" of a URL, spelled as it is or as JSON, a query
+// string or HTML escapes it.
+var schemeEndRE = regexp.MustCompile(`(?i)(?::|%3a|\\u003a|&#58;|&#x3a;)(?:/|\\/|%2f|\\u002f|&#47;|&#x2f;){2}`)
 
-// laterReads returns where, in value, pass and the passes after it read a
-// URL, a certificate name, a path or an address, ordered by where each
-// begins, and how far after a write's start one must begin to be read past
-// it. Each is read only from its start: a URL, certificate name or path after
-// a delimiter, an address as a run of the characters one is written in, which
-// a name written before it, as "ssid-1" is in "ssid-12001:db8::1", runs into.
-// An address that begins where a write does is the address written there, a
-// known address, which the address pass reads again with its port.
-//
-// A read is listed wherever a pass could begin one, also inside another: a
-// write can end the read that held it, and it is then read from there. In
-// "https://u:p~q@h/a\u00a0Lab,https://x/y", Go-quoted, the userinfo's marker
-// ends the first URL, and the second is read from its scheme, which an alias
-// for "Lab," written against it would hide.
-func laterReads(value string, pass int) [][3]int {
-	reads := [][3]int{}
-	// runEnd returns where the run of bytes stop does not end, from from on,
-	// ends. Reads are listed in order, so one run is scanned once.
-	runFrom, runTo := -1, -1
-	runEnd := func(from int, stop func(byte) bool) int {
-		if from >= runFrom && from <= runTo {
-			return runTo
-		}
-		runFrom, runTo = from, from
-		for runTo < len(value) && !stop(value[runTo]) {
-			runTo++
-		}
-		return runTo
+// urlReads returns where value holds a URL, in order, one inside another
+// included. A URL has any scheme, and runs to the end of its word. One spelled
+// with escapes is no URL net/url reads, so sanitizeURL drops it whole.
+func urlReads(value string) [][]int {
+	if !strings.Contains(value, "://") && !strings.ContainsAny(value, `%\&`) {
+		return nil
 	}
-	if pass <= passURL && strings.Contains(value, "://") {
-		for at := 0; ; {
-			k := strings.Index(value[at:], "://")
-			if k < 0 {
-				break
-			}
-			k += at
-			at = k + 3
-			s := k
-			for s > 0 && k-s < 8 && regexpWordByte(value[s-1]) {
-				s--
-			}
-			if s > 0 && regexpWordByte(value[s-1]) || !urlTextScheme(value[s:k]) {
-				continue
-			}
-			if end := runEnd(k+3, urlStop); end > k+3 {
-				reads = append(reads, [3]int{s, end, 0})
-			}
+	var reads [][]int
+	word := wordReader{value: value}
+	for _, sep := range schemeEndRE.FindAllStringIndex(value, -1) {
+		start := sep[0]
+		for start > 0 && schemeByte(value[start-1]) {
+			start--
+		}
+		for start < sep[0] && !letter(value[start]) {
+			start++
+		}
+		if end := word.end(sep[1]); start < sep[0] && end > sep[1] {
+			reads = append(reads, []int{start, end})
 		}
 	}
-	runFrom, runTo = -1, -1
-	if pass <= passCertificate && strings.Contains(value, " is for") {
-		for _, loc := range certificatePrefixRE.FindAllStringIndex(value, -1) {
-			if end := runEnd(loc[1], certificateHostStop); end > loc[1] {
-				reads = append(reads, [3]int{loc[0], end, 0})
-			}
-		}
-	}
-	runFrom, runTo = -1, -1
-	if pass <= passPath && strings.IndexByte(value, '/') >= 0 {
-		for p := 0; p < len(value); p++ {
-			if value[p] == '/' && (p == 0 || pathDelimiter(value[p-1])) {
-				reads = append(reads, [3]int{p, runEnd(p+1, pathStop), 0})
-			}
-		}
-	}
-	runFrom, runTo = -1, -1
-	if pass <= passWindowsPath && strings.Contains(value, `:\`) {
-		for p := 0; p+2 < len(value); p++ {
-			c := value[p] | 0x20
-			if c >= 'a' && c <= 'z' && value[p+1] == ':' && value[p+2] == '\\' && (p == 0 || pathDelimiter(value[p-1])) {
-				reads = append(reads, [3]int{p, runEnd(p+3, pathStop), 0})
-			}
-		}
-	}
-	// ipTextRE reads an unbracketed address as the whole run of the
-	// characters one is written in, with any zone after it.
-	for i := 0; pass <= passAddress && i < len(value); {
-		if !addressByte(value[i]) {
-			i++
-			continue
-		}
-		j := i
-		for j < len(value) && addressByte(value[j]) {
-			j++
-		}
-		if j < len(value) && value[j] == '%' {
-			for j++; j < len(value) && (identifierByte(value[j]) || value[j] == '.'); j++ {
-			}
-		}
-		if run := value[i:j]; strings.ContainsAny(run, ".:") && (strings.Contains(run, "%") || textAddressParses(run)) {
-			reads = append(reads, [3]int{i, j, 1})
-		}
-		i = j
-	}
-	slices.SortFunc(reads, func(a, b [3]int) int { return cmp.Compare(a[0], b[0]) })
 	return reads
 }
 
-// certificatePrefixRE reads what certificateHostRE reads before the name.
-var certificatePrefixRE = regexp.MustCompile(`(?i)\bcert(?:ificate)? is for\s+`)
+// wordReader finds the ends of words that hold a URL or a path. Servers send
+// more than RFC 3986 lets a URL hold, and a file can have any name, so neither
+// ends before its word does: what follows a quote or a "," inside one is still
+// its own. Only the punctuation at the end of the word is the text's around it.
+type wordReader struct {
+	value     string
+	last, cut int // the word last read ends at last, and what it holds at cut
+}
 
-// urlTextScheme reports whether urlTextRE reads scheme as a URL's.
-func urlTextScheme(scheme string) bool {
-	for _, s := range [...]string{"http", "https", "socks5", "socks5h", "ssh"} {
-		if strings.EqualFold(scheme, s) {
-			return true
+// end returns where what the word at from holds ends.
+func (w *wordReader) end(from int) int {
+	if from < w.last {
+		return w.cut
+	}
+	s, n := w.value, from
+	for n < len(s) && s[n] > ' ' {
+		n++
+	}
+	w.last, w.cut = n, n
+	word := s[from:n]
+	opened := [3]bool{strings.Contains(word, "("), strings.Contains(word, "["), strings.Contains(word, "{")}
+	for ; w.cut > from; w.cut-- {
+		c := s[w.cut-1]
+		if k := strings.IndexByte(")]}", c); k >= 0 && opened[k] || k < 0 && strings.IndexByte("\"'`<>,;:.\\", c) < 0 {
+			break
 		}
 	}
-	return false
+	return w.cut
 }
 
-// regexpWordByte reports whether c is a word character to a regexp \b.
-func regexpWordByte(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+// letter reports whether c is an ASCII letter.
+func letter(c byte) bool {
+	return c|0x20 >= 'a' && c|0x20 <= 'z'
 }
 
-// regexpSpace reports whether c is \s to a regexp.
-func regexpSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+// schemeByte reports whether a URL's scheme can hold c.
+func schemeByte(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '+' || c == '.' || c == '-'
 }
 
-// urlStop, certificateHostStop and pathStop report where urlTextRE, the name
-// certificateHostRE reads, and unixPathRE and windowsPathRE end a read.
-func urlStop(c byte) bool {
-	return regexpSpace(c) || c < 0x20 || c == '"' || c == '\'' || c == '<' || c == '>'
+// urlSchemes are the schemes support output keeps. Anything can be written
+// before a "://", a name or part of a secret as well.
+var urlSchemes = map[string]bool{
+	"amqp": true, "amqps": true, "dns": true, "file": true, "ftp": true, "ftps": true, "git": true, "grpc": true, "h3": true,
+	"http": true, "https": true, "imap": true, "imaps": true, "ldap": true, "ldaps": true, "mongodb": true, "mongodb+srv": true,
+	"mqtt": true, "mqtts": true, "mysql": true, "nats": true, "nfs": true, "postgres": true, "postgresql": true, "quic": true,
+	"redis": true, "rediss": true, "rtsp": true, "sftp": true, "smb": true, "smtp": true, "smtps": true, "socks4": true,
+	"socks4a": true, "socks5": true, "socks5h": true, "ssh": true, "tcp": true, "tls": true, "udp": true, "ws": true, "wss": true,
 }
 
-func certificateHostStop(c byte) bool {
-	return regexpSpace(c) || c == ',' || c == ':' || c == ';'
+// textURL returns a URL found in text as support output writes it.
+func (r *redactor) textURL(value string) string {
+	scheme, _, ok := strings.Cut(value, "://")
+	if !ok || !urlSchemes[strings.ToLower(scheme)] {
+		return redactedURL
+	}
+	return r.sanitizeURL(value)
 }
 
-func pathStop(c byte) bool { return regexpSpace(c) || c == ',' || c == ';' || c == ')' }
+// maxDirectory is how far a directory's name is read for the separator that
+// ends it. A regexp takes time in all the text it is given, matched or not.
+const maxDirectory = 100
 
-// pathDelimiter reports whether unixPathRE and windowsPathRE read a path
-// after c.
-func pathDelimiter(c byte) bool {
-	return regexpSpace(c) || c == '(' || c == '"' || c == '\'' || c == '='
+// userFilesRE reads the start of a path under which people name directories,
+// and pathGoesOnRE the rest of a name with spaces in it. A separator after a
+// space begins another path.
+var (
+	userFilesRE  = regexp.MustCompile(`^/(?:home|Users|Volumes|media|run/media|mnt)/`)
+	ioRE         = regexp.MustCompile(`^i/o\b`)
+	pathGoesOnRE = regexp.MustCompile(`^ [^\\/:*?"<>|\r\n]*[^\\/:*?"<>|\s][\\/]`)
+)
+
+// pathReads returns where value holds a filesystem path, in order: a "/", a
+// "C:\" or "C:/", or the "\\" of a network share, after what can stand before
+// one, and the rest of its word.
+func pathReads(value string) [][]int {
+	if strings.IndexByte(value, '/') < 0 && strings.IndexByte(value, '\\') < 0 {
+		return nil
+	}
+	var reads [][]int
+	word := wordReader{value: value}
+	for p := 0; p < len(value); p++ {
+		c := value[p]
+		if c != '/' && c != '\\' && c != '~' && !letter(c) || !pathStart(value[:p]) {
+			continue
+		}
+		at := func(i int) byte {
+			if p+i < len(value) {
+				return value[p+i]
+			}
+			return 0
+		}
+		drive := letter(c) && at(1) == ':' && (at(2) == '\\' || at(2) == '/' && at(3) != '/')
+		share := c == '\\' && at(1) == '\\' && schemeByte(at(2))
+		home := false
+		if c == '~' {
+			n := p + 1
+			for n < len(value) && (identifierByte(value[n]) || value[n] == '.') {
+				n++
+			}
+			home = n < len(value) && value[n] == '/'
+		}
+		// The "//" after a ":" is a URL's.
+		slash := c == '/' && (at(1) != '/' || p == 0 || value[p-1] != ':')
+		if !slash && !drive && !share && !home {
+			continue
+		}
+		// A bare separator names nothing, and registering one as a known value
+		// would rewrite every path separator in every string sanitized after it.
+		// The check named "QUIC / UDP 443" is a label, not a filesystem path.
+		end := word.end(p)
+		// A directory's name can have spaces in it. Only a later separator
+		// tells one from the end of the path, and "/" is one in text as well.
+		if drive || share || userFilesRE.MatchString(value[p:min(len(value), p+maxDirectory)]) {
+			for {
+				n := pathGoesOnRE.FindStringIndex(value[end:min(len(value), end+maxDirectory)])
+				// A path goes on with the separator it has, and "i/o timeout"
+				// is what Go writes after one.
+				if n == nil || strings.IndexByte(value[p:end], value[end+n[1]-1]) < 0 || ioRE.MatchString(value[end+n[1]-2:min(len(value), end+n[1]+2)]) {
+					break
+				}
+				end = max(word.end(end+n[1]-1), end+n[1])
+			}
+		}
+		if strings.Trim(value[p:max(end, p)], `/\`) == "" {
+			continue
+		}
+		// The "</html>" of a web page is a tag.
+		if p > 0 && value[p-1] == '<' && !strings.Contains(value[p+1:end], "/") {
+			continue
+		}
+		// The "/0" of "::/0" is a prefix length.
+		if p > 0 && value[p-1] == ':' && prefixLength(value[p+1:end]) {
+			continue
+		}
+		reads = append(reads, []int{p, end})
+	}
+	return reads
 }
 
-// addressByte reports whether ipTextRE reads c as part of an address.
+// prefixLength reports whether s is what follows the "/" of a prefix. strconv
+// copies what it cannot read into its error, so it is only given a short s.
+func prefixLength(s string) bool {
+	if len(s) > len("128") {
+		return false
+	}
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 0 && n <= 128
+}
+
+// pathStart reports whether a path can follow before. Only what a word, a
+// host, a relative path or a prefix ends in goes on with a "/" of its own.
+func pathStart(before string) bool {
+	c, _ := utf8.DecodeLastRuneInString(before)
+	return before == "" || !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune(`_-./\%~+@`, c)
+}
+
+// addressByte reports whether an address can hold c.
 func addressByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == ':' || c == '.'
-}
-
-// nameSpans returns what a component with no secret writes: each known
-// value's alias, and the value of an identity a known value took the key of.
-// It reports false when the component holds a secret or cannot be written
-// that way, and is redacted instead.
-func (r *redactor) nameSpans(value string, component []span) ([]span, bool) {
-	var known, identities, urls []span
-	for _, s := range component {
-		switch s.kind {
-		case spanSecret:
-			return nil, false
-		case spanKnown:
-			known = append(known, s)
-		case spanIdentity:
-			identities = append(identities, s)
-		case spanURL:
-			urls = append(urls, s)
-		}
-	}
-	// overlapping returns the known values that overlap [from, to), from
-	// the first one that can, and where the next search can begin.
-	overlapping := func(first, from, to int) ([]span, int) {
-		for first < len(known) && known[first].end <= from {
-			first++
-		}
-		last := first
-		for last < len(known) && known[last].start < to {
-			last++
-		}
-		return known[first:last], first
-	}
-	first := 0
-	for _, u := range urls {
-		var over []span
-		if over, first = overlapping(first, u.start, u.end); len(over) > 0 {
-			return nil, false
-		}
-	}
-	dropped := map[int]bool{}
-	var ops []span
-	first = 0
-	for _, id := range identities {
-		var over []span
-		over, first = overlapping(first, id.from, id.end)
-		keyEnd := -1
-		for _, k := range over {
-			if k.start >= id.value {
-				continue
-			}
-			if k.end > id.value {
-				return nil, false
-			}
-			keyEnd = max(keyEnd, k.end)
-		}
-		for _, k := range over {
-			if k.start >= id.value {
-				if k.end > id.end {
-					return nil, false
-				}
-				dropped[k.start] = true
-			}
-		}
-		named := r.nameIdentity("", id.identity, value[id.value:id.end])
-		ops = append(ops, span{start: max(keyEnd, id.start), end: id.end, lead: named})
-	}
-	for _, k := range known {
-		if !dropped[k.start] {
-			ops = append(ops, span{start: k.start, end: k.end, lead: r.knownAlias(k.known)})
-		}
-	}
-	slices.SortFunc(ops, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-	// Names that overlap cannot each be written whole.
-	for i := 1; i < len(ops); i++ {
-		if ops[i].start < ops[i-1].end {
-			return nil, false
-		}
-	}
-	return ops, true
 }
 
 // goDecoded returns value read as the inside of a Go-quoted string, and for
@@ -1733,23 +1544,6 @@ func goDecoded(value string) (decoded string, at []int, ok bool) {
 	return string(b), append(at, len(value)), ok
 }
 
-// atSpans moves spans found in a reading of a text to where at says that
-// reading's bytes are written in the text.
-func atSpans(spans []span, at []int) []span {
-	for i := range spans {
-		s := &spans[i]
-		s.from, s.start, s.end, s.value, s.reach = at[s.from], at[s.start], at[s.end], at[s.value], at[s.reach]
-	}
-	return spans
-}
-
-// insideKnown reports whether [from, end) lies inside one known value.
-// known is sorted and its spans do not overlap.
-func insideKnown(known []span, from, end int) bool {
-	i := sort.Search(len(known), func(i int) bool { return known[i].start > from }) - 1
-	return i >= 0 && known[i].end >= end
-}
-
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker.
 func secretSpans(value string) []span {
@@ -1758,15 +1552,8 @@ func secretSpans(value string) []span {
 	secret := func(from, start, end int, lead, marker string) {
 		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, lead: lead, marker: marker})
 	}
-	// net/http names a response line with no three-digit status code by its
-	// second word alone, quoted. Whatever came before that word, a credential
-	// key among it, is gone, so nothing could tell a secret there from a
-	// typo. The word is dropped and the error kept.
-	for _, loc := range malformedStatusRE.FindAllStringSubmatchIndex(value, -1) {
-		secret(loc[0], loc[3], loc[1], "", "<redacted>")
-	}
 	// A key block cut off before its END line is redacted to the end.
-	if strings.Contains(value, "-----") {
+	if strings.Contains(value, "----") {
 		for _, loc := range privateKeyRE.FindAllStringIndex(value, -1) {
 			secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
 		}
@@ -1793,58 +1580,208 @@ func secretSpans(value string) []span {
 			if next == "" {
 				break
 			}
-			start += len(word) + len(next) - len(strings.TrimLeft(next, "\t\n\f\r "))
+			start += len(word) + len(strings.TrimRightFunc(next, func(c rune) bool { return !unicode.IsSpace(c) }))
 			word = t.authWord(start)
 		}
-		if word != "" && !schemeNames[strings.ToLower(word)] {
+		// None of these words is the base64 of a "user:password", so "Basic"
+		// before one names the scheme. A bearer token can be any word.
+		if word != "" && (!schemeNames[strings.ToLower(word)] || strings.EqualFold(value[from:scheme], "bearer")) {
 			secret(from, scheme, start+len(word), " ", "<redacted>")
 		}
 		at = scheme
 	}
-	for _, loc := range credentialKeyRE.FindAllStringSubmatchIndex(value, -1) {
-		// A key with nothing after its separator names no value.
-		if n := t.valueEnd(loc[1]); n > 0 {
-			secret(loc[0], loc[3], loc[1]+n, "=", "<redacted>")
+	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, flagRE} {
+		for _, loc := range key.FindAllStringSubmatchIndex(value, -1) {
+			n := t.valueEnd(loc[1])
+			switch {
+			case n == 0:
+				// A key with nothing after its separator names no value.
+			case key != flagRE:
+				secret(loc[2], loc[3], loc[1]+n, "=", "<redacted>")
+			case value[loc[2]:loc[3]] != "-u" || strings.Contains(value[loc[1]:loc[1]+n], ":"):
+				secret(loc[2], loc[3], loc[1]+n, " ", "<redacted>")
+			}
 		}
 	}
-	// Userinfo in any scheme, postgres:// and ftp:// among the ones urlTextRE
-	// leaves to the host pattern, and after a scheme run into the word before
-	// it, as in "x_postgres://", which no word boundary separates.
-	for _, loc := range urlUserinfoRE.FindAllStringIndex(value, -1) {
-		secret(loc[0], loc[0]+len("://"), loc[1], "", "")
+	// Userinfo with no URL around it, as a proxy is often configured. An address with
+	// a zone, as in "fe80::1%veth@if2", has a ":" and an "@" too.
+	for _, loc := range bareUserinfoRE.FindAllStringSubmatchIndex(value, -1) {
+		address, _, _ := strings.Cut(value[loc[2]:loc[3]], "%")
+		if _, err := netip.ParseAddr(strings.TrimLeft(address, "([{")); err != nil && value[loc[2]:loc[3]] != "user:pass@" {
+			secret(loc[2], loc[2], loc[3], "", "")
+		}
 	}
 	return spans
+}
+
+// remoteRE reads up to where text goes on with what the other end of a
+// connection wrote, unquoted: an HTTP reason phrase, a proxy's authentication
+// schemes, a service's greeting, a QUIC peer's reason for closing. A status
+// code and the protocol a greeting speaks are read as part of what is kept.
+var remoteRE = regexp.MustCompile(`(?:refused CONNECT:|answered HTTP) (\d{3})|(unsupported proxy authentication schemes:)|` +
+	`\bbanner: (?:` + sshGreeting + `|HTTP/\d\.\d \d{3}|\d{3}\b[- ]?)?|` +
+	`\(remote\)(?: \(frame type: 0x[0-9a-f]+\))?:`)
+
+// authSchemesRE reads a list of the schemes HTTP servers offer.
+var authSchemesRE = regexp.MustCompile(`(?i)^(?: (?:bearer|digest|dpop|gnap|hoba|kerberos|mutual|negotiate|ntlm|oauth|privatetoken|scram-sha-(?:1|256)|vapid)(?:,|$))+$`)
+
+// sshGreeting reads the start of an SSH server's greeting that names common
+// software and its version.
+const sshGreeting = `SSH-\d\.\d{1,2}-(?:(?:OpenSSH|dropbear|libssh|Cisco)[-_]\d{1,4}(?:\.\d{1,3}){0,2}(?:p\d{1,2})?\b)?`
+
+// plainQuoteRE reads a quoted value that is no one's text: a placeholder, the
+// start of a web page, a common media type, a common greeting.
+var plainQuoteRE = regexp.MustCompile(`^(?:<(?:iface|name|nil|redacted|(?i:html|!doctype html))>|` + sshGreeting + `|(?i:text|application)/(?i:html|plain|json|xml|dns-message|dns-json|octet-stream)(?i:; ?charset=(?:utf-8|us-ascii|iso-8859-1))?)$`)
+
+// These are what diagnostic writes after text the other end wrote: at the end
+// of a check's detail, and before more of it.
+var (
+	detailEndings = []string{
+		"; proxy did not offer a supported Basic authentication challenge",
+		"; plain DNS resolved during this run",
+		", but another path works",
+		", but the environment proxy works",
+	}
+	detailJoins = []string{"; unsupported proxy authentication schemes:", ", want a 2xx response with a DNS message"}
+)
+
+// remoteSpans returns what the other end of a connection wrote in value. It
+// can spell a secret or a name in any way, so it is not searched for one:
+// support output keeps none of it. Go quotes such text in its errors, and what
+// diagnostic writes without quotes is found by the words before it. A quoted
+// value that is one name, address or URL keeps the alias it gets, which says
+// nothing of what it was. found is what is read in value already.
+func remoteSpans(value string, found []span) []span {
+	var spans []span
+	remote := func(from, start, end int, marker string) {
+		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, marker: marker})
+	}
+	for at := 0; ; {
+		loc := remoteRE.FindStringSubmatchIndex(value[at:])
+		if loc == nil {
+			break
+		}
+		from, start := at+loc[0], at+loc[1]
+		rest := value[start:]
+		for cut := true; cut; {
+			cut = false
+			for _, own := range detailEndings {
+				if r, ok := strings.CutSuffix(rest, own); ok {
+					rest, cut = r, true
+				}
+			}
+		}
+		for _, own := range detailJoins {
+			if i := strings.LastIndex(rest, own); i >= 0 {
+				rest = rest[:i]
+			}
+		}
+		at = start + len(rest)
+		phrase := strings.TrimLeft(rest, " ")
+		if loc[2] >= 0 {
+			code, _ := strconv.Atoi(value[from+loc[2]-loc[0] : from+loc[3]-loc[0]])
+			if phrase == http.StatusText(code) {
+				continue
+			}
+		}
+		if phrase != "" && (loc[4] < 0 || !authSchemesRE.MatchString(rest)) {
+			remote(from, at-len(phrase), at, "<redacted>")
+		}
+	}
+	named, known := map[[2]int]bool{}, map[int]int{}
+	for _, s := range found {
+		if s.kind != spanSecret && s.kind != spanIdentity {
+			named[[2]int{s.start, s.end}] = true
+		}
+		if s.kind == spanKnown {
+			known[s.start] = max(known[s.start], s.end)
+		}
+	}
+	first := strings.IndexByte(value, '"')
+	for at, reach := 0, 0; at < len(value); {
+		reach = max(reach, known[at])
+		if value[at] != '"' {
+			at++
+			continue
+		}
+		open := at
+		at = closingQuote(value, open)
+		// Go escapes a quote in what it quotes, and what it writes a quoted
+		// value next to is known. A quote no other closes, one written against
+		// a word, and one a known name has are not Go's, and with one of them
+		// in a text nothing tells which quotes open and which close.
+		if at < 0 || open < reach || open > 0 && !strings.ContainsRune(" \t\r\n([{=:,\\", rune(value[open-1])) ||
+			at < len(value) && !strings.ContainsRune(" \t\r\n)]},:;.\\", rune(value[at])) {
+			remote(first, first, len(value), "<redacted>")
+			break
+		}
+		from, to := open+1, at-1
+		if text := value[from:to]; strings.HasPrefix(text, "[") && strings.HasSuffix(text, "]") {
+			from, to = from+1, to-1
+		}
+		if text := value[open+1 : at-1]; text != "" && !plainQuoteRE.MatchString(text) && !named[[2]int{from, to}] {
+			remote(open, open, at, `"<redacted>"`)
+		}
+	}
+	return spans
+}
+
+// closingQuote returns where the quoted run that opens at value[open] ends,
+// past the quote that closes it, or -1 when none does. Inside a
+// string Go quotes, a quote has a backslash before it, and one more level of
+// quoting doubles those and adds one.
+func closingQuote(value string, open int) int {
+	slashes := func(i int) int {
+		n := 0
+		for n < i && value[i-1-n] == '\\' {
+			n++
+		}
+		return n
+	}
+	depth := slashes(open)
+	for i := open + 1; i < len(value); i++ {
+		if value[i] == '"' && min(slashes(i), i-1-open)&(2*depth+1) == depth {
+			return i + 1
+		}
+	}
+	return -1
 }
 
 // authWord returns the credential at the start of s, which follows a scheme
-// word: a quoted one through its closing quote, any other to the next
-// whitespace, without the punctuation that ends the sentence around it.
+// word: what a key's value would be, without the punctuation that ends the
+// sentence around it.
 func (t *valueText) authWord(from int) string {
-	t.index()
-	s := t.s[from:]
-	n := t.runs[from] - from
-	word := s[n:]
-	if end := strings.IndexAny(word, " \t\n\f\r"); end >= 0 {
-		word = word[:end]
-	}
-	return s[:n] + strings.TrimRight(word, `,;:.)]}"'`)
+	word := t.s[from : from+t.valueEnd(from)]
+	run := t.runs[from] - from
+	return word[:run] + strings.TrimRight(word[run:], `,;:.)]}"'`)
 }
 
-// identitySpans returns the identities identityKeys reads in value.
+// identitySpans returns the value of each user, host, machine and SSID key in
+// value, and each account. A key in another key's value is read too.
 func identitySpans(value string) []span {
 	var spans []span
-	for _, id := range identityKeys(value) {
-		spans = append(spans, span{kind: spanIdentity, from: id.from, start: id.from + len(id.key), value: id.start, end: id.end, identity: identityKind(id.key)})
+	// Keys come in order, so what ends one value ends every value that starts
+	// before it, and is found once for all of them.
+	end := -1
+	for _, loc := range identityKeyRE.FindAllStringSubmatchIndex(value, -1) {
+		if end < loc[1] {
+			end = len(value)
+			if n := strings.IndexFunc(value[loc[1]:], func(c rune) bool { return c == ',' || c == ';' || unicode.IsSpace(c) }); n >= 0 {
+				end = loc[1] + n
+			}
+		}
+		// Network Doctor's own hint spells a proxy URL "user:pass@host".
+		if end > loc[1] && value[loc[2]:end] != "user:pass@host" {
+			spans = append(spans, span{kind: spanIdentity, from: loc[2], start: loc[3], end: end,
+				text: value[loc[1]:end], lead: "=", identity: identityKind(value[loc[2]:loc[3]])})
+		}
 	}
-	return spans
-}
-
-// urlSpans returns the URLs in value, each as its scheme and "://".
-func urlSpans(value string) []span {
-	var spans []span
-	for _, loc := range urlTextRE.FindAllStringIndex(value, -1) {
-		scheme := loc[0] + strings.Index(value[loc[0]:loc[1]], "://") + len("://")
-		spans = append(spans, span{kind: spanURL, from: loc[0], start: loc[0], end: scheme, reach: loc[1]})
+	// The account of an address like "alice@h.example".
+	for _, loc := range accountRE.FindAllStringIndex(value, -1) {
+		at := loc[0] + strings.IndexByte(value[loc[0]:], '@')
+		if !strings.HasSuffix(value[:at], "user:pass") {
+			spans = append(spans, span{kind: spanIdentity, from: loc[0], start: loc[0], end: at, text: value[loc[0]:at], identity: "user"})
+		}
 	}
 	return spans
 }
@@ -2026,12 +1963,46 @@ func quotedEnds(s, quote, escape string, ends []int) {
 	}
 }
 
-func (r *redactor) redactCertificateHost(match string) string {
-	parts := certificateHostRE.FindStringSubmatch(match)
-	if len(parts) != 3 {
-		return match
+// certificateRE reads what comes before the names a certificate carries, in
+// crypto/x509's error and in the hints diagnostic writes from it.
+var certificateRE = regexp.MustCompile(`(?i)\bcert(?:ificate)? is (valid )?for\s+`)
+
+// certificateReads returns where value lists the names on a certificate, each
+// from the words before them. The names are the certificate's own text, any
+// text at all, so where the name that was wanted follows them, as it does in
+// what diagnostic and crypto/x509 write, everything up to it is one of them.
+func certificateReads(value string) [][]int {
+	var reads [][]int
+	locs := certificateRE.FindAllStringSubmatchIndex(value, -1)
+	for i, loc := range locs {
+		to := len(value)
+		if i+1 < len(locs) {
+			to = locs[i+1][0]
+		}
+		names := value[loc[1]:to]
+		n := strings.LastIndex(names, ", not ")
+		if n < 0 && loc[2] < 0 && !strings.HasPrefix(names, "a different name") {
+			n = strings.IndexFunc(names, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(",:;", c) })
+			if n < 0 {
+				n = len(names)
+			}
+		}
+		if n > 0 {
+			reads = append(reads, []int{loc[0], loc[1] + n})
+		}
 	}
-	return parts[1] + " " + r.alias("host", parts[2])
+	return reads
+}
+
+func (r *redactor) redactCertificateNames(match string) string {
+	at := certificateRE.FindStringIndex(match)[1]
+	names := strings.Split(match[at:], ", ")
+	for i, name := range names {
+		if name != "…" && name != "another name" {
+			names[i] = r.host(name)
+		}
+	}
+	return match[:at] + strings.Join(names, ", ")
 }
 
 // replacementTable returns the known values longest first, equal lengths in
@@ -2040,24 +2011,34 @@ func (r *redactor) redactCertificateHost(match string) string {
 // begins with its namespace, so between two alias namespaces that tie is the
 // namespace name: free text gives no context to choose one. A spelling that is
 // also a recorded address does not reach this tie at all; see knownAlias.
-func (r *redactor) replacementTable() []replacement {
+func (r *redactor) replacementTable() *[256][]replacement {
 	if r.replacements != nil {
 		return r.replacements
 	}
 	pairs := make([]replacement, 0)
-	for _, values := range r.aliases {
+	for kind, values := range r.aliases {
 		for from, to := range values {
-			pairs = append(pairs, replacement{from, to})
+			pairs = append(pairs, replacement{from, to, kind == "host" || kind == "user"})
 		}
 	}
 	for from, to := range r.ips {
-		pairs = append(pairs, replacement{from, to})
+		pairs = append(pairs, replacement{from, to, false})
 	}
 	slices.SortFunc(pairs, func(a, b replacement) int {
 		return cmp.Or(cmp.Compare(len(b.from), len(a.from)), cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))
 	})
-	r.replacements = pairs
-	return pairs
+	r.replacements = new([256][]replacement)
+	for _, pair := range pairs {
+		if pair.from == "" {
+			continue
+		}
+		c := pair.from[0]
+		r.replacements[c] = append(r.replacements[c], pair)
+		if other := c ^ 0x20; pair.fold && letter(c) {
+			r.replacements[other] = append(r.replacements[other], pair)
+		}
+	}
+	return r.replacements
 }
 
 // knownSpans returns where value holds a known value. Longest key first at
@@ -2067,58 +2048,26 @@ func (r *redactor) replacementTable() []replacement {
 // "lo" must not turn "hello" into "helX".
 func (r *redactor) knownSpans(value string) []span {
 	pairs := r.replacementTable()
-	if len(pairs) == 0 {
-		return nil
-	}
-	var scoped [][]int
-	if strings.Contains(value, "%") {
-		for _, loc := range ipTextRE.FindAllStringIndex(value, -1) {
-			run := value[loc[0]:loc[1]]
-			if strings.Contains(run, "%") && textAddressParses(run) {
-				scoped = append(scoped, loc)
-			} else if strings.HasPrefix(value[loc[1]:], "%") {
-				if address, err := netip.ParseAddr(run); err == nil && address.Is6() {
-					scoped = append(scoped, loc)
-				}
-			}
-		}
-	}
 	var spans []span
 	for i := 0; i < len(value); {
-		for len(scoped) > 0 && scoped[0][1] <= i {
-			scoped = scoped[1:]
-		}
 		// No known value stands alone from inside a word: standsAlone's test
 		// of where one begins, made once here for every value.
 		if i > 0 && identifierByte(value[i-1]) && identifierByte(value[i]) {
 			i++
 			continue
 		}
-		for _, pair := range pairs {
-			if pair.from == "" || !strings.HasPrefix(value[i:], pair.from) ||
-				!standsAlone(value, i, len(pair.from)) || splitsSchemeSeparator(value, i, len(pair.from)) {
+		for _, pair := range pairs[value[i]] {
+			n := len(pair.from)
+			if n > len(value)-i {
 				continue
 			}
-			// Let the address pass read a scoped address whole. A known host
-			// prefix can otherwise consume its first bytes and leave a new,
-			// differently named address in each later field.
-			splitsScoped := false
-			for _, span := range scoped {
-				if span[0] >= i+len(pair.from) {
-					break
-				}
-				if i < span[1] && (i > span[0] || i+len(pair.from) < span[1]) {
-					splitsScoped = true
-					break
-				}
-			}
-			if splitsScoped {
+			if text := value[i : i+n]; text != pair.from && (!pair.fold || !strings.EqualFold(text, pair.from)) || !standsAlone(value, i, n) {
 				continue
 			}
 			// A value inside the last one found is that one's. One that
 			// begins inside it and ends past it is found too: neither can
 			// be written whole, and the two are resolved together.
-			if end := i + len(pair.from); len(spans) == 0 || end > spans[len(spans)-1].end {
+			if end := i + n; len(spans) == 0 || end > spans[len(spans)-1].end {
 				spans = append(spans, span{kind: spanKnown, from: i, start: i, end: end, known: pair})
 			}
 			break
@@ -2126,20 +2075,6 @@ func (r *redactor) knownSpans(value string) []span {
 		i++
 	}
 	return spans
-}
-
-// splitsSchemeSeparator reports whether value[i:i+n] begins inside a "://"
-// or lies within one, as the path "/admin" does in "postgres://admin:x@db".
-// What follows "://" is a URL's userinfo or host, not that path, and a
-// name taken across the separator would leave no URL for the userinfo and
-// host patterns to read.
-func splitsSchemeSeparator(value string, i, n int) bool {
-	for d := 0; d <= 2 && d <= i; d++ {
-		if strings.HasPrefix(value[i-d:], "://") && (d > 0 || n <= len("://")) {
-			return true
-		}
-	}
-	return false
 }
 
 // knownAlias returns what a known value is written as.
@@ -2182,440 +2117,173 @@ func identifierByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-'
 }
 
-// textAddresses pseudonymizes the address-shaped runs of text. A scoped
-// IPv6 address, which Go writes as "[fe80::1%wlan0]:53" in a dial error,
-// reaches textAddress with its zone as far as the pattern reads one: an
-// interface name or numeric scope of letters, digits, ".", "_" and "-". A
-// name can hold more than that, "veth@peer" among them, so the zone of an
-// address that parsed is read on to the end of its word by zoneRest and
-// dropped with the rest, and nothing of the name but the punctuation that
-// ends it is left beside the pseudonym. The collection and output passes
-// resume after the same zone boundary, so each later address gets the same
-// scanning opportunity. A candidate that does not parse is left for
-// failedScopes, but a valid address after its colon is still read. Text with
-// no "%" is read exactly as the pattern alone reads it.
-func (r *redactor) textAddresses(value string, scopedInput bool) string {
-	var b strings.Builder
-	afterScoped := false
-	// What a written address and a zone dropped after it would hide is
-	// redacted after them, as replaceReads does. An address is read as a
-	// whole run, so only what the passes after this one read can run past it.
-	input := value
-	var reads [][3]int
-	next := 0
-	for {
-		loc := ipTextRE.FindStringIndex(value)
-		if loc == nil {
-			b.WriteString(value)
-			return b.String()
+// maxAddress is longer than any address is written.
+const maxAddress = 64
+
+// addressSpans returns the addresses in value, each without its port and
+// brackets, which stay, and with its zone, which goes: a zone is the name of
+// an interface.
+func addressSpans(value string) []span {
+	var spans []span
+	for i, end := 0, 0; i < len(value); {
+		if !addressByte(value[i]) {
+			i++
+			continue
 		}
-		if reads == nil {
-			reads = laterReads(input, passHost)
+		// One run can hold many addresses, and its end is found once.
+		for end = max(end, i); end < len(value) && addressByte(value[end]); {
+			end++
 		}
-		at := len(input) - len(value)
-		b.WriteString(value[:loc[0]])
-		if loc[0] > 0 {
-			afterScoped = false
+		run := value[i:end]
+		if !strings.ContainsAny(run, ".:") {
+			i = end
+			continue
 		}
-		run, rest := value[loc[0]:loc[1]], value[loc[1]:]
-		if colon := strings.IndexByte(run, ':'); scopedInput && loc[0] > 0 && colon > 0 &&
-			identifierByte(value[loc[0]-1]) && strings.ContainsRune("abcdefABCDEF", rune(run[0])) &&
-			textAddressParses(run[colon+1:]) {
-			// A known alias can end in a hex letter and touch the address
-			// after a scoped value. Keep the alias's last letter and colon.
-			address, _ := r.textAddress(run[colon+1:])
-			b.WriteString(run[:colon+1] + address)
-			afterScoped = false
-		} else if address, ok := r.textAddress(run); ok {
-			if afterScoped && loc[0] == 0 && strings.HasPrefix(run, "[") && !strings.HasPrefix(address, "[") {
-				// Here the brackets separate two adjacent addresses. Keep
-				// them so failedScopes can still read the first one.
-				_, port, _ := strings.Cut(run, "]")
-				address = "[" + strings.TrimSuffix(address, port) + "]" + port
+		// The end of a word can read as the start of an address after it, as
+		// the "0" of "eth0:2001:db8::1" does.
+		if word, rest, ok := strings.Cut(run, ":"); ok && !strings.Contains(word, ".") && i > 0 && identifierByte(value[i-1]) {
+			if i += len(word); addressLen(rest) > 0 {
+				i++
 			}
-			b.WriteString(address)
-			afterScoped = strings.Contains(run, "%")
-			// The collection pass reads the zone as text, so an address in
-			// it is reserved, and a path or a label around it is collected
-			// with it, as knownSpans will meet it in text sanitized later.
-			// A zone dropped here is read all the same, so what it holds is
-			// named as it is wherever else it appears.
-			if !strings.HasPrefix(run, "[") {
-				drop, tail := zoneRest(run, rest, loc[0] > 0 && value[loc[0]-1] == '[')
-				if drop > 0 {
-					afterScoped = true
-				}
-				r.text(rest[:drop])
-				if r.collecting {
-					b.WriteString(rest[:drop+tail])
-				} else {
-					b.WriteString(rest[drop : drop+tail])
-				}
-				rest = rest[drop+tail:]
+		}
+		n := addressLen(value[i:end])
+		if n == 0 {
+			if n = strings.IndexByte(value[i:end], ':'); n < 0 {
+				i = end
+			} else {
+				i += n + 1
 			}
-		} else {
-			recovered := false
-			if afterScoped {
-				// A delimiter can begin an invalid run and hide the valid
-				// address immediately after it. Retry at each colon boundary.
-				for i := 1; i < len(run); i++ {
-					if run[i-1] != ':' {
-						continue
-					}
-					if address, ok := r.textAddress(run[i:]); ok {
-						b.WriteString(run[:i])
-						b.WriteString(address)
-						recovered = true
-						break
-					}
-				}
+			continue
+		}
+		s := span{kind: spanAddress, from: i, start: i, end: i + n, text: value[i : i+n]}
+		bracketed := i > 0 && value[i-1] == '['
+		s.end = zoneEnd(value, s.end, bracketed)
+		if bracketed && s.end < len(value) && value[s.end] == ']' {
+			// Brackets are only written around IPv6, or to keep two addresses
+			// apart.
+			if address, _ := netip.ParseAddr(s.text); address.Unmap().Is4() && (i < 2 || !identifierByte(value[i-2])) {
+				s.from, s.start, s.end = i-1, i-1, s.end+1
 			}
-			if !recovered {
-				b.WriteString(run)
-			}
-			afterScoped = strings.Contains(run, "%")
 		}
-		end := len(input) - len(rest)
-		for next < len(reads) && reads[next][0] <= at+loc[0] {
-			next++
-		}
-		past := end
-		for i := next; i < len(reads) && reads[i][0] <= past; i++ {
-			past = max(past, reads[i][1])
-		}
-		if past > end {
-			b.WriteString("<redacted>")
-			rest = input[past:]
-		}
-		value = rest
+		s.end, s.tail = pathTail(value, s.end)
+		spans = append(spans, s)
+		i = s.end
 	}
+	return spans
 }
 
-// failedScopes reads again what a candidate with a zone hid when it did not
-// parse: the address before the "%", which netip will not scope when it is
-// IPv4, and the zone after it, where "100%x10.9.8.7" carries an address. It
-// runs after every other text pattern, so what it redacts changes nothing
-// they read: a path or a label holding such a candidate was named for the
-// same text it is named for elsewhere, and knownSpans finds it there too.
-func (r *redactor) failedScopes(value string) string {
-	var b strings.Builder
-	for {
-		loc := ipTextRE.FindStringIndex(value)
-		if loc == nil {
-			b.WriteString(value)
-			return b.String()
+// addressLen returns how much of run, characters an address is written in, is
+// an address at its start: the longest that a ":", or the punctuation that
+// ends run, follows. What is left can be a port or another address.
+func addressLen(run string) int {
+	for n := min(len(run), maxAddress); n > 0; n-- {
+		if n == len(run) || run[n] == ':' || run[n] == '.' && strings.Trim(run[n:min(len(run), n+maxAddress)], ".:") == "" {
+			if _, err := netip.ParseAddr(run[:n]); err == nil {
+				return n
+			}
 		}
-		b.WriteString(value[:loc[0]])
-		run, rest := value[loc[0]:loc[1]], value[loc[1]:]
-		switch {
-		case !strings.Contains(run, "%") || textAddressParses(run):
-			b.WriteString(run)
-		case strings.HasPrefix(run, "["):
-			inner, port, _ := strings.Cut(run[1:], "]")
-			unscoped, _ := r.unscoped(inner, "")
-			b.WriteString("[" + unscoped + "]" + port)
-		default:
-			unscoped, n := r.unscoped(run, rest)
-			b.WriteString(unscoped)
-			rest = rest[n:]
-		}
-		value = rest
 	}
+	return 0
 }
 
-// unscoped redacts the address and the zone of a candidate, run, that did not
-// parse, each on its own, and reports how much of rest, which follows run, it
-// read too. The address is read only when it is IPv4, alone or with a port,
-// the one netip refuses a zone; an IPv6 address that failed with one is
-// malformed, and is left as it stands. An address that starts in the zone and
-// runs on past it is read whole: "2620:fe::fe" in "br-lan2620:fe::fe".
-func (r *redactor) unscoped(run, rest string) (string, int) {
-	address, zone, _ := strings.Cut(run, "%")
-	if strings.Count(address, ":") <= 1 {
-		address, _ = r.textAddress(address)
+// zoneEnd returns where the zone of the address that ends at end ends, or end
+// when it has none. netip takes any zone at all and Go writes the name it was
+// given, so where a zone ends is decided here. Linux refuses only "/", ":" and
+// whitespace in an interface name, so a quote, a bracket, "#", "," or ";" can
+// be part of one, and a zone is read on to the next of those, or in brackets
+// to the "]". Punctuation at its end is the text's and stays: the "," of
+// "fe80::1%wlan0, retrying" and the ")" of "(fe80::1%wlan0)". An address that
+// begins in it, after punctuation, is read as an address.
+func zoneEnd(value string, end int, bracketed bool) int {
+	at := end + len(value[end:]) - len(strings.TrimLeft(value[end:min(len(value), end+maxAddress)], ".:")) - len(value[min(len(value), end+maxAddress):])
+	if at >= len(value) || value[at] != '%' {
+		return end
 	}
-	head, end := addressStart(zone, rest)
-	address += "%" + r.textAddresses(zone[:head], true)
-	if head == len(zone) {
-		return address, 0
+	at++
+	n, last := len(value), byte('%')
+	closing := -1
+	if bracketed {
+		closing = strings.IndexByte(value[at:min(len(value), at+maxAddress*4)], ']')
 	}
-	crossing, _ := r.textAddress(zone[head:] + rest[:end])
-	return address + crossing, end
-}
-
-// addressStart returns where in zone, which rest follows, an address starts
-// that runs on past it into rest and where in rest it ends, or len(zone) when
-// none does. The run of address characters that ends zone and continues into
-// rest is such an address when it parses, what continues it is no address of
-// its own, which the address pass has already read, and no label holds it.
-func addressStart(zone, rest string) (head, end int) {
-	head = len(strings.TrimRightFunc(zone, func(c rune) bool {
-		return c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
-	}))
-	end = strings.IndexFunc(rest, func(c rune) bool { return !strings.ContainsRune("0123456789abcdefABCDEF:.", c) })
-	if end < 0 {
-		end = len(rest)
-	}
-	if head == len(zone) || end == 0 || textAddressParses(rest[:end]) || !textAddressParses(zone[head:]+rest[:end]) ||
-		labelStart(zone+rest[:min(len(rest), labelReach)], head, head+1) >= 0 {
-		return len(zone), 0
-	}
-	// A hex-letter suffix of a word is still part of the zone when the
-	// address after the colon parses on its own.
-	if head > 0 && identifierByte(zone[head-1]) && strings.ContainsRune("abcdefABCDEF", rune(zone[head])) && strings.HasPrefix(rest, ":") &&
-		textAddressParses(rest[1:end]) {
-		return len(zone), 0
-	}
-	return head, end
-}
-
-// zoneRest returns how much of rest, which follows run, an unbracketed IPv6
-// address that parsed, is the rest of its zone. netip takes any zone at all
-// and Go writes the name it was given, so where a zone ends is decided here.
-// Linux refuses only "/", ":" and whitespace in an interface name, so a
-// quote, a bracket, "#", "," or ";" can be part of one, and a zone is read on
-// to the next of those or a control character, which after an address begin
-// a prefix length, a port or the next word. Punctuation at its end is the
-// text's and stays: the "," of "fe80::1%wlan0, retrying" and the ")" of
-// "(fe80::1%wlan0)". No letter, digit, "_" or "-" of a zone is left, which
-// costs "fe80::1%wlan0#53" its "#53": "wlan0#53" is a name too. In brackets
-// the "]" ends the zone instead.
-//
-// An address is no part of a zone. Where one begins in it, or a candidate
-// that failedScopes reads on from past it, or a label, certificate name or
-// path that runs on past it, the zone ends, and what begins there is left to
-// be read as the text around it is: the "(" and the address after it in
-// "fe80::1%wlan0(fe80::1%wlan0)", or the "," and the address after it in
-// "fe80::1%wlan0,10.1.2.3". A run of address characters that begins in the
-// zone and reaches past it, and is no address, is dropped as far as the zone
-// goes, and the rest of that run is left as it stands, unread, as it was when
-// the whole run was read and was no address.
-func zoneRest(run, rest string, bracketed bool) (drop, tail int) {
-	start := 0
-	if !strings.Contains(run, "%") {
-		if address, err := netip.ParseAddr(run); err != nil || !address.Is6() || !strings.HasPrefix(rest, "%") {
-			return 0, 0
-		}
-		start = 1
-	}
-	s := rest[start:]
-	n := strings.IndexFunc(s[:min(len(s), labelReach)], func(c rune) bool {
-		return unicode.IsSpace(c) || unicode.IsControl(c) || c == ']'
-	})
-	if !bracketed || n < 0 || s[n] != ']' {
-		n = strings.IndexFunc(s, func(c rune) bool {
-			return unicode.IsSpace(c) || unicode.IsControl(c) || c == '/' || c == ':'
-		})
-		if n < 0 {
-			n = len(s)
-		}
-		n = zoneEnd(s[:n])
-	}
-	s = s[:min(len(s), n+labelReach)]
-	for _, loc := range ipTextRE.FindAllStringIndex(s, -1) {
-		if loc[0] >= n {
+	for i, c := range value[at:] {
+		if unicode.IsSpace(c) || unicode.IsControl(c) || i == closing || closing < 0 && (c == '/' || c == ':') {
+			n = at + i
 			break
 		}
-		candidate := s[loc[0]:loc[1]]
-		if colon := strings.IndexByte(candidate, ':'); loc[0] > 0 && colon > 0 &&
-			identifierByte(s[loc[0]-1]) && strings.ContainsRune("abcdefABCDEF", rune(candidate[0])) &&
-			textAddressParses(candidate[colon+1:]) {
-			n, tail = zoneEnd(s[:loc[0]+colon]), 0
-			break
+		if i > 0 && !identifierByte(last) && last < utf8.RuneSelf && last != '.' && c < utf8.RuneSelf && addressByte(value[at+i]) {
+			to := at + i
+			for to < len(value) && addressByte(value[to]) {
+				to++
+			}
+			if addressLen(value[at+i:to]) > 0 {
+				n = at + i
+				break
+			}
 		}
-		_, zone, _ := strings.Cut(candidate, "%")
-		if head, _ := addressStart(zone, s[loc[1]:]); textAddressParses(candidate) || head < len(zone) {
-			n, tail = zoneEnd(s[:loc[0]]), 0
-			break
-		}
-		tail = max(0, loc[1]-n)
+		last = value[at+i]
 	}
-	if at := labelStart(s, n, n); at >= 0 {
-		n, tail = zoneEnd(s[:at]), 0
+	if n == at+closing {
+		return n
 	}
-	if n == 0 {
-		return 0, 0
-	}
-	return start + n, tail
-}
-
-// zoneEnd returns where the zone that zone begins with ends: before the ASCII
-// punctuation that closes it, which belongs to the text around it.
-func zoneEnd(zone string) int {
-	n := len(zone)
-	for n > 0 && zone[n-1] < utf8.RuneSelf && !identifierByte(zone[n-1]) {
+	for n > at && value[n-1] < utf8.RuneSelf && !identifierByte(value[n-1]) {
 		n--
+	}
+	if n == at {
+		return end
 	}
 	return n
 }
 
-// labelReach bounds how far past a zone zoneRest looks for an address or a
-// label that begins in it, and how far into a bracketed zone it looks for the
-// "]" that ends it. A label, a certificate name or a path that begins in a
-// zone ends a few words after it, an address sooner, and a Linux interface
-// name is at most 15 bytes; the bound keeps a text with many zones from being
-// searched to its end once for each of them.
-const labelReach = 256
-
-// labelStart returns where the first label, certificate name or path, as the
-// text patterns after the address pass read one in s, that begins before to
-// and ends after from begins, or -1 when none does.
-func labelStart(s string, from, to int) int {
-	start := -1
-	for _, pattern := range [...]*regexp.Regexp{identityTextRE, certificateHostRE, unixPathRE, windowsPathRE} {
-		for _, loc := range pattern.FindAllStringIndex(s, -1) {
-			if loc[0] >= to {
-				break
-			}
-			if loc[1] > from {
-				if start < 0 || loc[0] < start {
-					start = loc[0]
-				}
-				break
-			}
+// pathTail returns where a URL with no scheme that has its host or address
+// before end ends, and what is written after that host: "h.example:8443/a?b"
+// is one, and "10.1.2.0/24" is not.
+func pathTail(value string, end int) (int, string) {
+	at := end
+	if at < len(value) && value[at] == ']' {
+		at++
+	}
+	if at < len(value) && value[at] == ':' {
+		n := at + 1
+		for n < len(value) && value[n] >= '0' && value[n] <= '9' {
+			n++
+		}
+		if n > at+1 {
+			at = n
 		}
 	}
-	return start
+	if at >= len(value) || value[at] != '/' {
+		return end, ""
+	}
+	word := wordReader{value: value}
+	last := word.end(at)
+	if last <= at+1 || prefixLength(value[at+1:last]) {
+		return end, ""
+	}
+	return last, value[end:at] + "/path"
 }
 
-// textAddressParses reports whether textAddress reads value as an address.
-func textAddressParses(value string) bool {
-	for _, trimmed := range [2]string{value, strings.TrimRight(value, ".:")} {
-		if _, err := netip.ParseAddr(trimmed); err == nil {
-			return true
-		}
-		if _, err := netip.ParseAddrPort(trimmed); err == nil {
-			return true
+// hostSpans returns the names in value that have a dot in them, or that stand
+// where a host does.
+func hostSpans(value string) []span {
+	var spans []span
+	for _, loc := range hostTextRE.FindAllStringIndex(value, -1) {
+		end, tail := pathTail(value, loc[1])
+		spans = append(spans, span{kind: spanHost, from: loc[0], start: loc[0], end: end, text: value[loc[0]:loc[1]], tail: tail})
+	}
+	for _, loc := range hostPlaceRE.FindAllStringSubmatchIndex(value, -1) {
+		start, end := max(loc[2], loc[4]), max(loc[3], loc[5])
+		if name := value[start:end]; name != "failed" {
+			spans = append(spans, span{kind: spanHost, from: start, start: start, end: end, text: name})
 		}
 	}
-	inner, _, closed := strings.Cut(strings.TrimPrefix(value, "["), "]")
-	_, err := netip.ParseAddr(inner)
-	return strings.HasPrefix(value, "[") && closed && err == nil
-}
-
-// textAddress pseudonymizes one address-shaped run of text, reporting whether
-// it was an address. The candidate is tried whole first and then with
-// trailing separators removed, because the pattern that finds it cannot tell a
-// dot inside an address from the one that ends the sentence carrying it: "no
-// route to 192.168.7.31." has to redact the same address that "no route to
-// 192.168.7.31, retrying" does.
-//
-// The pattern's bracketed form also matches what neither parser accepts: an
-// address in brackets with no port, which is how an IPv6 target is typed, and
-// a bracketed IPv4 address or out-of-range port. Those are read by their shape
-// instead, the address between the brackets and any port kept as written, and
-// the brackets stay only around an IPv6 pseudonym, as AddrPort writes them.
-// The pseudonym drops the zone, as it does for a recorded address.
-func (r *redactor) textAddress(value string) (string, bool) {
-	for _, trimmed := range [2]string{value, strings.TrimRight(value, ".:")} {
-		suffix := value[len(trimmed):]
-		if address, err := netip.ParseAddr(trimmed); err == nil {
-			return r.address(address.String()) + suffix, true
-		}
-		if endpoint, err := netip.ParseAddrPort(trimmed); err == nil {
-			alias := r.address(endpoint.Addr().String())
-			if alias == redactedAddress {
-				return net.JoinHostPort(alias, strconv.Itoa(int(endpoint.Port()))) + suffix, true
-			}
-			return netip.AddrPortFrom(mustAddr(alias), endpoint.Port()).String() + suffix, true
-		}
-	}
-	if rest, ok := strings.CutPrefix(value, "["); ok {
-		if inner, port, ok := strings.Cut(rest, "]"); ok {
-			if address, err := netip.ParseAddr(inner); err == nil {
-				alias := r.address(address.String())
-				if mustAddr(alias).Is6() {
-					alias = "[" + alias + "]"
-				}
-				return alias + port, true
-			}
-		}
-	}
-	return value, false
-}
-
-func mustAddr(value string) netip.Addr {
-	address, _ := netip.ParseAddr(value)
-	return address
+	return spans
 }
 
 // identityKeyRE reads an identity's key and separator on their own, so a key
 // in another identity's value is read too.
 var identityKeyRE = regexp.MustCompile(`(?i)\b(username|user|hostname|host|machine|ssid)\s*[:=]\s*`)
 
-// textIdentity is a user, host, machine or SSID key's value in a text: the key
-// begins at from, and the value is [start, end).
-type textIdentity struct {
-	from, start, end int
-	key              string
-}
-
-// identityKeys reads each user, host, machine and SSID key and its value, as
-// identityTextRE reads one, in value and in its Go-quoted reading, each key on
-// its own, so a key inside another key's value is read too, and the
-// identities are those keys' after the rule below.
-func identityKeys(value string) []textIdentity {
-	read := func(text string, at []int) []textIdentity {
-		var ids []textIdentity
-		// Keys come in order, so the separator that ends one value ends every
-		// value that starts before it, and is found once for all of them.
-		sep := -1
-		for _, loc := range identityKeyRE.FindAllStringSubmatchIndex(text, -1) {
-			if sep < loc[1] {
-				sep = strings.IndexAny(text[loc[1]:], " \t\n\f\r,;")
-				if sep < 0 {
-					sep = len(text) - loc[1]
-				}
-				sep += loc[1]
-			}
-			n := sep - loc[1]
-			if n == 0 {
-				continue
-			}
-			id := textIdentity{from: loc[0], start: loc[1], end: loc[1] + n, key: text[loc[2]:loc[3]]}
-			if at != nil {
-				id.from, id.start, id.end = at[id.from], at[id.start], at[id.end]
-			}
-			ids = append(ids, id)
-		}
-		return ids
-	}
-	ids := read(value, nil)
-	if decoded, at, ok := goDecoded(value); ok {
-		ids = append(ids, read(decoded, at)...)
-		slices.SortFunc(ids, func(a, b textIdentity) int { return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(b.end, a.end)) })
-	}
-	// A key inside an earlier identity's value is part of that value, as
-	// host is in "host=db-host:5432", unless its own value runs on past it,
-	// as in "user=a\u00a0host = b", where the earlier value ends at the key.
-	kept := ids[:0]
-	for _, id := range ids {
-		if n := len(kept); n > 0 && id.from < kept[n-1].end {
-			prev := &kept[n-1]
-			if id.end <= prev.end || id.from < prev.start {
-				continue
-			}
-			prev.end = prev.start + len(strings.TrimRightFunc(value[prev.start:id.from], unicode.IsSpace))
-			if prev.end == prev.start {
-				kept = kept[:n-1]
-			}
-		}
-		kept = append(kept, id)
-	}
-	return kept
-}
-
-// nameIdentity returns an identity as support output writes it after its key.
-func (r *redactor) nameIdentity(key, kind, value string) string {
-	// A marker is what an earlier step wrote for a secret, not a name, and
-	// stays one.
-	if value == "<redacted>" || value == "<private-key-redacted>" {
-		return key + "=" + value
-	}
-	return key + "=" + r.alias(kind, value)
-}
-
-// identityKind returns the alias namespace of an identity identityTextRE reads.
+// identityKind returns the alias namespace of a key identityKeyRE reads.
 func identityKind(key string) string {
 	switch strings.ToLower(key) {
 	case "ssid":
@@ -2624,22 +2292,4 @@ func identityKind(key string) string {
 		return "host"
 	}
 	return "user"
-}
-
-func (r *redactor) redactPath(match, marker string) string {
-	index := strings.Index(match, marker)
-	if index < 0 {
-		return match
-	}
-	if marker == `:\` {
-		index--
-	}
-	path := match[index:]
-	// A bare separator names nothing, and registering one as a known value
-	// would rewrite every path separator in every string sanitized after it.
-	// The check named "QUIC / UDP 443" is a label, not a filesystem path.
-	if strings.Trim(path, `/\`) == "" {
-		return match
-	}
-	return match[:index] + r.alias("path", path)
 }

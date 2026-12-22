@@ -59,8 +59,8 @@ func TestReplacementTableSeesAddressAddedAfterItWasBuilt(t *testing.T) {
 func TestReplacementTableSeesEquivalentSpellingAddedAfterItWasBuilt(t *testing.T) {
 	r := allocatingRedactor(t)
 	alias := r.alias("host", "Corp.Example")
-	if got := r.replaceKnown("corp.example. failed"); got != "corp.example. failed" {
-		t.Fatalf("spelling was replaced before it was mapped: %q", got)
+	if got, want := r.replaceKnown("corp.example. failed"), alias+". failed"; got != want {
+		t.Fatalf("before its dotted spelling was mapped: %q, want %q", got, want)
 	}
 	if got := r.alias("host", "corp.example."); got != alias {
 		t.Fatalf("equivalent spelling alias = %q, want %q", got, alias)
@@ -90,7 +90,7 @@ func TestReplacementTableIsReusedUntilAMappingChanges(t *testing.T) {
 	built := r.replacements
 	r.text("second field")
 	r.text("third field names bench-wg0")
-	if len(r.replacements) == 0 || &r.replacements[0] != &built[0] {
+	if built == nil || r.replacements != built {
 		t.Fatal("replacement table was rebuilt without a mapping change")
 	}
 	r.address("10.77.0.9")
@@ -99,14 +99,15 @@ func TestReplacementTableIsReusedUntilAMappingChanges(t *testing.T) {
 	}
 }
 
-// Longest key first, then byte order, then the target, which only matters
+// By first byte, longest key first, then byte order, then the target, which only matters
 // when one spelling is a key in two mappings. This pins determinism only:
 // which pseudonym free text gets for a spelling that is also a recorded
 // address is replaceKnown's rule, tested with the value semantics.
 func TestReplacementTableOrder(t *testing.T) {
-	want := []replacement{
-		{"192.0.2.1", "10.0.0.1"}, {"192.0.2.1", "interface-1"}, {"abc", "x"},
-		{"ab", "x"}, {"ba", "x"}, {"a", "x"}, {"b", "x"},
+	want := &[256][]replacement{
+		'1': {{"192.0.2.1", "10.0.0.1", false}, {"192.0.2.1", "interface-1", false}},
+		'a': {{"abc", "x", false}, {"ab", "x", false}, {"a", "x", false}},
+		'b': {{"ba", "x", false}, {"b", "x", false}},
 	}
 	for range 20 {
 		r := &redactor{aliases: map[string]map[string]string{}, ips: map[string]string{}, issuedIPAliases: map[string]bool{}}
@@ -120,7 +121,7 @@ func TestReplacementTableOrder(t *testing.T) {
 }
 
 // replaceKnown writes value with only its known values replaced, the way
-// redactSpans writes a known value no secret overlaps.
+// write does for a known value nothing overlaps.
 func (r *redactor) replaceKnown(value string) string {
 	var b strings.Builder
 	written := 0

@@ -1,0 +1,215 @@
+package snapshot
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// supportTexts sanitizes detail in a snapshot that names each of ssids as a
+// Wi-Fi network, and returns the whole support file and the sanitized detail.
+func supportTexts(t *testing.T, ssids []string, detail string) (file, sanitized string) {
+	t.Helper()
+	s := freeTextSnapshot("failed", detail, "")
+	for i, ssid := range ssids {
+		s.Checks = append(s.Checks, Check{ID: "w" + strconv.Itoa(i), Name: "WiFi", Status: StatusPass, Ran: true, DurationMs: 1, Observed: &Observed{SSID: ssid}})
+	}
+	got := SanitizeForSupport(s)
+	data, err := Encode(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), got.Checks[0].Detail
+}
+
+// Each case is a way a secret or a name got through a support file of v2.6.0
+// or of a candidate after it. SYNTH marks what must not.
+func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, c := range []struct {
+		name         string
+		ssids        []string
+		detail, want string
+	}{
+		// What the other end wrote, which no pattern can be expected to read.
+		{"reason phrase", nil, "proxy 10.0.0.5:3128 refused CONNECT: 403 Blocked for SYNTH", "proxy 10.0.0.1:3128 refused CONNECT: 403 <redacted>"},
+		{"standard reason phrase", nil, "proxy 10.0.0.5:3128 refused CONNECT: 403 Forbidden, but another path works", "proxy 10.0.0.1:3128 refused CONNECT: 403 Forbidden, but another path works"},
+		{"reason phrase before a finding", nil, "resolver answered HTTP 503 SYNTH, want a 2xx response with a DNS message; plain DNS resolved during this run", "resolver answered HTTP 503 <redacted>, want a 2xx response with a DNS message; plain DNS resolved during this run"},
+		{"proxy schemes", nil, "proxy 10.0.0.5:3128 refused CONNECT: 407 Proxy Authentication Required; unsupported proxy authentication schemes: SYNTH", "proxy 10.0.0.1:3128 refused CONNECT: 407 Proxy Authentication Required; unsupported proxy authentication schemes: <redacted>"},
+		{"known proxy schemes", nil, "proxy 10.0.0.5:3128 refused CONNECT: 407 Proxy Authentication Required; unsupported proxy authentication schemes: Negotiate, NTLM", "proxy 10.0.0.1:3128 refused CONNECT: 407 Proxy Authentication Required; unsupported proxy authentication schemes: Negotiate, NTLM"},
+		{"greeting", nil, "banner: 220 welcome SYNTH", "banner: 220 <redacted>"},
+		{"SSH greeting", nil, "banner: SSH-2.0-OpenSSH_9.7 SYNTH", "banner: SSH-2.0-OpenSSH_9.7 <redacted>"},
+		{"quoted header", nil, `malformed MIME header: missing colon: "X SYNTH"`, `malformed MIME header: missing colon: "<redacted>"`},
+		{"quoted placeholder shape", nil, `malformed HTTP response "<synth-SYNTH>"`, `malformed HTTP response "<redacted>"`},
+		{"quoted web page", nil, `malformed HTTP response "<html>"`, `malformed HTTP response "<html>"`},
+		{"quoted media type", nil, `resolver answered Content-Type "text/html; charset=utf-8"`, `resolver answered Content-Type "text/html; charset=utf-8"`},
+		{"text between quotes that do not pair", nil, `basic "a"b": x "SYNTH"`, `basic <redacted>`},
+		{"quote nothing closes before a quoted answer", nil, `on Home "a malformed HTTP response "<synth SYNTH>" ok`, `on Home <redacted>`},
+		{"answer that ends up between two quotes", nil, `on "x, malformed MIME header line: " SYNTH " ok`, `on <redacted>`},
+		{"network named as a quote", []string{`"`}, `malformed HTTP response "<synth SYNTH>"`, `malformed HTTP response <redacted>`},
+		{"network name that ends in a quote", []string{`response "`}, `malformed HTTP response "<synth SYNTH>"`, `malformed HTTP <redacted>`},
+		// URLs hold every byte servers send, under any scheme.
+		{"URL path with a quote", nil, "see https://h.example/o'brien/SYNTH ok", "see https://host-2.invalid/path ok"},
+		{"URL query with a comma", nil, "see https://h.example/cb?n=a,b;code=SYNTH ok", "see https://host-2.invalid/path ok"},
+		{"URL of an app", nil, "see acme-app://login/SYNTH ok", "see <url-redacted> ok"},
+		{"URL as JSON escapes it", nil, `{"u":"https:\/\/h.example\/SYNTH"}`, `{"<redacted>":"<url-redacted>"}`},
+		{"URL userinfo with a slash", nil, "dial https://svc:12/SYNTH@h.example/x failed", "dial <url-redacted> failed"},
+		{"URL cut off in its userinfo", nil, "dial https://svc:9041799", "dial <url-redacted>"},
+		{"URL with no scheme", nil, "see h.example:8443/reset/SYNTH ok", "see host-2.invalid:8443/path ok"},
+		{"literal marker in a URL", nil, "see https://h.example/a<redacted>SYNTH ok", "see https://host-2.invalid/path ok"},
+		// Names inside names, and names inside what holds them.
+		{"name inside userinfo", []string{"SYNTH"}, "dial https://SYNTH:SYNTH1@h.example/x failed", "dial https://host-2.invalid/path failed"},
+		{"name inside a host", []string{"corp-SYNTH"}, "dial https://a.corp-SYNTH.h.example/x failed", "dial https://host-2.invalid/path failed"},
+		{"name inside a path", []string{"SYNTH"}, "see https://h.example/SYNTH/x ok", "see https://host-2.invalid/path ok"},
+		{"local user in a URL", nil, "see https://h.example/~sanitizer-test-account/SYNTH ok", "see https://host-2.invalid/path ok"},
+		{"value read on after a name", []string{"Home SYNTH"}, "passphrase: Home SYNTH: SYNTH1 ok", "passphrase=<redacted> ok"},
+		{"value read on after a URL", nil, "get https://h.example/password:x := SYNTH ok", "get <redacted> ok"},
+		{"value read on after a URL and its colon", nil, "get https://h.example/password:x: SYNTH ok", "get <redacted> ok"},
+		{"error after a URL with a key", nil, "get https://h.example/x?token=SYNTH: connection refused", "get https://host-2.invalid/path: connection refused"},
+		{"value read on after a name and its colon", []string{"Home"}, "passphrase: Home: SYNTH ok", "passphrase=<redacted> ok"},
+		{"error after a value and its colon", nil, "token=SYNTH: connection refused", "token=<redacted> connection refused"},
+		{"value read on into a quote", []string{"Home SYNTH"}, `passphrase: Home SYNTH"SYNTH1 SYNTH2" ok`, "passphrase=<redacted>"},
+		{"value read on into a single quote", []string{"Home SYNTH"}, "passphrase: Home SYNTH'SYNTH1 SYNTH2' ok", "passphrase=<redacted> ok"},
+		{"value read on from a quote in a name", []string{"Home 'a"}, "passphrase: Home 'a SYNTH' ok", "passphrase=<redacted> ok"},
+		{"name that is a value and its separator", []string{": SYNTH"}, "passphrase: SYNTH, ok", "passphrase=<redacted>, ok"},
+		{"value that is a name", []string{"Home SYNTH"}, "passphrase: 'Home SYNTH', ssid Home SYNTH", "passphrase=<redacted>, ssid ssid-1"},
+		{"one word that is a value and a name", []string{"SYNTH"}, "passphrase: SYNTH, ssid SYNTH", "passphrase=<redacted>, ssid ssid-1"},
+		{"value read on after a scheme", nil, "passphrase: Bearer SYNTH: SYNTH1 ok", "passphrase=<redacted> ok"},
+		{"local account in userinfo", nil, "post https://sanitizer-test-account:SYNTH@h.example/hook/SYNTH1 done", "post https://host-2.invalid/path done"},
+		{"known name in userinfo", []string{"svc"}, "post https://svc:SYNTH@h.example/hook?sig=SYNTH1 done", "post https://host-2.invalid/path done"},
+		{"names that overlap in a path", []string{"syn.th", "th.box"}, "see https://h.example/syn.th.box/a/SYNTH ok", "see https://host-2.invalid/path ok"},
+		{"names that overlap in a host", []string{"syn.th", "th.box"}, "see https://syn.th.box.h.example/x?sig=SYNTH ok", "see https://host-2.invalid/path ok"},
+		{"names that overlap under a host", []string{"syn.th", "th.box"}, "resolve SYNTHcorp.syn.th.box failed", "resolve host-2.invalid failed"},
+		{"value read on after names that touch", []string{":", "Home Lab"}, ":https://h.example/password:Home Lab = SYNTH ok", "ssid-1<redacted> ok"},
+		{"escape before a URL", nil, `read \\srv\share then https://u:SYNTH@h.example/hook/SYNTH1 ok`, "read path-1 then https://host-2.invalid/path ok"},
+		{"name that is a separator", []string{"."}, "peer 10.77.88.99, SYNTH.h.example refused", "peer 10.0.0.1, host-2.invalid refused"},
+		// Hosts, accounts, directories.
+		{"host with no dot", nil, "cannot reach proxy SYNTH:3128: dial tcp: lookup SYNTH: no such host", "cannot reach proxy host-2.invalid:3128: dial tcp: lookup host-2.invalid: no such host"},
+		{"failed lookup", nil, "the reference proxy lookup failed: timeout", "the reference proxy lookup failed: timeout"},
+		{"host outside ASCII", nil, "lookup m\u00fcSYNTH.h.example on 10.0.0.5:53: no such host", "lookup host-2.invalid on 10.0.0.1:53: no such host"},
+		{"userinfo with no URL", nil, "proxy svc:SYNTH!#1@h.example set", "proxy host-2.invalid set"},
+		{"end of a web page", nil, "read up to </html> only", "read up to </html> only"},
+		{"account", nil, "sign in as SYNTH@h.example first", "sign in as user-2@host-2.invalid first"},
+		{"directory with a space", nil, `open C:\Users\Ana SYNTH\x.txt: denied`, "open path-1: denied"},
+		{"path after what is no ASCII space", nil, "open\u00a0/home/SYNTH/x or \u2192C:\\SYNTH\\x, and/or IPv4/IPv6", "open\u00a0path-1 or \u2192path-2, and/or IPv4/IPv6"},
+		{"text between two paths", nil, `read C:\Logs\SYNTH.log - /run/SYNTH, /home/SYNTH/x token=SYNTH1 | \\\\srv\SYNTH`, "read path-1 - path-2, path-3 token=<redacted> | path-4"},
+		{"error after a path", nil, `C:\Logs\SYNTH.log i/o timeout, /home/SYNTH/x - i/o timeout`, "path-1 i/o timeout, path-2 - i/o timeout"},
+		{"home directory with a space", nil, "open /Users/Ana SYNTH/x: denied", "open path-1: denied"},
+		{"default route", nil, "a route (::/0) at the gateway", "a route (2001:db8::1/0) at the gateway"},
+		{"identifiers and dates", nil, "encrypted_dns_unavailable at 2026-12-21T23:00:00Z", "encrypted_dns_unavailable at 2026-12-21T23:00:00Z"},
+		// Keys as queries, HTML, and command lines write them.
+		{"escaped separator", nil, "token%3DSYNTH ok", "token=<redacted> ok"},
+		{"flag", nil, "curl --password SYNTH ok", "curl --password <redacted> ok"},
+		{"signature", nil, "sig=SYNTH ok", "sig=<redacted> ok"},
+		{"proxy hint", nil, "proxy requires credentials: set user:pass@host in the proxy URL", "proxy requires credentials: set user:pass@host in the proxy URL"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file, got := supportTexts(t, c.ssids, c.detail)
+			if got != c.want {
+				t.Errorf("sanitized %q as %q, want %q", c.detail, got, c.want)
+			}
+			for _, left := range []string{"SYNTH", "9041799", "sanitizer-test-account", "10.77"} {
+				if strings.Contains(file, left) {
+					t.Errorf("support file for %q holds %q", c.detail, left)
+				}
+			}
+		})
+	}
+}
+
+// One host is one host wherever it is named: in a URL, on its own, and as a
+// name a certificate carries.
+func TestSupportSubdomainKeepsOneAlias(t *testing.T) {
+	pinLocalIdentity(t)
+	s := freeTextSnapshot("failed", "dial https://api.corp.example/x: certificate is for api.corp.example, not corp.example", "ask who runs api.corp.example")
+	s.Target = &Target{Raw: "corp.example:443", Host: "corp.example", Port: 443, Protocol: "tcp", PortExplicit: true}
+	got := SanitizeForSupport(s)
+	host := strings.TrimPrefix(got.Checks[0].Fix, "ask who runs ")
+	want := fmt.Sprintf("dial https://%s/path: certificate is for %s, not %s", host, host, got.Target.Host)
+	if got.Checks[0].Detail != want || host == got.Target.Host || !strings.HasSuffix(host, ".invalid") {
+		t.Errorf("detail = %q, want %q", got.Checks[0].Detail, want)
+	}
+}
+
+// A name only one field marks as one is replaced in the fields before it too.
+func TestSupportNameIsReplacedBeforeItIsMarked(t *testing.T) {
+	pinLocalIdentity(t)
+	s := freeTextSnapshot("synthbox did not answer", "ok", "")
+	s.Checks = append(s.Checks, Check{ID: "p", Name: "Proxy", Status: StatusFail, Ran: true, DurationMs: 1, Detail: "cannot reach proxy synthbox:3128"})
+	s.Checks[0].Detail = "synthbox did not answer"
+	data, err := Encode(SanitizeForSupport(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "synthbox") {
+		t.Errorf("support file names the host a later field marks:\n%s", data)
+	}
+}
+
+// Two texts that differ only in a secret have to come out the same. This says
+// more than that the secret is gone: a part of it, or its length, would tell
+// them apart. The texts are put together from what RFC 3986 and RFC 9110 let
+// a server send and from how Go reports it, not from the sanitizer's patterns.
+func TestSupportTextSaysNothingOfASecret(t *testing.T) {
+	pinLocalIdentity(t)
+	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: the texts have to be the same in every run.
+	// No letters that spell a key word, so a secret is never one itself.
+	secret := func() string {
+		b := make([]byte, 4+r.IntN(12))
+		for i := range b {
+			b[i] = "bcdfghlmnqrvxyz2345678"[r.IntN(22)]
+		}
+		return "q" + string(b)
+	}
+	pick := func(s ...string) string { return s[r.IntN(len(s))] }
+	for range 6000 {
+		// Networks named like parts of the texts below, so that a name can
+		// begin, end or overlap anything in one.
+		var ssids []string
+		for range r.IntN(3) {
+			ssids = append(ssids, pick("svc", "h.example", "example/a", "a", "b/", "cb", ":", "://", "//", ".", "@h", "see https", "token",
+				"Bearer", `next": `, "x failed", "5:3128", "=", "dial", "refused", "code", "https", `"`, `: "`, ` "`, `line: "`, `" `))
+		}
+		scheme := pick("https", "http", "wss", "redis", "smb", "acme-app", "HTTPS", "mongodb+srv")
+		mark := pick("!", "$", "&", "'", "(", ")", "*", "+", ",", ";", "=", ":", "-", ".", "_", "~", "%27", "%2F", "|", "{", "]", "<", "^", "`")
+		text := pick(
+			scheme+"://h.example/a"+mark+"b/\x00"+mark+"\x01",
+			scheme+"://h.example/cb?n=a"+mark+"b&code=\x00"+mark+"\x01",
+			scheme+"://h.example/cb#a"+mark+"id=\x00",
+			scheme+"://svc:\x00"+pick("!", "$", "'", "(", "*", ",", ";", "=", ":", "/", "?", "#")+"\x01@h.example/x",
+			pick("Bearer ", "Basic ", "bearer: ", "Proxy-Authorization: Basic ")+"\x00"+pick(".", "/", "+", "=", ":")+"\x01",
+			pick("token", "api_key", "X-Secret", "password")+pick("=", ": ", " = ", "%3D", ":=")+pick(`"`, "'", "")+"\x00"+mark+"\x01",
+		)
+		if r.IntN(3) == 0 {
+			text = strings.ReplaceAll(text, `/`, `\/`)
+		}
+		// strconv.Quote would escape the stand-ins, so secrets go in first.
+		wrap := r.IntN(7)
+		write := func(a, b string) string {
+			text := strings.NewReplacer("\x00", a, "\x01", b).Replace(text)
+			switch wrap {
+			case 0:
+				return `Head "https://app.example": failed to parse Location header ` + strconv.Quote(text) + `: invalid URL escape "%zz"`
+			case 1:
+				return "proxy 10.0.0.5:3128 refused CONNECT: 403 see " + text
+			case 2:
+				return "'" + text + "' refused"
+			case 3:
+				return `{"next": "` + text + `", "ok": false}`
+			case 4:
+				return "malformed MIME header line: " + strconv.Quote(text)
+			case 5:
+				return `on Home "a malformed HTTP response ` + strconv.Quote("<synth "+a+" "+b+">") + " from " + text
+			}
+			return "dial " + text + " failed"
+		}
+		first, second := write(secret(), secret()), write(secret(), secret())
+		fileA, a := supportTexts(t, ssids, first)
+		fileB, b := supportTexts(t, ssids, second)
+		if fileA != fileB {
+			t.Fatalf("texts that differ in a secret, with the names %q:\n  %q as %q\n  %q as %q", ssids, first, a, second, b)
+		}
+	}
+}

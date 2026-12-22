@@ -132,10 +132,10 @@ func TestSupportRedactsWholeCredentialValues(t *testing.T) {
 		{text: "-----BEGIN PRIVATE KEY-----SYNTH_CANARY_A"},
 		// A doubled quote, then a space, still inside the value: the banner
 		// of a loopback SMTP server put each of the first three into a file.
-		{text: `token="SYNTH_CANARY_A"" SYNTH_CANARY_B" afterwards`, want: "token=<redacted> afterwards"},
+		{text: `token="SYNTH_CANARY_A"" SYNTH_CANARY_B" afterwards`, want: "token=<redacted>"},
 		{text: `token='SYNTH_CANARY_A'' SYNTH_CANARY_B' afterwards`, want: "token=<redacted> afterwards"},
 		{text: `secret='SYNTH_CANARY_A\'' SYNTH_CANARY_B' afterwards`, want: "secret=<redacted> afterwards"},
-		{text: `password="SYNTH_CANARY_A\"" SYNTH_CANARY_B" afterwards`, want: "password=<redacted> afterwards"},
+		{text: `password="SYNTH_CANARY_A\"" SYNTH_CANARY_B" afterwards`, want: "password=<redacted>"},
 		{text: `resolver answered Content-Type "text/plain; token=\"SYNTH_CANARY_A\"\" SYNTH_CANARY_B\" afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password='SYNTH_CANARY_A\\' SYNTH_CANARY_B' afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password=\"SYNTH_CANARY_A\\\"\" SYNTH_CANARY_B\" afterwards"`},
@@ -197,12 +197,21 @@ func TestSupportRedactsWholeCredentialValues(t *testing.T) {
 				s := supportFixture()
 				s.Checks[0].Detail = text
 				got := SanitizeForSupport(s).Checks[0].Detail
-				if strings.Contains(got, "SYNTH_CANARY") || !strings.HasSuffix(got, ", retrying") {
-					t.Errorf("sanitized %q as %q", text, got)
+				// A quote with no partner may open text to the end, so the
+				// sentence is only sure to survive the patterns.
+				if recognized := recognizedText(text); strings.Contains(got+recognized, "SYNTH_CANARY") || !strings.HasSuffix(recognized, ", retrying") {
+					t.Errorf("sanitized %q as %q, by its patterns alone as %q", text, got, recognized)
 				}
 			}
 		}
 	}
+}
+
+// recognizedText is text with what the patterns find in it replaced, and
+// quoted text that they know nothing about left in place.
+func recognizedText(text string) string {
+	r := &redactor{collecting: true, originalAliases: map[string]map[string]bool{}, originalIPs: map[string]bool{}, shapes: map[string][]span{}}
+	return r.write(text, r.recognized(text))
 }
 
 // FuzzCredentialValue builds a credential in a format support-v1 documents: a
@@ -252,7 +261,7 @@ func FuzzCredentialValue(f *testing.F) {
 		if form/8%2 == 1 {
 			text, suffix = strconv.Quote(text), `, retrying"`
 		}
-		got := (&redactor{aliases: map[string]map[string]string{}, ips: map[string]string{}}).redactSpans(text)
+		got := recognizedText(text)
 		if strings.Contains(got, "SYNTH_CANARY") || !ambiguous && !strings.HasSuffix(got, suffix) {
 			t.Fatalf("redacted %q as %q", text, got)
 		}
@@ -314,7 +323,7 @@ func TestSupportRedactsMalformedHTTPStatusCode(t *testing.T) {
 			}
 			// What failed, and where, still reads; only the server's word goes.
 			for _, detail := range []string{sanitized.Checks[0].Detail, sanitized.Incident.Before.Checks[0].Detail} {
-				if !strings.HasPrefix(detail, context[:20]) || !strings.HasSuffix(detail, "malformed HTTP status code <redacted>") {
+				if !strings.HasPrefix(detail, context[:20]) || !strings.HasSuffix(detail, `malformed HTTP status code "<redacted>"`) {
 					t.Errorf("sanitized %q as %q", text, detail)
 				}
 			}
@@ -324,13 +333,16 @@ func TestSupportRedactsMalformedHTTPStatusCode(t *testing.T) {
 		}
 	}
 
-	// The other net/http errors quote a whole line, or its first word, so a
-	// credential in them keeps its key and is left to the credential pass.
-	for _, line := range []string{"SSH-2.0-OpenSSH_9.6\r\n", "XTTP/1.1 200 OK\r\n"} {
+	// The other net/http errors quote a whole line, or its first word. What a
+	// peer wrote goes, except an SSH greeting, which says what answered.
+	for line, want := range map[string]string{
+		"SSH-2.0-OpenSSH_9.6\r\n": `malformed HTTP response "SSH-2.0-OpenSSH_9.6"`,
+		"XTTP/1.1 200 OK\r\n":     `malformed HTTP version "<redacted>"`,
+	} {
 		s := supportFixture()
 		s.Checks[0].Detail = readErr(line)
-		if got := SanitizeForSupport(s).Checks[0].Detail; got != s.Checks[0].Detail {
-			t.Errorf("sanitized %q as %q", s.Checks[0].Detail, got)
+		if got := SanitizeForSupport(s).Checks[0].Detail; got != want {
+			t.Errorf("sanitized %q as %q, want %q", s.Checks[0].Detail, got, want)
 		}
 	}
 }

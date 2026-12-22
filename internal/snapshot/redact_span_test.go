@@ -35,53 +35,53 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"spaced name starting with a scheme word", "Basic Home SYNTH_W2", "connected to Basic Home SYNTH_W2", "connected to ssid-1", []string{"SYNTH_W2"}},
 		{"name holding a literal marker", "SYNTH_W3 <redacted> SYNTH_W4", "connected to SYNTH_W3 <redacted> SYNTH_W4 ok", "connected to ssid-1 ok", []string{"SYNTH_W3", "SYNTH_W4"}},
 		{"name ending in a URL scheme", "SYNTH_W5 https", "dial SYNTH_W5 https://hooks.example/services/T0/SYNTH_S10 done", "dial <redacted> done", []string{"SYNTH_W5", "SYNTH_S10", "hooks.example"}},
-		{"name across a userinfo scheme separator", "SYNTH_W6://alice", "dial SYNTH_W6://alice@db.internal/app", "dial <redacted>host-2.invalid/app", []string{"SYNTH_W6", "alice", "db.internal"}},
+		{"name across a userinfo scheme separator", "SYNTH_W6://alice", "dial SYNTH_W6://alice@db.internal/app", "dial <redacted>", []string{"SYNTH_W6", "alice", "db.internal"}},
 		{"name holding a credential header", "SYNTH_W7 Cookie: x", "connected to SYNTH_W7 Cookie: x", "connected to ssid-1", []string{"SYNTH_W7"}},
 		{"non-ASCII name after a scheme word", "café SYNTH_W8", "auth basic café SYNTH_W8", "auth basic <redacted>", []string{"SYNTH_W8", "café"}},
 		{"certificate name after a scheme word and colon", "", "basic SYNTH_S11: Certificate is for synth-w9.example:9071", "basic <redacted>: Certificate is for host-2.invalid:9071", []string{"SYNTH_S11", "synth-w9"}},
 		// Values a reader would end too soon.
-		{"quote opened inside a value", "", "auth basic password=foo\"SYNTH_S12 two\" next", "auth basic <redacted> next", []string{"SYNTH_S12", "two"}},
+		{"quote opened inside a value", "", "auth basic password=foo\"SYNTH_S12 two\" next", "auth basic <redacted>", []string{"SYNTH_S12", "two"}},
 		{"quoted credential after a scheme word", "", "auth basic \"SYNTH_S13 two\" next", "auth basic <redacted> next", []string{"SYNTH_S13", "two"}},
 		{"dollar inside a value after a scheme word", "", "auth basic password=foo$SYNTH_S14", "auth basic <redacted>", []string{"SYNTH_S14"}},
-		{"quote closing an empty value", "", `api_key": ""SYNTH_S20 SYNTH_S21" ok`, `api_key=<redacted> ok`, []string{"SYNTH_S20", "SYNTH_S21"}},
-		{"scheme word after a quoted newline", "", `"basic\nBearer SYNTH_S22\tBASIC  SYNTH_S23"`, `"basic <redacted>\tBASIC <redacted>"`, []string{"SYNTH_S22", "SYNTH_S23"}},
-		{"quoted malformed status", "", `"malformed HTTP status code \"SYNTH_S24\" ok"`, `"malformed HTTP status code <redacted> ok"`, []string{"SYNTH_S24"}},
-		{"header after a quoted tab", "", `"x\tAuthorization: Basic SYNTH_S25\nnext"`, `"x\tAuthorization: <redacted>"`, []string{"SYNTH_S25"}},
-		{"name after a quoted tab", "Home Lab", `"joined\tHome Lab"`, `"joined\tssid-1"`, []string{"Home", "Lab"}},
+		{"quote closing an empty value", "", `api_key": ""SYNTH_S20 SYNTH_S21" ok`, `api_key<redacted>`, []string{"SYNTH_S20", "SYNTH_S21"}},
+		{"scheme word after a quoted newline", "", `"basic\nBearer SYNTH_S22\tBASIC  SYNTH_S23"`, `"<redacted>"`, []string{"SYNTH_S22", "SYNTH_S23"}},
+		{"quoted malformed status", "", `"malformed HTTP status code \"SYNTH_S24\" ok"`, `"<redacted>"`, []string{"SYNTH_S24"}},
+		{"header after a quoted tab", "", `"x\tAuthorization: Basic SYNTH_S25\nnext"`, `"<redacted>"`, []string{"SYNTH_S25"}},
+		{"name after a quoted tab", "Home Lab", `"joined\tHome Lab"`, `"<redacted>"`, []string{"Home", "Lab"}},
 		{"identity key inside an earlier identity's value", "", "User : SYNTH_I1\u00a0host = SYNTH_I2 ok", "User=user-2\u00a0host=host-2.invalid ok", []string{"SYNTH_I1", "SYNTH_I2"}},
 		{"identity key inside a value it does not run past", "", "host=db-host:5432 ok", "host=host-2.invalid ok", []string{"db-host"}},
-		{"identity after a quoted newline", "", `"failed\nssid : SYNTH_I3 (x)"`, `"failed\nssid=ssid-1 (x)"`, []string{"SYNTH_I3"}},
-		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path (ok)", []string{"SYNTH_I4"}},
+		{"identity after a quoted newline", "", `"failed\nssid : SYNTH_I3 (x)"`, `"<redacted>"`, []string{"SYNTH_I3"}},
+		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path=user-2 (ok)", []string{"SYNTH_I4"}},
 		{"identity in a URL's query", "", "see https://x.example/a?user=SYNTH_I5 ok", "see https://host-2.invalid/path ok", []string{"SYNTH_I5"}},
-		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1: hostname=host-2.invalid", []string{"SYNTH_I6"}},
+		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1=ssid-2=host-2.invalid", []string{"SYNTH_I6"}},
 		{"value given to a name a key's value ran into", "Corp SYNTH_N1 WiFi", "passphrase: Corp SYNTH_N1 WiFi = SYNTH_S26 ok", "passphrase=<redacted> ok", []string{"SYNTH_S26", "SYNTH_N1"}},
 		{"value given to a scheme credential a key's value ran into", "Bearer SYNTH_N2", "passphrase: Bearer SYNTH_N2: SYNTH_S27 ok", "passphrase=<redacted> ok", []string{"SYNTH_S27", "SYNTH_N2"}},
 		{"text after a scheme credential's colon", "", "basic SYNTH_S28: connection refused", "basic <redacted>: connection refused", []string{"SYNTH_S28"}},
-		{"name written against a URL", ":", "post :https://hooks.example/services/SYNTH_G1 failed", "post ssid-1<redacted> failed", []string{"SYNTH_G1", "hooks.example"}},
-		{"name written against a path", "(", "open (/home/SYNTH_G2/x) failed", "open ssid-1<redacted>) failed", []string{"SYNTH_G2"}},
-		{"name written against a Windows path", "(", `open (C:\Users\SYNTH_G3\x) failed`, "open ssid-1<redacted>) failed", []string{"SYNTH_G3"}},
-		{"name written against a certificate name", "Lab ", "tls Lab certificate is for SYNTH_G4, not x", "tls ssid-1<redacted>, not x", []string{"SYNTH_G4"}},
+		{"name written against a URL", ":", "post :https://hooks.example/services/SYNTH_G1 failed", "post ssid-1https://host-2.invalid/path failed", []string{"SYNTH_G1", "hooks.example"}},
+		{"name written against a path", "(", "open (/home/SYNTH_G2/x) failed", "open ssid-1path-1) failed", []string{"SYNTH_G2"}},
+		{"name written against a Windows path", "(", `open (C:\Users\SYNTH_G3\x) failed`, "open ssid-1path-1) failed", []string{"SYNTH_G3"}},
+		{"name written against a certificate name", "Lab ", "tls Lab certificate is for SYNTH_G4, not x", "tls ssid-1certificate is for host-2.invalid, not x", []string{"SYNTH_G4"}},
 		{"marker written against a path", "", `malformed HTTP status code "x"/home/SYNTH_G5/a`, "malformed HTTP status code <redacted>", []string{"SYNTH_G5"}},
 		{"name written against a word that begins nothing", "Caf\u00e9", "Caf\u00e9bar ok", "ssid-1bar ok", nil},
 		{"credential that begins a certificate name", "", "basic certificate is for SYNTH_G7 ok", "basic <redacted> ok", []string{"SYNTH_G7"}},
-		{"identity value that begins a certificate name", "", "user=certificate is for SYNTH_G8 ok", "user=user-2<redacted> ok", []string{"SYNTH_G8"}},
-		{"name that begins a certificate name", "My certificate", "My certificate is for SYNTH_G9 ok", "ssid-1<redacted> ok", []string{"SYNTH_G9"}},
-		{"name written against an IPv6 address", "(", "connect (2001:db8:aa::77) failed", "connect ssid-1<redacted>) failed", []string{"aa::77"}},
-		{"name written against a scoped address", "Lab ", "joined Lab fe80::1c2b:3cff:fe4d:5e6f%wlan0 ok", "joined ssid-1<redacted> ok", []string{"1c2b", "5e6f"}},
+		{"identity value that begins a certificate name", "", "user=certificate is for SYNTH_G8 ok", "user=<redacted> ok", []string{"SYNTH_G8"}},
+		{"name that begins a certificate name", "My certificate", "My certificate is for SYNTH_G9 ok", "<redacted> ok", []string{"SYNTH_G9"}},
+		{"name written against an IPv6 address", "(", "connect (2001:db8:aa::77) failed", "connect ssid-12001:db8::1) failed", []string{"aa::77"}},
+		{"name written against a scoped address", "Lab ", "joined Lab fe80::1c2b:3cff:fe4d:5e6f%wlan0 ok", "joined ssid-1fe80::1 ok", []string{"1c2b", "5e6f"}},
 		{"marker written against an address", "", `malformed HTTP status code "x"2001:db8:aa::77`, "malformed HTTP status code <redacted>", []string{"aa::77"}},
 		{"name written against a bracketed address", "(", "connect ([2001:db8:aa::77]:443) failed", "connect ssid-1[2001:db8::1]:443) failed", []string{"aa::77"}},
-		{"name written against a URL a longer one held", "//", `"https://alice:SYNTH_G19P~x@db.example/app\u00a0//https://hooks.example/services/SYNTH_G19"`, `"https://<redacted>host-2.invalid/app\u00a0ssid-1<redacted>"`, []string{"SYNTH_G19", "hooks.example"}},
-		{"name written against a certificate name a longer one held", "(", "certificate is for a.example\u00a0(certificate is for SYNTH_G20 ok", "certificate is for host-3.invalid ok", []string{"SYNTH_G20"}},
-		{"secret written over a certificate name a longer one held", "", `malformed HTTP status code "SYNTH_G21A"certificate is for a.example` + "\u00a0" + `certificate is for SYNTH_G21 ok`, "malformed HTTP status code <redacted> ok", []string{"SYNTH_G21"}},
-		{"URL read on into a certificate name", "", "get https://h.example/x\u00a0certificate is for SYNTH_G22 ok", "get https://host-2.invalid/path<redacted> ok", []string{"SYNTH_G22"}},
-		{"certificate name read on into another", "", "certificate is for a.example\u00a0certificate is for SYNTH_G23 ok", "certificate is for host-3.invalid<redacted> ok", []string{"SYNTH_G23"}},
-		{"certificate name read on into a Windows drive", "", `certificate is for a.example(C:\Users\SYNTH_G24\x ok`, "certificate is for host-3.invalid<redacted> ok", []string{"SYNTH_G24"}},
-		{"host name read on into a certificate name", "", "x.certificate is for SYNTH_G25 ok", "host-2.invalid<redacted> ok", []string{"SYNTH_G25"}},
-		{"address zone read on into a certificate name", "", "fe80::1%certificate is for SYNTH_G26 ok", "fe80::2<redacted> ok", []string{"SYNTH_G26"}},
+		{"name written against a URL a longer one held", "//", `"https://alice:SYNTH_G19P~x@db.example/app\u00a0//https://hooks.example/services/SYNTH_G19"`, `"https://host-2.invalid/path"`, []string{"SYNTH_G19", "hooks.example"}},
+		{"name written against a certificate name a longer one held", "(", "certificate is for a.example\u00a0(certificate is for SYNTH_G20 ok", "certificate is for host-2.invalid\u00a0ssid-1certificate is for host-3.invalid ok", []string{"SYNTH_G20"}},
+		{"secret written over a certificate name a longer one held", "", `malformed HTTP status code "SYNTH_G21A"certificate is for a.example` + "\u00a0" + `certificate is for SYNTH_G21 ok`, "malformed HTTP status code <redacted>", []string{"SYNTH_G21"}},
+		{"URL read on into a certificate name", "", "get https://h.example/x\u00a0certificate is for SYNTH_G22 ok", "get <redacted> ok", []string{"SYNTH_G22"}},
+		{"certificate name read on into another", "", "certificate is for a.example\u00a0certificate is for SYNTH_G23 ok", "certificate is for host-2.invalid\u00a0certificate is for host-3.invalid ok", []string{"SYNTH_G23"}},
+		{"certificate name read on into a Windows drive", "", `certificate is for a.example(C:\Users\SYNTH_G24\x ok`, "<redacted> ok", []string{"SYNTH_G24"}},
+		{"host name read on into a certificate name", "", "x.certificate is for SYNTH_G25 ok", "<redacted> ok", []string{"SYNTH_G25"}},
+		{"address zone read on into a certificate name", "", "fe80::1%certificate is for SYNTH_G26 ok", "<redacted> ok", []string{"SYNTH_G26"}},
 		{"certificate name and a path after it", "", "certificate is for a.example (/home/SYNTH_G27/x) ok", "certificate is for host-2.invalid (path-1) ok", []string{"SYNTH_G27"}},
-		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"token=<redacted>, retrying", []string{"SYNTH_S15"}},
+		{"closing quote of quoted text", "", "\"token=SYNTH_S15\", retrying", "\"<redacted>\", retrying", []string{"SYNTH_S15"}},
 		// A marker a later pass would read as a name.
-		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=<redacted> rest", []string{"SYNTH_S17", "alice"}},
+		{"credential inside an account value", "", "user=alice:token=SYNTH_S17 rest", "user=user-2 rest", []string{"SYNTH_S17", "alice"}},
 		// Prose that only names a scheme.
 		{"word naming a scheme", "", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", "proxy rejected Basic authentication: check the configured credentials and proxy authentication policy", nil},
 		{"word naming a scheme before a credential", "", "Basic proxy SYNTH_S16 rejected", "Basic <redacted> rejected", []string{"SYNTH_S16"}},
@@ -109,6 +109,19 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 				}
 				if bytes.Contains(data, []byte(original)) {
 					t.Errorf("support file holds %q:\n%s", original, data)
+				}
+			}
+			// Quoted text goes whatever it holds, so what the patterns alone
+			// find is held to the same names.
+			r := allocatingRedactor(t)
+			if c.ssid != "" {
+				r.alias("ssid", c.ssid)
+			}
+			recognized := r.write(c.detail, r.recognized(c.detail))
+			for _, original := range c.forbidden {
+				// Only its quotes give a malformed status code away.
+				if !strings.Contains(c.detail, "malformed HTTP status code") && strings.Contains(recognized, original) {
+					t.Errorf("the patterns alone leave %q in %q", original, recognized)
 				}
 			}
 			if got.Checks[1].Detail != c.want {

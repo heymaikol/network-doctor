@@ -186,3 +186,40 @@
   margin:0
  }
 }
+
+/* The device legend is a single rail, not a diagram of the network. */
+.docs-page .prose .map-evidence-legend {
+  margin-block: 1rem 0.75rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--doc-accent);
+  line-height: 1.5;
+}
+.docs-page .prose .map-evidence-legend > div + div { margin-block-start: 0.5rem; }
+.docs-page .prose .map-evidence-legend dt { font-weight: 700; }
+.docs-page .prose .map-evidence-legend dt > span {
+  display: inline-block;
+  inline-size: 1em;
+  color: var(--doc-accent);
+}
+.docs-page .prose .map-evidence-legend dd { margin: 0; }
+.docs-page .prose .map-evidence-details > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (min-width: 48rem) {
+  .docs-page .prose .map-evidence-legend > div {
+    display: grid;
+    grid-template-columns: minmax(0, 12.5rem) minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+}
+@media (forced-colors: active) {
+  .docs-page .prose .map-evidence-legend { border-inline-start-color: currentColor; }
+  .docs-page .prose .map-evidence-legend dt > span { color: currentColor; }
+}
+
+/* Keep the scan rules visible above the evidence key without another panel. */
+.docs-page .prose .map-run-scope { margin-block: 0.75rem; line-height: 1.5; }
+.docs-page .prose .map-run-scope > p { margin: 0; }
+.docs-page .prose .map-run-scope > p + p { margin-block-start: 0.45rem; }
+.docs-page .prose .map-run-scope + .map-evidence-legend { margin-block-start: 0.75rem; }

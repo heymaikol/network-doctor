@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -142,6 +143,9 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case tea.KeyRight:
 				p.beforeStats, p.panel = p.panel, 3
 				p.statIndex = max(0, p.inner.answerRow())
+				if p.stamp.https.accepted != nil {
+					p.statIndex = p.stamp.https.row
+				}
 				p.refreshStats()
 				return p, nil
 			case tea.KeyEnter:
@@ -170,6 +174,12 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return p.receive(next, cmd)
 }
 func (p casePreview) openStockCheckDetails() (tea.Model, tea.Cmd) {
+	// The HTTPS receipt has its own scoped evidence and Stats. Only the DNS
+	// receipt advertises the stock cursor handoff. A mapped Check Details key
+	// must not silently open an unrelated stock row from the HTTPS receipt.
+	if p.stamp.https.accepted != nil {
+		return p, nil
+	}
 	m := p.inner
 	var back *caseDetailsReturn
 	// Only the Case evidence frame advertises this selected-check handoff.
@@ -262,6 +272,7 @@ type casePilotStamp struct {
 	configuredStatus, compareStatus                                diagnostic.Status
 	configuredCause, configuredDetail, compareCause, compareDetail string
 	addrs                                                          []netip.Addr
+	https                                                          caseHTTPSObservation
 }
 
 func caseWorkbenchPilotDNSAdmission(m *model) bool {
@@ -290,12 +301,108 @@ func caseWorkbenchPilotDNSAdmission(m *model) bool {
 }
 
 func (p *casePreview) entryAvailable() bool {
+	if !p.caseSurfaceAvailable() {
+		return false
+	}
+	if p.dnsAvailable() {
+		return true
+	}
+	_, ok := p.httpsObservation()
+	return ok
+}
+
+func (p *casePreview) caseSurfaceAvailable() bool {
 	m := &p.inner
 	return m.width >= 80 && m.height >= 24 && !m.hasJob() && !m.actionsOpen && !m.watch && !m.toolbox &&
 		!m.networkMap && !m.viewing && !m.detailsViewing && !m.incidentViewing && !m.helping &&
 		!m.entering && !m.verifying && !m.theming && m.confirmTool == nil && m.retestView == nil &&
-		!m.retestInlineShown() && caseWorkbenchPilotDNSAdmission(m) &&
+		!m.retestInlineShown()
+}
+
+func (p *casePreview) dnsAvailable() bool {
+	m := &p.inner
+	return caseWorkbenchPilotDNSAdmission(m) &&
 		casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) && m.casePilotHasAddresses()
+}
+
+// caseHTTPSObservation is bound to the accepted in-memory run. Record only
+// typed fresh replies, not diagnostic detail text or claims about page content.
+type caseHTTPSObservation struct {
+	accepted                    *acceptedRun
+	http, https                 int
+	httpDuration, httpsDuration time.Duration
+	row                         int
+}
+
+func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
+	m := &p.inner
+	t := m.target
+	// A non-quit stock notice is not rendered in Case footers. Keep stock
+	// visible if there is any notice instead of guessing which ones matter.
+	if m.notice != "" {
+		return caseHTTPSObservation{}, false
+	}
+	// Only the initial regular run. A Retest can accept a result without
+	// forming a pair, so absence of a pair alone cannot prove a single run.
+	if t == nil || t.IP != nil || t.Proto != diagnostic.ProtoTLSHTTP ||
+		m.generation != 0 || m.accepted == nil || m.pass != nil ||
+		m.pending != nil || m.retesting != nil || m.retestResult != nil ||
+		!strings.HasPrefix(t.Raw, "https://") || !m.chainRan() || !m.allDone() {
+		return caseHTTPSObservation{}, false
+	}
+	http, https := m.results[diagnostic.ProbeHTTP], m.results[diagnostic.ProbeHTTPS]
+	httpCode, httpOK := http.FreshHTTPResponseCode()
+	httpsCode, httpsOK := https.FreshHTTPResponseCode()
+	if !httpOK || !httpsOK || httpCode < 200 || httpCode >= 300 ||
+		httpsCode < 200 || httpsCode >= 300 ||
+		!casePilotSafeSubject(t.Raw, m.width-len("Website: ")) {
+		return caseHTTPSObservation{}, false
+	}
+	a := m.accepted
+	at := a.snap.Target
+	if at == nil || at.Raw != t.Raw || at.Host != t.Host || at.Port != t.Port ||
+		at.Protocol != t.Proto.String() || at.PortExplicit != t.PortExplicit ||
+		a.snap.Diagnosis.Verdict != diagnostic.VerdictOK || len(a.snap.Diagnosis.Findings) != 0 ||
+		len(a.snap.Checks) != len(m.probes) {
+		return caseHTTPSObservation{}, false
+	}
+	var seenHTTP bool
+	row := -1
+	for i, probe := range m.probes {
+		r, ok := m.results[probe.ID]
+		_, reused := r.ReusedFrom()
+		check := &a.snap.Checks[i]
+		if !ok || r.ID != probe.ID || !m.started[probe.ID] || r.Status != diagnostic.StatusPass ||
+			reused || r.Portal != nil || check.ID != string(probe.ID) ||
+			check.Status != saved.StatusPass {
+			return caseHTTPSObservation{}, false
+		}
+		switch probe.ID {
+		case diagnostic.ProbeHTTP, diagnostic.ProbeHTTPS:
+			// The accepted run preserves the stable per-row comparison
+			// code in facts; verify freshness from the typed live result.
+			fact, recorded := a.facts[probe.ID]
+			code, err := strconv.Atoi(fact.detailKey)
+			if !recorded || err != nil || !fact.reusedFrom.IsZero() ||
+				!check.Ran || code != r.HTTPStatusCode {
+				return caseHTTPSObservation{}, false
+			}
+			if probe.ID == diagnostic.ProbeHTTP {
+				seenHTTP = true
+			} else {
+				row = i
+			}
+		}
+	}
+	if !seenHTTP || row < 0 {
+		return caseHTTPSObservation{}, false
+	}
+	d := m.diagnosis()
+	if d.Verdict != diagnostic.VerdictOK || len(d.Findings) != 0 {
+		return caseHTTPSObservation{}, false
+	}
+	return caseHTTPSObservation{accepted: a, http: httpCode, https: httpsCode,
+		httpDuration: http.Dur, httpsDuration: https.Dur, row: row}, true
 }
 
 // Restrict the private pilot to ordinary printable ASCII. Width is then
@@ -327,7 +434,15 @@ func (m *model) casePilotHasAddresses() bool {
 
 func (p *casePreview) makeStamp() (casePilotStamp, bool) {
 	m := &p.inner
-	if !p.entryAvailable() {
+	if !p.caseSurfaceAvailable() {
+		return casePilotStamp{}, false
+	}
+	if https, ok := p.httpsObservation(); ok {
+		t := m.target
+		return casePilotStamp{gen: m.generation, subject: t.Raw, host: t.Host,
+			port: t.Port, proto: t.Proto, https: https}, true
+	}
+	if !p.dnsAvailable() {
 		return casePilotStamp{}, false
 	}
 	d := m.results[diagnostic.ProbeDNS]
@@ -350,13 +465,20 @@ func (p *casePreview) makeStamp() (casePilotStamp, bool) {
 
 func (p *casePreview) receiptCurrent() bool {
 	m := &p.inner
-	if !p.entryAvailable() {
+	if !p.caseSurfaceAvailable() || m.target == nil {
 		return false
 	}
 	s := p.stamp
 	if s.subject == "" ||
 		s.gen != m.generation || s.subject != m.target.Raw || s.host != m.target.Host ||
 		s.port != m.target.Port || s.proto != m.target.Proto {
+		return false
+	}
+	if s.https.accepted != nil {
+		now, ok := p.httpsObservation()
+		return ok && now == s.https
+	}
+	if !p.dnsAvailable() {
 		return false
 	}
 	d, c := m.results[diagnostic.ProbeDNS], m.results[diagnostic.ProbeDNSPublic]
@@ -382,6 +504,9 @@ func (p *casePreview) caseView() string {
 	target := "Target: " + p.stamp.subject
 	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
 	statsAction := action("Right", "Stats for Nerds")
+	if p.stamp.https.accepted != nil {
+		return p.httpsCaseView()
+	}
 	if p.panel == 2 {
 		const cellWidth = 36
 		cell := func(s string, role func(string) string) string {
@@ -438,6 +563,43 @@ func (p *casePreview) caseView() string {
 		m.st.renderFaint("Case Workbench"),
 		action("Enter", "Case evidence") + "   " + statsAction,
 		action("Esc", "Back to results"),
+	}
+	return m.quitNoticeFooter(strings.Join(frame, "\n"))
+}
+
+func (p *casePreview) httpsCaseView() string {
+	m := &p.inner
+	s := p.stamp
+	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
+	const untested = "Page contents, sign-in, and your browser session."
+	var frame []string
+	if p.panel == 2 {
+		frame = []string{
+			m.st.renderPanelTitle("Case evidence"), "Website: " + s.subject, "",
+			m.st.renderPanelTitle("Observed"),
+			"  HTTPS reply: " + strconv.Itoa(s.https.https),
+			"  Separate HTTP reply: " + strconv.Itoa(s.https.http), "",
+			m.st.renderPanelTitle("Not tested"),
+			"  " + untested, "",
+			action("Right", "Stats for Nerds"), action("Esc", "Back to case"),
+		}
+	} else {
+		frame = []string{
+			m.st.renderPanelTitle("Website reply recorded"), "Website: " + s.subject, "",
+			m.st.renderPanelTitle("Observed"),
+			"  The HTTPS check received a reply.", "",
+			m.st.renderPanelTitle("Not tested"),
+			"  " + untested, "",
+			"No repair suggested by this result.", "",
+			action("Enter", "Case evidence") + "   " + action("Right", "Stats for Nerds"),
+			action("Esc", "Back to results"),
+		}
+		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" && m.actionAvailable(actCheckDetails) {
+			caption := "Use " + keys + " in results for Check Details."
+			if casePilotSafeSubject(caption, m.width) {
+				frame = append(frame, m.st.renderFaint(caption))
+			}
+		}
 	}
 	return m.quitNoticeFooter(strings.Join(frame, "\n"))
 }

@@ -29,12 +29,6 @@ Watch shows what it observed, not what happened between checks.
 
 </details>
 
-### What you can do
-
-- **Understand a failed check.** Select it to see what was observed and what to try.
-- **Catch intermittent drops.** Watch mode checks repeatedly and shows failures and recovery it actually observed.
-- **Practice on a simulated network.** Challenge Mode runs on Linux; on macOS or Windows, use a [Linux container](docs/simulation.md#running-it-in-a-container).
-
 ## Install
 
 [Download a package or binary](https://github.com/heymaikol/network-doctor/releases/latest) if your instructions below say to use a release file.
@@ -130,19 +124,21 @@ If the connection keeps dropping, run `netdoc --watch` to see when checks fail a
 
 **Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn't anonymous. Network Doctor doesn't upload reports. Review yours before sharing.
 
+<a name="what-you-can-do"></a>
+
 ## Four ways to investigate
 
 ### Catch the change with Watch
 
-For a connection that drops and comes back, capture what changed instead of guessing from a later speed test. In this example an error reply was recorded, but page contents and sign-in were not tested.
+For a connection that drops and comes back, capture what changed. **What to notice:** In this separate sample, Watch recorded an HTTPS error reply. The page and sign-in were not tested; a gap in the record does not establish uptime.
 
-[![Recorded Watch view: HTTPS returned an error and there was a gap between observations.](assets/readme/watch-mode-evidence.svg)](assets/readme/watch-mode-evidence.svg)
+<a href="assets/readme/watch-mode-evidence.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-mode-evidence.svg"><img src="assets/readme/watch-mode-mobile.svg" alt="Open the full Watch capture: an HTTPS error reply was recorded, but the page and sign-in were not tested." width="660"></picture></a>
 
 [Use Watch for intermittent drops](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
 
 ### Compare what the retest measured
 
-See which individual checks changed. In this example DNS changed from fail to pass. That does not prove what caused the change or whether your fix worked.
+See which checks changed. **What to notice:** DNS changed from fail to pass between two runs. That does not prove what caused the change or whether your fix worked.
 
 [![Retest comparison showing that DNS changed from fail to pass in two sample runs.](assets/readme/retest-evidence.svg)](assets/readme/retest-evidence.svg)
 
@@ -150,17 +146,17 @@ See which individual checks changed. In this example DNS changed from fail to pa
 
 ### See devices in a network snapshot
 
-On a network you’re authorized to check, see which devices replied and which were only seen before. A cached snapshot isn’t proof that each device is online now.
+View a snapshot of a network you’re authorized to check. **What to notice:** This saved scan marked one host reachable. The other entries were cached neighbors. This does not show which devices are online now.
 
-[![Network Map showing a current reply and cached neighbors in a simulated network snapshot.](assets/readme/discovery-map-evidence.svg)](assets/readme/discovery-map-evidence.svg)
+<a href="assets/readme/discovery-map-evidence.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/discovery-map-evidence.svg"><img src="assets/readme/discovery-map-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
 
 [Read the Network Map controls](https://networkdoctor.dev/docs/reference/#usage-details)
 
 ### Practice on a simulated network
 
-Challenge Mode starts with a task and a simulated target, not the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
+Challenge Mode gives you a simulated network to investigate. **What to notice:** The briefing asks you to find what’s wrong and gives you a target to check, not the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
 
-[![Challenge Mode opening briefing with a simulated target and no solution revealed.](assets/readme/challenge-briefing.png)](assets/readme/challenge-briefing.png)
+<a href="assets/readme/challenge-briefing.png"><picture><source media="(min-width: 560px)" srcset="assets/readme/challenge-briefing.png"><img src="assets/readme/challenge-briefing-mobile.png" alt="Open the full Challenge briefing: an easy challenge asks what is wrong on the simulated network, without showing the solution." width="660"></picture></a>
 
 [See how Challenge Mode works](https://networkdoctor.dev/wiki/Challenge-Mode/)
 

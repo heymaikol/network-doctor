@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"slices"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 

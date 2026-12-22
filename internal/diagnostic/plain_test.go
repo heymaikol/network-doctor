@@ -215,7 +215,7 @@ func TestSpecificExplanations(t *testing.T) {
 		{"no plain HTTP response beside working HTTPS", "unencrypted web address", "https://"},
 		{"target refuses the connection", "was refused", "check its listener"},
 		{"targeted name has no records", "does not exist", "spelling"},
-		{"generic QUIC blocked", "faster connection method", ""},
+		{"generic QUIC blocked", "faster connection method did not work", ""},
 	}
 	for _, tc := range cases {
 		c := matrixCaseNamed(t, tc.name)

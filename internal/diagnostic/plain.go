@@ -146,8 +146,8 @@ var plainTexts = map[DiagnosisID]plainText{
 		"Run the check again to see whether it keeps happening.",
 	},
 	DiagnosisQUICUnavailable: {
-		"A faster connection method is blocked",
-		"Normal connections work. A newer method that some browsers and apps prefer (QUIC) is blocked, so they fall back to the older one, which may feel a little slower.",
+		"A faster connection method did not work",
+		"Normal connections work. A newer method that some browsers and apps prefer (QUIC) did not work during this check. They fall back to the older one, which may feel a little slower.",
 		"",
 	},
 	DiagnosisProxyFailure: {

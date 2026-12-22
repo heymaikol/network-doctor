@@ -192,14 +192,153 @@ func hasEscapeOrC1(s string) bool {
 	return false
 }
 
+// writeFastWrapText matches wrapText's ansi.Wrap(s, width, "") + per-line
+// TrimRight(" ") in a single pass for text that passed fastTextMetrics (printable
+// ASCII, newlines, valid ECMA-48 CSI sequences, and single-cell UI runes).
+// Every word stays a contiguous slice of s and spaces stay integer counters, so
+// wrapping writes directly into dst without intermediate buffers or splits.
+// When contPrefix is non-empty it is emitted after every newline.
+func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix string) {
+	wordStart, wordEnd, wordLen := -1, 0, 0
+	spaceCount, deferredSpaces, curWidth := 0, 0, 0
+
+	addSpace := func() {
+		if spaceCount == 0 {
+			return
+		}
+		curWidth += spaceCount
+		deferredSpaces += spaceCount
+		spaceCount = 0
+	}
+	flushDeferredSpaces := func() {
+		if deferredSpaces > 0 {
+			dst.WriteString(padSpaces(deferredSpaces))
+			deferredSpaces = 0
+		}
+	}
+	addWord := func() {
+		if wordStart < 0 {
+			return
+		}
+		addSpace()
+		flushDeferredSpaces()
+		curWidth += wordLen
+		dst.WriteString(s[wordStart:wordEnd])
+		wordStart, wordEnd, wordLen = -1, 0, 0
+	}
+	addNewline := func() {
+		dst.WriteByte('\n')
+		if contPrefix != "" {
+			dst.WriteString(contPrefix)
+		}
+		curWidth = 0
+		spaceCount = 0
+		deferredSpaces = 0
+	}
+	appendWord := func(from, to int) {
+		if wordStart < 0 {
+			wordStart = from
+		}
+		wordEnd = to
+	}
+
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b == 0x1b && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
+				j++
+			}
+			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+				j++
+			}
+			end := min(j+1, len(s))
+			appendWord(i, end)
+			i = end
+			continue
+		}
+		if b >= utf8.RuneSelf {
+			_, size := utf8.DecodeRuneInString(s[i:])
+			if wordLen+1 > width {
+				addWord()
+			}
+			appendWord(i, i+size)
+			wordLen++
+			if curWidth+wordLen+spaceCount > width {
+				addNewline()
+			}
+			if wordLen == width {
+				addWord()
+			}
+			i += size
+			continue
+		}
+		switch b {
+		case '\n':
+			if wordLen == 0 {
+				if curWidth+spaceCount > width {
+					curWidth = 0
+				} else {
+					deferredSpaces += spaceCount
+				}
+				spaceCount = 0
+			}
+			addWord()
+			addNewline()
+		case ' ':
+			addWord()
+			spaceCount++
+		case '-':
+			addSpace()
+			if curWidth+wordLen >= width {
+				appendWord(i, i+1)
+				wordLen++
+			} else {
+				addWord()
+				flushDeferredSpaces()
+				dst.WriteByte('-')
+				curWidth++
+			}
+		default:
+			if curWidth == width {
+				addNewline()
+			}
+			appendWord(i, i+1)
+			wordLen++
+			if wordLen == width {
+				addWord()
+			}
+			if curWidth+wordLen+spaceCount > width {
+				addNewline()
+			}
+		}
+		i++
+	}
+	if wordLen == 0 {
+		if curWidth+spaceCount > width {
+			curWidth = 0
+		} else {
+			deferredSpaces += spaceCount
+		}
+		spaceCount = 0
+	}
+	addWord()
+}
+
 // wrapText is ansi.Wrap without the trailing space it leaves on a line it
 // breaks after a word that exactly fills the width. That space costs the line a
 // column it was never given, and a block padded out to it spills past the
 // terminal it was wrapped for.
 func wrapText(s string, width int) string {
 	if width > 0 {
-		if maxW, _, trailingSpace, _, ok := fastTextMetrics(s); ok && !trailingSpace && maxW <= width {
-			return s
+		if maxW, _, trailingSpace, _, ok := fastTextMetrics(s); ok {
+			if !trailingSpace && maxW <= width {
+				return s
+			}
+			var b strings.Builder
+			b.Grow(len(s) + 16)
+			writeFastWrapText(&b, s, width, "")
+			return b.String()
 		}
 		// Fast-path multi-line text line by line when no ANSI or C1 escape
 		// sequences can span lines, avoiding ansi.Wrap on lines that already fit.
@@ -212,8 +351,12 @@ func wrapText(s string, width int) string {
 					b.WriteByte('\n')
 				}
 				first = false
-				if maxW, _, trailingSpace, _, ok := fastTextMetrics(ln); ok && !trailingSpace && maxW <= width {
-					b.WriteString(ln)
+				if maxW, _, trailingSpace, _, ok := fastTextMetrics(ln); ok {
+					if !trailingSpace && maxW <= width {
+						b.WriteString(ln)
+						continue
+					}
+					writeFastWrapText(&b, ln, width, "")
 					continue
 				}
 				wrapped := ansi.Wrap(ln, width, "")
@@ -258,9 +401,32 @@ func (m *model) answerWrap(block string) string {
 	if m.width <= 0 || textWidth(block) <= m.width {
 		return block
 	}
-	lines := strings.Split(block, "\n")
-	for i, line := range lines {
-		if textWidth(line) <= m.width {
+	var b strings.Builder
+	b.Grow(len(block) + 32)
+	first := true
+	for line := range strings.SplitSeq(block, "\n") {
+		if !first {
+			b.WriteByte('\n')
+		}
+		first = false
+		if w, _, _, _, ok := fastTextMetrics(line); ok {
+			if w <= m.width {
+				b.WriteString(line)
+				continue
+			}
+			body := strings.TrimLeft(line, " ")
+			indent := len(line) - len(body)
+			if indent == 0 || m.width <= indent*2 {
+				writeFastWrapText(&b, line, m.width, "")
+				continue
+			}
+			pad := padSpaces(indent)
+			b.WriteString(pad)
+			writeFastWrapText(&b, body, m.width-indent, pad)
+			continue
+		}
+		if lipgloss.Width(line) <= m.width {
+			b.WriteString(line)
 			continue
 		}
 		// The answer block writes its indent outside the styling, so it can be
@@ -271,13 +437,14 @@ func (m *model) answerWrap(block string) string {
 		body := strings.TrimLeft(line, " ")
 		indent := len(line) - len(body)
 		if indent == 0 || m.width <= indent*2 {
-			lines[i] = wrapText(line, m.width)
+			b.WriteString(wrapText(line, m.width))
 			continue
 		}
 		pad := padSpaces(indent)
-		lines[i] = pad + strings.ReplaceAll(wrapText(body, m.width-indent), "\n", "\n"+pad)
+		b.WriteString(pad)
+		b.WriteString(strings.ReplaceAll(wrapText(body, m.width-indent), "\n", "\n"+pad))
 	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }
 
 // answerBlock is the whole primary block: the verdict, the remedy under it and
@@ -594,7 +761,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		minFull, hasFloor := 0, false
 		if m.networkMap {
 			if !m.st.panel.GetInline() && m.st.panel.GetMaxHeight() == 0 && m.st.panel.GetTransform() == nil {
-				vFrame := m.st.panel.GetVerticalFrameSize()
+				vFrame := m.st.panelVerticalFrame()
 				if m.svc.host != "" {
 					n := len(m.svc.scan.Open)
 					minFull = vFrame + 2 + n
@@ -2443,36 +2610,46 @@ func (m *model) networkMapViewRows(rows int) string {
 	}
 	lanHosts := m.cur.lanHosts
 	// SSH aliases are user labels, even when they contain dots.
+	// lanNames keys are always a subset of lanHosts, so scanning lanNames
+	// directly avoids formatting every discovered IP on every redraw while
+	// staying order-independent (lowercase equality or mismatch to "").
 	commonDomain := ""
+	firstRaw := ""
 	seenDomain := false
-	if len(m.cur.lanNames) > 0 {
-		var ipBuf [48]byte
-		for _, obs := range lanHosts {
-			name := m.cur.lanNames[string(appendAddr(ipBuf[:0], obs.IP))]
+	if len(lanHosts) > 0 && len(m.cur.lanNames) > 0 {
+		for _, name := range m.cur.lanNames {
 			if name.label == "" || name.sshAlias {
 				continue
 			}
 			if _, domain, ok := strings.Cut(name.label, "."); ok {
 				if !seenDomain {
+					firstRaw = domain
 					commonDomain = strings.ToLower(domain)
 					seenDomain = true
-				} else if !strings.EqualFold(commonDomain, domain) {
-					commonDomain = ""
-					break
+				} else if domain != firstRaw {
+					if !strings.EqualFold(firstRaw, domain) {
+						commonDomain = ""
+						break
+					}
+					if lower := strings.ToLower(domain); lower < commonDomain {
+						commonDomain = lower
+					}
 				}
 			}
 		}
 	}
 
-	panelWidth := fitPanelWidth(m.st.panel, m.width)
+	panelWidth := m.st.panelFitWidth(m.width)
 	title := m.st.renderPanelTitle(mapTitle + ": " + lanDiscoveryName + " · " + m.cur.networkCIDR)
 	if commonDomain != "" {
 		domain := m.st.renderFaint("Domain: " + commonDomain)
 		contentWidth := panelWidth - m.st.panel.GetHorizontalPadding()
 		title = labelRight(title, domain, contentWidth)
 	}
-	fixed := []string{title, m.st.renderFaint(m.snapshotLine(len(lanHosts) > 0))}
-	full := slices.Clone(fixed)
+	full := make([]string, 2, 5)
+	full[0] = title
+	full[1] = m.st.renderFaint(m.snapshotLine(len(lanHosts) > 0))
+	fixed := full[:2:2]
 	if prev := m.lastSuccessfulScan(); prev != nil {
 		full = append(full, m.st.renderFaint("Earlier successful scan from "+durationText(m.mapAge(prev.start.Add(prev.dur)))+" ago is still in the job list ("+m.keys.label(ctxList, actSwitchJob)+")"))
 	}
@@ -2563,7 +2740,7 @@ func (m *model) networkMapViewRows(rows int) string {
 // the selectable rows around the existing cursor. The cursor remains the source
 // of truth; moving the window never changes selection.
 func (m *model) mapPanelItems(full, fixed []string, itemCount, sel, rows int, itemAt func(int) string) string {
-	panelWidth := fitPanelWidth(m.st.panel, m.width)
+	panelWidth := m.st.panelFitWidth(m.width)
 	contentWidth := max(panelWidth-m.st.panel.GetHorizontalPadding(), 1)
 	render := func(content []string) string {
 		return m.st.renderPanel(panelWidth, content)
@@ -2581,7 +2758,7 @@ func (m *model) mapPanelItems(full, fixed []string, itemCount, sel, rows int, it
 			return view
 		}
 	}
-	budget := rows - m.st.panel.GetVerticalFrameSize()
+	budget := rows - m.st.panelVerticalFrame()
 	if itemCount == 0 {
 		return fitBlock(render(fitRows(full, budget, contentWidth)), rows)
 	}
@@ -2686,11 +2863,76 @@ func helpKeys(st styles, width int, kv ...string) string {
 }
 
 func renderHelpKeys(st *styles, width int, kv ...string) string {
+	if len(kv) < 2 {
+		return ""
+	}
+	if st.matchesRenderer() && width > 0 {
+		if out, ok := renderHelpKeysFast(st, width, kv); ok {
+			return out
+		}
+	}
 	parts := make([]string, 0, len(kv)/2)
 	for i := 0; i+1 < len(kv); i += 2 {
 		parts = append(parts, st.renderKey(kv[i])+" "+st.renderFaint(kv[i+1]))
 	}
 	return joinChips(width, st.renderFaint("  ·  "), parts)
+}
+
+func renderHelpKeysFast(st *styles, width int, kv []string) (string, bool) {
+	const sepText = "  ·  "
+	const sepW = 5
+	pairs := len(kv) / 2
+	var widthsBuf [16]int
+	widths := widthsBuf[:0]
+	if pairs > len(widthsBuf) {
+		widths = make([]int, 0, pairs)
+	}
+	kFix := len(st.keySpan.prefix) + len(st.keySpan.suffix)
+	fFix := len(st.faintSpan.prefix) + len(st.faintSpan.suffix)
+	need := 0
+	for i := 0; i+1 < len(kv); i += 2 {
+		k, v := kv[i], kv[i+1]
+		if k == "" || v == "" {
+			return "", false
+		}
+		kw, kLines, kTrail, kUnclosed, kOK := fastTextMetrics(k)
+		vw, vLines, vTrail, vUnclosed, vOK := fastTextMetrics(v)
+		cW := kw + 1 + vw
+		if !kOK || !vOK || kLines != 1 || vLines != 1 || kTrail || vTrail || kUnclosed || vUnclosed || cW > width {
+			return "", false
+		}
+		widths = append(widths, cW)
+		need += kFix + len(k) + 1 + fFix + len(v)
+	}
+	if pairs > 1 {
+		need += (pairs - 1) * (fFix + len(sepText))
+	}
+	var b strings.Builder
+	b.Grow(need)
+	curW := 0
+	for p := range pairs {
+		cW := widths[p]
+		if p > 0 {
+			if curW+sepW+cW <= width {
+				b.WriteString(st.faintSpan.prefix)
+				b.WriteString(sepText)
+				b.WriteString(st.faintSpan.suffix)
+				curW += sepW
+			} else {
+				b.WriteByte('\n')
+				curW = 0
+			}
+		}
+		b.WriteString(st.keySpan.prefix)
+		b.WriteString(kv[2*p])
+		b.WriteString(st.keySpan.suffix)
+		b.WriteByte(' ')
+		b.WriteString(st.faintSpan.prefix)
+		b.WriteString(kv[2*p+1])
+		b.WriteString(st.faintSpan.suffix)
+		curW += cW
+	}
+	return b.String(), true
 }
 
 // confirmView replaces the help bar with the pending advanced tool's exact
@@ -3621,7 +3863,8 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 	// The plain-language answer leads, for a reader with no networking
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
-	lines := []string{m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)}
+	lines := make([]string, 0, 8)
+	lines = append(lines, m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline))
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {

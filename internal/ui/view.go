@@ -714,7 +714,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		if needsBodyFit() {
 			body, bodyH, bodyKept = "", 0, false
 			if ordinaryHelp {
-				tail = m.hiddenRegionHelp(deferred) + "\n"
+				tail = m.collapsedRegionHelp(deferred, m.height-topLines) + "\n"
 				tailLines = strings.Count(tail, "\n")
 			}
 		}
@@ -3003,6 +3003,17 @@ func (m *model) compactHelpView(deferred bool) string {
 	return help
 }
 
+// collapsedRegionHelp swaps in a richer footer only for Discovery, which
+// explicitly has no job pane and can give it the full remaining row budget.
+func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
+	if !deferred && m.networkMap && m.cur.name == lanDiscoveryName {
+		if footer := m.narrowMapSelection(rows); footer != "" {
+			return footer
+		}
+	}
+	return m.hiddenRegionHelp(deferred)
+}
+
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
@@ -3011,9 +3022,6 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		return m.compactHelpView(true)
 	}
 	if m.networkMap {
-		if compact := m.narrowMapSelection(); compact != "" {
-			return compact
-		}
 		state := "Live"
 		if m.cur.active == nil {
 			state = "Cached"
@@ -3093,14 +3101,20 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 
 // narrowMapSelection offers an alternate orientation row when the smallest
 // Map panel has already yielded. It does not advertise or gate network actions.
-// Keep the full source and time cue first: if final height clipping removes
-// any of it, no subsequent device identity can be visible either.
-func (m *model) narrowMapSelection() string {
-	if m.width < 1 || m.width > 48 || m.svc.host != "" || m.notice != "" || len(m.pendingKeys) != 0 || len(m.cur.lanHosts) == 0 {
+// Keep the full source and time cue first and use this alternate only when
+// both the source cue and device row are guaranteed to fit.
+func (m *model) narrowMapSelection(rows int) string {
+	if rows < 2 || m.width < 1 || m.width > 48 || m.svc.host != "" || m.notice != "" || len(m.pendingKeys) != 0 || len(m.cur.lanHosts) == 0 {
 		return ""
 	}
 	obs := m.cur.lanHosts[min(max(m.mapSelected, 0), len(m.cur.lanHosts)-1)]
 	if !obs.IP.IsValid() {
+		return ""
+	}
+	// The fallback is useful only when both the complete provenance and
+	// selected row will be drawn. Otherwise retain the stock one-line cue.
+	cue := m.wrap(m.snapshotLine(true))
+	if strings.Count(cue, "\n")+2 > rows {
 		return ""
 	}
 	const sep = " · "
@@ -3121,14 +3135,14 @@ func (m *model) narrowMapSelection() string {
 			if marked := "Map" + sep + full; textWidth(marked) <= m.width {
 				full = marked
 			}
-			return m.wrap(m.snapshotLine(true)) + "\n" + full
+			return cue + "\n" + full
 		}
 		if fallback == "" {
 			fallback = row
 		}
 	}
 	if fallback != "" {
-		return m.wrap(m.snapshotLine(true)) + "\n" + fallback
+		return cue + "\n" + fallback
 	}
 	return ""
 }

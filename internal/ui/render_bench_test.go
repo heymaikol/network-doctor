@@ -27,18 +27,18 @@ import (
 
 // renderBenchModel is a finished run with one failing probe, so the answer,
 // the Checks section and the help line all render with real content.
-func renderBenchModel(b *testing.B) model {
-	b.Helper()
+func renderBenchModel(tb testing.TB) model {
+	tb.Helper()
 	tgt, err := diagnostic.ParseTarget("example.com:443")
 	if err != nil {
-		b.Fatal(err)
+		tb.Fatal(err)
 	}
 	m := newModel(tgt, false)
 	doneResults(&m, diagnostic.ProbeTargetTCP)
 	m.width, m.height = 120, 40
 	m.now = func() time.Time { return time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC) }
 	m.refreshAnalysis()
-	b.Logf("lipgloss color profile: %s", lipgloss.ColorProfile().Name())
+	tb.Logf("lipgloss color profile: %s", lipgloss.ColorProfile().Name())
 	return m
 }
 
@@ -115,16 +115,26 @@ func BenchmarkRenderNetworkMapRepresentative(b *testing.B) {
 }
 func BenchmarkRenderNetworkMapStress(b *testing.B) { benchmarkRenderNetworkMap(b, 254) }
 
+func benchJobPaneModel(tb testing.TB, lines int, wide bool) model {
+	tb.Helper()
+	m := renderBenchModel(tb)
+	out := make([]string, lines)
+	for i := range out {
+		if wide && i%2 == 0 {
+			out[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: icmp_seq=%d ttl=56 time=3.4ms route=eth0 gateway=192.168.12.1 payload=0123456789abcdefghijklmnopqrstuvwxyz0123456789", i, i%254+1, i+1)
+			continue
+		}
+		out[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: 3 ms", i, i%254+1)
+	}
+	m.cur = jobState{name: "ping", display: "ping example.com", status: JobRunning, lines: out}
+	return m
+}
+
 // benchmarkRenderJobPane draws a running tool whose buffer holds lines output
 // lines. The pane shows only the tail that fits the terminal height, so its
 // cost should follow the visible rows, not the buffer length.
 func benchmarkRenderJobPane(b *testing.B, lines int) {
-	m := renderBenchModel(b)
-	out := make([]string, lines)
-	for i := range out {
-		out[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: 3 ms", i, i%254+1)
-	}
-	m.cur = jobState{name: "ping", display: "ping example.com", status: JobRunning, lines: out}
+	m := benchJobPaneModel(b, lines, false)
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = m.View()
@@ -157,9 +167,9 @@ func reportRenderPercentiles(b *testing.B, samples int, fn func()) {
 
 // benchChecksRowsModel builds a finished expanded Checks model with exactly
 // rows displayed check rows and rich Details evidence on the selected row.
-func benchChecksRowsModel(b *testing.B, rows, width, height int) model {
-	b.Helper()
-	m := renderBenchModel(b)
+func benchChecksRowsModel(tb testing.TB, rows, width, height int) model {
+	tb.Helper()
+	m := renderBenchModel(tb)
 	m.expanded = true
 	m.width, m.height = width, height
 	// Keep the real DAG rows first, then pad to the requested displayed row count.
@@ -436,29 +446,39 @@ func BenchmarkRenderResize(b *testing.B) {
 	})
 }
 
-func BenchmarkRenderStreamingOutput(b *testing.B) {
-	makeJobModel := func(b *testing.B, n int, viewing bool) (model, ToolOutputMsg) {
-		m := renderBenchModel(b)
-		lines := make([]string, n, n+1)
-		for i := range n {
-			lines[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: 3 ms ttl=64", i, i%254+1)
+func benchStreamingOutputModel(tb testing.TB, n int, viewing, wide bool) (model, ToolOutputMsg) {
+	tb.Helper()
+	m := renderBenchModel(tb)
+	lines := make([]string, n, n+1)
+	for i := range n {
+		if wide && i%2 == 0 {
+			lines[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: 3 ms ttl=64 route=eth0 gateway=192.168.12.1 detail=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz", i, i%254+1)
+			continue
 		}
-		m.cur = jobState{
-			active:  &job{id: "j1", ch: make(chan tea.Msg, 1)},
-			name:    "ping",
-			display: "ping example.com",
-			status:  JobRunning,
-			start:   time.Now().Add(-5 * time.Second),
-			lines:   lines,
-		}
-		if viewing {
-			m.viewing, m.follow = true, true
-			m.vp = newTextViewport(m.width, m.vpHeight())
-			m.refreshViewport()
-		}
-		msg := ToolOutputMsg{JobID: "j1", Generation: m.generation, Line: "reply 99999 from 192.168.12.42: 4 ms ttl=64"}
-		return m, msg
+		lines[i] = fmt.Sprintf("reply %05d from 192.168.12.%d: 3 ms ttl=64", i, i%254+1)
 	}
+	m.cur = jobState{
+		active:  &job{id: "j1", ch: make(chan tea.Msg, 1)},
+		name:    "ping",
+		display: "ping example.com",
+		status:  JobRunning,
+		start:   time.Now().Add(-5 * time.Second),
+		lines:   lines,
+	}
+	if viewing {
+		m.viewing, m.follow = true, true
+		m.vp = newTextViewport(m.width, m.vpHeight())
+		m.refreshViewport()
+	}
+	line := "reply 99999 from 192.168.12.42: 4 ms ttl=64"
+	if wide {
+		line = "reply 99999 from 192.168.12.42: 4 ms ttl=64 route=eth0 gateway=192.168.12.1 detail=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz"
+	}
+	msg := ToolOutputMsg{JobID: "j1", Generation: m.generation, Line: line}
+	return m, msg
+}
+
+func BenchmarkRenderStreamingOutput(b *testing.B) {
 	for _, tc := range []struct {
 		name    string
 		lines   int
@@ -470,7 +490,7 @@ func BenchmarkRenderStreamingOutput(b *testing.B) {
 		{"OutputViewer_5000lines", maxJobLines, true},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			base, msg := makeJobModel(b, tc.lines, tc.viewing)
+			base, msg := benchStreamingOutputModel(b, tc.lines, tc.viewing, false)
 			b.ReportAllocs()
 			for b.Loop() {
 				tm, _ := base.Update(msg)
@@ -488,39 +508,41 @@ func BenchmarkRenderStreamingOutput(b *testing.B) {
 	}
 }
 
-func BenchmarkRenderLargeHistory(b *testing.B) {
-	buildWatch := func(b *testing.B, rows int) model {
-		m := benchChecksRowsModel(b, rows, 120, 40)
-		m.watch = true
-		start := time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)
-		for n := range 6 {
-			recordIncidentCycle(&m, start, n)
-		}
-		// Restore rich probe results and full 20-run sparkline histories after recording incidents.
-		rich := benchChecksRowsModel(b, rows, 120, 40)
-		m.results = rich.results
-		m.selected = rich.selected
-		for i, p := range m.probes {
-			hist := make([]diagnostic.Status, watchRuns)
-			for j := range hist {
-				switch (i + j) % 7 {
-				case 0:
-					hist[j] = diagnostic.StatusFail
-				case 2:
-					hist[j] = diagnostic.StatusWarn
-				default:
-					hist[j] = diagnostic.StatusPass
-				}
-			}
-			m.runHistory[p.ID] = hist
-		}
-		m.now = func() time.Time { return start.Add(15 * time.Minute) }
-		m.refreshAnalysis()
-		return m
+func benchWatchChecksModel(tb testing.TB, rows int) model {
+	tb.Helper()
+	m := benchChecksRowsModel(tb, rows, 120, 40)
+	m.watch = true
+	start := time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC)
+	for n := range 6 {
+		recordIncidentCycle(&m, start, n)
 	}
+	// Restore rich probe results and full 20-run sparkline histories after recording incidents.
+	rich := benchChecksRowsModel(tb, rows, 120, 40)
+	m.results = rich.results
+	m.selected = rich.selected
+	for i, p := range m.probes {
+		hist := make([]diagnostic.Status, watchRuns)
+		for j := range hist {
+			switch (i + j) % 7 {
+			case 0:
+				hist[j] = diagnostic.StatusFail
+			case 2:
+				hist[j] = diagnostic.StatusWarn
+			default:
+				hist[j] = diagnostic.StatusPass
+			}
+		}
+		m.runHistory[p.ID] = hist
+	}
+	m.now = func() time.Time { return start.Add(15 * time.Minute) }
+	m.refreshAnalysis()
+	return m
+}
+
+func BenchmarkRenderLargeHistory(b *testing.B) {
 	for _, rows := range []int{20, 100} {
 		b.Run(fmt.Sprintf("WatchChecks_rows=%d/120x40", rows), func(b *testing.B) {
-			m := buildWatch(b, rows)
+			m := benchWatchChecksModel(b, rows)
 			b.ReportAllocs()
 			for b.Loop() {
 				_ = m.View()

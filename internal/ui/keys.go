@@ -173,8 +173,14 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actExplain:
 		d := m.diagnosis()
-		if !m.allDone() || len(d.Findings) == 0 || len(d.Findings[0].Evidence) == 0 {
-			return m, m.setNotice("no diagnosis explanation is available yet", false)
+		if !m.allDone() {
+			return m, m.setNotice("the explanation is ready when the checks finish", false)
+		}
+		if len(d.Findings) == 0 || len(d.Findings[0].Evidence) == 0 {
+			if d.Verdict == diagnostic.VerdictOK {
+				return m, m.setNotice("no problem found, so there is nothing to explain", true)
+			}
+			return m, m.setNotice("there is no explanation for this result", false)
 		}
 		m.explaining = !m.explaining
 		if m.explaining {

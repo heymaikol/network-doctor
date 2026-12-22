@@ -1,0 +1,29 @@
+package snapshot
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// TestSupportReplacesANameThatASecretTakesIn holds that a name read inside a
+// secret is replaced where it stands alone as well, in that text and in others.
+func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
+	for _, c := range []struct{ name, text string }{
+		{"zqpass", "password was zqpass@db.zqcorp.example then sshpass -p zqpass"},
+		{"zqpass", "password=zqpass@db.zqcorp.example then sshpass -p zqpass"},
+		{"zqpass", "passphrase: red user=zqpass fox: tried zqpass"},
+		{"zqpass", "password was red user=zqpass, tried zqpass"},
+		{"db.zqcorp.example", "password is https://db.zqcorp.example/ then tried db.zqcorp.example"},
+	} {
+		s := supportFixture()
+		s.Checks[0].Detail, s.Diagnosis.Summary = c.text, "tried "+c.name
+		data, err := json.Marshal(SanitizeForSupport(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "zq") {
+			t.Errorf("%q leaves a name in %q and %q", c.text, SanitizeForSupport(s).Checks[0].Detail, SanitizeForSupport(s).Diagnosis.Summary)
+		}
+	}
+}

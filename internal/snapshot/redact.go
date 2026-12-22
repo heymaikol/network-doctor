@@ -1111,7 +1111,13 @@ func (r *redactor) text(value string) string {
 		return ""
 	}
 	spans := r.recognized(value)
-	return r.write(value, append(spans, remoteSpans(value, spans)...))
+	spans = append(spans, remoteSpans(value, spans)...)
+	if r.collecting {
+		// A name inside a secret is one wherever else it stands. The marker
+		// would hide it here, and nothing is kept of what is written.
+		spans = slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret })
+	}
+	return r.write(value, spans)
 }
 
 // recognized returns what in value is a secret or a name, by its own shape or

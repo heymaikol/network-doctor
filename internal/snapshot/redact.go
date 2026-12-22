@@ -22,9 +22,9 @@ import (
 // keyEnd reads from the end of a credential's key to its value: a quote that
 // closes the key, and a separator, each as text spells or escapes one.
 const (
-	keyEnd    = "(?:\\\\*[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
+	keyEnd    = "\\\\*(?:[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
 	shortKey  = `(?:pass|pat|pin|pw|key|auth|credentials?|sid|sig|signature|ticket|otp)\d*`
-	separator = `[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);`
+	separator = `\\*(?:[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);)`
 )
 
 var (
@@ -35,7 +35,7 @@ var (
 	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription)[-_]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification)[-_]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
 	// These are words of a sentence as well, so only "=" makes one a key, or
 	// another word joined to it.
-	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))=[=>]*\s*`)
+	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
 	joinedKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])+` + shortKey + `)` + keyEnd)
 	// A flag takes its value from the next word.
 	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)

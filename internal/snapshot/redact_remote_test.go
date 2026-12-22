@@ -89,6 +89,9 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"name that is a separator", []string{"."}, "peer 10.77.88.99, SYNTH.h.example refused", "peer 10.0.0.1, host-2.invalid refused"},
 		// Hosts, accounts, directories.
 		{"host with no dot", nil, "cannot reach proxy SYNTH:3128: dial tcp: lookup SYNTH: no such host", "cannot reach proxy host-2.invalid:3128: dial tcp: lookup host-2.invalid: no such host"},
+		{"host with no dot after an account", nil, "root@SYNTH's password: SYNTH1, a@SYNTH2-10.77.1.2.", "user-2@host-2.invalid's password=<redacted>, user-3@host-3.invalid."},
+		{"host with no dot before a path", nil, "see SYNTH:8443/reset/SYNTH1 or localhost/SYNTH2 ok", "see host-2.invalid:8443/path or host-3.invalid/path ok"},
+		{"host before a query", nil, "see h.example?sig=SYNTH ok", "see host-2.invalid/path ok"},
 		{"failed lookup", nil, "the reference proxy lookup failed: timeout", "the reference proxy lookup failed: timeout"},
 		{"host outside ASCII", nil, "lookup m\u00fcSYNTH.h.example on 10.0.0.5:53: no such host", "lookup host-2.invalid on 10.0.0.1:53: no such host"},
 		{"userinfo with no URL", nil, "proxy svc:SYNTH!#1@h.example set", "proxy host-2.invalid set"},

@@ -43,8 +43,9 @@ var (
 	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
 	hostTextRE     = regexp.MustCompile(`(?i)(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
 	// A host with no dot in it is told by what Network Doctor and Go write
-	// before one.
-	hostPlaceRE = regexp.MustCompile(`\b(?:proxy ([^\s:,/"\[]+):\d|lookup ([^\s:,/"\[]+)(?::| on ))`)
+	// before one, by the account before it, or by the port and path after it.
+	hostPlaceRE = regexp.MustCompile(`\b(?:proxy ([^\s:,/"\[]+):\d|lookup ([^\s:,/"\[]+)(?::| on ))|` +
+		`[\p{L}\p{N}._%+~$'-]@(\p{L}[\p{L}\p{M}\p{N}_-]*)|\b(\p{L}[\p{L}\p{M}\p{N}_-]*):\d{1,5}/[^\s/]|\b((?i:localhost))/[^\s/]`)
 )
 
 // SanitizeForSupport returns a privacy-conscious copy of s. It builds every
@@ -2187,19 +2188,25 @@ func (r *redactor) knownSpans(value string) []span {
 // hostRun returns the whole of a dotted name that has a known host at
 // value[start:end].
 func hostRun(value string, start, end int) (int, int) {
-	label := func(c byte) bool { return identifierByte(c) || c >= utf8.RuneSelf }
-	for start > 1 && value[start-1] == '.' && label(value[start-2]) {
-		for start--; start > 0 && label(value[start-1]); {
+	for start > 1 && value[start-1] == '.' && hostByte(value[start-2]) {
+		for start--; start > 0 && hostByte(value[start-1]); {
 			start--
 		}
 	}
-	for end+1 < len(value) && value[end] == '.' && label(value[end+1]) {
-		for end++; end < len(value) && label(value[end]); {
+	return start, hostRunEnd(value, end)
+}
+
+// hostRunEnd returns where the dotted name that goes on at end ends.
+func hostRunEnd(value string, end int) int {
+	for end+1 < len(value) && value[end] == '.' && hostByte(value[end+1]) {
+		for end++; end < len(value) && hostByte(value[end]); {
 			end++
 		}
 	}
-	return start, end
+	return end
 }
+
+func hostByte(c byte) bool { return identifierByte(c) || c >= utf8.RuneSelf }
 
 // knownAlias returns what a known value is written as.
 //
@@ -2375,7 +2382,7 @@ func pathTail(value string, end int) (int, string) {
 			at = n
 		}
 	}
-	if at >= len(value) || value[at] != '/' {
+	if at >= len(value) || value[at] != '/' && value[at] != '?' && value[at] != '#' {
 		return end, ""
 	}
 	word := wordReader{value: value}
@@ -2390,14 +2397,24 @@ func pathTail(value string, end int) (int, string) {
 // where a host does.
 func hostSpans(value string) []span {
 	var spans []span
+	// A name in the path of the last one is that one's.
+	reach := 0
 	for _, loc := range hostTextRE.FindAllStringIndex(value, -1) {
+		if loc[0] < reach {
+			continue
+		}
 		end, tail := pathTail(value, loc[1])
+		reach = end
 		spans = append(spans, span{kind: spanHost, from: loc[0], start: loc[0], end: end, text: value[loc[0]:loc[1]], tail: tail})
 	}
+	reach = 0
 	for _, loc := range hostPlaceRE.FindAllStringSubmatchIndex(value, -1) {
-		start, end := max(loc[2], loc[4]), max(loc[3], loc[5])
-		if name := value[start:end]; name != "failed" {
+		// Labels hostTextRE reads no host in can follow, as in "nas-10.1".
+		start, end := max(loc[2], loc[4], loc[6], loc[8], loc[10]), hostRunEnd(value, max(loc[3], loc[5], loc[7], loc[9], loc[11]))
+		// Network Doctor's own hint spells a proxy URL "user:pass@host".
+		if name := value[start:end]; start >= reach && name != "failed" && !strings.HasSuffix(value[:start], "user:pass@") {
 			end, tail := pathTail(value, end)
+			reach = end
 			spans = append(spans, span{kind: spanHost, from: start, start: start, end: end, text: name, tail: tail})
 		}
 	}

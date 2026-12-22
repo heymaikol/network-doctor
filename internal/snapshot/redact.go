@@ -2271,8 +2271,9 @@ func addressSpans(value string) []span {
 			continue
 		}
 		// The end of a word can read as the start of an address after it, as
-		// the "0" of "eth0:2001:db8::1" does.
-		if word, rest, ok := strings.Cut(run, ":"); ok && !strings.Contains(word, ".") && i > 0 && identifierByte(value[i-1]) {
+		// the "0" of "eth0:2001:db8::1" does. A "-" can stand between two
+		// addresses, so what follows one is read whole.
+		if word, rest, ok := strings.Cut(run, ":"); ok && !strings.Contains(word, ".") && i > 0 && value[i-1] != '-' && identifierByte(value[i-1]) {
 			if i += len(word); addressLen(rest) > 0 {
 				i++
 			}

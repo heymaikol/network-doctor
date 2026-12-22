@@ -108,6 +108,7 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"share in angle brackets", nil, `see <\\SYNTH\x> or 10.77.0.3://SYNTH/x ok`, "see <path-1> or 10.0.0.1:path-2 ok"},
 		{"hardware address", nil, "neighbor de:ad:be:ef:12:34 stale", "neighbor <redacted> stale"},
 		{"default route", nil, "a route (::/0) at the gateway", "a route (2001:db8::1/0) at the gateway"},
+		{"range of addresses", nil, "range fd77::a-fd77::b, eth0:fd77::c up", "range fd00::1-fd00::2, eth0:fd00::3 up"},
 		// A generated secret that nothing names.
 		{"session id", nil, "rejected 4f9aQ27xK1bZ88dLw0Rt ok", "rejected <redacted> ok"},
 		{"identifiers and dates", nil, "encrypted_dns_unavailable at 2026-12-21T23:00:00Z", "encrypted_dns_unavailable at 2026-12-21T23:00:00Z"},
@@ -132,7 +133,7 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 			if got != c.want {
 				t.Errorf("sanitized %q as %q, want %q", c.detail, got, c.want)
 			}
-			for _, left := range []string{"SYNTH", "9041799", "de:ad", "4f9aQ27x", "sanitizer-test-account", "10.77"} {
+			for _, left := range []string{"SYNTH", "9041799", "de:ad", "4f9aQ27x", "sanitizer-test-account", "10.77", "fd77"} {
 				if strings.Contains(file, left) {
 					t.Errorf("support file for %q holds %q", c.detail, left)
 				}

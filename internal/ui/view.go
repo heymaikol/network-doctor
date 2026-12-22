@@ -714,7 +714,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		if needsBodyFit() {
 			body, bodyH, bodyKept = "", 0, false
 			if ordinaryHelp {
-				tail = m.hiddenRegionHelp(deferred) + "\n"
+				tail = m.collapsedRegionHelp(deferred, m.height-topLines) + "\n"
 				tailLines = strings.Count(tail, "\n")
 			}
 		}
@@ -3003,6 +3003,17 @@ func (m *model) compactHelpView(deferred bool) string {
 	return help
 }
 
+// collapsedRegionHelp swaps in a richer footer only for Discovery, which
+// explicitly has no job pane and can give it the full remaining row budget.
+func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
+	if !deferred && m.networkMap && m.cur.name == lanDiscoveryName {
+		if footer := m.narrowMapSelection(rows); footer != "" {
+			return footer
+		}
+	}
+	return m.hiddenRegionHelp(deferred)
+}
+
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
@@ -3086,6 +3097,54 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		return notice + "\n" + help
 	}
 	return m.chordHint(help)
+}
+
+// narrowMapSelection offers an alternate orientation row when the smallest
+// Map panel has already yielded. It does not advertise or gate network actions.
+// Keep the full source and time cue first and use this alternate only when
+// both the source cue and device row are guaranteed to fit.
+func (m *model) narrowMapSelection(rows int) string {
+	if rows < 2 || m.width < 1 || m.width > 48 || m.svc.host != "" || m.notice != "" || len(m.pendingKeys) != 0 || len(m.cur.lanHosts) == 0 {
+		return ""
+	}
+	obs := m.cur.lanHosts[min(max(m.mapSelected, 0), len(m.cur.lanHosts)-1)]
+	if !obs.IP.IsValid() {
+		return ""
+	}
+	// The fallback is useful only when both the complete provenance and
+	// selected row will be drawn. Otherwise retain the stock one-line cue.
+	cue := m.wrap(m.snapshotLine(true))
+	if strings.Count(cue, "\n")+2 > rows {
+		return ""
+	}
+	const sep = " · "
+	ip := obs.IP.String()
+	evidence := "Unverified"
+	if obs.Evidence.Confirmed() {
+		evidence = "Replied"
+	}
+	// One usable binding is enough. An earlier configured binding which is
+	// too long for the whole selection yields to a shorter valid alternative.
+	fallback := ""
+	for _, key := range m.keys.keysFor(ctxList, actNetworkMap) {
+		row := displaySeq(key) + " checks" + sep + ip
+		if textWidth(row) > m.width {
+			continue
+		}
+		if full := row + sep + evidence; textWidth(full) <= m.width {
+			if marked := "Map" + sep + full; textWidth(marked) <= m.width {
+				full = marked
+			}
+			return cue + "\n" + full
+		}
+		if fallback == "" {
+			fallback = row
+		}
+	}
+	if fallback != "" {
+		return cue + "\n" + fallback
+	}
+	return ""
 }
 
 // chordHint prefixes the help bar with a half-typed chord, as vim's showcmd

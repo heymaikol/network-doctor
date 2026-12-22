@@ -1747,14 +1747,32 @@ a machine answering to both `buildbox.corp` and `buildbox` gets one alias for
 the two, and a name that identifies a role rather than a person or a machine
 (`root`, `localhost`, `admin`) is left alone. It applies to check names, details, fixes, attempt errors, diagnosis and
 finding summaries, captive-portal URLs, and every
-snapshot nested in an incident. Redaction in text is best-effort. It replaces
-recognized credentials, such as passwords, tokens, cookies and private keys;
-unrecognized secrets can remain. A recognized credential value is read to its
-closing quote or bracket, then on to
-the next space. Where the usual quoting conventions disagree about where a
-quoted value ends, as a doubled quote or a backslash before a quote can make
-them, the later end is used, so a few words after such a value can be
-redacted with it.
+snapshot nested in an incident.
+
+Redaction in text is best-effort. Unrecognized secrets can remain. Everything a
+text holds that support output does not keep is found in the text as it was
+written, and only then replaced, once. Where two findings overlap and neither
+holds the other, all of the overlap is redacted. Text is read in three ways:
+
+- **By what wrote it.** Text the server, proxy, or resolver sent is dropped
+  whatever it says, because it can spell a secret in any way: anything quoted
+  in a message, an HTTP reason phrase that is not the standard one for its
+  status code, the authentication schemes a proxy lists, a service greeting
+  past its protocol, status code, and common SSH software, and a QUIC peer's
+  reason for closing. A quoted value that is one name, address, or URL keeps
+  its alias. A few quoted values that say nothing about anyone, such as
+  `<html>` and common media types, stay. If the quotes in a text do not pair,
+  everything from the first one on is dropped.
+- **By shape or by a word beside it.** Passwords, tokens, cookies, keys,
+  signatures, private-key blocks, userinfo, hardware addresses, URLs of any
+  scheme, paths, addresses, account names before an `@`, and hostnames. A
+  credential value is read to its closing quote or bracket, then on to the next
+  space. Where the usual quoting conventions disagree about where a quoted
+  value ends, the later end is used, so a few words after such a value can be
+  redacted with it.
+- **By looking generated.** A run of 20 or more characters in which digits,
+  capitals, and small letters take turns the way they do in a session ID is
+  redacted even when nothing names it.
 
 Causal-evidence values and counterfactual alternative values are not rewritten
 as text. Each one is whatever the observation or counterfactual variable beside
@@ -1845,15 +1863,16 @@ above. They remain loadable and comparable like normal `.ndoc` files. The file
 is readable JSON. Inspect it with `less`, an editor, or `jq` before sharing.
 Redaction is not anonymization: retained details such as capture times and
 network relationships can still be sensitive or linkable with other evidence.
-Free-form probe errors
-can originate in operating-system and network libraries; `support-v1` covers
-known identifiers plus credential, URL, path, address, hostname, and
-certificate patterns, but cannot assign meaning to an arbitrary opaque string
-that carries no identifying syntax. That includes a word a space has already
-separated from its credential key, such as the second word of an unquoted
-passphrase. The one such word a library is known to quote on its own, the
-status code Go's HTTP client reads from a malformed status line, is replaced
-in the error that quotes it.
+Free-form probe errors can originate in operating-system and network libraries,
+and `support-v1` cannot assign meaning to a string that nothing marks. These can
+remain:
+
+- a word a space has already separated from its credential key, such as the
+  second word of an unquoted passphrase
+- a Wi-Fi network, an account, or a hostname without a dot that only a text
+  names, when it has a space in it or nothing beside it says what it is
+- an unquoted secret of fewer than 20 characters with no key, scheme, or URL
+  around it, including one after an unusual authentication scheme
 
 ## Comparing two snapshots
 

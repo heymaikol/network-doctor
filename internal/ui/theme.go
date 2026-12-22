@@ -240,8 +240,10 @@ func (s *styles) isDefaultPanel() bool {
 	return s.matchesRenderer() &&
 		s.panel.Value() == "" &&
 		s.panel.GetBorderStyle() == lipgloss.RoundedBorder() &&
-		s.panel.GetVerticalBorderSize() == 2 &&
-		s.panel.GetHorizontalBorderSize() == 2 &&
+		s.panel.GetBorderTop() &&
+		s.panel.GetBorderBottom() &&
+		s.panel.GetBorderLeft() &&
+		s.panel.GetBorderRight() &&
 		s.panel.GetBorderTopForeground() == s.panelBorderFG &&
 		s.panel.GetBorderRightForeground() == s.panelBorderFG &&
 		s.panel.GetBorderBottomForeground() == s.panelBorderFG &&
@@ -271,6 +273,24 @@ func (s *styles) isDefaultPanel() bool {
 		s.panel.GetPaddingBottom() == 0 &&
 		s.panel.GetPaddingLeft() == 1 &&
 		s.panel.GetPaddingRight() == 1
+}
+
+// panelFitWidth returns fitPanelWidth(s.panel, terminalWidth) without calling
+// Lip Gloss's grapheme-scanning border-edge width getters on the default panel.
+func (s *styles) panelFitWidth(terminalWidth int) int {
+	if s.isDefaultPanel() {
+		return max(terminalWidth-2, 0)
+	}
+	return fitPanelWidth(s.panel, terminalWidth)
+}
+
+// panelVerticalFrame returns s.panel.GetVerticalFrameSize() without invoking
+// Lip Gloss's grapheme-scanning border getters on the default panel.
+func (s *styles) panelVerticalFrame() int {
+	if s.isDefaultPanel() {
+		return 2
+	}
+	return s.panel.GetVerticalFrameSize()
 }
 
 // renderPanel matches s.panel.Width(panelWidth).Render(strings.Join(content, "\n"))

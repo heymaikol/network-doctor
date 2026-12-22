@@ -79,7 +79,7 @@ func TestRenderAllocBudgets(t *testing.T) {
 
 	t.Run("ChecksUnchanged", func(t *testing.T) {
 		m := pinBudgetTools(renderBenchModel(t))
-		measureAllocsAndBytes(t, "ChecksUnchanged/120x40", 50, 220, func() {
+		measureAllocsAndBytes(t, "ChecksUnchanged/120x40", 50, 130, func() {
 			allocBudgetSink = m.View()
 		})
 	})
@@ -88,7 +88,7 @@ func TestRenderAllocBudgets(t *testing.T) {
 		var tm tea.Model = pinBudgetTools(renderBenchModel(t))
 		down, up := tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyUp}
 		step := 0
-		measureAllocsAndBytes(t, "ChecksCursorStep/120x40", 50, 230, func() {
+		measureAllocsAndBytes(t, "ChecksCursorStep/120x40", 50, 140, func() {
 			key := down
 			if step%2 == 1 {
 				key = up
@@ -103,13 +103,13 @@ func TestRenderAllocBudgets(t *testing.T) {
 		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.
 		m24 := pinBudgetTools(renderBenchModel(t))
 		setLANBenchN(&m24, 24)
-		a24, b24 := measureAllocsAndBytes(t, "NetworkMap/24hosts", 50, 270, func() {
+		a24, b24 := measureAllocsAndBytes(t, "NetworkMap/24hosts", 50, 160, func() {
 			allocBudgetSink = m24.View()
 		})
 
 		m254 := pinBudgetTools(renderBenchModel(t))
 		setLANBenchN(&m254, 254)
-		a254, b254 := measureAllocsAndBytes(t, "NetworkMap/254hosts", 50, 270, func() {
+		a254, b254 := measureAllocsAndBytes(t, "NetworkMap/254hosts", 50, 160, func() {
 			allocBudgetSink = m254.View()
 		})
 
@@ -126,7 +126,7 @@ func TestRenderAllocBudgets(t *testing.T) {
 		baseFit.width, baseFit.height = 120, 60
 		openKey := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}}
 
-		measureAllocsAndBytes(t, "HelpOverlay/OpenAndRenderFit", 50, 55, func() {
+		measureAllocsAndBytes(t, "HelpOverlay/OpenAndRenderFit", 50, 40, func() {
 			u, _ := baseFit.Update(openKey)
 			allocBudgetSink = u.View()
 		})
@@ -160,14 +160,14 @@ func TestRenderAllocBudgets(t *testing.T) {
 		// wrapping explodes both allocations and allocated bytes with buffer size.
 		m500, msg500 := benchStreamingOutputModel(t, 500, true, true)
 		m500 = pinBudgetTools(m500)
-		a500, b500 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/500lines", 30, 240, func() {
+		a500, b500 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/500lines", 30, 150, func() {
 			tm, _ := m500.Update(msg500)
 			allocBudgetSink = tm.View()
 		})
 
 		m5000, msg5000 := benchStreamingOutputModel(t, maxJobLines, true, true)
 		m5000 = pinBudgetTools(m5000)
-		a5000, b5000 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/5000lines", 30, 240, func() {
+		a5000, b5000 := measureAllocsAndBytes(t, "OutputViewer/StreamAppend/5000lines", 30, 150, func() {
 			tm, _ := m5000.Update(msg5000)
 			allocBudgetSink = tm.View()
 		})
@@ -182,12 +182,12 @@ func TestRenderAllocBudgets(t *testing.T) {
 
 	t.Run("JobPaneVisibleScaling", func(t *testing.T) {
 		mSmall := pinBudgetTools(benchJobPaneModel(t, jobTailLines, true))
-		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/14lines", 50, 290, func() {
+		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/14lines", 50, 200, func() {
 			allocBudgetSink = mSmall.View()
 		})
 
 		mStress := pinBudgetTools(benchJobPaneModel(t, maxJobLines, true))
-		aStress, bStress := measureAllocsAndBytes(t, "JobPane/5000lines", 50, 290, func() {
+		aStress, bStress := measureAllocsAndBytes(t, "JobPane/5000lines", 50, 200, func() {
 			allocBudgetSink = mStress.View()
 		})
 
@@ -201,12 +201,12 @@ func TestRenderAllocBudgets(t *testing.T) {
 
 	t.Run("WatchChecksVisibleScaling", func(t *testing.T) {
 		m20 := pinBudgetTools(benchWatchChecksModel(t, 20))
-		a20, b20 := measureAllocsAndBytes(t, "WatchChecks/20rows", 30, 520, func() {
+		a20, b20 := measureAllocsAndBytes(t, "WatchChecks/20rows", 30, 380, func() {
 			allocBudgetSink = m20.View()
 		})
 
 		m100 := pinBudgetTools(benchWatchChecksModel(t, 100))
-		a100, b100 := measureAllocsAndBytes(t, "WatchChecks/100rows", 30, 520, func() {
+		a100, b100 := measureAllocsAndBytes(t, "WatchChecks/100rows", 30, 380, func() {
 			allocBudgetSink = m100.View()
 		})
 

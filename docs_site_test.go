@@ -236,7 +236,10 @@ func TestPublicSupportUsesCanonicalURLs(t *testing.T) {
 		{"site/personal-network-diagnosis.md", `id="prepare-the-report"`, 1},
 		{"site/personal-network-diagnosis.md", "https://tally.so/", 0},
 		{"site/index.md", "https://tally.so/", 0},
-		{"README.md", "https://github.com/sponsors/heymaikol", 1},
+		// README offers exactly the original monthly route and a direct one-time route.
+		{"README.md", "https://github.com/sponsors/heymaikol", 2},
+		{"README.md", "(https://github.com/sponsors/heymaikol)", 1},
+		{"README.md", "(https://github.com/sponsors/heymaikol?frequency=one-time)", 1},
 		// The shared layout has separate homepage and documentation footers.
 		{"site/_layouts/default.html", "https://github.com/sponsors/heymaikol", 2},
 		{".goreleaser.yaml", "https://github.com/sponsors/heymaikol", 1},

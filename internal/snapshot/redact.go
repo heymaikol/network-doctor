@@ -837,6 +837,9 @@ func (r *redactor) resolverTarget(target string) string {
 	if err != nil {
 		return r.address(target)
 	}
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return redactedAddress
+	}
 	return net.JoinHostPort(r.address(host), port)
 }
 
@@ -1073,7 +1076,7 @@ func (r *redactor) sanitizeURL(value string) string {
 		return ""
 	}
 	u, err := url.Parse(value)
-	if err != nil || u.Hostname() == "" {
+	if err != nil || u.Hostname() == "" || !urlSchemes[u.Scheme] {
 		return redactedURL
 	}
 	// In "https://alice:12/34@h", a "/" in the password ends the authority
@@ -1210,7 +1213,7 @@ func (r *redactor) replacement(s span) string {
 	case spanKnown:
 		return r.knownAlias(s.known)
 	case spanURL:
-		return r.textURL(s.text)
+		return r.sanitizeURL(s.text)
 	case spanCertificate:
 		return r.redactCertificateNames(s.text)
 	case spanIdentity:
@@ -1421,15 +1424,6 @@ var urlSchemes = map[string]bool{
 	"mqtt": true, "mqtts": true, "mysql": true, "nats": true, "nfs": true, "postgres": true, "postgresql": true, "quic": true,
 	"redis": true, "rediss": true, "rtsp": true, "sftp": true, "smb": true, "smtp": true, "smtps": true, "socks4": true,
 	"socks4a": true, "socks5": true, "socks5h": true, "ssh": true, "tcp": true, "tls": true, "udp": true, "ws": true, "wss": true,
-}
-
-// textURL returns a URL found in text as support output writes it.
-func (r *redactor) textURL(value string) string {
-	scheme, _, ok := strings.Cut(value, "://")
-	if !ok || !urlSchemes[strings.ToLower(scheme)] {
-		return redactedURL
-	}
-	return r.sanitizeURL(value)
 }
 
 // maxQuoting is how many times quoted text is read for quoted text in it.

@@ -273,3 +273,18 @@ func TestSupportTextWritesPastAnEmptySpan(t *testing.T) {
 		t.Errorf("wrote %q", got)
 	}
 }
+
+// A captive portal chooses all of the address it redirects to, its scheme too,
+// and a snapshot from another machine can hold any text as a resolver.
+func TestSupportFieldsKeepNoTextOfTheirOwn(t *testing.T) {
+	for _, c := range []struct{ portal, resolver, wantPortal, wantResolver string }{
+		{"SYNTH.device-7://portal.example/login?mac=SYNTH1", "https://dns.example/SYNTH", redactedURL, redactedAddress},
+		{"HTTPS://portal.example/login?mac=SYNTH1", "10.77.0.3:53", "https://host-2.invalid/path", "10.0.0.1:53"},
+	} {
+		got := SanitizeForSupport(Snapshot{Checks: []Check{{ID: "internet", Observed: &Observed{
+			Portal: &Portal{RedirectURL: c.portal}, ResolverTargets: []string{c.resolver}}}}}).Checks[0].Observed
+		if got.Portal.RedirectURL != c.wantPortal || got.ResolverTargets[0] != c.wantResolver {
+			t.Errorf("sanitized %q and %q as %q and %q", c.portal, c.resolver, got.Portal.RedirectURL, got.ResolverTargets[0])
+		}
+	}
+}

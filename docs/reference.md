@@ -1098,7 +1098,7 @@ unsupported system (including macOS and Windows), or an output error exits
 ### Local devices
 
 <div class="map-run-scope">
-  <p><strong>Run or reopen.</strong> Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
+  <p><strong>Run or reopen.</strong> On Windows, confirm a scan only if a brief routing change during discovery is acceptable. Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
   <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, within both its subnet and the source’s <code>/24</code> (shown on the map). After changing networks, use Retest. If <code>--iface</code> selected an address that changed, relaunch with the current interface or address using <code>--iface</code> instead. When checks finish, open Network map and confirm.</p>
 </div>
 
@@ -1119,6 +1119,17 @@ unsupported system (including macOS and Windows), or an output error exits
 
 <p><strong>The map records addresses, not a complete list of devices.</strong> Another device or intermediary can answer for an address.</p>
 
+<div class="map-service-path">
+  <p><strong>From a map address to one service</strong></p>
+  <p>With the map open, check scan time and outcome. Cached or partial results don’t prove a fresh, complete scan. Test only devices you have permission to check.</p>
+  <ol>
+    <li><strong>Visibly selected address:</strong> <kbd>Enter</kbd> uses ordinary TCP connects to try 15 fixed ports from the saved scan’s interface and source address. No application data is sent after connecting.</li>
+    <li><strong>Visibly selected port:</strong> The listed name is the registered service, not the device. Enabled DNS and Internet checks may contact services outside your local network. <kbd>Enter</kbd> diagnoses this address and port.</li>
+  </ol>
+  <p><kbd>Esc</kbd> returns from the port list to the map.</p>
+  <p>If the saved scan no longer matches your network, follow the fresh-scan instructions above.</p>
+</div>
+
 <details class="map-evidence-details">
   <summary>What counts as evidence?</summary>
   <p>A fresh ICMP echo reply, a successful TCP connect, or a TCP refusal on port 80 or 443 marks the address reachable at the time of the scan. TCP uses ordinary connect calls.</p>
@@ -1133,9 +1144,11 @@ Ordinary IP traffic can prompt the kernel to resolve a neighbor. A cache read ca
 
 The panel says `Live scan` while a sweep runs. `Cached snapshot` shows the capture time and outcome afterward. Failed, canceled, and timed-out sweeps retain their own partial results. Earlier runs keep their own labels in the bounded job ring until eviction. While the map is open, Tab opens another LAN snapshot when that job is next in the ring. This machine is listed separately, and completed scans can label observed addresses through DNS-SD, reverse DNS, or an `ssh_config` alias. The map marks configured labels as `SSH alias`. Reachability and services require their own probe evidence.
 
-`enter` on a device opens it and asks what it answers on: one round of ordinary TCP connects, run in parallel inside a single probe timeout, against a fixed list of fifteen ports (21, 22, 23, 53, 80, 443, 445, 515, 631, 2049, 3389, 5900, 8080, 8443, 9100). These connections bind to the snapshot's interface and source address, including for scans with automatic source selection. A missing or changed binding produces an error and requires a fresh scan. This is a chooser, not a scan: the list is fixed rather than a range, and nothing is sent after the connect, so the name beside a port ("IPP", "JetDirect") is that port's registered service name and not a claim about what the device is.
-
-`enter` on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes `192.168.1.23:631` instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (`http`, `https`, `ssh`); the rest stop at the TCP rung, which is all a connect can honestly report. `esc` returns to the device list, and `r` still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot's source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run's configured sources. DNS and Internet checks keep their existing source settings.
+<details>
+  <summary>Ports, source binding, and keyboard alternatives</summary>
+  <p><code>enter</code> on a device opens it and asks what it answers on: one round of ordinary TCP connects, run in parallel inside a single probe timeout, against a fixed list of fifteen ports (21, 22, 23, 53, 80, 443, 445, 515, 631, 2049, 3389, 5900, 8080, 8443, 9100). These connections bind to the snapshot's interface and source address, including for scans with automatic source selection. A missing or changed binding produces an error and requires a fresh scan. This is a chooser, not a scan: the list is fixed rather than a range, and nothing is sent after the connect, so the name beside a port ("IPP", "JetDirect") is that port's registered service name and not a claim about what the device is.</p>
+  <p><code>enter</code> on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes <code>192.168.1.23:631</code> instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (<code>http</code>, <code>https</code>, <code>ssh</code>); the rest stop at the TCP rung, which is all a connect can honestly report. <code>esc</code> returns to the device list, and <code>r</code> still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot's source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run's configured sources. DNS and Internet checks keep their existing source settings.</p>
+</details>
 
 When no connection completes, the panel distinguishes an explicit refusal from silence. A refusal does not establish that the device is reachable or that a listener is absent: the device or something in between may have rejected the connection. Silence leaves an unavailable device, lost replies, and dropped traffic open. A target on this machine's own network is also diagnosed as one: a failed connect to it is never explained by the state of internet egress, which it does not use.
 

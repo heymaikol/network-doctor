@@ -59,6 +59,21 @@ func measureAllocsAndBytes(t *testing.T, name string, runs uint64, maxAllocs flo
 	return allocs, bytes
 }
 
+// assertScalingBytes enforces a TotalAlloc bytes/op delta on non-race runs.
+// Under -race, Go's sync.Pool.Put randomly drops 25% of pooled buffers
+// (fastrandn(4) == 0), injecting +/-20 KB/op noise into TotalAlloc; allocs/op
+// ceilings and alloc-count scaling deltas still run under -race.
+func assertScalingBytes(t *testing.T, label string, smallBytes, largeBytes, maxDelta float64) {
+	t.Helper()
+	if raceDetectorEnabled {
+		return
+	}
+	if delta := largeBytes - smallBytes; delta > maxDelta {
+		t.Errorf("%s bytes grew by %.0f B/op (%.0f -> %.0f), over O(visible) delta %.0f",
+			label, delta, smallBytes, largeBytes, maxDelta)
+	}
+}
+
 func TestRenderAllocBudgets(t *testing.T) {
 	withTestRenderer(t, termenv.TrueColor, true)
 
@@ -99,15 +114,11 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 10
-		const maxScalingBytes = 4096
 		if delta := a254 - a24; delta > maxScalingAllocs {
 			t.Errorf("NetworkMap allocs grew by %.1f from 24 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
 				delta, a24, a254, maxScalingAllocs)
 		}
-		if delta := b254 - b24; delta > maxScalingBytes {
-			t.Errorf("NetworkMap bytes grew by %.0f B/op from 24 hosts (%.0f) to 254 hosts (%.0f), over O(visible) delta %d",
-				delta, b24, b254, maxScalingBytes)
-		}
+		assertScalingBytes(t, "NetworkMap (24 -> 254 hosts)", b24, b254, 4096)
 	})
 
 	t.Run("HelpOverlay", func(t *testing.T) {
@@ -121,9 +132,12 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		openedFit, _ := baseFit.Update(openKey)
-		measureAllocsAndBytes(t, "HelpOverlay/RedrawFitCached", 50, 0, func() {
+		_, redrawBytes := measureAllocsAndBytes(t, "HelpOverlay/RedrawFitCached", 50, 0, func() {
 			allocBudgetSink = openedFit.View()
 		})
+		if redrawBytes > 0 {
+			t.Errorf("HelpOverlay/RedrawFitCached allocated %.0f B/op, want 0", redrawBytes)
+		}
 
 		baseScroll := pinBudgetTools(renderBenchModel(t))
 		baseScroll.width, baseScroll.height = 80, 24
@@ -159,15 +173,11 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 15
-		const maxScalingBytes = 16384
 		if delta := a5000 - a500; delta > maxScalingAllocs {
 			t.Errorf("OutputViewer streaming allocs grew by %.1f from 500 lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
 				delta, a500, maxJobLines, a5000, maxScalingAllocs)
 		}
-		if delta := b5000 - b500; delta > maxScalingBytes {
-			t.Errorf("OutputViewer streaming bytes grew by %.0f B/op from 500 lines (%.0f) to %d lines (%.0f), over O(visible) delta %d",
-				delta, b500, maxJobLines, b5000, maxScalingBytes)
-		}
+		assertScalingBytes(t, "OutputViewer streaming (500 -> 5000 lines)", b500, b5000, 16384)
 	})
 
 	t.Run("JobPaneVisibleScaling", func(t *testing.T) {
@@ -182,15 +192,11 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 15
-		const maxScalingBytes = 4096
 		if delta := aStress - aSmall; delta > maxScalingAllocs {
 			t.Errorf("JobPane allocs grew by %.1f from %d lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
 				delta, jobTailLines, aSmall, maxJobLines, aStress, maxScalingAllocs)
 		}
-		if delta := bStress - bSmall; delta > maxScalingBytes {
-			t.Errorf("JobPane bytes grew by %.0f B/op from %d lines (%.0f) to %d lines (%.0f), over O(visible) delta %d",
-				delta, jobTailLines, bSmall, maxJobLines, bStress, maxScalingBytes)
-		}
+		assertScalingBytes(t, "JobPane (14 -> 5000 lines)", bSmall, bStress, 4096)
 	})
 
 	t.Run("WatchChecksVisibleScaling", func(t *testing.T) {
@@ -205,14 +211,10 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 20
-		const maxScalingBytes = 8192
 		if delta := a100 - a20; delta > maxScalingAllocs {
 			t.Errorf("WatchChecks allocs grew by %.1f from 20 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
 				delta, a20, a100, maxScalingAllocs)
 		}
-		if delta := b100 - b20; delta > maxScalingBytes {
-			t.Errorf("WatchChecks bytes grew by %.0f B/op from 20 rows (%.0f) to 100 rows (%.0f), over O(visible) delta %d",
-				delta, b20, b100, maxScalingBytes)
-		}
+		assertScalingBytes(t, "WatchChecks (20 -> 100 rows)", b20, b100, 8192)
 	})
 }

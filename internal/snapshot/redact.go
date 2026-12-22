@@ -21,22 +21,25 @@ import (
 
 // keyEnd reads from the end of a credential's key to its value: a quote that
 // closes the key, and a separator, each as text spells or escapes one.
-const keyEnd = `(?:\\*["']|%22|&quot;)?[\s\p{Z}]*(?:[:=>\x{FF1A}\x{FF1D}]|%3[AD]|&#(?:58|61|x3[ad]);)[:=>]*\s*`
+const (
+	keyEnd    = "(?:\\\\*[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|" + separator + ")[:=>]*\\s*"
+	separator = `[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&#(?:58|61|x3[ad]);`
+)
 
 var (
 	sharedIPv4Prefix    = netip.MustParsePrefix("100.64.0.0/10")
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
 	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|cookie2?))` + keyEnd + `[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|api[-_]?key|private[-_]?key|access[-_]?key|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
+	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing)[-_]?key|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
 	// These are words of a sentence as well, so only "=" makes one a key.
-	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:pass|auth|credentials?|session|sess|sid|sig|signature|ticket|otp))=[=>]*\s*`)
+	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:pass|pw|key|auth|credentials?|session|sess|sid|sig|signature|ticket|otp))=[=>]*\s*`)
 	// A flag takes its value from the next word.
 	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u)[ \t]+`)
 	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)[\s\p{Z}]+(\S)`)
 	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5} ?BEGIN [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}.*?(?:-{4,5} ?END [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}|$)`)
 	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
-	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b`)
+	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5,}\b`)
 	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
 	hostTextRE     = regexp.MustCompile(`(?i)(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
 	// A host with no dot in it is told by what Network Doctor and Go write
@@ -1600,6 +1603,15 @@ func secretSpans(value string) []span {
 	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, flagRE} {
 		for _, loc := range key.FindAllStringSubmatchIndex(value, -1) {
 			n := t.valueEnd(loc[1])
+			// The quotes that are not a value's in any code or shell, but are
+			// in prose.
+			for _, quote := range [...][2]string{{"`", "`"}, {"\u201c", "\u201d"}, {"\u2018", "\u2019"}} {
+				if rest, ok := strings.CutPrefix(value[loc[1]:], quote[0]); ok {
+					if inside, after, ok := strings.Cut(rest, quote[1]); ok {
+						n = max(n, len(quote[0]+inside+quote[1])+t.valueEnd(len(value)-len(after)))
+					}
+				}
+			}
 			switch {
 			case n == 0:
 				// A key with nothing after its separator names no value.
@@ -2356,14 +2368,14 @@ func hostSpans(value string) []span {
 
 // identityKeyRE reads an identity's key and separator on their own, so a key
 // in another identity's value is read too.
-var identityKeyRE = regexp.MustCompile(`(?i)\b(username|user|hostname|host|machine|ssid)\s*[:=]\s*`)
+var identityKeyRE = regexp.MustCompile(`(?i)\b(username|user|login|account|hostname|host|machine|domain|realm|workgroup|e?ssid)\s*(?:` + separator + `)\s*`)
 
 // identityKind returns the alias namespace of a key identityKeyRE reads.
 func identityKind(key string) string {
 	switch strings.ToLower(key) {
-	case "ssid":
+	case "ssid", "essid":
 		return "ssid"
-	case "host", "hostname", "machine":
+	case "host", "hostname", "machine", "domain", "realm", "workgroup":
 		return "host"
 	}
 	return "user"

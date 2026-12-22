@@ -106,6 +106,13 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"escaped separator", nil, "token%3DSYNTH ok", "token=<redacted> ok"},
 		{"flag", nil, "curl --password SYNTH ok", "curl --password <redacted> ok"},
 		{"signature", nil, "sig=SYNTH ok", "sig=<redacted> ok"},
+		{"other keys", nil, "X-Auth-Key: SYNTH, pw=SYNTH, signing_key=SYNTH, ENC-KEY=SYNTH ok", "X-Auth-Key=<redacted>, pw=<redacted>, signing_key=<redacted>, ENC-KEY=<redacted> ok"},
+		{"words that are keys only before an equals sign", nil, "wrong key: check it, pass: 3", "wrong key: check it, pass: 3"},
+		{"other separators", nil, "password -> SYNTH, token \u2192 SYNTH, secret%253DSYNTH ok", "password=<redacted>, token=<redacted>, secret=<redacted> ok"},
+		{"key and value in backquotes", nil, "`password`: `SYNTH SYNTH1` ok", "`password=<redacted> ok"},
+		{"key and value in curly quotes", nil, "\u201cpassword\u201d: \u201cSYNTH SYNTH1\u201d, \u2018token\u2019: \u2018SYNTH SYNTH1\u2019 ok", "\u201cpassword=<redacted>, \u2018token=<redacted> ok"},
+		{"other identity keys", nil, "login: SYNTH, account=SYNTH1, essid=SYNTH2, domain%3DSYNTH3 ok", "login=user-2, account=user-3, essid=ssid-1, domain=host-2.invalid ok"},
+		{"longer hardware address", nil, "gid 80:00:02:08:fe:80:00:00:00:00:00:00:de:ad:be:ef:12:34:00:11 up", "gid <redacted> up"},
 		{"proxy hint", nil, "proxy requires credentials: set user:pass@host in the proxy URL", "proxy requires credentials: set user:pass@host in the proxy URL"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

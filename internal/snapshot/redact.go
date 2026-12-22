@@ -674,6 +674,26 @@ func (r *redactor) typedValue(semantics valueSemantics, value string) string {
 	return r.alias("value", value)
 }
 
+// underHostAlias returns the name a known host's alias was written into when
+// host is labels in front of a host alias, as "db.corp.example.com" for
+// "db.corp.host-2.invalid" where example.com is host-2.invalid.
+func (r *redactor) underHostAlias(host string) string {
+	for i := strings.IndexByte(host, '.'); i >= 0; {
+		suffix := aliasKey("host", host[i+1:])
+		for original, alias := range r.aliases["host"] {
+			if aliasKey("host", alias) == suffix {
+				return host[:i+1] + original
+			}
+		}
+		next := strings.IndexByte(host[i+1:], '.')
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	return ""
+}
+
 func (r *redactor) host(value string) string {
 	if value == "" {
 		return ""
@@ -1104,10 +1124,15 @@ func (r *redactor) text(value string) string {
 	value = replaceReads(value, passURL, urlTextRE, r.sanitizeURL)
 	value = r.textAddresses(value, scopedInput)
 	value = replaceReads(value, passHost, hostTextRE, func(host string) string {
-		// A name under .invalid is normally an alias, or a longer name that
-		// a known value built around one, and is kept. One the collection pass
-		// found in the original text is someone's hostname all the same.
+		// A name under .invalid is normally an alias, and is kept. A longer
+		// name a known host's alias was written into is the host it was
+		// written as, and keeping it would publish its other labels. One the
+		// collection pass found in the original text is someone's hostname
+		// all the same.
 		if strings.HasSuffix(strings.ToLower(host), ".invalid") && !r.collecting && !r.originalAliases["host"][aliasKey("host", host)] {
+			if original := r.underHostAlias(host); original != "" {
+				return r.alias("host", original)
+			}
 			return host
 		}
 		return r.alias("host", host)

@@ -74,3 +74,23 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 		})
 	}
 }
+
+// A host under a known domain is a host of its own. The domain's alias is
+// written first, and the name it leaves must not keep the labels in front.
+func TestSubdomainOfAKnownHostIsAliasedWhole(t *testing.T) {
+	pinLocalIdentity(t)
+	s := Snapshot{Target: &Target{Raw: "example.com", Host: "example.com", Port: 443, Protocol: "https"}, Checks: []Check{
+		{ID: "x", Detail: "lookup hr-payroll-db.corp.example.com failed"},
+		{ID: "y", Detail: "retry hr-payroll-db.corp.example.com then example.com"},
+	}}
+	out := SanitizeForSupport(s)
+	for _, check := range out.Checks {
+		if strings.Contains(check.Detail, "payroll") || strings.Contains(check.Detail, "corp") {
+			t.Fatalf("SanitizeForSupport kept a subdomain label: %q", check.Detail)
+		}
+	}
+	first := strings.Fields(out.Checks[0].Detail)[1]
+	if second := strings.Fields(out.Checks[1].Detail)[1]; first != second || first == out.Target.Host {
+		t.Fatalf("subdomain aliases %q and %q, target %q: want one alias of its own", first, second, out.Target.Host)
+	}
+}

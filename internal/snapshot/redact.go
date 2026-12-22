@@ -1731,6 +1731,20 @@ const sshGreeting = `SSH-\d\.\d{1,2}-(?:(?:OpenSSH|dropbear|libssh|Cisco)[-_]\d{
 // start of a web page, a common media type, a common greeting.
 var plainQuoteRE = regexp.MustCompile(`^(?:<(?:iface|name|nil|redacted|(?i:html|!doctype html))>|` + sshGreeting + `|(?i:text|application)/(?i:html|plain|json|xml|dns-message|dns-json|octet-stream)(?i:; ?charset=(?:utf-8|us-ascii|iso-8859-1))?)$`)
 
+// localQuoteRE reads up to a name in the quotes of a language. macOS says what
+// is wrong with a certificate in the user's own, and the certificate, which is
+// the other end's, says what its name is. The name can hold such quotes too, so
+// it goes on to the last that closes it, or to the end when none does.
+var localQuoteRE = regexp.MustCompile("[\u201c\u201d\u201e\u201f\u00ab\u00bb\u2039\u203a\u2018\u201a\u201b\u300c\u300e\u300a]|\\bx509: (?:[^']*[ :])?'")
+
+// localQuotes are the quotes that close each one localQuoteRE reads. A single
+// quote can be an apostrophe, so none closes one.
+var localQuotes = map[string]string{
+	"\u201c": "\u201d", "\u201d": "\u201d", "\u201e": "\u201c\u201d", "\u201f": "\u201d",
+	"\u00ab": "\u00bb", "\u00bb": "\u00ab\u00bb", "\u2039": "\u203a", "\u203a": "\u2039\u203a",
+	"\u300c": "\u300d", "\u300e": "\u300f", "\u300a": "\u300b",
+}
+
 // These are what diagnostic writes after text the other end wrote: at the end
 // of a check's detail, and before more of it.
 var (
@@ -1793,6 +1807,15 @@ func remoteSpans(value string, found []span) []span {
 		}
 		if s.kind == spanKnown {
 			known[s.start] = max(known[s.start], s.end)
+		}
+	}
+	if loc := localQuoteRE.FindStringIndex(value); loc != nil {
+		from, to := loc[1], len(value)
+		if n := strings.LastIndexAny(value[from:], localQuotes[value[loc[0]:from]]); n >= 0 {
+			to = from + n
+		}
+		if from < to && !named[[2]int{from, to}] {
+			remote(loc[0], from, to, "<redacted>")
 		}
 	}
 	first := strings.IndexByte(value, '"')

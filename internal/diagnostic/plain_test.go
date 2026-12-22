@@ -42,6 +42,11 @@ func TestEveryDiagnosisIDHasAnExplanation(t *testing.T) {
 			if text.headline == "" || text.meaning == "" {
 				t.Errorf("%s has an empty headline or meaning: %+v", name.Name, text)
 			}
+			// Their meaning says that nothing has to change.
+			fine := id == DiagnosisDirectEgressDegraded || id == DiagnosisReferenceEgressUnreachable
+			if (text.try == "") != fine {
+				t.Errorf("%s: first step %q, but the reader is told that nothing has to change: %v", name.Name, text.try, fine)
+			}
 		}
 	}
 	for id := range plainTexts {
@@ -206,8 +211,8 @@ func TestSpecificExplanations(t *testing.T) {
 		{"generic captive portal", "may require sign-in", "network with its operator"},
 		{"generic proxy failed", "proxy", "ask"},
 		{"generic proxy-only network with broken DNS", "names", "IT staff"},
-		{"target reachable over IPv4 only", "one way but not the other", ""},
-		{"target reachable over IPv6 only", "one way but not the other", ""},
+		{"target reachable over IPv4 only", "one kind of connection to it fails", "do not need to change anything"},
+		{"target reachable over IPv6 only", "one kind of connection to it fails", "do not need to change anything"},
 		{"TLS expiry explained by a fast clock", "clock is wrong", "date and time"},
 		{"TLS expiry with the clock ruled out", "expired", "do not click past"},
 		{"TLS untrusted issuer", "does not trust", "Do not click past"},
@@ -215,7 +220,9 @@ func TestSpecificExplanations(t *testing.T) {
 		{"no plain HTTP response beside working HTTPS", "unencrypted web address", "https://"},
 		{"target refuses the connection", "was refused", "check its listener"},
 		{"targeted name has no records", "does not exist", "spelling"},
-		{"generic QUIC blocked", "faster connection method did not work", ""},
+		{"generic QUIC blocked", "faster connection method did not work", "do not need to change anything"},
+		{"target silent only at uncorroborated addresses", "did not answer", "different network"},
+		{"generic QUIC failed only on uncorroborated addresses", "faster connection method", "do not need to change anything"},
 	}
 	for _, tc := range cases {
 		c := matrixCaseNamed(t, tc.name)

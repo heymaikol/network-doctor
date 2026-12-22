@@ -1,9 +1,7 @@
 <a name="network-doctor"></a>
 <h1><img src="assets/readme/field-wordmark-compact.svg" width="560" alt="Network Doctor"></h1>
 
-**Troubleshoot a site that won’t load or a connection that drops.**
-
-A free, open-source terminal app.
+**Troubleshoot your connection.** A free terminal app.
 
 **Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
 [First run](#try-it) · [Documentation](#documentation)
@@ -202,7 +200,7 @@ The [simulator reference](docs/simulation.md#challenge-mode) has the maintained 
 
 ## Contributing
 
-If Network Doctor helped you, use **Star** at the top of this repository to help others discover it.
+If this open-source project helped you, use **Star** at the top of this repository to help others discover it.
 
 See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
 

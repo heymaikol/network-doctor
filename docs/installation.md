@@ -149,22 +149,31 @@ packages built by the AUR recipe.
 
 ### Other Linux distributions
 
-Prebuilt `.deb`, `.rpm`, and `.apk` packages are on the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest),
-for `amd64` and `arm64`. Download one and install it locally:
+**Processor:** Run `uname -m`: `x86_64` → `amd64`; `aarch64` → `arm64`.
+Other output? Stop.
+
+**[Release Assets](https://github.com/heymaikol/network-doctor/releases/latest):**
+Pick the `network-doctor_` file matching processor and format below, not `.sbom.json`.
+[Verify .deb/.rpm (optional)](#verify-your-download).
+
+**Install from download folder:** Replace `FILENAME` with the full filename
+(extension included). Keep `./`.
+
+- **Debian, Ubuntu, Mint (.deb):** `sudo apt install ./FILENAME`
+- **RHEL, Rocky, Alma (.rpm):** `sudo dnf install ./FILENAME`
+
+<details>
+<summary>Alpine (.apk): verify before installing</summary>
+<p><a href="#verify-your-download">Verify the exact .apk you downloaded</a>. Use its full filename in place of the verification example's filename. If you can't verify it, don't run this command.</p>
+<pre><code>sudo apk add --allow-untrusted ./FILENAME</code></pre>
+</details>
+
+These packages do not add an update repository, so `dnf`/`apt` will not pull
+the next version for you. To upgrade on Debian, download the newer `.deb`,
+substitute its full filename below, then confirm the upgrade:
 
 ```sh
-sudo apt install ./network-doctor_X.Y.Z_linux_amd64.deb    # Debian, Ubuntu, Mint
-sudo dnf install ./network-doctor_X.Y.Z_linux_amd64.rpm    # RHEL, Rocky, Alma
-sudo apk add --allow-untrusted ./network-doctor_X.Y.Z_linux_amd64.apk    # Alpine
-```
-
-These standalone packages do not add an update repository, so `dnf`/`apt` will
-not pull the next version for you. After downloading a newer Debian package,
-install it over the existing version and confirm the upgrade:
-
-```sh
-sudo apt install ./network-doctor_X.Y.Z_linux_amd64.deb
+sudo apt install ./FILENAME
 netdoc --version
 netdoc-sim version
 dpkg-query -W network-doctor

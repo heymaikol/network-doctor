@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/charmbracelet/bubbles/viewport"
@@ -168,7 +169,7 @@ func TestOutputViewerIncrementalMatchesFullRefresh(t *testing.T) {
 		{"filtered_paused", 40, "match", false},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		check := func(t *testing.T) {
 			m := newModel(nil, false)
 			m.width, m.height = tc.width, 18
 			m.cur = jobState{
@@ -217,6 +218,11 @@ func TestOutputViewerIncrementalMatchesFullRefresh(t *testing.T) {
 					}
 				}
 			}
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			// Keep the running header's time.Since stable across both full
+			// renders without giving up the exact frame comparison.
+			synctest.Test(t, check)
 		})
 	}
 }

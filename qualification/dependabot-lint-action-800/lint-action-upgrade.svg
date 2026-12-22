@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="670" viewBox="0 0 500 670" role="img" aria-labelledby="title desc">
+<title id="title">Network Doctor lint action upgrade: v9.3.0 to v10.0.0</title>
+<desc id="desc">The pinned action changes CommonJS/ncc to ESM/esbuild. Node 24, Go 1.27.5 and golangci-lint 2.14.0 stay the same. The exact v10 candidate's Ubuntu lint and post-cache passed; lint took 31.65 seconds in one warm CI run, not a benchmark.</desc>
+<rect width="500" height="670" rx="18" fill="#f3f5f2"/>
+<g font-family="DejaVu Sans, Arial, sans-serif" fill="#122820">
+  <text x="24" y="39" font-size="20" font-weight="bold" fill="#26624f">NETWORK DOCTOR · CI</text>
+  <text x="24" y="76" font-size="28" font-weight="bold">Lint action upgrade</text>
+  <rect x="24" y="99" width="452" height="116" rx="12" fill="#ffffff" stroke="#8e9e98" stroke-width="1.5"/>
+  <text x="44" y="132" font-size="19" fill="#475b52" font-weight="bold">BEFORE · v9.3.0</text>
+  <text x="44" y="165" font-size="25" font-weight="bold">CommonJS · ncc</text>
+  <text x="44" y="192" font-size="18" fill="#475b52">Immutable pin ba0d7d2e</text>
+  <path d="M250 220v25m-8-8 8 8 8-8" stroke="#26624f" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="24" y="250" width="452" height="116" rx="12" fill="#e3f2ea" stroke="#26624f" stroke-width="2"/>
+  <text x="44" y="283" font-size="19" fill="#26624f" font-weight="bold">AFTER · v10.0.0</text>
+  <text x="44" y="316" font-size="25" font-weight="bold">ESM · esbuild</text>
+  <text x="44" y="343" font-size="18" fill="#475b52">Immutable pin 7ea8a6a1</text>
+  <text x="24" y="403" font-size="19" font-weight="bold" fill="#26624f">SAME WORKFLOW CONTRACT</text>
+  <text x="24" y="435" font-size="23" font-weight="bold">Node 24 · Go 1.27.5</text>
+  <text x="24" y="466" font-size="23" font-weight="bold">golangci-lint 2.14.0</text>
+  <text x="24" y="490" font-size="17" fill="#475b52">Inputs, permissions, cache defaults unchanged</text>
+  <rect x="24" y="510" width="452" height="136" rx="12" fill="#142f25"/>
+  <text x="44" y="542" font-size="20" fill="#e3f2ea" font-weight="bold">✓ Exact Ubuntu lint passed</text>
+  <text x="44" y="573" font-size="21" fill="#ffffff">31.65 s lint · cache restored</text>
+  <text x="44" y="600" font-size="18" fill="#e3f2ea">Post-cache and govulncheck passed.</text>
+  <text x="44" y="627" font-size="17" fill="#c7e3d4">One warm CI run, not a benchmark.</text>
+</g>
+</svg>

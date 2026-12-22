@@ -106,12 +106,22 @@ simulator from [a container](simulation.md#running-it-in-a-container) instead.
 
 ### Fedora (stable and Rawhide): prebuilt release RPM
 
-Download the `.rpm` for your architecture from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest),
-then install it locally:
+Run `uname -m`. Match its output to a filename ending:
+
+- `x86_64` → `_linux_amd64.rpm`
+- `aarch64` → `_linux_arm64.rpm`
+
+Other output? Stop: neither RPM matches.
+
+In the [latest release](https://github.com/heymaikol/network-doctor/releases/latest)
+**Assets**, download the matching `.rpm`, not `.sbom.json`.
+Open Terminal where you saved the file. [Verify the RPM](#verify-your-download) (optional).
+
+With administrator permission, replace `FILENAME` with the full `.rpm` filename.
+Keep `./`:
 
 ```sh
-sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm    # amd64 or arm64
+sudo dnf install ./FILENAME
 ```
 
 The release RPM is prebuilt and does not depend on the Go toolchain available

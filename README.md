@@ -108,6 +108,8 @@ scoop install network-doctor
 
 ### 1. Run a diagnosis
 
+Already have a diagnosis from setup? Skip to **2. Read the result** below.
+
 Open Terminal (Linux/macOS) or PowerShell (Windows).
 
 <details>

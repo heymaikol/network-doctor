@@ -350,7 +350,7 @@ func TestThemePickerReportsWhetherChoiceWasSaved(t *testing.T) {
 			}
 			switch tc.name {
 			case "saved":
-				b, err := os.ReadFile(path)
+				b, err := os.ReadFile(path) // #nosec G304 -- test temp dir
 				if err != nil || string(b) != "harbor\n" {
 					t.Fatalf("normal atomic save changed: %q, %v", b, err)
 				}

@@ -19,7 +19,7 @@ Network Doctor is a free, open-source terminal app for Linux, macOS, and Windows
 
 - **Understand a failed check.** Select it to see what was observed and what to try.
 - **Catch intermittent drops.** Watch mode checks repeatedly and shows failures and recovery it actually observed.
-- **Practice without touching your network.** Challenge Mode gives you a deliberately broken network to diagnose.
+- **Practice on a simulated network.** Challenge Mode runs on Linux; on macOS or Windows, use a [Linux container](docs/simulation.md#running-it-in-a-container).
 
 ## Install
 

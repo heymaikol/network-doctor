@@ -1468,8 +1468,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		for _, line := range observedLines(r, width) {
 			appendRow(m.st.renderFaint(line))
 		}
-	} else {
+	} else if m.started[probe.ID] {
 		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
+	} else {
+		appendRow(m.st.renderFaint("Waiting to run."))
 	}
 	if history := m.historyLine(probe.ID); history != "" {
 		appendRow(history)
@@ -3395,7 +3397,7 @@ func (m *model) detailsContent() string {
 	if m.bluetooth != nil {
 		return wrapText(m.bluetooth.text, max(m.width, 1))
 	}
-	rows := m.detailRows(false, max(m.width, 1))
+	rows := m.detailRows(m.toolbox && !m.chainRan(), max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
 	}

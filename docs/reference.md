@@ -283,7 +283,24 @@ it asks the same question again against the same target and the same run
 configuration, so the per-check strip and the incident timeline carry on across
 it rather than starting over.
 
-In Watch Mode, `p` pauses the session, and pressing it again resumes it. Pause is offered once a check has started. In a `--toolbox` session that is after `r`: before then `p` is refused with a notice that names `r`, and the Actions menu and the cheatsheet do not list it. While paused no new pass starts and no timer is armed. A pass already running when you pause finishes and is recorded as observed, unless a status change leaves it unconfirmed. While paused, the banner shows the last confirmed verdict with the time of the pass that made it, and the exit code reports that verdict. While a pass that was already running when you paused is still finishing, the banner says so and keeps that verdict. A pass that a status change left unconfirmed is not shown, and no pass runs during the pause to confirm it: the next resume confirms the next pass. Resuming starts a fresh pass that measures every check. If the last published pass finished before the pause, the span from that pass to the resume is recorded as not observed, and an open incident's duration stops at that last published pass for the length of the pause, so no recovery or uninterrupted uptime is claimed across it. If a pass was still running at the resume, no gap opens and the pass after it is the forced one. While paused, `R` and `r` are refused with a notice, so a retest or a switch to another target waits for the resume, which keeps the pause and its gap as they are. A restart queued behind a running tool is dropped when you pause, with a notice. The cheatsheet, the restart prompt and the output viewer keep `p` for themselves while they are open, and the Actions menu runs it as it runs every other shortcut. Outside Watch Mode `p` runs the ping drill-down. `--json --watch` has no keyboard, so it is unchanged.
+#### Pause and resume Watch
+
+Once you’ve started checks, press `p` to pause, and `p` again to resume. Watch starts no new pass while paused. A pass already running can still finish.
+
+If no pass is running when you resume, the gap ends at the next confirmed pass. It starts at the last confirmed pass, or at the pause if there wasn't one. Watch can't tell whether the connection stayed up or recovered during that gap.
+
+**Example: Two recorded checks.**
+
+<img src="../site/assets/watch-observation-gap.svg" width="300" height="112" alt="Two recorded checks with an unobserved gap between them." loading="lazy">
+
+<details>
+  <summary>Pause details and shortcuts</summary>
+  <ul>
+    <li><strong>While paused:</strong> Watch arms no new timer. A running pass is recorded unless a status change leaves it unconfirmed. Watch hides an unconfirmed pass and starts no extra pass to confirm it. If a pass was confirmed, its verdict still sets the banner and exit code. The banner shows its time and says if a pass is still finishing. An open incident’s observed duration stops at the last confirmed pass while paused.</li>
+    <li><strong>When you resume:</strong> A fresh pass measures every check. If a pass is still running, no new gap opens; Watch forces the pass after it instead.</li>
+    <li><strong>Other controls:</strong> Pause becomes available when a check is queued or started. In <code>--toolbox</code>, press <code>r</code> first. Before that, <code>p</code> points you to <code>r</code>, and Pause is absent from Actions and Help. While paused, <code>R</code> (retest) and <code>r</code> (switch target) show a notice and leave the pause and gap unchanged. Pausing drops any restart queued behind a tool, with a notice. The cheatsheet, restart prompt, and output viewer retain their own <code>p</code> binding; Actions handles <code>p</code> as it handles other shortcuts. Outside Watch, <code>p</code> runs the ping drill-down. <code>--json --watch</code> has no keyboard and is unchanged.</li>
+  </ul>
+</details>
 
 The onset and recovery views use the same canonical snapshot conversion and
 semantic comparison as `--save` and `--compare`. A path change observed in the

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 112" role="img" aria-labelledby="title desc">
+<title id="title">Two observations with an unobserved gap</title>
+<desc id="desc">A check at each end is marked with a circle. The middle, separated by breaks, was not observed. The two checks do not prove uptime.</desc>
+<rect width="300" height="112" rx="8" fill="#17263A"/>
+<g stroke="#C2D3E5" fill="none" stroke-width="2">
+<circle cx="48" cy="37" r="8"/><circle cx="252" cy="37" r="8"/>
+<path d="M59 37h20m142 0h20M96 37h108" stroke-dasharray="4 4"/>
+<path d="M83 31l-4 12m13-12l-4 12m124-12l-4 12m13-12l-4 12"/>
+</g>
+<g font-family="system-ui,sans-serif" font-size="14" fill="#F4F8FD" text-anchor="middle">
+<text x="48" y="65">Observed</text><text x="252" y="65">Observed</text>
+<text x="150" y="91" font-weight="700">Not observed</text>
+</g></svg>

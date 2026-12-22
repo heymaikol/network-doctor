@@ -22,18 +22,21 @@ import (
 // keyEnd reads from the end of a credential's key to its value: a quote that
 // closes the key, and a separator, each as text spells or escapes one.
 const (
-	keyEnd    = "(?:\\\\*[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|" + separator + ")[:=>]*\\s*"
-	separator = `[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&#(?:58|61|x3[ad]);`
+	keyEnd    = "(?:\\\\*[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
+	shortKey  = `(?:pass|pat|pin|pw|key|auth|credentials?|sid|sig|signature|ticket|otp)\d*`
+	separator = `[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);`
 )
 
 var (
 	sharedIPv4Prefix    = netip.MustParsePrefix("100.64.0.0/10")
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
-	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|cookie2?))` + keyEnd + `[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing)[-_]?key|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
-	// These are words of a sentence as well, so only "=" makes one a key.
-	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:pass|pw|key|auth|credentials?|session|sess|sid|sig|signature|ticket|otp))=[=>]*\s*`)
+	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|authenticate|cookie2?))` + keyEnd + `[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
+	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription)[-_]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification)[-_]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
+	// These are words of a sentence as well, so only "=" makes one a key, or
+	// another word joined to it.
+	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))=[=>]*\s*`)
+	joinedKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])+` + shortKey + `)` + keyEnd)
 	// A flag takes its value from the next word.
 	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
 	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
@@ -1639,7 +1642,7 @@ func secretSpans(value string) []span {
 		}
 		at = scheme
 	}
-	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, flagRE} {
+	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, joinedKeyRE, flagRE} {
 		for _, loc := range key.FindAllStringSubmatchIndex(value, -1) {
 			n := t.valueEnd(loc[1])
 			// The quotes that are not a value's in any code or shell, but are
@@ -1656,7 +1659,7 @@ func secretSpans(value string) []span {
 				// A key with nothing after its separator names no value.
 			case key != flagRE:
 				secret(loc[2], loc[3], loc[1]+n, "=", "<redacted>")
-			case value[loc[2]:loc[3]] != "-u" || strings.Contains(value[loc[1]:loc[1]+n], ":"):
+			case !strings.HasSuffix(value[loc[2]:loc[3]], "-u") && !strings.HasSuffix(value[loc[2]:loc[3]], "user") || strings.Contains(value[loc[1]:loc[1]+n], ":"):
 				secret(loc[2], loc[3], loc[1]+n, " ", "<redacted>")
 			}
 		}
@@ -1869,10 +1872,11 @@ func identitySpans(value string) []span {
 				end = loc[1] + n
 			}
 		}
-		// Network Doctor's own hint spells a proxy URL "user:pass@host".
-		if end > loc[1] && value[loc[2]:end] != "user:pass@host" {
+		// Network Doctor's own hint spells a proxy URL "user:pass@host", and
+		// Go's failed lookup ends in "no such host", with its cause after it.
+		if end > loc[1] && value[loc[2]:end] != "user:pass@host" && !strings.HasSuffix(value[:loc[2]], "no such ") {
 			spans = append(spans, span{kind: spanIdentity, from: loc[2], start: loc[3], end: end,
-				text: value[loc[1]:end], lead: "=", identity: identityKind(value[loc[2]:loc[3]])})
+				text: strings.Trim(value[loc[1]:end], "'"), lead: "=", identity: identityKind(value[loc[2]:loc[3]])})
 		}
 	}
 	// The account of an address like "alice@h.example".
@@ -2424,14 +2428,14 @@ func hostSpans(value string) []span {
 
 // identityKeyRE reads an identity's key and separator on their own, so a key
 // in another identity's value is read too.
-var identityKeyRE = regexp.MustCompile(`(?i)\b(username|user|login|account|hostname|host|machine|domain|realm|workgroup|e?ssid)\s*(?:` + separator + `)\s*`)
+var identityKeyRE = regexp.MustCompile(`(?i)\b(user(?:[ _-]?(?:name|id))?|login|account|hostname|host|machine|domain|realm|workgroup|cn|e?ssid)'?\s*(?:` + separator + `)\s*`)
 
 // identityKind returns the alias namespace of a key identityKeyRE reads.
 func identityKind(key string) string {
 	switch strings.ToLower(key) {
 	case "ssid", "essid":
 		return "ssid"
-	case "host", "hostname", "machine", "domain", "realm", "workgroup":
+	case "host", "hostname", "machine", "domain", "realm", "workgroup", "cn":
 		return "host"
 	}
 	return "user"

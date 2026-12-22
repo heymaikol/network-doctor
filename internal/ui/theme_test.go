@@ -159,7 +159,9 @@ func TestThemePersistenceFallbackAndIsolation(t *testing.T) {
 
 	// Saved preference restores on startup, trims whitespace, syncs spinner, and stays isolated per model.
 	path := filepath.Join(dir, "netdoc", "theme")
-	saveTheme(path, "harbor")
+	if err := saveTheme(path, "harbor"); err != nil {
+		t.Fatal(err)
+	}
 	if loadTheme(path).Name != "harbor" {
 		t.Fatal("saveTheme/loadTheme round-trip failed")
 	}
@@ -174,7 +176,9 @@ func TestThemePersistenceFallbackAndIsolation(t *testing.T) {
 	if plain.theme.Name != defaultTheme.Name || !reflect.DeepEqual(plain.st, defaultStyles) {
 		t.Error("one model's theme leaked into another model")
 	}
-	saveTheme("", "harbor") // no-op when persistence disabled
+	if err := saveTheme("", "harbor"); err != nil { // no-op when persistence disabled
+		t.Fatal(err)
+	}
 }
 
 func TestThemePickerAndVisibleContentParity(t *testing.T) {
@@ -273,5 +277,99 @@ func TestThemePickerAndVisibleContentParity(t *testing.T) {
 				t.Errorf("%s: theme %q changed visible content", name, th.Name)
 			}
 		}
+	}
+}
+
+func TestThemePickerReportsWhetherChoiceWasSaved(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantNotice  string
+		wantOK, wantSaved bool
+	}{
+		{"saved", "theme: harbor", true, true},
+		{"no configuration path", "Theme kept for this run only.", true, false},
+		{"regular file as parent", "Theme kept for this run; couldn't save it.", false, false},
+		{"directory as destination", "Theme kept for this run; couldn't save it.", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "theme")
+			switch tc.name {
+			case "no configuration path":
+				path = ""
+			case "regular file as parent":
+				blocked := filepath.Join(dir, "blocked")
+				if err := os.WriteFile(blocked, []byte("untouched\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(blocked, "theme")
+			case "directory as destination":
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fresh := func() model {
+				m := NewWithSelection(nil, nil, false, false, "", "test", "", false,
+					diagnostic.ProbeSelection{}, WithThemeFile(path)).(model)
+				m.width, m.height = 80, 24
+				return m
+			}
+			m := fresh()
+			doneResults(&m, diagnostic.ProbeDNS)
+			diagnostic.Finalize(m.results)
+			m.analysisReady = false
+			results := maps.Clone(m.results)
+			step := func(key string) {
+				t.Helper()
+				u, _ := m.Update(keyPress(key)) // Do not execute timers, probe jobs, or Init.
+				m = asModel(t, u)
+			}
+			step("T")
+			if !m.theming || m.theme.Name != defaultTheme.Name {
+				t.Fatal("stock picker did not open on the original theme")
+			}
+			step("down")
+			if m.theme.Name != "harbor" || !m.theming {
+				t.Fatal("Down did not preview Harbor")
+			}
+			step("enter")
+			if m.theming || m.theme.Name != "harbor" || m.notice != tc.wantNotice || m.noticeOK != tc.wantOK {
+				t.Fatalf("wrong live theme or persistence result: %q, notice=%q ok=%t", m.theme.Name, m.notice, m.noticeOK)
+			}
+			if view := ansi.Strip(m.View()); !strings.Contains(view, tc.wantNotice) {
+				t.Fatalf("ordinary screen lost persistence feedback:\n%s", view)
+			}
+			if !reflect.DeepEqual(m.results, results) {
+				t.Fatal("theme selection changed probe results")
+			}
+			wantFresh := defaultTheme.Name
+			if tc.wantSaved {
+				wantFresh = "harbor"
+			}
+			if got := fresh().theme.Name; got != wantFresh {
+				t.Fatalf("fresh theme=%q; want %q", got, wantFresh)
+			}
+			switch tc.name {
+			case "saved":
+				b, err := os.ReadFile(path)
+				if err != nil || string(b) != "harbor\n" {
+					t.Fatalf("normal atomic save changed: %q, %v", b, err)
+				}
+			case "no configuration path":
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 0 {
+					t.Fatal("session-only selection wrote a file")
+				}
+			case "regular file as parent":
+				b, err := os.ReadFile(filepath.Dir(path))
+				if err != nil || string(b) != "untouched\n" {
+					t.Fatal("failed save changed the existing parent file")
+				}
+			case "directory as destination":
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 1 || entries[0].Name() != "theme" || !entries[0].IsDir() {
+					t.Fatalf("failed rename changed the destination or left an orphan temp: %v, %v", entries, err)
+				}
+			}
+		})
 	}
 }

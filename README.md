@@ -1,12 +1,12 @@
 <a name="network-doctor"></a>
 <h1><img src="assets/readme/field-wordmark-compact.svg" width="560" alt="Network Doctor"></h1>
 
-**Find out what stopped working when a site won’t load or your connection drops.**
+**Troubleshoot a site that won’t load or a connection that drops.**
 
-A free, open-source terminal app for Linux, macOS, and Windows. See what the checks found, what they couldn’t tell you, and what to try next.
+A free, open-source terminal app.
 
 **Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
-[First run](#try-it) · [Documentation](#documentation) · [Project website](https://networkdoctor.dev/)
+[First run](#try-it) · [Documentation](#documentation) · [Explore features](#four-ways-to-investigate)
 
 ## See a diagnosis
 
@@ -166,7 +166,7 @@ The terminal examples are controlled captures, not live measurements from your n
 
 ## Documentation
 
-Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result.
+Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result. [Project website](https://networkdoctor.dev/).
 
 <a name="drill-down-tools"></a>
 <a name="json-output"></a>

@@ -65,21 +65,30 @@ func incidentWindowStart(i incident.Incident) time.Time {
 // no stretch overlaps it. The window runs from the healthy baseline, not from the
 // first failing pass, because the onset can fall in a gap that opened after it.
 func unobservedNote(i incident.Incident, now time.Time, spans []unobservedSpan) string {
+	note, _ := incidentGapEvidence(i, now, spans)
+	return note
+}
+
+// incidentGapEvidence retains the exact detailed note. Its boolean labels
+// only strictly positive unobserved time within a nonempty incident window.
+func incidentGapEvidence(i incident.Incident, now time.Time, spans []unobservedSpan) (string, bool) {
 	end := i.Ended
 	if end.IsZero() {
 		end = now
 	}
 	start := incidentWindowStart(i)
+	hasGap := false
 	var b strings.Builder
 	for _, s := range spans {
 		if spanOverlapsWindow(s, start, end) {
 			b.WriteString("  " + s.from.UTC().Format(time.RFC3339) + " to " + s.to.UTC().Format(time.RFC3339) + "\n")
+			hasGap = hasGap || (!s.from.IsZero() && s.to.After(s.from) && end.After(start))
 		}
 	}
 	if b.Len() == 0 {
-		return ""
+		return "", false
 	}
-	return "\nNot observed while paused\n" + b.String()
+	return "\nNot observed while paused\n" + b.String(), hasGap
 }
 
 func spanOverlapsWindow(s unobservedSpan, start, end time.Time) bool {

@@ -113,8 +113,9 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	offset := m.incidentVP.YOffset
 	m.incidentVP.Width = width
 	m.fitIncidentViewport(m.incidentFooter())
-	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
-		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
+	observedNow := m.observedNow()
+	gapNote, hasGap := incidentGapEvidence(selected, m.incidentNow(), m.unobservedSpans())
+	report := formatIncidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), observedNow, hasGap) + gapNote
 	m.incidentVP.SetContent(wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
@@ -215,8 +216,16 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func incidentReport(i incident.Incident, position, total int, now time.Time) string {
+	return formatIncidentReport(i, position, total, now, false)
+}
+
+func formatIncidentReport(i incident.Incident, position, total int, now time.Time, viewerHasGap bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Network Doctor incident %d of %d\n", position, total)
+	if viewerHasGap {
+		b.WriteString("Includes time not observed\n")
+	} else {
+		fmt.Fprintf(&b, "Network Doctor incident %d of %d\n", position, total)
+	}
 	state := "active"
 	if !i.Active() {
 		state = "recovered"

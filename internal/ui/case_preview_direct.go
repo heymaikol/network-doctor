@@ -380,6 +380,8 @@ func (p *casePreview) caseView() string {
 		return p.statsView()
 	}
 	target := "Target: " + p.stamp.subject
+	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
+	statsAction := action("Right", "Stats for Nerds")
 	if p.panel == 2 {
 		const cellWidth = 36
 		cell := func(s string, role func(string) string) string {
@@ -399,10 +401,17 @@ func (p *casePreview) caseView() string {
 		frame := []string{m.st.renderPanelTitle("Case evidence"), target, "", "Recorded evidence:", ""}
 		frame = append(frame, columns...)
 		frame = append(frame, "", m.casePilotDNSObservation(),
-			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.")
+			"Did not run: target TCP, path MTU, TLS, HTTP and HTTPS.",
+			"", statsAction)
 		if keys := m.keys.label(ctxList, actCheckDetails); keys != "" && m.actionAvailable(actCheckDetails) {
-			caption := keys + ": Open " + m.probes[m.selected].Name + " in Check Details"
+			label := "Open " + m.probes[m.selected].Name + " in Check Details"
+			caption := keys + ": " + label
 			if casePilotSafeSubject(caption, m.width) {
+				// Brackets are one column wider. Keep the original caption
+				// when it just fits rather than hiding a valid shortcut.
+				if casePilotSafeSubject("["+keys+"] "+label, m.width) {
+					caption = action(keys, label)
+				}
 				frame = append(frame, caption)
 				if p.canArmDetailsBack() {
 					frame = append(frame, "Esc may return here if this Case is unchanged.")
@@ -411,7 +420,7 @@ func (p *casePreview) caseView() string {
 				}
 			}
 		}
-		frame = append(frame, "", "Right: Stats for Nerds   Esc: Back to case")
+		frame = append(frame, action("Esc", "Back to case"))
 		return m.quitNoticeFooter(strings.Join(frame, "\n"))
 	}
 	frame := []string{
@@ -427,8 +436,8 @@ func (p *casePreview) caseView() string {
 		"  · Separate lookup: same name, returned an address",
 		"",
 		m.st.renderFaint("Case Workbench"),
-		"> " + m.st.renderSel("Enter: Case evidence") + "   Esc: Back to results",
-		"Right arrow: Stats for Nerds (technical checks)",
+		action("Enter", "Case evidence") + "   " + statsAction,
+		action("Esc", "Back to results"),
 	}
 	return m.quitNoticeFooter(strings.Join(frame, "\n"))
 }

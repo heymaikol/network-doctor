@@ -183,8 +183,9 @@ func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
 		sel  int
 		want string
 	}{
-		{"interface", m.selected, "D: Open Interface in Check Details"},
+		{"interface", m.selected, "[D] Open Interface in Check Details"},
 		{"invalid", -1, ""},
+		{"exact width", m.selected, "D: Open " + strings.Repeat("X", m.width-len("D: Open  in Check Details")) + " in Check Details"},
 		{"too long", m.selected, ""},
 		{"unsafe", m.selected, ""},
 	} {
@@ -192,6 +193,9 @@ func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
 			n := m
 			n.selected = tc.sel
 			n.probes = append([]diagnostic.Probe(nil), m.probes...)
+			if tc.name == "exact width" {
+				n.probes[n.selected].Name = strings.Repeat("X", m.width-len("D: Open  in Check Details"))
+			}
 			if tc.name == "too long" {
 				n.probes[n.selected].Name = strings.Repeat("X", 84)
 			}
@@ -207,7 +211,7 @@ func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
 			text := ansi.Strip(p.View())
 			if (tc.want != "" && (!strings.Contains(text, tc.want) || !strings.Contains(text, "Esc may return here if this Case is unchanged."))) ||
 				(tc.want == "" && (strings.Contains(text, " in Check Details") || strings.Contains(text, "Esc may return here"))) ||
-				!strings.Contains(text, "Right: Stats for Nerds   Esc: Back to case") {
+				!strings.Contains(text, "[Right] Stats for Nerds") || !strings.HasSuffix(text, "[Esc] Back to case") {
 				t.Fatal(text)
 			}
 		})
@@ -330,6 +334,62 @@ func TestCaseEvidenceStockDetailsBackBridge(t *testing.T) {
 				t.Fatal("remapped stock Back did not leave Details")
 			}
 			parity(o, s)
+		})
+	}
+}
+
+func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
+	for _, preset := range []string{"default", "vim"} {
+		t.Run(preset, func(t *testing.T) {
+			m := casePilotFixture(t, "case-workbench.invalid.:443")
+			m.width, m.height = 80, 24
+			m.keys, _ = PresetKeymap(preset)
+			m.selected = slices.IndexFunc(m.probes, func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeIface })
+			if m.selected < 0 {
+				t.Fatal("fixture must distinguish the stock selection from the diagnosis")
+			}
+			click := func(in tea.Model, msg tea.Msg) tea.Model {
+				t.Helper()
+				next, cmd := in.Update(msg)
+				if cmd != nil {
+					t.Fatal("read-only action returned a command")
+				}
+				return next
+			}
+			stock := WithCasePreviewModel(m)
+			casePanel := click(stock, keyPress("C"))
+			summary := ansi.Strip(casePanel.View())
+			const statsAction = "[Right] Stats for Nerds"
+			if !strings.Contains(summary, "[Enter] Case evidence   "+statsAction+"\n[Esc] Back to results") ||
+				strings.Contains(summary, "> Enter") || !strings.Contains(summary, "Next step: Check the site name.") {
+				t.Fatalf("summary did not group read-only actions below the diagnosis: %s", summary)
+			}
+			evidence := click(casePanel, tea.KeyMsg{Type: tea.KeyEnter})
+			figure := ansi.Strip(evidence.View())
+			if !strings.Contains(figure, statsAction+"\n[D] Open Interface in Check Details") ||
+				!strings.HasSuffix(figure, "[Esc] Back to case") {
+				t.Fatalf("Figure lost scoped details or the Stats rail: %s", figure)
+			}
+			for _, caller := range []tea.Model{casePanel, evidence} {
+				opened := click(caller, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
+				if opened.panel != 3 || opened.inner.probes[opened.statIndex].ID != diagnostic.ProbeDNS {
+					t.Fatal("Stats used the underlying stock cursor instead of the diagnosis")
+				}
+				scanned := click(opened, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
+				if scanned.panel != 3 || scanned.statIndex != opened.statIndex+1 {
+					t.Fatal("second Right did not move one Stats check")
+				}
+				returned := click(scanned, tea.KeyMsg{Type: tea.KeyEsc})
+				if returned.View() != caller.View() {
+					t.Fatal("Esc did not restore the exact caller")
+				}
+			}
+			for _, size := range []tea.WindowSizeMsg{{Width: 79, Height: 24}, {Width: 80, Height: 23}} {
+				plain := click(m, size)
+				if after := click(casePanel, size); after.View() != plain.View() {
+					t.Fatalf("fallback changed at %dx%d", size.Width, size.Height)
+				}
+			}
 		})
 	}
 }

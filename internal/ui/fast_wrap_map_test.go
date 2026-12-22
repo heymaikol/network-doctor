@@ -418,6 +418,8 @@ func TestNetworkMapCommonDomainOrderIndependence(t *testing.T) {
 		m.cur.networkCIDR = "10.0.0.0/24"
 		m.cur.start = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 		m.cur.dur = time.Second
+		// Compare complete frames at the same snapshot age.
+		m.now = func() time.Time { return time.Date(2026, 12, 1, 12, 3, 0, 0, time.UTC) }
 		m.cur.lanNames = names
 		for _, h := range hosts {
 			m.cur.lanHosts = append(m.cur.lanHosts, diagnostic.LANObservation{

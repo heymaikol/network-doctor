@@ -1236,6 +1236,8 @@ func (r *redactor) replacement(s span) string {
 // have, none can be written without writing part of another, and all of them
 // are redacted.
 func (r *redactor) write(value string, spans []span) string {
+	// Every step below goes past a span, and none can go past an empty one.
+	spans = slices.DeleteFunc(spans, func(s span) bool { return s.start >= s.end })
 	if len(spans) == 0 {
 		return value
 	}

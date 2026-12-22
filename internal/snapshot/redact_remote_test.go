@@ -265,3 +265,11 @@ func TestSupportTextSaysNothingOfASecret(t *testing.T) {
 		}
 	}
 }
+
+// A reader that finds nothing where it looked must not stop the writer.
+func TestSupportTextWritesPastAnEmptySpan(t *testing.T) {
+	spans := []span{{kind: spanPath, start: 2, end: 2, text: "x"}, {kind: spanSecret, start: 4, end: 5, marker: "<redacted>"}}
+	if got := newRedactor().write("a b c d", spans); got != "a b <redacted> d" {
+		t.Errorf("wrote %q", got)
+	}
+}

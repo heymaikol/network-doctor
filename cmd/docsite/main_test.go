@@ -719,3 +719,71 @@ func TestEveryNavigationPageHasUniqueMetaDescription(t *testing.T) {
 		}
 	}
 }
+
+func TestStagedDocImageUsesThePreviewAsset(t *testing.T) {
+	for _, tc := range []struct{ name, base string }{{"root", ""}, {"project", "/network-doctor"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			src, dst := filepath.Join(d, "source.md"), filepath.Join(d, "staged.md")
+			body := "<details>\n<summary>Recovery</summary>\n" +
+				"<img src=\"../site/assets/recovery-image.svg\" width=\"300\" height=\"136\" alt=\"\" loading=\"lazy\">\n" +
+				"<img src=\"https://example.invalid/assets/unrelated.svg\" alt=\"An outside figure\">\n" +
+				"<img src=\"../other/assets/unrelated.svg\" alt=\"A repository-specific figure\">\n</details>\n"
+			if err := os.WriteFile(src, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			gen := stager{baseurl: tc.base}
+			if err := gen.stage("docs", src, dst, repoURL+"/blob/main/docs/source.md"); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, content, found := strings.Cut(string(data), "\n---\n\n")
+			if want := strings.Replace(body, "../site/assets/recovery-image.svg", tc.base+"/assets/recovery-image.svg", 1); !found || content != want {
+				t.Fatalf("only the GitHub-local asset should change:\n got %q\nwant %q", content, want)
+			}
+			output := filepath.Join(d, "output")
+			if err := os.MkdirAll(output, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// Pass the exact staged fragment through the repository's ref scanner.
+			if err := os.WriteFile(filepath.Join(output, "index.html"), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := readSite(output, tc.base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			imgURL := tc.base + "/assets/recovery-image.svg"
+			refSeen := false
+			for _, ref := range out.refs[tc.base+"/"] {
+				if ref == imgURL {
+					refSeen = true
+				}
+			}
+			if !refSeen {
+				t.Fatalf("staged reference not recognized by built-site scan: %q", imgURL)
+			}
+			if err = out.check(tc.base+"/", imgURL); err == nil {
+				t.Fatal("missing preview asset incorrectly allowed")
+			}
+			assets := filepath.Join(output, "assets")
+			if err = os.MkdirAll(assets, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(filepath.Join(assets, "recovery-image.svg"), []byte("<svg/>"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err = readSite(output, tc.base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = out.check(tc.base+"/", imgURL); err != nil {
+				t.Fatalf("staged site asset should be accepted: %v", err)
+			}
+
+		})
+	}
+}

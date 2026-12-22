@@ -311,6 +311,10 @@ type stager struct {
 
 var linkRE = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 
+// Repository docs use an adjacent asset path for GitHub. In generated Pages,
+// point at the staged site asset so previews work and verify checks it.
+var docImageRE = regexp.MustCompile(`(<img[ \t]+src=")\.\./site/assets/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:svg|png|webp|jpe?g|gif|avif))"`)
+
 // stage copies one document, rewriting the links that would not resolve on the
 // site and adding the front matter that points an editor at the one copy of
 // the page that is editable.
@@ -331,6 +335,12 @@ func (s *stager) stage(section, src, dst, source string) error {
 	})
 	if bad != nil {
 		return bad
+	}
+	if section == "docs" {
+		body = docImageRE.ReplaceAllStringFunc(body, func(tag string) string {
+			fields := docImageRE.FindStringSubmatch(tag)
+			return fields[1] + s.baseurl + "/assets/" + fields[2] + `"`
+		})
 	}
 	return writeFile(dst, "---\nsource: "+source+"\n---\n\n"+body)
 }

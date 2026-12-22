@@ -1124,7 +1124,7 @@ unsupported system (including macOS and Windows), or an output error exits
   <p>With the map open, check scan time and outcome. Cached or partial results don’t prove a fresh, complete scan. Test only devices you have permission to check.</p>
   <ol>
     <li><strong>Visibly selected address:</strong> <kbd>Enter</kbd> uses ordinary TCP connects to try 15 fixed ports from the saved scan’s interface and source address. No application data is sent after connecting.</li>
-    <li><strong>Visibly selected port:</strong> The listed name is the registered service, not the device. Enabled DNS and Internet checks may contact services outside your local network. <kbd>Enter</kbd> diagnoses this address and port.</li>
+    <li><strong>Visibly selected port:</strong> The listed name is the registered service, not the device. With HTTPS, an enabled plain HTTP check can also contact port 80 on that address, even if it isn’t listed here. Enabled DNS and Internet checks may contact services outside your local network. <kbd>Enter</kbd> diagnoses this address and port.</li>
   </ol>
   <p><kbd>Esc</kbd> returns from the port list to the map.</p>
   <p>If the saved scan no longer matches your network, follow the fresh-scan instructions above.</p>

@@ -3011,6 +3011,9 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		return m.compactHelpView(true)
 	}
 	if m.networkMap {
+		if compact := m.narrowMapSelection(); compact != "" {
+			return compact
+		}
 		state := "Live"
 		if m.cur.active == nil {
 			state = "Cached"
@@ -3086,6 +3089,48 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		return notice + "\n" + help
 	}
 	return m.chordHint(help)
+}
+
+// narrowMapSelection offers an alternate orientation row when the smallest
+// Map panel has already yielded. It does not advertise or gate network actions.
+// Keep the full source and time cue first: if final height clipping removes
+// any of it, no subsequent device identity can be visible either.
+func (m *model) narrowMapSelection() string {
+	if m.width < 1 || m.width > 48 || m.svc.host != "" || m.notice != "" || len(m.pendingKeys) != 0 || len(m.cur.lanHosts) == 0 {
+		return ""
+	}
+	obs := m.cur.lanHosts[min(max(m.mapSelected, 0), len(m.cur.lanHosts)-1)]
+	if !obs.IP.IsValid() {
+		return ""
+	}
+	const sep = " · "
+	ip := obs.IP.String()
+	evidence := "Unverified"
+	if obs.Evidence.Confirmed() {
+		evidence = "Replied"
+	}
+	// One usable binding is enough. An earlier configured binding which is
+	// too long for the whole selection yields to a shorter valid alternative.
+	fallback := ""
+	for _, key := range m.keys.keysFor(ctxList, actNetworkMap) {
+		row := displaySeq(key) + " checks" + sep + ip
+		if textWidth(row) > m.width {
+			continue
+		}
+		if full := row + sep + evidence; textWidth(full) <= m.width {
+			if marked := "Map" + sep + full; textWidth(marked) <= m.width {
+				full = marked
+			}
+			return m.wrap(m.snapshotLine(true)) + "\n" + full
+		}
+		if fallback == "" {
+			fallback = row
+		}
+	}
+	if fallback != "" {
+		return m.wrap(m.snapshotLine(true)) + "\n" + fallback
+	}
+	return ""
 }
 
 // chordHint prefixes the help bar with a half-typed chord, as vim's showcmd

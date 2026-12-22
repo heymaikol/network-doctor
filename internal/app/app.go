@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/peer"
@@ -610,8 +609,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *casePreview {
 		model = ui.WithCasePreviewModel(model)
 	}
-	p := tea.NewProgram(model, tea.WithAltScreen())
-	final, err := p.Run()
+	final, err := ui.Run(model, os.Stdin, stdout)
 	if *casePreview {
 		final = ui.CasePreviewStockModel(final)
 	}

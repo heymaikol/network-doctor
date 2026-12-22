@@ -486,10 +486,11 @@ func (m *model) reportHelps() bool {
 }
 
 // stepKeys is the line under the plain first step: how to ask again once it is
-// done, and whom to turn to when it did not help. Empty when neither has a key.
+// done, and whom to turn to when it did not help. Empty when neither has a key
+// that works now: a paused run refuses a retest.
 func (m *model) stepKeys() string {
 	line := ""
-	if m.keys.bound(ctxList, actRetest) {
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
 		line = m.st.renderFaint("Press ") + m.st.renderSel(m.keys.label(ctxList, actRetest)) + m.st.renderFaint(" to retest")
 	}
 	if m.reportHelps() {
@@ -2253,11 +2254,11 @@ func (m *model) answerRemediation(retest bool) []string {
 	}
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
-	// custom keymap is free to leave it unbound.
+	// custom keymap is free to leave it unbound, and while a pause refuses it.
 	if rem.ID == diagnostic.RemedySignInToPortal {
 		return append(lines, "  Unsure? Verify with the operator.")
 	}
-	if retest && m.keys.bound(ctxList, actRetest) {
+	if retest && m.keys.bound(ctxList, actRetest) && !m.paused {
 		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
 			m.st.renderFaint(" to retest"))
 	}
@@ -3842,19 +3843,20 @@ func (m *model) bannerFor(elaborate bool) string {
 			done.results = m.published
 			done.analysisReady = false
 			done.refreshAnalysis()
-			return finishing + "\n" + done.verdictBanner(elaborate, w)
+			return finishing + "\n" + done.verdictBanner(elaborate, w, m.stepKeys())
 		}
 	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
-	return m.verdictBanner(elaborate, w)
+	return m.verdictBanner(elaborate, w, m.stepKeys())
 }
 
 // verdictBanner is the banner for a run whose verdict is shown: the answer, the
 // note that qualifies it while paused, and the guidance under it. w is the pause
-// state the note is drawn from.
-func (m *model) verdictBanner(elaborate bool, w watchPause) string {
+// state the note is drawn from. keys are the live run's, whose checks can still
+// be running when the verdict is the last pass's.
+func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string {
 	a := m.currentAnalysis()
 	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
 	st, plain := verdictStatus(verdict), a.explanation
@@ -3915,7 +3917,7 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
 			// The keys that go on from the step stand next to it, and a gap
 			// parts what a beginner acts on from the technical account.
-			if keys := m.stepKeys(); keys != "" {
+			if keys != "" {
 				lines = append(lines, "  "+keys, "")
 			}
 		}

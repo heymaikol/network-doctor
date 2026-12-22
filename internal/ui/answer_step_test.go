@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -48,5 +50,22 @@ func TestTheFirstStepHasItsKeysNextToIt(t *testing.T) {
 				t.Errorf("the short answer has a gap or the wrong retest line:\n%s", short)
 			}
 		})
+	}
+}
+
+// TestAPausedRunOffersOnlyKeysThatWork holds that the answer names no key a
+// paused Watch run refuses: retest, and the report while a pass is finishing.
+func TestAPausedRunOffersOnlyKeysThatWork(t *testing.T) {
+	m := answerScenarios(t)[1].build(t)
+	m.watch, m.paused = true, true
+	m.lastPassAt = time.Now()
+	m.pausedAt, m.published = m.lastPassAt, maps.Clone(m.results)
+	answers := func() string { return ansi.Strip(m.answerBlockFor(true) + "\n" + m.answerBlockFor(false)) }
+	if got := answers(); strings.Contains(got, "to retest") || strings.Count(got, "Press w to save a report") != 1 {
+		t.Errorf("paused after a finished pass:\n%s", got)
+	}
+	delete(m.results, m.probes[len(m.probes)-1].ID)
+	if got := answers(); !strings.Contains(got, "Try first: ") || strings.Contains(got, "to retest") || strings.Contains(got, "save a report") {
+		t.Errorf("paused while a pass is finishing:\n%s", got)
 	}
 }

@@ -3881,6 +3881,10 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 		if meaning != "" {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
 		}
+		// The general checks do not cover the one site a reader may have come for.
+		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
+			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
+		}
 		if plain.TryFirst != "" {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
 		}

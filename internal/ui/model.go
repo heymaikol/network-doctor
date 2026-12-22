@@ -870,6 +870,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.analysisReady {
 			m.refreshAnalysis()
 		}
+		if m.detailsViewing {
+			m.refreshDetailsViewport(false)
+		}
 		if m.watch && m.allDone() {
 			cmds = append(cmds, m.watchCmd())
 		}

@@ -1468,8 +1468,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		for _, line := range observedLines(r, width) {
 			appendRow(m.st.renderFaint(line))
 		}
-	} else {
+	} else if m.started[probe.ID] {
 		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
+	} else {
+		appendRow(m.st.renderFaint("Waiting to run."))
 	}
 	if history := m.historyLine(probe.ID); history != "" {
 		appendRow(history)

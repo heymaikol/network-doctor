@@ -222,7 +222,7 @@ dpkg-query -W network-doctor
 - **Chip** (Apple silicon) → `_darwin_arm64`
 - **Processor** (Intel) → `_darwin_amd64`
 
-Skip `.sbom.json`. There’s nothing to extract.
+Download the matching `netdoc_` file, not the `.sbom.json` file. There’s nothing to extract.
 
 **Verify.** Open Terminal. If the file is in Downloads, run `cd ~/Downloads`.
 [Verify the standalone Mac file](#verify-the-standalone-mac-file).

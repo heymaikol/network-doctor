@@ -97,7 +97,10 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"text between two paths", nil, `read C:\Logs\SYNTH.log - /run/SYNTH, /home/SYNTH/x token=SYNTH1 | \\\\srv\SYNTH`, "read path-1 - path-2, path-3 token=<redacted> | path-4"},
 		{"error after a path", nil, `C:\Logs\SYNTH.log i/o timeout, /home/SYNTH/x - i/o timeout`, "path-1 i/o timeout, path-2 - i/o timeout"},
 		{"home directory with a space", nil, "open /Users/Ana SYNTH/x: denied", "open path-1: denied"},
+		{"hardware address", nil, "neighbor de:ad:be:ef:12:34 stale", "neighbor <redacted> stale"},
 		{"default route", nil, "a route (::/0) at the gateway", "a route (2001:db8::1/0) at the gateway"},
+		// A generated secret that nothing names.
+		{"session id", nil, "rejected 4f9aQ27xK1bZ88dLw0Rt ok", "rejected <redacted> ok"},
 		{"identifiers and dates", nil, "encrypted_dns_unavailable at 2026-12-21T23:00:00Z", "encrypted_dns_unavailable at 2026-12-21T23:00:00Z"},
 		// Keys as queries, HTML, and command lines write them.
 		{"escaped separator", nil, "token%3DSYNTH ok", "token=<redacted> ok"},
@@ -110,7 +113,7 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 			if got != c.want {
 				t.Errorf("sanitized %q as %q, want %q", c.detail, got, c.want)
 			}
-			for _, left := range []string{"SYNTH", "9041799", "sanitizer-test-account", "10.77"} {
+			for _, left := range []string{"SYNTH", "9041799", "de:ad", "4f9aQ27x", "sanitizer-test-account", "10.77"} {
 				if strings.Contains(file, left) {
 					t.Errorf("support file for %q holds %q", c.detail, left)
 				}

@@ -36,6 +36,7 @@ var (
 	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)[\s\p{Z}]+(\S)`)
 	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5} ?BEGIN [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}.*?(?:-{4,5} ?END [^-\r\n]*PRIVATE KEY(?: BLOCK)? ?-{4,5}|$)`)
 	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
+	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b`)
 	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
 	hostTextRE     = regexp.MustCompile(`(?i)(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
 	// A host with no dot in it is told by what Network Doctor and Go write
@@ -1563,6 +1564,12 @@ func secretSpans(value string) []span {
 	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
 		secret(loc[0], loc[3], loc[1], ": ", "<redacted>")
 	}
+	for _, loc := range macRE.FindAllStringIndex(value, -1) {
+		secret(loc[0], loc[0], loc[1], "", "<redacted>")
+	}
+	for _, loc := range opaqueTokens(value) {
+		secret(loc[0], loc[0], loc[1], "", "<redacted>")
+	}
 	// The word after each bare "bearer" or "basic", read past words naming
 	// the scheme, as in "Basic proxy x". The search goes on from each scheme
 	// word, not from the end of its credential, so a scheme word inside a
@@ -1612,6 +1619,47 @@ func secretSpans(value string) []span {
 		}
 	}
 	return spans
+}
+
+// opaqueRE reads a run long enough to be a generated secret, or a JWT.
+var opaqueRE = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)+|(?:[A-Za-z0-9+/_-]|%(?:[0-24-9A-Fa-f][0-9A-Fa-f]|3[0-9BCEFbcef])){20,}=*`)
+
+// opaqueTokens returns the runs in value that look generated, whatever names
+// them or nothing does: a session id, a signature, a line of a key. Digits and
+// letters, or capitals and small letters, take turns in one more often than in
+// a word, an identifier or a date. A part of a version or a host name is not
+// one.
+func opaqueTokens(value string) [][]int {
+	return slices.DeleteFunc(opaqueRE.FindAllStringIndex(value, -1), func(loc []int) bool {
+		run := value[loc[0]:loc[1]]
+		if strings.HasPrefix(run, "eyJ") {
+			return false
+		}
+		digits, cases, length, last := 0, 0, 0, byte(0)
+		for _, c := range []byte(run) {
+			kind := byte(0)
+			switch {
+			case c >= '0' && c <= '9':
+				kind = '0'
+			case c >= 'a' && c <= 'z':
+				kind = 'a'
+			case c >= 'A' && c <= 'Z':
+				kind = 'A'
+			default:
+				continue
+			}
+			if last != 0 && kind != last {
+				cases++
+				if kind == '0' || last == '0' {
+					digits++
+				}
+			}
+			length++
+			last = kind
+		}
+		return digits < 3 && 5*cases < 2*length || loc[0] > 0 && value[loc[0]-1] == '.' ||
+			loc[1]+1 < len(value) && value[loc[1]] == '.' && identifierByte(value[loc[1]+1])
+	})
 }
 
 // remoteRE reads up to where text goes on with what the other end of a

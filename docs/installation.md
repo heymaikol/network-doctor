@@ -216,32 +216,34 @@ dpkg-query -W network-doctor
 
 ### Run the standalone Mac download
 
-1. Open **About This Mac** from the Apple menu. If it shows **Chip**, choose the
-   file on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest)
-   ending in `_darwin_arm64`; if it shows **Processor**, choose `_darwin_amd64`.
-   Look under **Assets**, and choose the file without a `.sbom.json` extension.
-   This is a standalone file; there’s nothing to extract.
-2. Open **Terminal**. If the file is in Downloads, run `cd ~/Downloads`.
-   [Verify the standalone Mac file](#verify-the-standalone-mac-file).
-3. Check your network’s rules before running the tool. If you’re not sure, ask.
-   If diagnostic tools aren’t allowed, stop here.
+**Find your file.** Open **About This Mac** from the Apple menu. In the
+[latest release’s Assets](https://github.com/heymaikol/network-doctor/releases/latest), match the label:
 
-   Replace `netdoc_VERSION_darwin_ARCH` with the filename you downloaded. Make it
-   executable and check its version:
+- **Chip** (Apple silicon) → `_darwin_arm64`
+- **Processor** (Intel) → `_darwin_amd64`
 
-   ```sh
-   chmod +x ./netdoc_VERSION_darwin_ARCH
-   ./netdoc_VERSION_darwin_ARCH --version
-   ```
+Download the matching `netdoc_` file, not the `.sbom.json` file. There’s nothing to extract.
 
-In the same Terminal window, choose the check your network allows:
+**Verify.** Open Terminal. If the file is in Downloads, run `cd ~/Downloads`.
+[Verify the standalone Mac file](#verify-the-standalone-mac-file).
 
-- **Online checks allowed:** This can contact built-in test services and a
-  public DNS resolver. Run `./netdoc_VERSION_darwin_ARCH`.
-- **Only local checks allowed:** Run
-  `./netdoc_VERSION_darwin_ARCH --no-reference-egress --public-dns=` without
-  adding a site name. This skips built-in online checks and public DNS
-  comparison. It cannot tell whether the internet is reachable.
+**Check the version.** Only run downloaded software if allowed. Replace
+`netdoc_VERSION_darwin_ARCH` with the exact filename:
+
+```sh
+chmod +x ./netdoc_VERSION_darwin_ARCH
+./netdoc_VERSION_darwin_ARCH --version
+```
+
+**Run a check.** In the same Terminal, follow your network’s rules. Ask if
+unsure. Stop here unless both the software and network diagnostics are allowed.
+
+- **Online checks allowed:** Can contact built-in test services and a public
+  DNS resolver. Run `./netdoc_VERSION_darwin_ARCH`.
+- **Only local checks allowed:** Skips those services and public DNS comparison;
+  can’t tell if the internet is reachable. Don’t add a site name: it can send
+  requests to that site and your configured DNS server. Run
+  `./netdoc_VERSION_darwin_ARCH --no-reference-egress --public-dns=`.
 
 [Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
 

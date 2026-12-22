@@ -1098,8 +1098,8 @@ unsupported system (including macOS and Windows), or an output error exits
 ### Local devices
 
 <div class="map-run-scope">
-  <p><strong>Run or reopen.</strong> Press <code>v</code>, then confirm to run the first scan. <strong>Actions → Rescan network</strong> also asks for confirmation. After a scan, <code>v</code> shows or hides the newest cached map.</p>
-  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, inside both its subnet and the source’s <code>/24</code>. The map shows the cap. After changing networks, use Retest and wait for the checks to finish. For a fresh scan, open Network map (<code>v</code> by default), then confirm.</p>
+  <p><strong>Run or reopen.</strong> Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
+  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, within both its subnet and the source’s <code>/24</code> (shown on the map). After changing networks, use Retest. If <code>--iface</code> selected an address that changed, relaunch with the current interface or address using <code>--iface</code> instead. When checks finish, open Network map and confirm.</p>
 </div>
 
 <dl class="map-evidence-legend">

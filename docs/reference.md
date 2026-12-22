@@ -1099,7 +1099,7 @@ unsupported system (including macOS and Windows), or an output error exits
 
 <div class="map-run-scope">
   <p><strong>Run or reopen.</strong> Press <code>v</code>, then confirm to run the first scan. <strong>Actions → Rescan network</strong> also asks for confirmation. After a scan, <code>v</code> shows or hides the newest cached map.</p>
-  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, inside both its subnet and the source’s <code>/24</code>. The map shows the cap. After changing networks, use Retest to refresh the diagnostic source and LAN context.</p>
+  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, inside both its subnet and the source’s <code>/24</code>. The map shows the cap. After changing networks, use Retest and wait for the checks to finish. For a fresh scan, open Network map (<code>v</code> by default), then confirm.</p>
 </div>
 
 <dl class="map-evidence-legend">

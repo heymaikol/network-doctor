@@ -35,9 +35,10 @@ type runFact struct {
 // retestIntent is a manual retest the user asked for. It is bound to the
 // generation it launched, so only the run that launch started can answer it.
 type retestIntent struct {
-	gen     int
-	base    *acceptedRun // nil when no run was accepted at launch
-	carried bool         // already carried once into the remeasurement of a rejected pass
+	gen                 int
+	base                *acceptedRun // nil when no run was accepted at launch
+	carried             bool         // already carried once into the remeasurement of a rejected pass
+	progressNoticeUntil time.Time    // ownership of the launch’s optional notice
 }
 
 // retestPair is an accepted manual retest with the run it repeats, the rows
@@ -136,6 +137,11 @@ func (m *model) acceptRun() {
 	}
 	if r := m.retesting; r != nil {
 		m.retesting = nil
+		// This accepted immediate Retest is no longer in progress. Clear
+		// only its own feedback, never anything posted during the run.
+		if !m.watch && r.gen == m.generation && !r.progressNoticeUntil.IsZero() && r.progressNoticeUntil.Equal(m.noticeDeadline) {
+			m.notice, m.noticeDeadline = "", time.Time{}
+		}
 		if r.gen == m.generation && r.base != nil && r.base.zone == rec.zone {
 			if rows, ok := classifyRetest(r.base, rec); ok {
 				m.retestResult = &retestPair{before: r.base, after: rec, rows: rows, gen: m.generation}

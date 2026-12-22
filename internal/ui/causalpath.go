@@ -10,6 +10,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -63,7 +64,12 @@ const pathMaxRows = 2
 // and any selection that kept none: a generic run has no target path, and
 // inventing one would be drawing a claim the run did not make.
 func servicePath(probes []diagnostic.Probe) []diagnostic.ProbeID {
-	var best []diagnostic.ProbeID
+	return servicePathInto(probes, nil)
+}
+
+func servicePathInto(probes []diagnostic.Probe, dst []diagnostic.ProbeID) []diagnostic.ProbeID {
+	var bestTip diagnostic.ProbeID
+	bestDepth := 0
 	for i := range probes {
 		if !isPathTip(probes[i].ID) {
 			continue
@@ -71,18 +77,18 @@ func servicePath(probes []diagnostic.Probe) []diagnostic.ProbeID {
 		// Strictly longer, so a tie keeps the earlier rung: two tips of equal
 		// depth are on separate branches (plain HTTP beside the endpoint
 		// connect), and the endpoint the target names comes first in the plan.
-		if chain := depChainIn(probes, probes[i].ID); len(chain) > len(best) {
-			best = chain
+		if d := depChainDepth(probes, probes[i].ID); d > bestDepth {
+			bestDepth = d
+			bestTip = probes[i].ID
 		}
 	}
-	return best
+	if bestDepth == 0 {
+		return nil
+	}
+	return appendDepChain(probes, bestTip, dst)
 }
 
-// depChainIn is id's dependency chain within one plan, root first, and nil when
-// id is not in it. Where a node has more than one dependency the longest chain
-// wins, so the strip shows the deepest real path to that node rather than an
-// arbitrary one.
-func depChainIn(probes []diagnostic.Probe, id diagnostic.ProbeID) []diagnostic.ProbeID {
+func depChainDepth(probes []diagnostic.Probe, id diagnostic.ProbeID) int {
 	idx := -1
 	for i := len(probes) - 1; i >= 0; i-- {
 		if probes[i].ID == id {
@@ -91,18 +97,40 @@ func depChainIn(probes []diagnostic.Probe, id diagnostic.ProbeID) []diagnostic.P
 		}
 	}
 	if idx < 0 {
-		return nil
+		return 0
 	}
-	var best []diagnostic.ProbeID
+	best := 0
 	for _, dep := range probes[idx].Deps {
-		if chain := depChainIn(probes, dep); len(chain) > len(best) {
-			best = chain
+		if d := depChainDepth(probes, dep); d > best {
+			best = d
 		}
 	}
-	if best == nil {
-		best = make([]diagnostic.ProbeID, 0, 6)
+	return best + 1
+}
+
+func appendDepChain(probes []diagnostic.Probe, id diagnostic.ProbeID, dst []diagnostic.ProbeID) []diagnostic.ProbeID {
+	idx := -1
+	for i := len(probes) - 1; i >= 0; i-- {
+		if probes[i].ID == id {
+			idx = i
+			break
+		}
 	}
-	return append(best, id)
+	if idx < 0 {
+		return dst
+	}
+	var bestDep diagnostic.ProbeID
+	bestDepth := 0
+	for _, dep := range probes[idx].Deps {
+		if d := depChainDepth(probes, dep); d > bestDepth {
+			bestDepth = d
+			bestDep = dep
+		}
+	}
+	if bestDepth > 0 {
+		dst = appendDepChain(probes, bestDep, dst)
+	}
+	return append(dst, id)
 }
 
 // pathRoot is the rung the strip marks as the root cause: the row the
@@ -153,11 +181,17 @@ func (m *model) pathView() string {
 	}
 	// A single node is a rung rather than a path, and an intact path is the
 	// verdict's line to deliver on its own.
-	path := servicePath(m.probes)
+	var pathBuf [8]diagnostic.ProbeID
+	path := servicePathInto(m.probes, pathBuf[:0])
 	if len(path) < 2 || !pathImpaired(m.results, path) {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
+	if m.st.matchesRenderer() && m.width > 0 {
+		if strip, ok := m.pathViewFast(path, root); ok {
+			return strip
+		}
+	}
 	chips := make([]string, len(path))
 	arrow := m.st.renderFaint("→ ")
 	for i, id := range path {
@@ -190,4 +224,119 @@ func (m *model) pathView() string {
 		return ""
 	}
 	return strip
+}
+
+func (m *model) pathViewFast(path []diagnostic.ProbeID, root diagnostic.ProbeID) (string, bool) {
+	const (
+		titleText = "Target path"
+		titleW    = len(titleText)
+		arrowText = "→ "
+		arrowW    = 2
+		rootW     = len(pathRootLabel)
+	)
+	type rung struct {
+		glyph   string
+		label   string
+		skipped bool
+		isRoot  bool
+		width   int
+	}
+	var rungsBuf [8]rung
+	rungs := rungsBuf[:0]
+	if len(path) > len(rungsBuf) {
+		rungs = make([]rung, 0, len(path))
+	}
+	tFix := len(m.st.titleSpan.prefix) + len(m.st.titleSpan.suffix)
+	fFix := len(m.st.faintSpan.prefix) + len(m.st.faintSpan.suffix)
+	failFix := len(m.st.failSpan.prefix) + len(m.st.failSpan.suffix)
+	rows := 1
+	curW := 0
+	need := tFix + len(titleText) + 2
+	for i, id := range path {
+		label, ok := pathLabels[id]
+		if !ok {
+			label = string(id)
+		}
+		lw, lLines, lTrail, lUnclosed, lOK := fastTextMetrics(label)
+		glyph := m.glyph(id)
+		gw, gLines, gTrail, gUnclosed, gOK := fastTextMetrics(glyph)
+		if label == "" || glyph == "" || !lOK || !gOK || lLines != 1 || gLines != 1 || lTrail || gTrail || lUnclosed || gUnclosed {
+			return "", false
+		}
+		skipped := m.results[id].Status == diagnostic.StatusSkip
+		isRoot := id == root
+		cW := gw + 1 + lw
+		if isRoot {
+			cW += 1 + rootW
+		}
+		if i == 0 {
+			cW += titleW + 2
+		} else {
+			cW += arrowW
+		}
+		if cW > m.width {
+			return "", false
+		}
+		if i == 0 {
+			curW = cW
+		} else if curW+1+cW <= m.width {
+			curW += 1 + cW
+		} else {
+			rows++
+			if rows > pathMaxRows {
+				return "", true
+			}
+			curW = cW
+		}
+		rungs = append(rungs, rung{glyph: glyph, label: label, skipped: skipped, isRoot: isRoot, width: cW})
+		need += len(glyph) + 1 + len(label) + 1
+		if i > 0 {
+			need += fFix + len(arrowText)
+		}
+		if skipped {
+			need += fFix
+		}
+		if isRoot {
+			need += 1 + failFix + len(pathRootLabel)
+		}
+	}
+	var b strings.Builder
+	b.Grow(need)
+	curW = 0
+	for i, r := range rungs {
+		if i == 0 {
+			b.WriteString(m.st.titleSpan.prefix)
+			b.WriteString(titleText)
+			b.WriteString(m.st.titleSpan.suffix)
+			b.WriteString("  ")
+			curW = r.width
+		} else {
+			if curW+1+r.width <= m.width {
+				b.WriteByte(' ')
+				curW += 1 + r.width
+			} else {
+				b.WriteByte('\n')
+				curW = r.width
+			}
+			b.WriteString(m.st.faintSpan.prefix)
+			b.WriteString(arrowText)
+			b.WriteString(m.st.faintSpan.suffix)
+		}
+		b.WriteString(r.glyph)
+		b.WriteByte(' ')
+		if r.skipped {
+			b.WriteString(m.st.faintSpan.prefix)
+			b.WriteString(r.label)
+			b.WriteString(m.st.faintSpan.suffix)
+		} else {
+			b.WriteString(r.label)
+		}
+		if r.isRoot {
+			b.WriteByte(' ')
+			b.WriteString(m.st.failSpan.prefix)
+			b.WriteString(pathRootLabel)
+			b.WriteString(m.st.failSpan.suffix)
+		}
+	}
+	return b.String(), true
 }

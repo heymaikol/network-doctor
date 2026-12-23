@@ -977,3 +977,38 @@ func TestIncidentRecordOpensOnRequest(t *testing.T) {
 		}
 	}
 }
+
+// The hints under an incident may not push it off a short window, and whatever
+// goes, the way back and the record's key stay.
+func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	for _, incidents := range []int{1, 2} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 100, 30
+		for i := range 2*incidents + 1 {
+			recordWatchPass(&m, start.Add(time.Duration(i)*5*time.Second), i%2 == 1, "wlan0")
+		}
+		m = sendKey(t, m, "i")
+		for _, open := range []bool{false, true} {
+			if open {
+				m = sendKey(t, m, "e")
+			}
+			for width := 20; width <= 120; width++ {
+				for height := 6; height <= 30; height++ {
+					sized, _ := sized(t, m, width, height)
+					view := ansi.Strip(sized.View())
+					flat := strings.Join(strings.Fields(view), " ")
+					if rows := strings.Count(view, "\n") + 1; rows > height || sized.incidentVP.Height < height/3 {
+						t.Errorf("%d incidents, record %v, %dx%d: %d rows, %d for the incident", incidents, open, width, height, rows, sized.incidentVP.Height)
+					}
+					if !strings.Contains(flat, "esc/q back") || !strings.Contains(flat, "record") {
+						t.Errorf("%d incidents, record %v, %dx%d: a key is missing:\n%s", incidents, open, width, height, view)
+					}
+				}
+			}
+		}
+		if view := ansi.Strip(m.View()); strings.Contains(view, "←/→") != (incidents > 1) || !strings.Contains(view, "w save raw .ndoc") {
+			t.Errorf("%d incidents: a tall window lacks a hint:\n%s", incidents, view)
+		}
+	}
+}

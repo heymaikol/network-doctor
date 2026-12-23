@@ -87,8 +87,12 @@ func (m *model) incidentNow() time.Time {
 	return time.Now()
 }
 
+// incidentRecordTitle stands above everything a recorded incident holds. It opens
+// with e, as the reasons on the result screen do: the timeline is the answer.
+const incidentRecordTitle = "Technical record"
+
 func (m *model) openIncidentViewer() {
-	m.incidentViewing = true
+	m.incidentViewing, m.incidentRecord = true, false
 	m.incidentSelected = max(len(m.incidents.Incidents())-1, 0)
 	m.incidentVP = newTextViewport(0, 0)
 	m.refreshIncidentViewport(true)
@@ -112,11 +116,14 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	width := max(m.width, 1)
 	offset := m.incidentVP.YOffset
 	m.incidentVP.Width = width
+	content := m.incidentTimeline(selected, width)
+	if m.incidentRecord {
+		report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
+			unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
+		content += "\n\n" + m.st.renderPanelTitle(incidentRecordTitle) + "\n" + wrapText(report, width)
+	}
+	m.incidentVP.SetContent(content)
 	m.fitIncidentViewport()
-	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
-		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
-	m.incidentVP.SetContent(m.incidentTimeline(selected, width) + "\n\n" +
-		m.st.renderPanelTitle("Technical record") + "\n" + wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
 	} else {
@@ -125,7 +132,17 @@ func (m *model) refreshIncidentViewport(reset bool) {
 }
 
 func (m *model) incidentChrome() (string, string, bool) {
-	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, len(m.incidents.Incidents())))
+	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, len(m.incidents.Incidents()))
+	if selected, ok := m.selectedIncident(); ok {
+		if spans, _ := m.incidentPauses(selected); len(spans) > 0 {
+			// Up here, because a short window scrolls the pause itself out of sight.
+			title += " · with a pause"
+			if m.width > 0 && textWidth(title) > m.width {
+				title = strings.TrimPrefix(title, "Watch incidents  ")
+			}
+		}
+	}
+	header := m.st.renderTitle(title)
 	if dropped := m.incidents.Dropped(); dropped > 0 {
 		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
 	}
@@ -139,7 +156,28 @@ func (m *model) incidentFooter() string {
 	if m.notice != "" {
 		return m.noticeAndExit()
 	}
-	return renderHelpKeys(&m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
+	record := "technical record"
+	if m.incidentRecord {
+		record = "hide record"
+	}
+	keys := []string{"e", record, "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back"}
+	if len(m.incidents.Incidents()) > 1 {
+		keys = append([]string{"←/→", "incident"}, keys...)
+	}
+	footer := renderHelpKeys(&m.st, m.width, keys...)
+	if m.incidentVP.TotalLineCount() > m.incidentRows(footer) {
+		footer = renderHelpKeys(&m.st, m.width, append([]string{"↑/↓", "scroll", "pgup/pgdn", "page"}, keys...)...)
+	}
+	return footer
+}
+
+// incidentRows is how many rows the footer leaves for the incident.
+func (m *model) incidentRows(footer string) int {
+	if m.height <= 0 {
+		return 20
+	}
+	// The header and line counter take one row each, plus the wrapped footer.
+	return max(m.height-3-strings.Count(footer, "\n"), 1)
 }
 
 func (m *model) fitIncidentViewport() {
@@ -167,7 +205,10 @@ func (m model) incidentView() string {
 	if top > bottom {
 		top = bottom
 	}
-	context := m.st.renderFaint(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
+	context := ""
+	if top > 1 || bottom < lines {
+		context = m.st.renderFaint(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
+	}
 	if m.width > 0 {
 		context = truncateText(context, m.width, "")
 	}
@@ -203,6 +244,14 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.incidentVP.GotoTop()
 	case "end":
 		m.incidentVP.GotoBottom()
+	case "e":
+		m.incidentRecord = !m.incidentRecord
+		m.refreshIncidentViewport(true)
+		if m.incidentRecord {
+			// To its title, or a short window would not show that anything opened.
+			selected, _ := m.selectedIncident()
+			m.incidentVP.SetYOffset(strings.Count(m.incidentTimeline(selected, m.incidentVP.Width), "\n") + 2)
+		}
 	case "y":
 		selected, _ := m.selectedIncident()
 		text := portableIncidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow(),

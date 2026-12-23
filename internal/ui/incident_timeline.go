@@ -18,6 +18,21 @@ type timelineEvent struct {
 	text  []string
 }
 
+// unwatched is the line where no run stands behind it.
+const unwatched = "┊"
+
+// incidentPauses are the pauses an incident reaches into, and where it ends. A
+// stretch without a start or a length stays in the record and off the line.
+func (m *model) incidentPauses(i incident.Incident) ([]unobservedSpan, time.Time) {
+	end := m.incidentNow()
+	if i.Recovered != nil {
+		end = i.Recovered.At
+	}
+	return slices.DeleteFunc(m.unobservedSpans(), func(s unobservedSpan) bool {
+		return s.from.IsZero() || !s.to.After(s.from) || !spanOverlapsWindow(s, incidentWindowStart(i), end)
+	}), end
+}
+
 // incidentTimeline draws an incident as a line from top to bottom. Each mark is
 // one run, so it says when a run passed or failed, and never what happened
 // between two of them.
@@ -32,16 +47,19 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 	}
 	failed := m.st.renderStatusGlyph(diagnostic.StatusFail)
 
-	end := m.incidentNow()
-	if i.Recovered != nil {
-		end = i.Recovered.At
-	}
+	spans, end := m.incidentPauses(i)
 	var pauses []timelineEvent
-	paused := false // while it failed, and not only before
-	for _, s := range m.unobservedSpans() {
-		if spanOverlapsWindow(s, incidentWindowStart(i), end) {
-			paused = paused || spanOverlapsWindow(s, i.Started, end)
-			pauses = append(pauses, timelineEvent{s.from, "┊", []string{"Not watched for " + durationText(s.to.Sub(s.from)) + " (paused)"}})
+	paused, recovery := false, "Passed again" // paused while it failed, and not only before
+	for _, s := range spans {
+		paused = paused || spanOverlapsWindow(s, i.Started, end)
+		pauses = append(pauses, timelineEvent{s.from, unwatched, []string{"Not watched for " + durationText(s.to.Sub(s.from)) + " (paused)"}})
+		switch {
+		case i.Recovered != nil && s.to.Equal(end):
+			recovery = "The first run after the pause passed"
+		case s.to.Before(end) && !s.to.Equal(i.Started) && (i.During == nil || !s.to.Equal(i.During.At)):
+			// Not "still failing": this run may have reused results, and such a
+			// run is not recorded.
+			pauses = append(pauses, timelineEvent{s.to, m.st.renderFaint("│"), []string{"Watched again"}})
 		}
 	}
 	seen := fmt.Sprintf("%d failed runs", i.Passes)
@@ -52,6 +70,8 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		long := "About " + durationText(d)
 		if paused {
 			long += " with a pause" // or it would pass for an observed time
+		} else if len(pauses) > 0 {
+			long += " after a pause" // it may have begun in there
 		}
 		seen = long + ", " + seen
 	}
@@ -76,7 +96,7 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		}
 	}
 	if i.Recovered != nil {
-		glyph, text := health(i.Recovered.Snap, "Passed again")
+		glyph, text := health(i.Recovered.Snap, recovery)
 		events = append(events, timelineEvent{i.Recovered.At, glyph, []string{text}})
 	}
 	events = append(events, pauses...)
@@ -106,6 +126,8 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		rail := m.st.renderFaint("│")
 		if last {
 			rail = " "
+		} else if e.glyph == unwatched {
+			rail = unwatched
 		}
 		stamp := ""
 		if !e.at.IsZero() {

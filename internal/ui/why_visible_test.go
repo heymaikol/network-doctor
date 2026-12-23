@@ -352,7 +352,7 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 	for _, sc := range answerScenarios(t) {
 		fixtures[sc.name] = sc.build(t)
 	}
-	opened, commands := 0, 0
+	opened, commands, tools := 0, 0, 0
 	for name, m := range fixtures {
 		m.width, m.height = 40, 8
 		small := sendKey(t, m, "e")
@@ -375,6 +375,13 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 			if strings.HasPrefix(line, "Run: ") {
 				commands++
 			}
+			// The key for a tool does nothing in here, so the way out comes first.
+			if next, ok := strings.CutPrefix(line, "Next: "); ok {
+				tools++
+				if want := "Next: esc/q, then " + next; !strings.Contains(content, want) {
+					t.Errorf("%s: the full screen lacks %q:\n%s", name, want, content)
+				}
+			}
 		}
 		for _, line := range large.whyRows() {
 			if !strings.Contains(content, words(line)) {
@@ -382,8 +389,8 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 			}
 		}
 	}
-	if opened < 3 || commands == 0 {
-		t.Fatalf("only %d results opened, %d with a command", opened, commands)
+	if opened < 3 || commands == 0 || tools == 0 {
+		t.Fatalf("only %d results opened, %d with a command, %d with a tool", opened, commands, tools)
 	}
 }
 

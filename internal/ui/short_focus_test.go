@@ -225,6 +225,9 @@ func TestNoKeyActsUnseen(t *testing.T) {
 								t.Errorf("%dx%d: %q answers %q unseen:\n%s", w, h, key, got.notice, ansi.Strip(view))
 							}
 							refused := strings.Contains(got.notice, "too small")
+							if refused && w >= 20 && !strings.Contains(ansi.Strip(view), got.notice) {
+								t.Errorf("%dx%d: %q is refused in half a sentence, %q:\n%s", w, h, key, got.notice, ansi.Strip(view))
+							}
 							got.notice = ""
 							if got.overlay() != "" && w >= 20 && !strings.Contains(ansi.Strip(view), owner.out) {
 								t.Errorf("%dx%d: %q answers %q in place of the way out:\n%s", w, h, key, got.notice, ansi.Strip(view))

@@ -215,6 +215,54 @@ func TestAPickerThatIsUsedAgainIsSeen(t *testing.T) {
 	}
 }
 
+// TestTheLastLineOfDetailsStays: at the end of the evidence the last line is on
+// screen before, while and after a key of two is started, and the view is then
+// where it was. A key of two does what the single key does.
+func TestTheLastLineOfDetailsStays(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actTop], preset[ctxViewer][actBottom] = []string{"g g", "home"}, []string{"z ctrl+f z ctrl+f e", "z e", "end"}
+	bad := answerScenarios(t)[1].build(t)
+	bad.keys, bad.width, bad.height = newKeymap(preset), 100, 40
+	open := typed(t, bad, "D")
+	scrolled := 0
+	for _, height := range []int{5, 6, 8, 10, 12, 16, 24} {
+		for _, width := range []int{20, 21, 25, 40, 60, 80} {
+			top := updated(t, open, tea.WindowSizeMsg{Width: width, Height: height})
+			if !top.overlayFits() {
+				t.Errorf("%dx%d: no details", width, height)
+				continue
+			}
+			end := typed(t, top, "end")
+			_, last, _ := strings.Cut(strings.TrimRight(ansi.Strip(strings.Join(end.detailsVP.lines, "\n")), "\n "), "\n")
+			last = strings.TrimSpace(last[strings.LastIndex(last, "\n")+1:])
+			for state, m := range map[string]model{"at the end": end, "a key started": typed(t, end, "z", "ctrl+f"), "a message": typed(t, end, "ctrl+c"), "started, then end": typed(t, top, "g", "end"),
+				"both keys": typed(t, top, "z", "e"), "started, then another": typed(t, end, "g", "9")} {
+				waits := state == "a key started" || state == "a message"
+				if waits && end.detailsVP.YOffset == 0 {
+					m = typed(t, m, "end") // all of it was on screen: a row gives way and can be reached
+				}
+				view := ansi.Strip(m.View())
+				if !strings.Contains(view, last) {
+					t.Errorf("%dx%d, %s: the last line %q is not on screen:\n%s", width, height, state, last, view)
+				}
+				if !waits && view != ansi.Strip(end.View()) {
+					t.Errorf("%dx%d, %s: not the view at the end:\n%s", width, height, state, view)
+				}
+			}
+			if typed(t, end, "g", "g").View() != typed(t, end, "home").View() || typed(t, end, "g", "g").View() != top.View() {
+				t.Errorf("%dx%d: g g is not home", width, height)
+			}
+			if top.View() != end.View() {
+				scrolled++
+			}
+		}
+	}
+	if scrolled < 20 {
+		t.Errorf("only %d sizes scroll", scrolled)
+	}
+}
+
 // TestARemappedWayOutWorksAtEverySize: a view opened in a large window leaves on
 // the key that it names after the window changed, also with both presses in one
 // read, and with room again the screen is the one it was opened from.

@@ -3912,11 +3912,15 @@ func (m *model) detailsChrome() (string, string, bool) {
 // fitDetailsViewport gives the text the rows that the title, the keys and a
 // message leave.
 func (m *model) fitDetailsViewport() {
+	end := m.detailsVP.YOffset > 0 && m.detailsVP.AtBottom()
 	m.detailsVP.Height = 20
 	if m.height > 0 {
 		m.detailsVP.Height = m.viewRows(m.detailsChrome())
 	}
 	m.detailsVP.SetYOffset(m.detailsVP.YOffset)
+	if end {
+		m.detailsVP.GotoBottom() // the last line stays while a row comes and goes
+	}
 }
 
 func (m *model) detailsView() string {

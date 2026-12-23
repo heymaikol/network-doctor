@@ -184,7 +184,7 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	what := next.overlay()
 	if what != "" && what != open && !next.overlayFits() {
-		no := "window too small for " + what
+		no := m.tooSmall(" for " + what)
 		if next.width <= 0 || next.height <= 0 {
 			no = "window size unknown"
 		}
@@ -223,7 +223,7 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if view != before || cmd != nil || !hides(*m, next) {
 		return out, cmd // as it came, not a second copy of it
 	}
-	const no = "window too small to show that"
+	no := m.tooSmall(" to show that")
 	same := m.notice == no && len(m.pendingKeys) == 0
 	m.pendingKeys = nil
 	cmd = m.setNotice(no, false)
@@ -232,6 +232,15 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.frame.keep(m, before)
 	return *m, cmd
+}
+
+// tooSmall is the refusal, with the rest of the sentence where it fits a line.
+func (m *model) tooSmall(rest string) string {
+	const no = "window too small"
+	if m.width > 0 && textWidth("✗ "+no+rest) > m.width {
+		return no
+	}
+	return no + rest
 }
 
 // hides says whether two states that look the same here differ where nothing is

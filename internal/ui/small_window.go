@@ -168,6 +168,9 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 
 // handleKeyMsg gives a key to what owns the keyboard, under the rule above.
 func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 && !m.helping {
+		return m.routeKey(msg) // several presses in one read: each comes back here by itself
+	}
 	open := m.overlay()
 	if open != "" && msg.Type != tea.KeyCtrlC && !m.overlayFits() && !m.leaves(msg) {
 		return m, nil

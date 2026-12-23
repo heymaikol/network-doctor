@@ -3891,11 +3891,7 @@ func (m *model) detailsFooter() string {
 func (m *model) refreshDetailsViewport(reset bool) {
 	offset := m.detailsVP.YOffset
 	m.detailsVP.Width = max(m.width, 1)
-	height := 20
-	if m.height > 0 {
-		height = m.viewRows(m.viewChrome(m.wrap(m.detailsHeader()), m.detailsFooter(), m.detailsHeader()))
-	}
-	m.detailsVP.Height = height
+	m.fitDetailsViewport()
 	m.detailsVP.SetContent(m.detailsContent())
 	if reset {
 		m.detailsVP.GotoTop()
@@ -3904,7 +3900,22 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	}
 }
 
+func (m *model) detailsChrome() (string, string, bool) {
+	return m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeAbove(m.detailsFooter()), m.detailsHeader())
+}
+
+// fitDetailsViewport gives the text the rows that the title, the keys and a
+// message leave.
+func (m *model) fitDetailsViewport() {
+	m.detailsVP.Height = 20
+	if m.height > 0 {
+		m.detailsVP.Height = m.viewRows(m.detailsChrome())
+	}
+	m.detailsVP.SetYOffset(m.detailsVP.YOffset)
+}
+
 func (m *model) detailsView() string {
+	m.fitDetailsViewport() // a started key can take a row as well
 	total := m.detailsVP.TotalLineCount()
 	top := min(m.detailsVP.YOffset+1, total)
 	bottom := min(m.detailsVP.YOffset+m.detailsVP.Height, total)
@@ -3919,7 +3930,7 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	header, footer, full := m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeAbove(m.detailsFooter()), m.detailsHeader())
+	header, footer, full := m.detailsChrome()
 	return m.viewFrame(header, m.detailsVP.View(), context, footer, full)
 }
 

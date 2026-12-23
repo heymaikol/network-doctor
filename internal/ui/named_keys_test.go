@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/sshverify"
 	"github.com/muesli/termenv"
 )
 
@@ -102,6 +103,113 @@ func TestAStartedKeyHidesNothing(t *testing.T) {
 		}
 		if waited < 100 {
 			t.Errorf("%q waited only %d times", first, waited)
+		}
+	}
+}
+
+// updated sends one message the way the program does.
+func updated(t *testing.T, m model, msg tea.Msg) model {
+	t.Helper()
+	next, _ := m.Update(msg)
+	return asModel(t, next)
+}
+
+// TestAMessageHidesNoLineOfAView: while a message or a started key takes a row,
+// the text of a view gives that row up, so its last line can still be reached.
+func TestAMessageHidesNoLineOfAView(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	for name, owner := range keyboardOwners(t) {
+		var body func(model) string
+		switch strings.Split(name, ":")[0] {
+		case "details":
+			body = func(m model) string { return m.detailsVP.View() }
+		case "incidents":
+			body = func(m model) string { m.fitIncidentViewport(); return m.incidentVP.View() } // it measures before every key
+		case "comparison":
+			body = func(m model) string { return m.retestVP.View() }
+		case "output", "output, filtered":
+			body = func(m model) string { return m.vp.View() }
+		default:
+			continue
+		}
+		for _, height := range []int{5, 6, 8, 12, 24} {
+			for _, width := range []int{20, 25, 40, 80} {
+				for _, keys := range [][]string{{"ctrl+c", "end"}, {"end", "ctrl+c"}, {"end", "ctrl+c", "up"}, {"end"}} {
+					m := owner.m
+					m.keys, m.pendingKeys = newKeymap(defaultPreset), nil
+					sized, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+					m = asModel(t, sized)
+					if !m.overlayFits() {
+						continue
+					}
+					for _, key := range keys {
+						m = updated(t, m, keyPress(key))
+					}
+					view := ansi.Strip(m.View())
+					last := ""
+					for _, line := range strings.Split(ansi.Strip(body(m)), "\n") {
+						if strings.TrimSpace(line) != "" {
+							last = strings.TrimRight(line, " ")
+						}
+					}
+					if last == "" || !strings.Contains(view, last) {
+						t.Errorf("%s at %dx%d after %v: the view lost its line %q:\n%s", name, width, height, keys, last, view)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestKeysReadTogetherLeaveATooSmallView: a terminal can deliver two quick
+// presses in one read. A view that waits for room takes them one at a time.
+func TestKeysReadTogetherLeaveATooSmallView(t *testing.T) {
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actBack] = []string{"x x"}
+	bad := answerScenarios(t)[1].build(t)
+	bad.keys, bad.width, bad.height = newKeymap(preset), 100, 40
+	m := typed(t, bad, "D")
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 2})
+	m = asModel(t, sized)
+	if !m.detailsViewing || m.overlayFits() {
+		t.Fatal("no view waits for room")
+	}
+	if next := updated(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("xx")}); next.detailsViewing {
+		t.Error("two presses in one read do not leave the view, one after the other they do")
+	}
+	if next := updated(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("jj")}); !next.detailsViewing || next.detailsVP.YOffset != 0 {
+		t.Error("keys that do not leave acted unseen")
+	}
+}
+
+// TestAPickerThatIsUsedAgainIsSeen: the arrows move in the list of keys, so on a
+// short form the list is what stays on screen, also after a key was chosen.
+func TestAPickerThatIsUsedAgainIsSeen(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	form := pressed(t, sshModel(t), keyPress("S"))
+	form, _, _ = form.handleVerifyMsg(verifyResolvedMsg{
+		id: form.verify.id, seq: form.verify.resolveSeq,
+		target: sshverify.Target{Host: "192.0.2.18", Port: 22, User: "sample"},
+		keys:   []string{"/keys/first", "/keys/second"},
+	})
+	agent := []sshverify.AgentKey{{Comment: "first", Fingerprint: "SHA256:a", Type: "ED25519"}, {Comment: "second", Fingerprint: "SHA256:b", Type: "ED25519"}}
+	for i, method := range verifyMethods {
+		row := map[sshverify.Method]verifyRow{sshverify.MethodKey: vrKey, sshverify.MethodAgent: vrAgent}[method]
+		if row == 0 {
+			continue
+		}
+		for height := 10; height <= 30; height++ {
+			m := form
+			m.verify.method, m.verify.agentKeys = i, agent
+			m.verify.keyIdx, m.verify.agentIdx, m.verify.keyChosen, m.verify.agentChosen = 1, 1, true, true
+			m.verify.result = &sshverify.Result{Methods: []string{"publickey", "password"}}
+			m.verify.focus(row)
+			m.width, m.height = 60, height
+			view := ansi.Strip(m.View())
+			_, row, focused := strings.Cut(view, "▸ ")
+			if row, _, _ = strings.Cut(row, "\n"); !focused || !strings.HasPrefix(row, "second") && !strings.Contains(row, "/second") || !strings.Contains(row, "✓") {
+				t.Errorf("%s at 60x%d: the arrows move in a list that is not marked or not shown:\n%s", method, height, view)
+			}
 		}
 	}
 }

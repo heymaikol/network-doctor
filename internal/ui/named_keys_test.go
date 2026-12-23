@@ -237,7 +237,7 @@ func TestAViewShowsEveryLineItCounts(t *testing.T) {
 		"incidents":  {owners["incidents"].m, func(m *model) *textViewport { return &m.incidentVP }, nil},
 		"comparison": {owners["comparison"].m, func(m *model) *textViewport { return &m.retestVP }, nil},
 	}
-	counted, scrolled := 0, 0
+	counted, scrolled, paged := 0, 0, map[string]int{}
 	for name, view := range views {
 		for _, keys := range append([]string{"", "end", "end g", "g", "end up", "pgdown", "end ctrl+c", "ctrl+c end", "end ctrl+c over", "ctrl+c end over", "home end g"}, view.keys...) {
 			for _, height := range []int{5, 6, 7, 8, 10, 12, 16, 24, 40} {
@@ -272,11 +272,9 @@ func TestAViewShowsEveryLineItCounts(t *testing.T) {
 					}
 					// A page further on, no line was left out between the two.
 					if at := counts.FindStringSubmatch(screen); at != nil {
-						next := counts.FindStringSubmatch(ansi.Strip(typed(t, m, "esc", "pgdown").View()))
-						if name == "output" || name == "few lines" {
-							next = counts.FindStringSubmatch(ansi.Strip(typed(t, m, "pgdown").View()))
-						}
+						next := counts.FindStringSubmatch(ansi.Strip(typed(t, m, "pgdown").View()))
 						if to, _ := strconv.Atoi(at[2]); next != nil {
+							paged[name]++
 							if from, _ := strconv.Atoi(next[1]); from > to+1 {
 								t.Errorf("%s at %dx%d after %q: a page after line %d begins with line %d", name, width, height, keys, to, from)
 							}
@@ -294,6 +292,12 @@ func TestAViewShowsEveryLineItCounts(t *testing.T) {
 			}
 		}
 	}
+	for name := range views {
+		if paged[name] < 50 {
+			t.Errorf("%s: only %d pages were compared with the one after", name, paged[name])
+		}
+	}
+	t.Logf("pages compared: %v", paged)
 	if counted < 500 || scrolled < 200 {
 		t.Errorf("%d screens count their lines, %d of them scrolled", counted, scrolled)
 	}
@@ -538,5 +542,32 @@ func TestAKeptFrameIsNoOldFrame(t *testing.T) {
 	}
 	if got := typed(t, why, "down"); got.explaining || got.selected != why.selected || got.View() == why.View() {
 		t.Error("the reasons are closed and still on screen")
+	}
+}
+
+// TestAKeyThatOnlyClearsAFilterIsNoWayOut: with Back on a key of its own, the
+// other action takes the filter away and stays, so no window calls it "back".
+func TestAKeyThatOnlyClearsAFilterIsNoWayOut(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actBack], preset[ctxViewer][actClearFilter] = []string{"q"}, []string{"ctrl+f x"}
+	m := keyboardOwners(t)["output, filtered"].m
+	m.keys, m.frame = newKeymap(preset), nil
+	for _, w := range []int{19, 20, 24, 40, 80} {
+		small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: 1})
+		first := typed(t, small, "ctrl+f")
+		if view := ansi.Strip(first.View()); strings.Contains(view, "x back") || !strings.Contains(view, "q back") {
+			t.Errorf("%d columns, after the first key: %q", w, view)
+		}
+		if both := typed(t, first, "x"); both.filter != m.filter || both.overlay() == "" {
+			t.Errorf("%d columns: the two keys took the filter or the output away unseen", w)
+		}
+		if out := typed(t, first, "q"); out.overlay() != "" {
+			t.Errorf("%d columns: the named key does not leave %s", w, out.overlay())
+		}
+	}
+	// With room for the output the same two keys clear the filter and stay.
+	if large := typed(t, updated(t, m, tea.WindowSizeMsg{Width: 80, Height: 24}), "ctrl+f", "x"); large.filter != "" || large.overlay() == "" {
+		t.Errorf("filter %q, %q open", large.filter, large.overlay())
 	}
 }

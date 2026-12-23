@@ -241,6 +241,8 @@ Still stuck after the free guides? [Personal Network Diagnosis](https://networkd
 
 [Sponsor once](https://github.com/sponsors/heymaikol?frequency=one-time) or [sponsor monthly](https://github.com/sponsors/heymaikol).
 
+[Tip the project on Ko-fi](https://ko-fi.com/networkdoctor).
+
 ## Project status
 
 <details>

@@ -335,7 +335,7 @@ The TUI's default key bindings:
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
 | `y` / `w` (viewer) | copy / save the viewer's retained output (up to 5,000 lines; respects its filter) |
-| `r` | restart with a new target |
+| `r` | check another website or address, or run the general checks |
 | `R` | retest: rerun the same checks on the same target, after acting on the remediation the answer block shows. See [Manual retest comparison](#manual-retest-comparison) for what it compares |
 | `tab` | switch between running tool jobs |
 | `esc` | cancel the focused job only (`tab` picks which), or leave an opened device on the map; `q` is the stop-everything path |

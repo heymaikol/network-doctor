@@ -134,8 +134,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		// Open the restart prompt; an active job keeps streaming until Enter commits.
 		m.entering, m.inputErr = true, ""
 		ti := textinput.New()
-		ti.Prompt = "netdoc "
-		ti.Placeholder = "example.com:443, or empty for a general check"
+		ti.Prompt = "Address: "
+		ti.Placeholder = "example.com, or empty for a general check"
 		ti.PromptStyle = m.st.key
 		if m.target != nil {
 			ti.SetValue(m.target.Raw)
@@ -786,8 +786,8 @@ func (m model) restartWithTarget(t *diagnostic.Target, newQuestion bool) (tea.Mo
 	return m, m.doRestart()
 }
 
-// parseRunArgs parses the restart prompt as a netdoc command line: an optional
-// leading binary name, then at most one target argument. An
+// parseRunArgs parses the restart prompt: at most one target, after an optional
+// binary name, so that a pasted netdoc command line works too. An
 // empty line means a general, targetless run.
 func parseRunArgs(line string) (*diagnostic.Target, error) {
 	fields := strings.Fields(line)

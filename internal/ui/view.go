@@ -3470,6 +3470,7 @@ func (m *model) renderHelpView(deferred bool) string {
 			addAction(actSwitchJob)
 		}
 	default:
+		m.addResume(add)
 		if help, ok := actionHelpFor(ctxList, actUp); ok {
 			add(m.checkMoveKeys(), help.bar)
 		}
@@ -3505,6 +3506,14 @@ func (m *model) renderHelpView(deferred bool) string {
 	return help
 }
 
+// addResume puts the way out of a pause first in a key line. A paused screen
+// changes nothing on its own, so this is the key its reader needs.
+func (m *model) addResume(add func(label, desc string)) {
+	if m.paused {
+		add(m.keys.label(ctxList, actPause), "resume")
+	}
+}
+
 // compactHelpView keeps only the controls needed to navigate the region on
 // screen and reach the Actions menu. It replaces the full help bar only under
 // height pressure, so convenience commands spend no rows that could carry
@@ -3537,6 +3546,7 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
+		m.addResume(add)
 		add(m.checkMoveKeys(), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
@@ -3632,6 +3642,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
+	m.addResume(add)
 	add(m.checkMoveKeys(), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")

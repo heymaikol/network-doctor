@@ -96,18 +96,15 @@ func watchSessionChips(w watchPause, interval time.Duration) []string {
 	return append(chips, "watch "+interval.String())
 }
 
-// watchRecordChips say which observations the screen is based on: the last
-// completed pass while paused, and the span no pass observed. They form a
-// header group of their own, so a span wraps at its boundary, not mid-phrase.
+// watchRecordChips name the span no pass observed. While paused it is open and
+// starts at the last completed pass, so one time says both. They form a header
+// group of their own, so a span wraps at its boundary, not mid-phrase.
 func watchRecordChips(w watchPause) []string {
 	var chips []string
-	if w.paused && !w.lastPassAt.IsZero() {
-		chips = append(chips, "last pass "+watchClock(w.lastPassAt))
-	}
 	if from, to := w.unobserved(); !from.IsZero() {
 		switch {
 		case to.IsZero() && w.paused:
-			chips = append(chips, "paused, not observed from "+watchClock(from))
+			chips = append(chips, "not observed since "+watchClock(from))
 		case to.IsZero():
 			chips = append(chips, "not observed from "+watchClock(from)+", until the next pass")
 		default:
@@ -167,12 +164,11 @@ func watchVerdictNote(w watchPause) string {
 	if !w.paused || w.lastPassAt.IsZero() {
 		return ""
 	}
-	note := "Verdict from the pass at " + watchClock(w.lastPassAt) +
-		". Paused since " + watchClock(w.pausedAt)
+	note := "This is the result from " + watchClock(w.lastPassAt)
 	if w.finishing {
 		return note + "; the pass still finishing is not part of it."
 	}
-	return note + ", so nothing is observed now."
+	return "Paused. " + note + "; nothing is observed now."
 }
 
 // watchPausedBanner is the banner line for a paused run whose verdict cannot be

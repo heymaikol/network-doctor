@@ -79,7 +79,7 @@ func TestWatchCapturesAndDisplaysOneContinuingIncident(t *testing.T) {
 	}
 
 	u, _ := m.Update(keyMsg("i"))
-	shown := asModel(t, u)
+	shown := sendKey(t, asModel(t, u), "e")
 	view := shown.View()
 	for _, want := range []string{
 		"Watch incidents", "state: recovered", "pre-failure state:", "Changes at failure onset",
@@ -350,6 +350,7 @@ func TestIncidentViewerFollowsTheIncidentPastTheRetentionBound(t *testing.T) {
 	if !ok || m.incidentSelected != 8 {
 		t.Fatalf("the viewer opened on incident %d of %d", m.incidentSelected, len(m.incidents.Incidents()))
 	}
+	m = sendKey(t, m, "e")
 	u, _ = m.handleIncidentKey(keyPress("down"))
 	m = asModel(t, u)
 	offset := m.incidentVP.YOffset
@@ -413,6 +414,7 @@ func TestIncidentViewerReportsTheIncidentBeingReadWasDiscarded(t *testing.T) {
 		u, _ := m.handleIncidentKey(keyPress("left"))
 		m = asModel(t, u)
 	}
+	m = sendKey(t, m, "e")
 	u, _ := m.handleIncidentKey(keyPress("down"))
 	m = asModel(t, u)
 	was, _ := m.selectedIncident()
@@ -528,6 +530,7 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 	recordWatchPass(&m, start, false, "wlan0")
 	recordWatchPass(&m, onset, true, "wg0")
 	m.openIncidentViewer()
+	m = sendKey(t, sendKey(t, m, "e"), "home")
 	if view := m.View(); !strings.Contains(view, "duration: 0s") {
 		t.Fatalf("the viewer did not open at the onset duration:\n%s", view)
 	}
@@ -569,6 +572,7 @@ func TestIncidentViewerRecoveredDurationStaysFixed(t *testing.T) {
 	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
 	recordWatchPass(&m, start.Add(15*time.Second), false, "wlan0")
 	m.openIncidentViewer()
+	m = sendKey(t, m, "e")
 	if view := m.View(); !strings.Contains(view, "duration: 10s") {
 		t.Fatalf("the recovered incident does not read 10s:\n%s", view)
 	}
@@ -598,6 +602,7 @@ func TestPortableIncidentCopyRetainsEvidenceWithoutIdentifiers(t *testing.T) {
 			t.Errorf("footer does not disclose %q", label)
 		}
 	}
+	m = sendKey(t, m, "e")
 	before := m.incidentVP.View()
 	done := captureStderr(t)
 	u, _ := m.Update(keyMsg("y"))
@@ -893,5 +898,38 @@ func TestIncidentTimelineNeverHidesAPause(t *testing.T) {
 	}
 	if seen < 20 {
 		t.Errorf("the duration was on only %d screens", seen)
+	}
+}
+
+// TestIncidentRecordOpensOnRequest: the timeline stands alone until e asks for the
+// record, which then starts in sight in every window, and e puts it away again.
+func TestIncidentRecordOpensOnRequest(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	for _, size := range [][2]int{{100, 30}, {80, 24}, {40, 8}, {32, 20}} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, size[0], size[1]
+		recordWatchPass(&m, start, false, "wlan0")
+		recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+		recordWatchPass(&m, start.Add(10*time.Second), false, "wlan0")
+		m = sendKey(t, m, "i")
+		screen := func() string {
+			view := ansi.Strip(m.View())
+			if rows := strings.Count(view, "\n") + 1; rows > size[1] {
+				t.Errorf("%dx%d: %d rows", size[0], size[1], rows)
+			}
+			return view
+		}
+		closed := screen()
+		if !strings.Contains(closed, "e technical record") || strings.Contains(closed, incidentRecordTitle) || strings.Contains(strings.Join(m.incidentVP.lines, "\n"), "Changes at failure onset") {
+			t.Errorf("%dx%d: the record is not folded:\n%s", size[0], size[1], closed)
+		}
+		m = sendKey(t, m, "e")
+		if open := screen(); !strings.Contains(open, incidentRecordTitle) || !strings.Contains(open, "e hide record") {
+			t.Errorf("%dx%d: e shows no record:\n%s", size[0], size[1], open)
+		}
+		m = sendKey(t, m, "e")
+		if again := screen(); again != closed {
+			t.Errorf("%dx%d: e does not lead back:\n%s", size[0], size[1], again)
+		}
 	}
 }

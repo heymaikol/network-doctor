@@ -508,6 +508,16 @@ func (m model) handleThemeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.themeSel = min(m.themeSel+1, len(themes)-1)
 		m.setTheme(themes[m.themeSel])
 	case "enter":
+		// Evaluate exactly the same modal layout as View without changing the
+		// live model or dispatching an update returned by the renderer.
+		preview := m
+		preview.st.syncRenderer()
+		if !preview.analysisReady {
+			preview.refreshAnalysis()
+		}
+		if _, visible := preview.themePickerScreen(); !visible {
+			return m, nil
+		}
 		m.theming = false
 		if m.themePath == "" {
 			return m, m.setNotice("Theme kept for this run only.", true)

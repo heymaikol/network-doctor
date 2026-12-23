@@ -1,6 +1,7 @@
 package ui
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
 	"maps"
 	"math"
 	"os"
@@ -371,5 +372,132 @@ func TestThemePickerReportsWhetherChoiceWasSaved(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestThemePickerCompactVisibilityAndGuard(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		wantKeep      bool
+	}{
+		{"short", 40, 8, true},
+		{"narrow", 14, 4, true},
+		{"tiny", 10, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewWithSelection(mustTarget(t, "example.com:443"), nil, false, false, "",
+				"theme-friction", "", false, diagnostic.ProbeSelection{}).(model)
+			m.width, m.height = tc.width, tc.height
+			m.starting, m.begun = false, true
+			doneResults(&m, diagnostic.ProbeDNS)
+			diagnostic.Finalize(m.results)
+			before := m.View()
+			step := func(key string) {
+				t.Helper()
+				next, _ := m.Update(keyPress(key)) // No timer, Init or probe command runs.
+				m = asModel(t, next)
+			}
+			step("T")
+			step("down")
+			frame := ansi.Strip(m.View())
+			if !m.theming || m.theme.Name != "harbor" || !strings.Contains(frame, "Esc Cancel") ||
+				strings.Contains(frame, "Enter Keep") != tc.wantKeep ||
+				(tc.wantKeep && !strings.Contains(frame, "Theme: harbor")) {
+				t.Fatalf("wrong modal controls: %q", frame)
+			}
+			rows := strings.Split(frame, "\n")
+			if len(rows) > tc.height {
+				t.Fatalf("modal is too tall: %q", frame)
+			}
+			for _, row := range rows {
+				if textWidth(row) > tc.width {
+					t.Fatalf("modal is too wide: %q", row)
+				}
+			}
+			if !tc.wantKeep {
+				step("enter")
+				if !m.theming || m.notice != "" || m.theme.Name != "harbor" {
+					t.Fatal("hidden Keep accepted Enter")
+				}
+			}
+			step("esc")
+			if m.theming || m.theme.Name != defaultTheme.Name || m.View() != before {
+				t.Fatal("Esc did not restore the original caller")
+			}
+		})
+	}
+}
+
+func TestThemePickerCompactPreviewResizeAndSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theme")
+	m := NewWithSelection(nil, nil, false, false, "", "test", "", false,
+		diagnostic.ProbeSelection{}, WithThemeFile(path)).(model)
+	m.width, m.height = 100, 40
+	doneResults(&m, diagnostic.ProbeDNS)
+	diagnostic.Finalize(m.results)
+	step := func(msg tea.Msg) {
+		t.Helper()
+		next, _ := m.Update(msg)
+		m = asModel(t, next)
+	}
+	step(keyPress("T"))
+	legacy := m
+	legacy.st.syncRenderer()
+	if !legacy.analysisReady {
+		legacy.refreshAnalysis()
+	}
+	if m.View() != legacy.standardLayout() {
+		t.Fatal("wide picker changed the ordinary frame")
+	}
+	step(tea.WindowSizeMsg{Width: 14, Height: 4})
+	for _, theme := range themes {
+		frame := ansi.Strip(m.View())
+		if m.theme.Name != theme.Name || !strings.Contains(frame, theme.Name) ||
+			!strings.Contains(frame, "Arrows Preview") || !strings.Contains(frame, "Enter Keep") ||
+			!strings.Contains(frame, "Esc Cancel") {
+			t.Fatalf("choice %q missing compact preview or controls: %q", theme.Name, frame)
+		}
+		step(keyPress("down"))
+	}
+	step(tea.KeyMsg{Type: tea.KeyCtrlC})
+	frame := ansi.Strip(m.View())
+	if !strings.Contains(frame, "Ctrl+C again\nquits app") || !strings.Contains(frame, "Esc Cancel") {
+		t.Fatalf("armed quit warning hidden: %q", frame)
+	}
+	step(keyPress("enter"))
+	if !m.theming {
+		t.Fatal("Enter saved while armed quit warning displaced Keep")
+	}
+	step(keyPress("esc"))
+	if m.theming || m.theme.Name != defaultTheme.Name {
+		t.Fatal("Esc did not restore theme")
+	}
+	m.notice = "" // Re-seed a separate interaction without running a timer.
+	step(keyPress("T"))
+	step(keyPress("down"))
+	for _, size := range []tea.WindowSizeMsg{{Width: 10, Height: 1}, {Width: 0, Height: 0}} {
+		step(size)
+		frame := ansi.Strip(m.View())
+		if strings.Contains(strings.ToLower(frame), "enter keep") || !strings.Contains(frame, "Esc Cancel") {
+			t.Fatalf("misleading unready picker: %q", frame)
+		}
+		step(keyPress("enter"))
+		if !m.theming {
+			t.Fatal("Enter saved while Keep was unavailable")
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("hidden Enter wrote a preference: %v", err)
+		}
+	}
+	step(tea.WindowSizeMsg{Width: 40, Height: 8})
+	frame = ansi.Strip(m.View())
+	if !strings.Contains(frame, "Enter Keep") || !strings.Contains(frame, "Arrows Preview") ||
+		!strings.Contains(frame, "Sample: OK !") {
+		t.Fatalf("resized picker lost visible Keep, move cue, or preview sample: %q", frame)
+	}
+	step(keyPress("enter"))
+	if m.theming || m.theme.Name != "harbor" || loadTheme(path).Name != "harbor" {
+		t.Fatal("visible compact Keep did not save the chosen theme")
 	}
 }

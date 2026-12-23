@@ -574,6 +574,10 @@ func (m model) View() string {
 	if !m.analysisReady {
 		m.refreshAnalysis()
 	}
+	if m.theming {
+		screen, _ := m.themePickerScreen()
+		return screen
+	}
 	if m.helping {
 		return m.helpOverlay()
 	}
@@ -606,6 +610,10 @@ func (m model) View() string {
 	if brief, ok := m.shortDNSActions(); ok {
 		return brief
 	}
+	return m.standardLayout()
+}
+
+func (m *model) standardLayout() string {
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the
@@ -3033,6 +3041,89 @@ Other services: example.com:8022 or ssh://example.com.`
 // confirm gate, rather than as a full-screen overlay: the
 // checks, banner and panels stay visible, and moving the cursor repaints them
 // in the highlighted theme, which is the whole point of previewing one.
+// themePickerScreen is also the Keep-key guard. The ordinary picker is
+// unchanged when its whole panel and controls survive the layout clamp.
+func (m *model) themePickerScreen() (screen string, canKeep bool) {
+	if m.width <= 0 || m.height <= 0 {
+		// Before size arrives, do not draw the ordinary picker or imply that
+		// the user can Keep. Use one short line for the least-known geometry.
+		if m.width > 0 && m.width < len("Esc Cancel") {
+			if m.width >= len("Esc") {
+				return "Esc", false
+			}
+			return "", false
+		}
+		return "Esc Cancel", false
+	}
+	if m.notice != ctrlCNotice {
+		panel := m.themeView()
+		plain := ansi.Strip(panel)
+		if strings.Contains(plain, "enter keep") && strings.Contains(plain, "esc cancel") &&
+			textWidth(panel) <= m.width {
+			layout := m.standardLayout()
+			if strings.Contains(layout, panel) {
+				return layout, true
+			}
+		}
+	}
+	const keep, cancel = "Enter Keep", "Esc Cancel"
+	name := themes[m.themeSel].Name
+	title := "Theme: " + name
+	if textWidth(title) > m.width {
+		title = name
+	}
+	fits := func(rows []string) bool {
+		if len(rows) > m.height {
+			return false
+		}
+		for _, row := range rows {
+			if textWidth(row) > m.width {
+				return false
+			}
+		}
+		return true
+	}
+	if m.notice != ctrlCNotice {
+		// A labeled preview shows how this theme treats statuses as well as
+		// its selected-name accent. Symbols and words also work without color.
+		sample := "Sample: " + m.st.pass.Render("OK") + " " + m.st.warn.Render("!")
+		for _, rows := range [][]string{
+			{title, sample, "Arrows Preview", keep + "  " + cancel},
+			{title, sample, "Arrows Preview", keep, cancel},
+			{title, "Arrows Preview", keep + "  " + cancel},
+			{title, "Arrows Preview", keep, cancel},
+			{title, "↑↓ Preview", keep, cancel},
+			{title, keep + "  " + cancel},
+			{title, keep, cancel},
+			{title + "  " + keep + "  " + cancel},
+		} {
+			if fits(rows) {
+				rows[0] = m.st.panelTitle.Render(rows[0])
+				return strings.Join(rows, "\n"), true
+			}
+		}
+	}
+	// No Keep when its choice and both controls cannot be shown together.
+	// Preserve the armed quit meaning before displaying secondary controls.
+	if m.notice == ctrlCNotice {
+		for _, rows := range [][]string{
+			{ctrlCNotice, cancel}, {"Ctrl+C again", "quits app", cancel},
+			{"Ctrl+C quits", cancel}, {"Ctrl+C", "quits", cancel},
+			{ctrlCNotice}, {"Ctrl+C again", "quits app"}, {"Ctrl+C quits"}, {"Ctrl+C", "quits"},
+		} {
+			if fits(rows) {
+				return strings.Join(rows, "\n"), false
+			}
+		}
+	}
+	for _, rows := range [][]string{{title, "Resize to keep", cancel}, {"Resize to keep", cancel}, {title, cancel}, {cancel}, {"Esc"}} {
+		if fits(rows) {
+			return strings.Join(rows, "\n"), false
+		}
+	}
+	return "", false
+}
+
 func (m *model) themeView() string {
 	names := 0
 	for _, t := range themes {

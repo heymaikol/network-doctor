@@ -3569,11 +3569,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if m.width > 0 {
 		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
 	}
-	help := joinChips(m.width, sep, []string{m.st.renderFaint(context), nav})
+	help := m.chordHint(joinChips(m.width, sep, []string{m.st.renderFaint(context), nav}))
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
-	return m.chordHint(help)
+	return help
 }
 
 // narrowMapSelection offers an alternate orientation row when the smallest
@@ -3960,7 +3960,7 @@ func (m *model) detailsContent() string {
 	if m.why != nil && m.whyRows() != nil {
 		// No room for the technical account beside the result, so what it says
 		// and advises stands here with the reasons.
-		_, summary, _ := m.verdictWords(m.watchPauseState())
+		_, summary, portal := m.verdictWords(m.watchPauseState())
 		account := []string{m.st.renderFaint("Technical: " + summary)}
 		if _, advised := m.remediation(); advised {
 			for _, line := range m.answerRemediation(false) {
@@ -3968,6 +3968,11 @@ func (m *model) detailsContent() string {
 			}
 		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
 			account = append(account, m.st.renderFaint("Fix: "+fix))
+		}
+		if exit, _ := m.overlayExit(); exit != "" && !portal {
+			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
+				account = append(account, "Next: "+exit+", then "+next) // the key does nothing in here
+			}
 		}
 		rows = append(account, rows...)
 	}

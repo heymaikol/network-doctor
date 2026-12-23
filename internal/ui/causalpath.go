@@ -339,7 +339,9 @@ func (b pathBox) joined() bool {
 func pathNote(r diagnostic.ProbeResult) string {
 	switch {
 	case r.Portal != nil:
-		return "sign-in page"
+		return "sign-in page?" // who sent the reply is not known
+	case r.NotConnected():
+		return "not connected"
 	case r.DNSNotFound:
 		return "name not found"
 	case r.Cause == diagnostic.ConnectivityCauseUnexpectedResponse:
@@ -402,9 +404,10 @@ func (m *model) pathBoxes() string {
 			b.note = pathNote(r)
 			if b.silent = b.note == ""; b.silent {
 				b.note = "no answer"
-			}
-			if id == diagnostic.ProbeIface {
-				b.note = "not connected"
+				// A name server that reports an error did answer.
+				if id == diagnostic.ProbeIface || id == diagnostic.ProbeDNS && r.Cause != diagnostic.DNSCauseTimeout {
+					b.note = "check failed"
+				}
 			}
 		}
 		boxes = append(boxes, b)

@@ -1050,6 +1050,7 @@ func (m *model) launchTool(tool Tool) tea.Cmd {
 		m.mapSelected, m.svc = 0, serviceChoice{}
 	}
 	if !tool.Available {
+		m.jobSeq++
 		m.cur.name, m.cur.status = tool.Name, JobFailed
 		m.cur.lines, m.cur.dropped, m.cur.evicted = []string{tool.Bin + " not found: install it"}, 0, 0
 		m.cur.dur = 0

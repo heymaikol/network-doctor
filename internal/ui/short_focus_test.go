@@ -476,6 +476,19 @@ func TestAToolShowsItsOutputByItself(t *testing.T) {
 			if m.View() != before {
 				t.Errorf("%s at %v: the result changed", sc.name, size)
 			}
+			for reason, tool := range map[string]Tool{
+				"not found": {Key: "z", Name: "slow tool", Bin: "slow"},
+				"executable": {Key: "z", Name: "slow tool", Bin: "no-such-tool", Available: true,
+					Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) { return nil, nil, "slow" }},
+			} {
+				got := m
+				got.tools = []Tool{tool}
+				got = sendKey(t, got, "z")
+				view := strings.Join(strings.Fields(ansi.Strip(got.View())), " ")
+				if got.cur.status != JobFailed || !strings.Contains(view, reason) {
+					t.Errorf("%s at %v: nothing says why the tool did not start (%s):\n%s", sc.name, size, reason, view)
+				}
+			}
 		}
 	}
 	wide := answerScenarios(t)[1].build(t)

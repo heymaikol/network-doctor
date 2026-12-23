@@ -703,6 +703,13 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 ╰────── ✓ ──────╯   ┗━━━━ ✗ ━━━━┛   ╰───── ✗ ─────╯
                       no answer        no answer`,
 		},
+		"only a proxy got through, so nothing came back directly": {
+			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout)}, `
+╭───────────────╮   ╭───────────╮   ╭─────────────╮
+│ This computer │╌?╌│ Internet  │   │ Name lookup │
+╰────── ✓ ──────╯   ╰──── ! ────╯   ╰───── ✓ ─────╯
+                      no answer`,
+		},
 		"a step that worked with a warning has no note, and leaves no empty row": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusWarn}}, `
 ╭───────────────╮   ╭─────────────╮   ╭─────────────╮
@@ -739,6 +746,7 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			r.ID = id
 			m.results[id] = *r
 		}
+		diagnostic.Finalize(m.results)
 		m.refreshAnalysis()
 		if got := ansi.Strip(m.pathBoxes()); got != tc.want[1:] {
 			t.Errorf("%s:\n%s\nwant:\n%s", name, got, tc.want[1:])

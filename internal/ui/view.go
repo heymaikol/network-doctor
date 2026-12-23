@@ -4542,8 +4542,8 @@ func (m *model) viewerFooter() string {
 	if m.filtering {
 		return m.filterInput.View() + "\n" + m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
 	}
-	if notice := m.noticeView(); notice != "" {
-		return notice
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	var kv []string
 	add := func(label, desc string) {

@@ -213,6 +213,9 @@ func TestNoKeyActsUnseen(t *testing.T) {
 							}
 							refused := strings.Contains(got.notice, "too small")
 							got.notice = ""
+							if got.overlay() != "" && w >= 20 && !strings.Contains(ansi.Strip(view), owner.out) {
+								t.Errorf("%dx%d: %q answers %q in place of the way out:\n%s", w, h, key, got.notice, ansi.Strip(view))
+							}
 							asked := m
 							asked.pendingKeys = nil // a started chord ends with any other key
 							if view = got.View(); refused && view != asked.View() {
@@ -326,6 +329,33 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		after := strings.Split(ansi.Strip(sendKey(t, m, "enter").View()), "\n")
 		if len(after) != 8 || !slices.Equal(after[:6], before[:6]) || !strings.Contains(after[7], "nothing") {
 			t.Errorf("the answer is cut for the message:\n%s", strings.Join(after, "\n"))
+		}
+	})
+	t.Run("a message does not replace the way out", func(t *testing.T) {
+		for name, owner := range keyboardOwners(t) {
+			for _, size := range [][2]int{{24, 5}, {40, 8}, {80, 24}, {120, 40}} {
+				if owner.m.overlay() == "" {
+					continue
+				}
+				m := owner.m
+				m.width, m.height = size[0], size[1]
+				m.setNotice("saved it", true)
+				view := ansi.Strip(m.View())
+				if !strings.Contains(view, owner.out) || (name == "output" || name == "incidents") && !strings.Contains(view, "saved it") {
+					t.Errorf("%s at %v shows not both:\n%s", name, size, view)
+				}
+			}
+		}
+	})
+	t.Run("the short menu names the keys that move", func(t *testing.T) {
+		for want, keys := range map[string][2][]string{"X/Z  enter": {{"X"}, {"Z"}}, "\nenter": {nil, nil}, "\nenter ": {{"alt+shift+up"}, {"alt+shift+down"}}, "↑/↓  enter": {{"up"}, {"down"}}} {
+			preset := clonePreset(defaultPreset)
+			preset[ctxList][actUp], preset[ctxList][actDown] = keys[0], keys[1]
+			m := small()
+			m.keys, m.width = newKeymap(preset), 29
+			if view := ansi.Strip(sendKey(t, m, " ").View()); !strings.Contains(view, want) {
+				t.Errorf("%v: the menu lacks %q:\n%s", keys, want, view)
+			}
 		}
 	})
 }

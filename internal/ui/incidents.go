@@ -135,8 +135,8 @@ func (m *model) incidentChrome() (string, string, bool) {
 }
 
 func (m *model) incidentFooter() string {
-	if notice := m.noticeView(); notice != "" {
-		return m.wrap(notice)
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	return renderHelpKeys(&m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
 }

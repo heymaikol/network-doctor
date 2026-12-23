@@ -364,7 +364,13 @@ func (m *model) actionsCompact() bool {
 
 // Compact labels are never clipped into ambiguity. If the minimum surface
 // cannot fit, the same restricted state governs both rendering and input.
-const compactActionFooter = "Up/Down  enter run  esc close"
+func (m *model) compactActionFooter(keys string) string {
+	move := m.keys.pairLabel(ctxList, actUp, actDown)
+	if both := move + "  " + keys; move != "" && (m.width <= 0 || textWidth(both) <= m.width) {
+		return both
+	}
+	return keys
+}
 
 func (m *model) actionsCompactSelectionExpired() bool {
 	if m.actionsCompactRetired {
@@ -416,16 +422,16 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 		return out + "\nNo actions available\n\nesc close", true
 	}
 	if m.actionsCompactRetired || items[sel].id() != m.actionsSelID {
-		return out + "\nAction changed. Select again.\n\nUp/Down  esc close", true
+		return out + "\nAction changed. Select again.\n\n" + m.compactActionFooter("esc close"), true
 	}
 	out += "  " + strconv.Itoa(sel+1) + " of " + strconv.Itoa(len(items))
 	row, fit := m.compactActionRow(items[sel])
-	f := compactActionFooter
+	keys := "enter run  esc close"
 	if !fit {
 		row = "› Selected action is too wide"
-		f = "Up/Down  esc close"
+		keys = "esc close"
 	}
-	return out + "\n" + row + "\n\n" + f, true
+	return out + "\n" + row + "\n\n" + m.compactActionFooter(keys), true
 }
 
 func (m *model) truncateShortActions(s string) string {

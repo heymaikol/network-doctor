@@ -221,6 +221,15 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 	return truncateText(title, width, "…"), foot, false
 }
 
+// noticeAndExit is a message in place of the keys of a view. The way out stays.
+func (m *model) noticeAndExit() string {
+	exit, does := m.overlayExit()
+	if m.notice == ctrlCNotice || exit == "" {
+		return m.wrap(m.noticeView())
+	}
+	return m.wrap(m.noticeView()) + "\n" + renderHelpKeys(&m.st, m.width, exit, does)
+}
+
 // viewRows is what the title and the keys leave for the view itself.
 func (m *model) viewRows(header, footer string, full bool) int {
 	rows := m.height - lipgloss.Height(header) - lipgloss.Height(footer)
@@ -243,12 +252,12 @@ func (m *model) viewFrame(header, body, context, footer string, full bool) strin
 }
 
 // focusView frames a dialog, with its keys under it, the way out last. A window
-// too short for that gets the lines from the one the reader is on, without a
+// that would keep less than three lines of the result above it gets the lines from the one the reader is on, without a
 // frame or blank lines, and as many of the last keys as one row takes.
 func (m *model) focusView(body string, line, width int, keys ...string) string {
 	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, keys...))
 	framed := m.st.focusPanel.Width(width).Render(body) + "\n" + footer
-	if m.height <= 0 || lipgloss.Height(framed) < m.height {
+	if m.height <= 0 || lipgloss.Height(framed)+3 <= m.height {
 		return framed
 	}
 	for from := 2; m.notice != ctrlCNotice && lipgloss.Height(footer) > max(m.height/6, 1) && from < len(keys); from += 2 {

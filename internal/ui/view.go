@@ -570,6 +570,60 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
+	return ownColors(m.screen())
+}
+
+// ownColors makes every line set its own colors. Bubble Tea repaints only the
+// lines that changed, so a line whose color is set in the line above it would
+// keep the old one when only the color changes. Nothing is copied when no style
+// crosses a line break.
+func ownColors(s string) string {
+	var b strings.Builder
+	open, copied := "", 0
+	for i := 0; i < len(s); {
+		next := strings.IndexByte(s[i:], '\x1b')
+		if open != "" {
+			next = strings.IndexAny(s[i:], "\x1b\n")
+		}
+		if next < 0 {
+			break
+		}
+		i += next
+		if s[i] == '\n' {
+			b.WriteString(s[copied:i])
+			b.WriteString("\x1b[0m\n")
+			b.WriteString(open)
+			i++
+			copied = i
+			continue
+		}
+		start := i
+		if i++; i == len(s) || s[i] != '[' {
+			continue
+		}
+		for i++; i < len(s) && (s[i] < '@' || s[i] > '~'); i++ {
+		}
+		if i == len(s) || s[i] != 'm' {
+			continue
+		}
+		i++
+		if seq := s[start:i]; seq == "\x1b[0m" || seq == "\x1b[m" {
+			open = ""
+		} else {
+			open += seq
+		}
+	}
+	if copied == 0 && open == "" {
+		return s
+	}
+	b.WriteString(s[copied:])
+	if open != "" {
+		b.WriteString("\x1b[0m")
+	}
+	return b.String()
+}
+
+func (m model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()

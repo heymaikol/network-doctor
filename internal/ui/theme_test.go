@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func TestBuiltInThemesAndMonochromeContract(t *testing.T) {
@@ -371,5 +372,51 @@ func TestThemePickerReportsWhetherChoiceWasSaved(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestEveryLineCarriesItsOwnColors holds that no line of any screen depends on
+// the line above it for its color. Only lines that changed are repainted, so
+// such a line kept the colors of the last theme while the list of themes was
+// open.
+func TestEveryLineCarriesItsOwnColors(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	for _, sc := range answerScenarios(t) {
+		for _, theme := range []string{"harbor", "monochrome"} {
+			m := sc.build(t)
+			m.setTheme(resolveTheme(theme))
+			for _, size := range [][2]int{{24, 40}, {40, 16}, {40, 40}, {80, 24}, {120, 40}} {
+				m.width, m.height = size[0], size[1]
+				for _, key := range []string{"", "T", "D", "?", " "} {
+					got := m
+					if key != "" {
+						got = sendKey(t, m, key)
+					}
+					for i, line := range strings.Split(got.View(), "\n") {
+						last := strings.LastIndex(line, "\x1b[")
+						if last >= 0 && !strings.HasPrefix(line[last:], "\x1b[0m") && !strings.HasPrefix(line[last:], "\x1b[m") {
+							t.Errorf("%s, %s, %v, key %q: line %d leaves a style open: %q", sc.name, theme, size, key, i, line)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestOwnColorsCarriesAStyleAcrossLines(t *testing.T) {
+	const faint, red, off = "\x1b[2m", "\x1b[38;2;1;2;3m", "\x1b[0m"
+	for in, want := range map[string]string{
+		"plain\ntext":                              "plain\ntext",
+		faint + "one" + off + "\ntwo":              faint + "one" + off + "\ntwo",
+		faint + "one\ntwo" + off + "\nthree":       faint + "one" + off + "\n" + faint + "two" + off + "\nthree",
+		faint + red + "one\n\ntwo" + off:           faint + red + "one" + off + "\n" + faint + red + off + "\n" + faint + red + "two" + off,
+		faint + "one" + off + red + "two\nx\x1b[m": faint + "one" + off + red + "two" + off + "\n" + red + "x\x1b[m",
+		faint + "left open":                        faint + "left open" + off,
+		"cut off \x1b[2":                           "cut off \x1b[2",
+	} {
+		if got := ownColors(in); got != want {
+			t.Errorf("%q became\n%q, want\n%q", in, got, want)
+		}
 	}
 }

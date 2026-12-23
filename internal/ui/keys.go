@@ -183,6 +183,13 @@ func (m model) runTool(tool Tool) (tea.Model, tea.Cmd) {
 	return m, m.launchTool(tool)
 }
 
+// openOutput shows what the selected tool wrote, from its last line on.
+func (m *model) openOutput() {
+	m.viewing, m.follow = true, true
+	m.vp = newTextViewport(m.width, m.vpHeight())
+	m.refreshViewport()
+}
+
 // runAction performs one resolved action. It is split from handleKey because a
 // key is not the only way to ask for one: the Actions menu runs its selected
 // row through this same switch rather than owning a dispatch of its own.
@@ -320,9 +327,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		if !m.hasJob() {
 			return m, m.setNotice("nothing to view yet", false)
 		}
-		m.viewing, m.follow = true, true
-		m.vp = newTextViewport(m.width, m.vpHeight())
-		m.refreshViewport()
+		m.openOutput()
 		return m, nil
 	case actCopy, actSave:
 		if portalURL := m.selectedPortalURL(); portalURL != "" && act == actCopy {

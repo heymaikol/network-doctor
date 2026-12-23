@@ -1827,9 +1827,14 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// The answered row keeps its hint here whenever the answer block gave
 		// the diagnosis's action instead of it, which is the one thing the
 		// quote above did leave out.
+		//
+		// On that row both the hint and the remediation belong to the technical
+		// account. While it is closed the plain first step is the advice on
+		// screen, and Check details has the rest.
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
-		if (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
+		quiet := answered && !m.detailsViewing && m.account() == accountClosed
+		if !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
 			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}
 		// The remediation belongs to the diagnosis rather than to any one row,
@@ -1838,7 +1843,7 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// whatever row the reader happened to land on. It goes here, above the
 		// per-attempt evidence, because a run with sixteen connection attempts
 		// must not push the one actionable block off the section.
-		if answered && advised {
+		if answered && advised && !quiet {
 			if rem.Why != "" {
 				appendRow(m.st.renderFaint(rem.Why))
 			}

@@ -2,12 +2,17 @@ package ui
 
 import (
 	"context"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func TestPrivateWatchSwitchboardEvidence(t *testing.T) {
@@ -319,5 +324,115 @@ func TestWatchSwitchboardShowsAnUnfinishedVimChord(t *testing.T) {
 	done := asModel(t, n)
 	if cmd != nil || len(done.pendingKeys) != 0 || strings.Contains(ansi.Strip(done.View()), "g…") {
 		t.Fatal("completed chord left stale feedback")
+	}
+}
+
+// TestOnlyASecondCheckIsOfferedForSelection holds that no footer names keys
+// for selecting a check where there is no other row to select, in every keymap
+// and at every size, and that the keys, Check details and Esc work as named.
+// The short Watch screen must show exactly its row of keys wherever it appears.
+// SSID is part of the plan without a row of its own.
+func TestOnlyASecondCheckIsOfferedForSelection(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	custom := clonePreset(defaultPreset)
+	custom[ctxList][actUp], custom[ctxList][actDown], custom[ctxList][actCheckDetails] = []string{"u"}, []string{"n"}, []string{"z"}
+	unbound, down := clonePreset(defaultPreset), clonePreset(defaultPreset)
+	unbound[ctxList][actUp], unbound[ctxList][actDown], unbound[ctxList][actCheckDetails] = nil, nil, nil
+	down[ctxList][actUp] = nil
+	keymaps := map[string]Keymap{"default": newKeymap(defaultPreset), "vim": newKeymap(vimPreset), "custom": newKeymap(custom),
+		"unbound": newKeymap(unbound), "only down": newKeymap(down)}
+	// The whole row of keys of the short Watch screen, with and without a second check.
+	rest := "D selected details p pause space actions"
+	compact := map[string][2]string{
+		"default":   {rest, "↑/↓ select " + rest},
+		"vim":       {rest, "↑/↓ select " + rest},
+		"custom":    {"z selected details p pause space actions", "u/n select z selected details p pause space actions"},
+		"unbound":   {"p pause space actions", "p pause space actions"},
+		"only down": {rest, "↓ select " + rest},
+	}
+	lanes := map[string]int{}
+	plan := func(m model, ids ...diagnostic.ProbeID) model {
+		m.probes, m.results, m.selected = nil, maps.Clone(m.results), 0
+		for _, id := range ids {
+			m.probes = append(m.probes, diagnostic.Probe{ID: id, Name: string(id)})
+			m.results[id] = diagnostic.ProbeResult{ID: id, Status: diagnostic.StatusPass, Detail: "synthetic " + string(id)}
+		}
+		maps.DeleteFunc(m.results, func(id diagnostic.ProbeID, _ diagnostic.ProbeResult) bool { return !slices.Contains(ids, id) })
+		return m
+	}
+	iface, ssid, dns := diagnostic.ProbeIface, diagnostic.ProbeSSID, diagnostic.ProbeDNS
+	named := map[string]int{}
+	for name, base := range map[string]model{"watch": watchSwitchFixture(t, "Recovered"), "result": wifiModel(t)} {
+		for keys, keymap := range keymaps {
+			for _, ids := range [][]diagnostic.ProbeID{{iface}, {iface, ssid}, {iface, dns}, {iface, ssid, dns}} {
+				two := slices.Contains(ids, dns)
+				for _, w := range []int{40, 60, 80, 120} {
+					for h := 6; h <= 30; h++ {
+						m := plan(base, ids...)
+						m.keys, m.width, m.height = keymap, w, h
+						at := fmt.Sprintf("%s, %s keys, %v at %dx%d", name, keys, ids, w, h)
+						view, label := ansi.Strip(m.View()), keymap.pairLabel(ctxList, actUp, actDown)
+						if board, ok := m.watchObservationSwitchboard(); ok {
+							lanes[keys]++
+							want := compact[keys][0]
+							if two {
+								want = compact[keys][1]
+							}
+							_, foot, _ := strings.Cut(ansi.Strip(board), "Selected check: "+string(iface)+"\n")
+							if got := strings.Join(strings.Fields(strings.ReplaceAll(foot, "·", " ")), " "); got != want {
+								t.Errorf("%s: the row of keys is %q, want %q", at, got, want)
+							}
+						}
+						offered := label != "" && strings.Contains(view, label) || strings.Contains(view, label+" select") || strings.Contains(view, label+" move")
+						if offered {
+							if named[name+" "+keys]++; !two || label == "" {
+								t.Errorf("%s offers a selection of one:\n%s", at, view)
+							}
+						}
+						moved := m
+						if key := keymap.keysFor(ctxList, actDown); len(key) > 0 {
+							moved = sendKey(t, m, key[0])
+							if two && !offered && moved.selected == m.selected && strings.Contains(moved.View(), "too small") {
+								moved = m // the window has no room to show the second check, and says so
+							} else if (moved.selected != m.selected) != two || two && moved.probes[moved.selected].ID != dns {
+								t.Errorf("%s: the key selected row %d", at, moved.selected)
+							}
+						} else if sendKey(t, m, "down").selected != m.selected {
+							t.Errorf("%s: a key that is not set selected a check", at)
+						}
+						if key := keymap.keysFor(ctxList, actUp); len(key) > 0 {
+							if back := sendKey(t, moved, key[0]); back.selected != m.selected {
+								t.Errorf("%s: no way back to the first check", at)
+							}
+						}
+						details := keymap.keysFor(ctxList, actCheckDetails)
+						if len(details) == 0 {
+							if strings.Contains(view, "details") {
+								t.Errorf("%s names details without a key:\n%s", at, view)
+							}
+							continue
+						}
+						open := sendKey(t, moved, details[0])
+						if want := "synthetic " + string(moved.probes[moved.selected].ID); !open.detailsViewing || !strings.Contains(strings.Join(open.detailRows(false, w), " "), want) {
+							t.Errorf("%s: the details are not those of the selected check", at)
+						}
+						if back := sendKey(t, open, "esc"); back.detailsViewing || back.selected != moved.selected || back.View() != moved.View() {
+							t.Errorf("%s: Esc does not bring back the same screen", at)
+						}
+					}
+				}
+			}
+		}
+	}
+	t.Logf("sizes that name the keys: %v, short Watch screens: %v", named, lanes)
+	for _, name := range []string{"watch", "result"} {
+		for keys := range keymaps {
+			if keys != "unbound" && named[name+" "+keys] == 0 {
+				t.Errorf("%s with %s keys never offered the second check", name, keys)
+			}
+			if lanes[keys] == 0 {
+				t.Errorf("the short Watch screen was never there with %s keys", keys)
+			}
+		}
 	}
 }

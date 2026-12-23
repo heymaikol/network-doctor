@@ -718,6 +718,19 @@ func (m model) spinnerActive() bool {
 // flight, which is the one thing on the map with nothing else to animate it.
 func (m model) svcPending() bool { return m.svc.host != "" && !m.svc.done }
 
+// refitView gives an open view the rows that its keys and a message leave.
+func (m *model) refitView() {
+	if m.viewing {
+		m.refreshViewport()
+	}
+	if m.retestView != nil {
+		m.refreshRetestCompare()
+	}
+	if m.detailsViewing {
+		m.fitDetailsViewport()
+	}
+}
+
 // setNotice shows one-line feedback and schedules its expiry. The expiry tick
 // carries the deadline it was armed with, so a leftover tick from an earlier
 // notice can't blank a newer one, since equality is the identity check.
@@ -729,15 +742,7 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 	m.notice, m.noticeOK = textsafe.Clean(msg), ok
 	m.noticeDeadline = time.Now().Add(window)
 	deadline := m.noticeDeadline
-	if m.viewing {
-		m.refreshViewport()
-	}
-	if m.retestView != nil {
-		m.refreshRetestCompare()
-	}
-	if m.detailsViewing {
-		m.fitDetailsViewport()
-	}
+	m.refitView()
 	return tea.Tick(window, func(time.Time) tea.Msg { return noticeDoneMsg{deadline: deadline} })
 }
 
@@ -797,15 +802,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.deadline.Equal(m.noticeDeadline) {
 			m.noticeDeadline = time.Time{}
 			m.notice = ""
-			if m.viewing {
-				m.refreshViewport()
-			}
-			if m.retestView != nil {
-				m.refreshRetestCompare()
-			}
-			if m.detailsViewing {
-				m.fitDetailsViewport()
-			}
+			m.refitView()
 		}
 		return m, nil
 

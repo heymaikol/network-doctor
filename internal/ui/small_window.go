@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -187,6 +188,15 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if next, ok = out.(model); !ok {
 			return out, cmd
 		}
+	}
+	if next.notice == ctrlCNotice && len(next.pendingKeys) > 0 { // one thing waits at a time, or one is out of sight
+		if msg.Type == tea.KeyCtrlC {
+			next.pendingKeys = nil
+		} else {
+			next.notice, next.noticeDeadline = "", time.Time{}
+		}
+		next.refitView()
+		out = nil
 	}
 	what := next.overlay()
 	if what != "" && what != open && !next.overlayFits() {

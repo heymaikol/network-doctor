@@ -120,6 +120,42 @@ func TestAStartedKeyHidesNothing(t *testing.T) {
 	}
 }
 
+// TestOneThingWaitsAtATime: a short window has one row to say what the next key
+// completes. So the first key of two calls off an armed quit, and Ctrl+C calls
+// off the first key of two. Neither is left to act unseen.
+func TestOneThingWaitsAtATime(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	began, armed := 0, 0
+	for name, owner := range keyboardOwners(t) {
+		for _, height := range []int{1, 2, 3, 5, 6, 8, 12, 24, 40} {
+			for _, width := range []int{20, 25, 30, 40, 60, 80, 120} {
+				m := owner.m
+				m.keys, m.pendingKeys = newKeymap(vimPreset), nil // g starts a key of two
+				m = updated(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+				if quit := typed(t, m, "ctrl+c"); quit.notice == ctrlCNotice {
+					if g := typed(t, quit, "g"); len(g.pendingKeys) > 0 {
+						began++
+						if view := ansi.Strip(g.View()); g.notice != "" || !strings.Contains(view, "g…") {
+							t.Errorf("%s at %dx%d: g after Ctrl+C leaves %q armed:\n%s", name, width, height, g.notice, view)
+						}
+					}
+				}
+				if g := typed(t, m, "g"); len(g.pendingKeys) > 0 {
+					if quit := typed(t, g, "ctrl+c"); quit.notice == ctrlCNotice {
+						armed++
+						if view := ansi.Strip(quit.View()); len(quit.pendingKeys) > 0 || !strings.Contains(strings.Join(strings.Fields(view), " "), "Press Ctrl+C") {
+							t.Errorf("%s at %dx%d: Ctrl+C after g still waits for %q:\n%s", name, width, height, quit.pendingKeys, view)
+						}
+					}
+				}
+			}
+		}
+	}
+	if began < 500 || armed < 500 {
+		t.Errorf("tried %d times after Ctrl+C and %d times before it", began, armed)
+	}
+}
+
 // updated sends one message the way the program does.
 func updated(t *testing.T, m model, msg tea.Msg) model {
 	t.Helper()

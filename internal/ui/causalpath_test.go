@@ -857,3 +857,71 @@ func TestPathBoxesColorOnlyWhatWentWrong(t *testing.T) {
 		t.Errorf("want the failed box in the failure colour and the others faint:\n%q", boxes)
 	}
 }
+
+// TestPathBoxesFillInDuringTheRun: the boxes stand from the start, claim nothing
+// before a check has answered, and a run that went well keeps them.
+func TestPathBoxesFillInDuringTheRun(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	type step struct {
+		done []diagnostic.ProbeID
+		want string
+	}
+	for spec, steps := range map[string][]step{
+		"example.com:443": {
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │╌╌╌│ example.com │
+╰────── · ──────╯   ╰───── · ─────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS, diagnostic.ProbeTargetTCP}, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── · ─────╯`},
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── ✓ ─────╯`},
+		},
+		"": {
+			{nil, `
+╭───────────────╮   ╭──────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet │   │ Name lookup │
+╰────── · ──────╯   ╰─── · ────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS}, `
+╭───────────────╮   ╭──────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet │   │ Name lookup │
+╰────── ✓ ──────╯   ╰─── · ────╯   ╰───── ✓ ─────╯`},
+			{nil, `
+╭───────────────╮   ╭──────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Internet │   │ Name lookup │
+╰────── ✓ ──────╯   ╰─── ✓ ────╯   ╰───── ✓ ─────╯`},
+		},
+	} {
+		m := newModel(nil, false)
+		if spec != "" {
+			m = newModel(mustTarget(t, spec), false)
+		}
+		m.width = 80
+		if got := m.pathBoxes(); got != "" {
+			t.Errorf("%q: a run nobody started has boxes:\n%s", spec, got)
+		}
+		m.begun = true
+		for i, step := range steps {
+			for _, id := range step.done {
+				m.results[id] = diagnostic.ProbeResult{ID: id}
+			}
+			if i == len(steps)-1 {
+				finishedRun(&m, nil)
+			}
+			if got := ansi.Strip(m.pathBoxes()); got != step.want[1:] {
+				t.Errorf("%q, step %d:\n%s\nwant:\n%s", spec, i, got, step.want[1:])
+			}
+		}
+		if spec == "" {
+			continue
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusNA}
+		if got := ansi.Strip(m.pathBoxes()); strings.Contains(got, "Name lookup") || !strings.Contains(got, "This computer ┝━━━┥ example.com") {
+			t.Errorf("a lookup that did not apply has a box:\n%s", got)
+		}
+	}
+}

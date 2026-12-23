@@ -344,6 +344,7 @@ type model struct {
 	// collapses the passing checks behind one summary line, and the expand
 	// action toggles that. No probe, diagnosis, or report path reads it.
 	expanded bool
+	frame    *keptFrame
 	// explaining swaps the focused Details panel to the diagnosis's typed
 	// causal evidence. It changes no result, diagnosis, or report.
 	explaining bool
@@ -750,6 +751,10 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 // were born in, so a restart doesn't have to chase them down; it just bumps
 // the counter and lets the stale ones bounce off.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok {
+		return m.handleKeyMsg(key)
+	}
+	m.frame = nil
 	switch msg := msg.(type) {
 
 	case tea.WindowSizeMsg:
@@ -776,9 +781,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshDetailsViewport(false)
 		}
 		return m, nil
-
-	case tea.KeyMsg:
-		return m.handleKeyMsg(msg)
 
 	case verifyResolvedMsg, verifyResultMsg, verifyKeysMsg:
 		next, cmd, _ := m.handleVerifyMsg(msg)

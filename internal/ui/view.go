@@ -609,8 +609,13 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
-	return ownColors(m.screen())
+	if view := m.kept(); view != "" {
+		return view
+	}
+	return m.draw()
 }
+
+func (m *model) draw() string { return ownColors(m.screen()) }
 
 // ownColors makes every line set its own colors. Bubble Tea repaints only the
 // lines that changed, so a line whose color is set in the line above it would
@@ -662,7 +667,7 @@ func ownColors(s string) string {
 	return b.String()
 }
 
-func (m model) screen() string {
+func (m *model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()
@@ -3974,11 +3979,15 @@ func (m *model) detailsChrome() (string, string, bool) {
 // fitDetailsViewport gives the text the rows that the title, the keys and a
 // message leave.
 func (m *model) fitDetailsViewport() {
+	end := m.detailsVP.YOffset > 0 && m.detailsVP.AtBottom()
 	m.detailsVP.Height = 20
 	if m.height > 0 {
 		m.detailsVP.Height = m.viewRows(m.detailsChrome())
 	}
 	m.detailsVP.SetYOffset(m.detailsVP.YOffset)
+	if end {
+		m.detailsVP.GotoBottom() // the last line stays while a row comes and goes
+	}
 }
 
 func (m *model) detailsView() string {

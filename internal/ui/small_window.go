@@ -177,13 +177,15 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 }
 
 // handleKeyMsg gives a key to what owns the keyboard, under the rule above.
-func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	before := m.kept()
+	m.frame = &keptFrame{} // the model that comes out of this key shares it
 	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 && !m.helping {
 		return m.routeKey(msg) // several presses in one read: each comes back here by itself
 	}
 	open := m.overlay()
 	if open != "" && msg.Type != tea.KeyCtrlC && !m.overlayFits() && !m.leaves(msg) {
-		return m, nil
+		return *m, nil
 	}
 	out, cmd := m.routeKey(msg)
 	next, ok := out.(model)
@@ -192,7 +194,7 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	what := next.overlay()
 	if what != "" && what != open && !next.overlayFits() {
-		no := "window too small for " + what
+		no := m.tooSmall(" for " + what)
 		if next.width <= 0 || next.height <= 0 {
 			no = "window size unknown"
 		}
@@ -202,7 +204,8 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.closeActions()
 		m.pendingKeys = nil
-		return m, m.setNotice(no, false)
+		cmd = m.setNotice(no, false)
+		return *m, cmd
 	}
 	m.closeActions() // a menu that closed is no answer to what was chosen in it
 	// A message of an earlier key is no answer to this one.
@@ -210,26 +213,90 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if what != "" || said {
 		return next, cmd
 	}
-	view := next.View()
+	if open == "" && before != "" && len(m.pendingKeys) == 0 &&
+		m.cursor() == next.cursor() && m.explaining == next.explaining && m.moves(msg) {
+		m.frame.keep(&next, before) // at the end of the list: nothing moved
+		return out, cmd
+	}
+	view := next.draw()
 	if next.cur.active != nil && next.cur.active != m.cur.active {
 		// Other hints under the result do not say that something runs.
 		if pane, _, _ := strings.Cut(next.jobTitle(), "\n"); !strings.Contains(view, pane) {
 			return next, tea.Batch(cmd, next.setNotice("running "+next.cur.name, true))
 		}
 	}
-	if view != m.View() {
-		return next, cmd
+	if before == "" {
+		before = m.draw()
 	}
-	// Without a size nothing is cut. What differs there and not here would be a
-	// change nobody sees until the window grows. What already does something
-	// comes with a command and is not taken back.
-	was, is := m, next
-	was.width, was.height, is.width, is.height = 0, 0, 0, 0
-	if cmd == nil && was.View() != is.View() {
-		m.pendingKeys = nil
-		return m, m.setNotice("window too small to show that", false)
+	m.frame.keep(&next, view)
+	// What already does something comes with a command and is not taken back.
+	if view != before || cmd != nil || !hides(*m, next) {
+		return out, cmd // as it came, not a second copy of it
 	}
-	return next, cmd
+	no := m.tooSmall(" to show that")
+	same := m.notice == no && len(m.pendingKeys) == 0
+	m.pendingKeys = nil
+	cmd = m.setNotice(no, false)
+	if !same {
+		before = m.draw()
+	}
+	m.frame.keep(m, before)
+	return *m, cmd
+}
+
+// tooSmall is the refusal, with the rest of the sentence where it fits a line.
+func (m *model) tooSmall(rest string) string {
+	const no = "window too small"
+	if m.width > 0 && textWidth("✗ "+no+rest) > m.width {
+		return no
+	}
+	return no + rest
+}
+
+// hides says whether two states that look the same here differ where nothing is
+// cut, without a size. That would be a change nobody sees until the window
+// grows.
+func hides(m, next model) bool {
+	if m.cursor() != next.cursor() {
+		return true // every list marks its row
+	}
+	m.width, m.height, next.width, next.height = 0, 0, 0, 0
+	return m.View() != next.View()
+}
+
+// moves says whether a key only moves the cursor of the list.
+func (m *model) moves(msg tea.KeyMsg) bool {
+	act, _ := m.lookupKey(ctxList, []string{msg.String()})
+	return act == actUp || act == actDown || act == actTop || act == actBottom
+}
+
+// cursor is the row in use in the list on the screen.
+func (m *model) cursor() int {
+	if m.networkMap {
+		at, _ := m.mapCursor()
+		return *at
+	}
+	return m.selected
+}
+
+// keptFrame is the screen as the last key left it, so that nothing draws it a
+// second time. It holds for one message and one window size, and everything but
+// a key drops it, so the seconds of a running tool are at most a spinner step
+// old.
+type keptFrame struct {
+	view, notice  string
+	width, height int
+}
+
+func (f *keptFrame) keep(m *model, view string) {
+	*f = keptFrame{view, m.notice, m.width, m.height}
+}
+
+func (m *model) kept() string {
+	if m.frame == nil || m.frame.notice != m.notice || m.frame.width != m.width || m.frame.height != m.height {
+		return ""
+	}
+	return m.frame.view
 }
 
 // smallView stands in for what has the keyboard until the window has room.

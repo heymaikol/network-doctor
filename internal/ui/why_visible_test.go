@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 )
 
@@ -25,7 +26,7 @@ func explainKeymaps(t *testing.T) map[string]Keymap {
 		return newKeymap(keys)
 	}
 	kms := map[string]Keymap{
-		"remapped": bind("x"), "sequence": bind("z e"), "long label": bind("ctrl+alt+shift+pgdown", "ctrl+u"),
+		"remapped": bind("x"), "sequence": bind("z e"), "long label": bind("alt+ctrl+shift+home", "ctrl+u"),
 		"scroll key": bind("down"), "unbound": bind(),
 	}
 	for _, name := range KeyPresets() {
@@ -55,13 +56,13 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 	press := func(m model, keys ...string) model {
 		for _, key := range keys {
 			u, cmd := m.Update(keyPress(key))
-			if m = asModel(t, u); cmd != nil {
+			if m = asModel(t, u); cmd != nil && m.notice == "" {
 				t.Fatalf("%q started something: %q", key, m.notice)
 			}
 		}
 		return m
 	}
-	inPlace, inDetails := 0, 0
+	inPlace, inDetails, refused := 0, 0, 0
 	check := func(t *testing.T, base model, open func(model) model, again []string) {
 		t.Helper()
 		details := func(m model) string { m = press(m, "D"); return m.detailsContent() }
@@ -81,6 +82,16 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 		if !reflect.DeepEqual(opened.results, results) || !reflect.DeepEqual(opened.diagnosis(), base.diagnosis()) {
 			t.Error("the result changed")
 		}
+		if opened.notice != "" {
+			refused++
+			if base.width >= viewMinCols && base.height >= viewMinRows || !strings.Contains(opened.View(), "window too small") {
+				t.Errorf("not a clear no for want of room:\n%s", opened.View())
+			}
+			opened.notice = ""
+			same("a refusal", opened, base)
+			same("a refusal and more room", resize(opened, [2]int{80, 24}), resize(base, [2]int{80, 24}))
+			return
+		}
 		if !opened.detailsViewing {
 			inPlace++
 			if opened.reasons == base.reasons {
@@ -99,6 +110,9 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 		inDetails++
 		if opened.reasons != base.reasons || !strings.Contains(opened.View(), "Why: ") || !strings.Contains(opened.detailsContent(), opened.whyLines()[1]) {
 			t.Errorf("Check details does not show the reasons: %s\n%s", state(opened), opened.View())
+		}
+		if rows := strings.Count(opened.View(), "\n") + 1; rows > base.height || !strings.Contains(opened.View(), "back") {
+			t.Errorf("%d rows in a window of %d, or no way out:\n%s", rows, base.height, opened.View())
 		}
 		closed := press(opened, "esc")
 		same("Esc", closed, base)
@@ -167,8 +181,8 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 			}
 		}
 	}
-	if inPlace == 0 || inDetails == 0 {
-		t.Errorf("%d opened in place and %d in Check details: one way was not tested", inPlace, inDetails)
+	if inPlace == 0 || inDetails == 0 || refused == 0 {
+		t.Errorf("%d opened in place, %d in Check details and %d were refused: one way was not tested", inPlace, inDetails, refused)
 	}
 }
 
@@ -206,5 +220,112 @@ func TestAnOpenAccountIsNotClosedUnseen(t *testing.T) {
 	}
 	if rows := moved.checkRows(); !slices.Contains(rows, moved.selected) {
 		t.Errorf("the cursor left the list: %d of %v", moved.selected, rows)
+	}
+}
+
+// TestDetailsOpenOnlyWhereTheyCanBeReadAndLeft holds the rule for windows of
+// any size and for any keys that leave the viewer: the details never have more
+// lines than the window, they name a key that closes them, that key brings back
+// the exact screen, and where this cannot be they do not open at all.
+func TestDetailsOpenOnlyWhereTheyCanBeReadAndLeft(t *testing.T) {
+	leaveWith := func(clear, back []string) Keymap {
+		keys := clonePreset(defaultPreset)
+		keys[ctxViewer][actClearFilter], keys[ctxViewer][actBack] = clear, back
+		return newKeymap(keys)
+	}
+	named := map[string]tea.KeyMsg{
+		"f9": {Type: tea.KeyF9}, "alt+ctrl+shift+home": {Type: tea.KeyCtrlShiftHome, Alt: true}, "alt+ctrl+shift+end": {Type: tea.KeyCtrlShiftEnd, Alt: true},
+	}
+	for name, msg := range named {
+		if msg.String() != name {
+			t.Fatalf("%q is really %q", name, msg.String())
+		}
+	}
+	vim, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(m model, w, h int) model {
+		u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		return asModel(t, u)
+	}
+	for name, km := range map[string]Keymap{
+		"default": {}, "vim": vim, "remapped": leaveWith([]string{"x"}, []string{"f9"}),
+		"long":     leaveWith([]string{"alt+ctrl+shift+home", "alt+ctrl+shift+end"}, []string{"q"}),
+		"too long": leaveWith([]string{"alt+ctrl+shift+home"}, nil), "sequence": leaveWith([]string{"z q"}, nil), "none": leaveWith(nil, nil),
+	} {
+		m := resolverExplanationModel(t)
+		m.keys = km
+		leave := append(slices.Clone(km.keysFor(ctxViewer, actClearFilter)), km.keysFor(ctxViewer, actBack)...)
+		for _, key := range []string{"D", "e"} {
+			seqs := leave
+			if key == "e" {
+				seqs = append(slices.Clone(leave), "e")
+			}
+			open := sendKey(t, at(m, 40, 8), key)
+			for _, w := range []int{1, 5, 12, 19, 20, 24, 30, 40, 59} {
+				for _, h := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 12} {
+					where := fmt.Sprintf("%s, %s at %dx%d", name, key, w, h)
+					fits := slices.ContainsFunc(seqs, func(seq string) bool { return textWidth(displaySeq(seq)+" back") <= w })
+					if open.detailsViewing {
+						small := at(open, w, h)
+						view := ansi.Strip(small.View())
+						if strings.Count(view, "\n") >= h || fits && !strings.Contains(view, " back") {
+							t.Errorf("%s, resized: too many lines or no way out:\n%s", where, view)
+						}
+						for _, line := range strings.Split(view, "\n") {
+							if textWidth(line) > w {
+								t.Errorf("%s, resized: %q is too wide", where, line)
+							}
+						}
+						for _, key := range []tea.KeyType{tea.KeyDown, tea.KeyEnd, tea.KeyRight} {
+							u, _ := small.Update(tea.KeyMsg{Type: key})
+							if moved := asModel(t, u); moved.View() == small.View() && at(moved, 40, 8).View() != at(small, 40, 8).View() {
+								t.Errorf("%s, resized: %v acts unseen", where, key)
+							}
+						}
+					}
+					base := at(m, w, h)
+					got := sendKey(t, base, key)
+					if !got.detailsViewing {
+						if key == "e" && got.reasons {
+							continue // in place, see TestTheExplainKeyNeverActsUnseen
+						}
+						if w >= viewMinCols && h >= viewMinRows && fits {
+							t.Errorf("%s: refused although it fits: %q", where, got.notice)
+						}
+						want := "window too small"
+						if len(seqs) == 0 {
+							want = "no key is set"
+						}
+						if w >= 20 && !strings.Contains(ansi.Strip(got.View()), want) {
+							t.Errorf("%s: the refusal is not on the screen:\n%s", where, got.View())
+						}
+						if got.notice = ""; got.View() != base.View() || got.selected != base.selected || got.explaining || got.reasons {
+							t.Errorf("%s: a refusal changed something", where)
+						}
+						continue
+					}
+					view := ansi.Strip(got.View())
+					if w < viewMinCols || h < viewMinRows || strings.Count(view, "\n") >= h || !strings.Contains(view, " back") {
+						t.Errorf("%s: cannot be read or left:\n%s", where, view)
+					}
+					for _, seq := range seqs {
+						back := got
+						if msg, ok := named[seq]; ok {
+							u, _ := back.Update(msg)
+							back = asModel(t, u)
+						} else {
+							for _, k := range splitSeq(seq) {
+								back = sendKey(t, back, k)
+							}
+						}
+						if back.detailsViewing || back.View() != base.View() || at(back, 80, 24).View() != at(base, 80, 24).View() {
+							t.Errorf("%s: %q does not bring the screen back", where, seq)
+						}
+					}
+				}
+			}
+		}
 	}
 }

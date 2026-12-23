@@ -358,6 +358,12 @@ func (k Keymap) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	return act, ok
 }
 
+// takes says whether a key alone does something in ctx or starts a sequence.
+func (k Keymap) takes(ctx keyContext, key string) bool {
+	_, bound := k.lookupSeq(ctx, key)
+	return bound || k.isPrefix(ctx, []string{key})
+}
+
 func (k Keymap) isPrefix(ctx keyContext, seq []string) bool {
 	return k.resolved().prefix[ctx][strings.Join(seq, " ")]
 }

@@ -184,6 +184,9 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		}
 		return m.explainWhy()
 	case actBluetooth:
+		if no := m.refuseDetails("for Bluetooth"); no != "" {
+			return m, m.setNotice(no, false)
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		view := &bluetoothView{cancel: cancel, text: "Reading local Bluetooth state..."}
 		m.bluetooth = view
@@ -196,6 +199,9 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
 			return m, m.setNotice("no check details are available here", false)
+		}
+		if no := m.refuseDetails("for details"); no != "" {
+			return m, m.setNotice(no, false)
 		}
 		m.openDetailsViewer()
 		return m, nil
@@ -615,17 +621,13 @@ func (m *model) canBrowseDetails() bool {
 	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
 		return false
 	}
-	for _, key := range []string{"left", "right"} {
-		if _, bound := m.keys.lookupSeq(ctxViewer, key); bound || m.keys.isPrefix(ctxViewer, []string{key}) {
-			return false
-		}
-	}
-	return len(m.checkRows()) > 1
+	return !m.keys.takes(ctxViewer, "left") && !m.keys.takes(ctxViewer, "right") && len(m.checkRows()) > 1
 }
 
 // The arrows browse checks only when both are free in the viewer keymap.
 func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && m.canBrowseDetails() {
+	fits := m.detailsFit()
+	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && fits && m.canBrowseDetails() {
 		delta := 1
 		if msg.Type == tea.KeyLeft {
 			delta = -1
@@ -652,9 +654,14 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if len(pending) > 0 {
 		return m, nil
 	}
-	switch act {
-	case actClearFilter, actBack, actExplain:
+	if act == actClearFilter || act == actBack || act == actExplain {
 		m.closeDetailsViewer()
+		return m, nil
+	}
+	if !fits {
+		return m, nil // nothing moves where it cannot be seen
+	}
+	switch act {
 	case actUp:
 		m.detailsVP.ScrollUp(1)
 	case actDown:
@@ -684,8 +691,9 @@ type whyReturn struct {
 
 // explainWhy opens or closes the reasons for the result, and never without the
 // reader seeing it. They open in place where the whole answer fits with the key
-// that closes them. Any smaller screen gets them in Check details, and leaving
-// it brings the result back as it was, at that size and at any other.
+// that closes them. A smaller screen gets them in Check details, and leaving it
+// brings the result back as it was, at that size and at any other. A screen too
+// small for that too gets a clear no, and nothing changes.
 func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	next, flipped := m, m
 	flipped.reasons = !m.reasons
@@ -714,13 +722,18 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	if shown {
 		return next, nil
 	}
+	next = m
+	next.why = &whyReturn{m.selected, m.explaining}
+	no := next.refuseDetails("to show why")
 	if row < 0 {
-		return m, m.setNotice("make the window taller to see why", false)
+		no = "window too small to show why"
 	}
-	m.why = &whyReturn{m.selected, m.explaining}
-	m.selected, m.explaining = row, true
-	m.openDetailsViewer()
-	return m, nil
+	if no != "" {
+		return m, m.setNotice(no, false)
+	}
+	next.selected, next.explaining = row, true
+	next.openDetailsViewer()
+	return next, nil
 }
 
 func (m *model) closeDetailsViewer() {

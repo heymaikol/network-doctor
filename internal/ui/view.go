@@ -1021,6 +1021,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// the renderer eating the top of the screen, which is where the
 		// verdict and the guidance under it live.
 		out = clipLines(out, m.height)
+		// What the last key was told is never the part that is cut.
+		if ordinary := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen; ordinary {
+			if notice := m.noticeView(); notice != "" && !strings.Contains(out, notice) && !strings.Contains(out, m.wrap(notice)) {
+				notice = truncateText(notice, max(m.width, 1), "…")
+				if m.height == 1 {
+					return notice, bodyKept
+				}
+				out = clipLines(out, m.height-1) + "\n" + notice
+			}
+		}
 	}
 	return out, bodyKept
 }
@@ -3782,7 +3792,7 @@ func (m model) helpOverlay() string {
 
 func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
-		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+		return m.st.panelTitle.Render("Bluetooth adapters · local snapshot")
 	}
 	rows := m.checkRows()
 	name, at, total := "selected check", 0, len(rows)
@@ -3794,7 +3804,7 @@ func (m *model) detailsHeader() string {
 	if m.why != nil && m.explaining {
 		title = "Why"
 	}
-	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", title, name, at, total)))
+	return m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", title, name, at, total))
 }
 
 func (m *model) detailsContent() string {
@@ -3823,8 +3833,79 @@ func (m *model) detailsFooter() string {
 	addPair(actUp, actDown, "scroll")
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actTop, actBottom, "top/bottom")
-	addPair(actClearFilter, actBack, "back")
+	if exit := m.detailsExit(); exit != "" {
+		kv = append(kv, exit, "back")
+	}
 	return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
+}
+
+// A view opens where its title, three lines of it and the way out fit.
+const (
+	viewMinCols = 20
+	viewMinRows = 5
+)
+
+// detailsExit names a key that closes the details and fits the width with what
+// it does, or "".
+func (m *model) detailsExit() string {
+	labels := []string{m.keys.pairLabel(ctxViewer, actClearFilter, actBack)}
+	for _, act := range []keyAction{actClearFilter, actBack} {
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			labels = append(labels, displaySeq(seq))
+		}
+	}
+	if m.why != nil {
+		for _, seq := range m.keys.keysFor(ctxList, actExplain) {
+			if !m.keys.takes(ctxViewer, splitSeq(seq)[0]) {
+				labels = append(labels, displaySeq(seq))
+			}
+		}
+	}
+	for _, label := range labels {
+		if label != "" && (m.width <= 0 || textWidth(label+" back") <= m.width) {
+			return label
+		}
+	}
+	return ""
+}
+
+// detailsFit says whether the window shows enough of the details to read them
+// and to leave them. Where it does not, they do not open. Details that are open
+// already say so until the window grows, and until then only closing them works.
+func (m *model) detailsFit() bool {
+	return (m.height <= 0 || m.height >= viewMinRows) && (m.width <= 0 || m.width >= viewMinCols) && m.detailsExit() != ""
+}
+
+// refuseDetails says why the details cannot open here, or "".
+func (m *model) refuseDetails(purpose string) string {
+	anyWidth := *m
+	anyWidth.width = 0
+	switch {
+	case anyWidth.detailsExit() == "":
+		return "no key is set to leave the details"
+	case !m.detailsFit():
+		return "window too small " + purpose
+	}
+	return ""
+}
+
+// detailsChrome is the title and the keys around the details. full says that
+// the line count has a row too. A window without the room for all of it gets a
+// title of one line and the way out.
+func (m *model) detailsChrome() (header, footer string, full bool) {
+	title := m.detailsHeader()
+	header, footer = m.wrap(title), m.detailsFooter()
+	if m.height <= 0 || lipgloss.Height(header)+1+lipgloss.Height(footer)+viewMinRows-2 <= m.height {
+		return header, footer, true
+	}
+	exit, width := m.detailsExit(), max(m.width, 1)
+	footer = renderHelpKeys(&m.st, width, exit, "back")
+	if scroll := m.keys.pairLabel(ctxViewer, actUp, actDown); scroll != "" {
+		if both := renderHelpKeys(&m.st, width, scroll, "scroll", exit, "back"); lipgloss.Height(both) == 1 {
+			footer = both
+		}
+	}
+	return truncateText(title, width, "…"), truncateText(m.chordHint(footer), width, "…"), false
 }
 
 func (m *model) refreshDetailsViewport(reset bool) {
@@ -3832,7 +3913,12 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	m.detailsVP.Width = max(m.width, 1)
 	height := 20
 	if m.height > 0 {
-		height = max(m.height-lipgloss.Height(m.detailsHeader())-1-lipgloss.Height(m.detailsFooter()), 1)
+		header, footer, full := m.detailsChrome()
+		height = m.height - lipgloss.Height(header) - lipgloss.Height(footer)
+		if full {
+			height--
+		}
+		height = max(height, 1)
 	}
 	m.detailsVP.Height = height
 	m.detailsVP.SetContent(m.detailsContent())
@@ -3844,6 +3930,28 @@ func (m *model) refreshDetailsViewport(reset bool) {
 }
 
 func (m *model) detailsView() string {
+	header, footer, full := m.detailsChrome()
+	if !m.detailsFit() {
+		exit := m.detailsExit()
+		if exit == "" {
+			exit = m.keys.pairLabel(ctxViewer, actClearFilter, actBack)
+		}
+		small, width := []string{m.st.fail.Render("✗ window too small"), renderHelpKeys(&m.st, 0, exit, "back")}, max(m.width, 1)
+		if m.notice == ctrlCNotice {
+			small[1] = m.noticeView()
+		}
+		if m.height == 1 {
+			small = small[1:]
+		}
+		for i := range small {
+			small[i] = truncateText(small[i], width, "…")
+		}
+		return strings.Join(small, "\n")
+	}
+	footer = m.quitNoticeFooter(footer)
+	if !full {
+		return clipLines(header+"\n"+m.detailsVP.View(), max(m.height-lipgloss.Height(footer), 1)) + "\n" + footer
+	}
 	total := m.detailsVP.TotalLineCount()
 	top := min(m.detailsVP.YOffset+1, total)
 	bottom := min(m.detailsVP.YOffset+m.detailsVP.Height, total)
@@ -3858,8 +3966,7 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
+	return header + "\n" + m.detailsVP.View() + "\n" + context + "\n" + footer
 }
 
 func (m *model) noticeView() string {

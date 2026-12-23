@@ -1026,7 +1026,8 @@ the focused Details panel with its causal explanation. The panel opens with the 
 the answer, then separates observations supporting it, observations that rule
 out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details.
 On a screen without room for the whole answer and the key that closes it, `e` opens the same explanation full screen
-instead. `Esc` or `e` closes it and brings back the screen as it was. The full key
+instead. `Esc` or `e` closes it and brings back the screen as it was. The explanation and the check details need at
+least 20 columns and 5 rows to open full screen. In a smaller window the key changes nothing and a message says why. The full key
 cheatsheet behind `?` is generated from the same binding, so custom key presets
 cannot make dispatch and help disagree.
 

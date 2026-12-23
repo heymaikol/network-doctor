@@ -617,10 +617,35 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleDetailsKey scrolls the selected check's evidence. It uses the output
-// viewer bindings, so both key presets agree with the footer without adding a
-// second navigation vocabulary.
+func (m *model) canBrowseDetails() bool {
+	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
+		return false
+	}
+	for _, key := range []string{"left", "right"} {
+		if _, bound := m.keys.lookupSeq(ctxViewer, key); bound || m.keys.isPrefix(ctxViewer, []string{key}) {
+			return false
+		}
+	}
+	return len(m.checkRows()) > 1
+}
+
+// The arrows browse checks only when both are free in the viewer keymap.
 func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && m.canBrowseDetails() {
+		delta := 1
+		if msg.Type == tea.KeyLeft {
+			delta = -1
+		}
+		before, moved := m.selected, m.selMoved
+		m.moveRow(delta)
+		if m.selected == before {
+			m.selMoved = moved
+			return m, nil
+		}
+		m.explaining = false
+		m.refreshDetailsViewport(true)
+		return m, nil
+	}
 	act, pending := m.resolveKey(ctxViewer, msg.String())
 	m.pendingKeys = pending
 	if len(pending) > 0 {

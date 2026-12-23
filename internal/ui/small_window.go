@@ -147,7 +147,10 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.setNotice(no, false)
 	}
 	m.closeActions() // a menu that closed is no answer to what was chosen in it
-	if what != "" || next.actionsOpen || next.notice != "" || next.View() != m.View() {
+	said := next.notice != "" && !next.noticeDeadline.Equal(m.noticeDeadline)
+	was, is := m, next
+	was.notice = next.notice // an old message, or its end, is no answer to the key
+	if what != "" || next.actionsOpen || said || next.View() != was.View() {
 		return next, cmd
 	}
 	if next.cur.active != nil && next.cur.active != m.cur.active {
@@ -156,7 +159,6 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Without a size nothing is cut. What differs there and not here would be a
 	// change nobody sees until the window grows. What already does something
 	// comes with a command and is not taken back.
-	was, is := m, next
 	was.width, was.height, is.width, is.height = 0, 0, 0, 0
 	if cmd == nil && was.View() != is.View() {
 		m.pendingKeys = nil

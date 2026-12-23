@@ -300,6 +300,27 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 			t.Errorf("nothing says that it runs:\n%s", view)
 		}
 	})
+	t.Run("an old message is no answer to the next key", func(t *testing.T) {
+		quiet := func(m model, w, h int) string {
+			m.notice, m.width, m.height = "", w, h
+			return m.View()
+		}
+		for _, h := range []int{1, 2, 4, 8, 12, 24} {
+			for _, key := range []string{"a", "j", "k", "e", "G", "a a", "j j", "e e", "a j"} {
+				m := small()
+				m.height = h
+				m.setNotice("nothing to view yet", false)
+				for _, press := range strings.Fields(key) {
+					got := sendKey(t, m, press)
+					answered := !got.noticeDeadline.Equal(m.noticeDeadline)
+					if changed := quiet(got, 120, 60) != quiet(m, 120, 60); changed && (answered || got.View() == m.View()) {
+						t.Errorf("40x%d: %q of %q changed something unseen, answer %v:\n%s", h, press, key, answered, ansi.Strip(got.View()))
+					}
+					m = got
+				}
+			}
+		}
+	})
 	t.Run("a refused key leaves the outputs in order", func(t *testing.T) {
 		m := small()
 		m.cur = jobState{name: "one", status: JobDone}

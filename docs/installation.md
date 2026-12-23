@@ -7,15 +7,17 @@ At work or school, [ask first](#restricted-networks).
 <details class="install-os" markdown="1">
 <summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> <span id="windows-zip-no-package-manager-needed">Windows</span></h2></summary>
 
+Use Scoop? [Two commands](#already-use-scoop).
+
 1. **Download the ZIP**
 
-   | Your PC | Pick |
-   | --- | --- |
-   | x64 (Intel, AMD) | <code>…_windows_<wbr>amd64.zip</code> |
-   | ARM | <code>…_windows_<wbr>arm64.zip</code> |
-   | 32-bit | **Stop.** Not supported. |
+   Look at **Settings → System → About → System type**:
 
-   Not sure? **Settings → System → About → System type**
+   | It says | Pick |
+   | --- | --- |
+   | **32-bit** operating system | **Stop.** Not supported, whatever the processor. |
+   | 64-bit, x64-based | <code>…_windows_<wbr>amd64.zip</code> |
+   | 64-bit, ARM-based | <code>…_windows_<wbr>arm64.zip</code> |
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
@@ -47,18 +49,6 @@ At work or school, [ask first](#restricted-networks).
 <summary>PowerShell can’t find netdoc.exe</summary>
 
 PowerShell is in another folder. Close it and repeat step 3 in the folder that shows `netdoc.exe`. No reinstall needed.
-
-</details>
-
-<details markdown="1">
-<summary><span id="already-use-scoop">I use Scoop</span></summary>
-
-```powershell
-scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
-scoop install network-doctor
-```
-
-Update: `scoop update network-doctor`
 
 </details>
 
@@ -94,36 +84,6 @@ Update: `scoop update network-doctor`
    <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
-<summary><span id="run-the-standalone-mac-download">No Homebrew: use the single file</span></summary>
-
-1. **Download the file for your Mac**
-
-   | Apple menu → **About This Mac** says | Pick |
-   | --- | --- |
-   | Chip | <code>netdoc_…_<wbr>darwin_arm64</code> |
-   | Processor | <code>netdoc_…_<wbr>darwin_amd64</code> |
-
-   Not `.sbom.json`, not the source code.
-
-   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
-
-2. **[Verify it](#verify-the-standalone-mac-file)**
-
-3. **Run it from Terminal.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
-
-   Replace `FILENAME` with the full filename:
-
-   ```sh
-   cd ~/Downloads
-   chmod +x ./FILENAME
-   ./FILENAME
-   ```
-
-**macOS blocks it?** Keep the protection on. Use Homebrew, or follow [Apple’s guidance](https://support.apple.com/en-us/102445). The file is not notarized by Apple.
-
-</details>
-
-<details markdown="1">
 <summary>Update</summary>
 
 ```sh
@@ -138,6 +98,8 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 <details class="install-os" markdown="1">
 <summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> <span id="other-linux-distributions"><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Linux</span></span></h2></summary>
+
+Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? [Use the single file](#run-the-standalone-linux-binary).
 
 1. **Download the package**
 
@@ -190,60 +152,6 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
    <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
-<summary><span id="arch-linux-community-aur">Arch Linux</span></summary>
-
-Two community packages, neither official nor published by this project:
-
-- [`network-doctor`](https://aur.archlinux.org/packages/network-doctor) builds from the release source
-- [`network-doctor-bin`](https://aur.archlinux.org/packages/network-doctor-bin) repackages the release binaries
-
-You need `git` and `base-devel`. Run this as a regular user:
-
-```sh
-git clone https://aur.archlinux.org/network-doctor.git
-cd network-doctor
-```
-
-**Read `PKGBUILD` and the other files.** Building runs them. Then:
-
-```sh
-makepkg -si
-```
-
-For the binary package, use `network-doctor-bin` in the first two lines. More in the [ArchWiki](https://wiki.archlinux.org/title/Arch_User_Repository). Release attestations do not cover packages built by the AUR recipe.
-
-</details>
-
-<details markdown="1">
-<summary>Alpine</summary>
-
-[Verify the `.apk`](#verify-your-download) first. If you can’t, don’t install it.
-
-```sh
-sudo apk add --allow-untrusted ./FILENAME
-```
-
-</details>
-
-<details markdown="1">
-<summary><span id="run-the-standalone-linux-binary">I can’t install packages</span></summary>
-
-If you may run downloaded software:
-
-1. On the [download page](https://github.com/heymaikol/network-doctor/releases/latest), pick the `netdoc_` file ending in `_linux_amd64` (`uname -m` prints `x86_64`) or `_linux_arm64` (`aarch64`). Not `netdoc-sim_`, not `.sbom.json`.
-2. [Verify it](#verify-your-download).
-3. Run it from the download folder. This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
-
-   ```sh
-   chmod +x ./FILENAME
-   ./FILENAME
-   ```
-
-If you may not, the [troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ) need no installation.
-
-</details>
-
-<details markdown="1">
 <summary>Update</summary>
 
 `apt` and `dnf` do not find new versions by themselves. Download the newer package and repeat steps 1 to 3 with its name.
@@ -274,13 +182,110 @@ Not sure that you may install software or run network diagnostics? Ask first.
   .\netdoc.exe --no-reference-egress --public-dns=
   ```
 
-  A single downloaded file: write `./FILENAME` instead of `netdoc`.
+  A single file: [make it a program](#run-the-standalone-linux-binary) first, then write `./FILENAME` instead of `netdoc`.
 
 Do not add a site name. That can contact the site and use your configured DNS server.
 
 </details>
 
 ## More
+
+<details markdown="1">
+<summary><h3 id="run-the-standalone-linux-binary"><span id="run-the-standalone-mac-download">Single file for macOS or Linux</span></h3></summary>
+
+Only if you may run downloaded software. If not, the [troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ) need none.
+
+1. **Download the file**
+
+   | Mac: Apple menu → **About This Mac** says | Pick |
+   | --- | --- |
+   | Chip | <code>netdoc_…_<wbr>darwin_arm64</code> |
+   | Processor | <code>netdoc_…_<wbr>darwin_amd64</code> |
+
+   | Linux: `uname -m` prints | Pick |
+   | --- | --- |
+   | `x86_64` | <code>netdoc_…_<wbr>linux_amd64</code> |
+   | `aarch64` | <code>netdoc_…_<wbr>linux_arm64</code> |
+
+   Not `netdoc-sim_`, not `.sbom.json`, not the source code.
+
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+
+2. **[Verify it](#verify-the-standalone-mac-file)**
+
+3. **Make it a program.** Open a terminal and write the full name of your file:
+
+   ```sh
+   cd ~/Downloads
+   chmod +x ./FILENAME
+   ```
+
+4. **Run it**
+
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+   ```sh
+   ./FILENAME
+   ```
+
+**macOS blocks it?** Keep the protection on. Use Homebrew, or follow [Apple’s guidance](https://support.apple.com/en-us/102445). The file is not notarized by Apple.
+
+</details>
+
+<details markdown="1">
+<summary><h3 id="already-use-scoop"><span id="arch-linux-community-aur">Scoop, Arch Linux, Alpine</span></h3></summary>
+
+**Scoop on Windows**
+
+```powershell
+scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
+scoop install network-doctor
+```
+
+Update: `scoop update network-doctor`
+
+**Arch Linux**
+
+Two community packages, neither official nor published by this project:
+
+- [`network-doctor`](https://aur.archlinux.org/packages/network-doctor) builds from the release source
+- [`network-doctor-bin`](https://aur.archlinux.org/packages/network-doctor-bin) repackages the release binaries
+
+You need `git` and `base-devel`. Run this as a regular user:
+
+```sh
+git clone https://aur.archlinux.org/network-doctor.git
+cd network-doctor
+```
+
+**Read `PKGBUILD` and the other files.** Building runs them. Then:
+
+```sh
+makepkg -si
+```
+
+For the binary package, use `network-doctor-bin` in the first two lines. More in the [ArchWiki](https://wiki.archlinux.org/title/Arch_User_Repository). Release attestations do not cover packages built by the AUR recipe.
+
+**Alpine**
+
+| `uname -m` prints | Pick on the [download page](https://github.com/heymaikol/network-doctor/releases/latest) |
+| --- | --- |
+| `x86_64` | <code>network-doctor_…_<wbr>linux_amd64.apk</code> |
+| `aarch64` | <code>network-doctor_…_<wbr>linux_arm64.apk</code> |
+
+[Verify it](#verify-your-download) first. If you can’t, don’t install it. Then, as root, in the folder with the file and with its full name:
+
+```sh
+apk add --allow-untrusted ./network-doctor_X.Y.Z_linux_ARCH.apk
+```
+
+**Then run it.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+```sh
+netdoc
+```
+
+</details>
 
 <details markdown="1">
 <summary><h3 id="check-your-installation">It doesn’t start</h3></summary>

@@ -240,6 +240,11 @@
 }
 .docs-page .prose .install-os:is([open], :hover) { border-color: var(--doc-accent); }
 .docs-page .prose .install-os > summary { padding-block: .9rem; }
+/* All three systems on the first screen of a phone, 320 by 568 pixels. */
+@media (max-width: 24rem) {
+  .docs-page .prose:has(.install-os) h1 { font-size: 2rem; }
+  .docs-page .prose .install-os > summary { padding-block: .7rem; }
+}
 .docs-page .prose .install-os ol { display: grid; gap: 1.5rem clamp(1rem, 3vw, 2rem); padding: 0; list-style: none; counter-reset: step; }
 .docs-page .prose .install-os ol > li { min-inline-size: 0; max-inline-size: none; margin: 0; counter-increment: step; }
 .docs-page .prose .install-os ol > li > p { margin-block: 0 .7rem; }
@@ -259,7 +264,7 @@
 @media (min-width: 40rem) { .docs-page .prose .install-os ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .docs-page .prose .install-os ol > li > p > strong:focus { outline: none; }
 /* Which file to take: the same boxes as in the pictures, but as text. */
-.docs-page .prose .install-os ol td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
+.docs-page .prose:has(.install-os) td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
 .docs-page .prose .install-os ol :is(th, td) { padding-inline: .55rem; }
 /* The copy button sits on the command. */
 .docs-page .prose div.highlight:has(> .copy) { position: relative; }

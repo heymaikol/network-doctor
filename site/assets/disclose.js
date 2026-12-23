@@ -10,5 +10,10 @@
     el.scrollIntoView();
   };
   addEventListener("hashchange", target);
+  // A second click on the same link changes no address.
+  addEventListener("click", (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    if (a && a.hash === location.hash) target();
+  });
   target();
 })();

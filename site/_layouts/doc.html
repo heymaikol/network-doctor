@@ -43,7 +43,7 @@ layout: default
       {%- assign rest = section | remove_first: head -%}
       <details class="part"><summary><h2{{ head }}</summary>
       {%- assign topics = rest | split: '<h3' -%}
-      {%- if topics.size < 4 or rest contains '<summary' -%}
+      {%- if topics.size < 4 or rest contains '</h3></summary>' -%}
         {{- rest -}}
       {%- else -%}
         {{- topics.first -}}

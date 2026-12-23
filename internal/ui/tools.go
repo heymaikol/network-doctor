@@ -36,7 +36,22 @@ type Tool struct {
 
 var toolLookPath = exec.LookPath
 
-const pingName = "ping the host"
+const (
+	pingName  = "ping the host"
+	traceName = "trace the path"
+)
+
+// toolAnswer is what a finished tool found, in words, or nothing where its
+// output does not say it for certain.
+func toolAnswer(job *jobState) string {
+	switch {
+	case job.name == pingName:
+		return pingAnswers(job.lines)
+	case job.name == traceName && job.status == JobDone:
+		return traceAnswer(job.lines)
+	}
+	return ""
+}
 
 // The words around ping's numbers follow the system language, their order does
 // not. pingTotals is the closing count: "4 packets transmitted, 3 received, 25%
@@ -47,8 +62,7 @@ var (
 	pingReply  = regexp.MustCompile(`TTL=|[=<]\d+ ?ms`)
 )
 
-// pingAnswers says in words how many pings came back, or nothing where the output
-// does not say it for certain.
+// pingAnswers says how many pings came back.
 func pingAnswers(lines []string) string {
 	sent, got, windows, replies := 0, 0, false, 0
 	for _, line := range lines {
@@ -70,6 +84,46 @@ func pingAnswers(lines []string) string {
 		return fmt.Sprintf("all %d pings answered", sent)
 	}
 	return fmt.Sprintf("%d of %d pings answered", got, sent)
+}
+
+// traceAnswer says how far a trace got. Every system numbers the steps and
+// names the address it is after before the first of them, in its own words. A
+// trace that ends early proves no fault: routers and firewalls often keep silent.
+func traceAnswer(lines []string) string {
+	var target, last netip.Addr
+	steps, answered := 0, 0
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		var from netip.Addr
+		for _, field := range fields {
+			if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
+				from = ip
+			}
+		}
+		if n, err := strconv.Atoi(fields[0]); err != nil {
+			if steps == 0 && from.IsValid() {
+				target = from
+			}
+		} else if steps = n; from.IsValid() {
+			last, answered = from, n
+		}
+	}
+	switch {
+	case steps == 0 || !target.IsValid():
+		return ""
+	case last == target && answered == 1:
+		return "reached in 1 step"
+	case last == target:
+		return fmt.Sprintf("reached in %d steps", answered)
+	case answered == 0:
+		return "no step answered, many networks hide them"
+	case answered == steps: // a router said there is no way on, or the steps ran out
+		return fmt.Sprintf("step %d answered last, the trace ended there", answered)
+	}
+	return fmt.Sprintf("step %d answered last, many networks hide the rest", answered)
 }
 
 // selectedIP is the address the target TCP probe reached the host on, or nil
@@ -245,7 +299,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 
 	if goos == "windows" {
 		tools = append(tools,
-			boundTool(quote, "t", "trace the path", "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20"))
+			boundTool(quote, "t", traceName, "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20"))
 		// pathping's full run takes ~30–60 s; give it its own budget.
 		// Unlike ping and tracert, pathping's -i IPaddress carries no family
 		// restriction.
@@ -261,7 +315,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		mt.Timeout = 45 * time.Second
 		tools = append(tools,
 			// Both Linux and BSD traceroute take -i device and -s src_addr.
-			boundTool(quote, "t", "trace the path", "traceroute", b.named("-i", "-s"), host, "-w", "2", "-q", "1", "-m", "20"),
+			boundTool(quote, "t", traceName, "traceroute", b.named("-i", "-s"), host, "-w", "2", "-q", "1", "-m", "20"),
 			mt)
 	}
 

@@ -46,9 +46,44 @@ Reply from 192.0.2.7: bytes=32 time=1ms TTL=64
 		if got := ansi.Strip(m.jobStatusLine()); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
-		m.cur.name = "trace the path"
+		m.cur.name = traceName
 		if got := ansi.Strip(m.jobStatusLine()); strings.Contains(got, "ping") {
 			t.Errorf("%s: another tool says %q", name, got)
+		}
+	}
+}
+
+// TestTraceSaysHowFarItGot: the same for a trace, which never calls the last
+// step that answered the place of a fault.
+func TestTraceSaysHowFarItGot(t *testing.T) {
+	const linux = "traceroute to shop.example (203.0.113.9), 20 hops max, 60 byte packets\n"
+	for name, tc := range map[string]struct{ output, want string }{
+		"Linux":              {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  *\n 3  shop.example (203.0.113.9)  9.1 ms", "reached in 3 steps"},
+		"one step":           {"traceroute to 127.0.0.1 (127.0.0.1), 20 hops max, 60 byte packets\n 1  localhost (127.0.0.1)  0.858 ms", "reached in 1 step"},
+		"Linux, silent end":  {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  198.51.100.4 (198.51.100.4)  4 ms\n 3  *\n20  *", "step 2 answered last, many networks hide the rest"},
+		"Linux, refused":     {linux + " 1  _gateway (192.0.2.1)  0.858 ms !H", "step 1 answered last, the trace ended there"},
+		"Linux, all silent":  {linux + " 1  *\n20  *", "no step answered, many networks hide them"},
+		"macOS":              {"traceroute: Warning: shop.example has multiple addresses; using 203.0.113.9\ntraceroute to shop.example (203.0.113.9), 20 hops max, 40 byte packets\n 1  192.0.2.1 (192.0.2.1)  3.2 ms\n 2  203.0.113.9 (203.0.113.9)  9 ms", "reached in 2 steps"},
+		"IPv6":               {"traceroute to shop.example (2001:db8::9), 20 hops max, 80 byte packets\n 1  2001:db8::1 (2001:db8::1)  1 ms\n 2  shop.example (2001:db8::9)  9 ms", "reached in 2 steps"},
+		"Windows":            {"\nTracing route to shop.example [203.0.113.9]\nover a maximum of 20 hops:\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Request timed out.\n  3     9 ms     9 ms     9 ms  shop.example [203.0.113.9] \n\nTrace complete.", "reached in 3 steps"},
+		"Windows in German":  {"Routenverfolgung zu 203.0.113.9 über maximal 20 Hops\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Zeitüberschreitung der Anforderung.\n\nAblaufverfolgung beendet.", "step 1 answered last, many networks hide the rest"},
+		"Windows, a router":  {"Tracing route to 203.0.113.9 over a maximum of 20 hops\n\n  1  192.0.2.7  reports: Destination host unreachable.\n\nTrace complete.", "step 1 answered last, the trace ended there"},
+		"no such name":       {"shop.invalid: Name or service not known\nCannot handle \"host\" cmdline arg `shop.invalid' on position 1 (argc 7)", ""},
+		"cut off at the top": {" 1  _gateway (192.0.2.1)  0.858 ms", ""},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.cur = jobState{name: traceName, status: JobDone, dur: 3 * time.Second, lines: strings.Split(tc.output, "\n")}
+		want := "trace the path: done · 3s"
+		if tc.want != "" {
+			want += " · " + tc.want
+		}
+		if got := ansi.Strip(m.jobStatusLine()); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		// Stopped half way, the steps after it are unknown and not hidden.
+		m.cur.status = JobCanceled
+		if got := ansi.Strip(m.jobStatusLine()); strings.Contains(got, "step") {
+			t.Errorf("%s, stopped: %q", name, got)
 		}
 	}
 }

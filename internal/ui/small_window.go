@@ -1,0 +1,270 @@
+package ui
+
+import (
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// One rule for everything that takes the keyboard from the result: it opens
+// where its title, three lines of it and its way out fit, and otherwise a
+// message says no and nothing changes. When the window shrinks under something
+// that is open, it says so, keeps everything as it is, and only its way out
+// works until there is room again. A key that would only change something the
+// window has no room for is refused the same way.
+const (
+	viewMinCols = 20
+	viewMinRows = 5
+)
+
+// overlay names what has the keyboard instead of the result, or "". The order
+// is the one in which routeKey gives keys away.
+func (m *model) overlay() string {
+	switch {
+	case m.helping:
+		return "help"
+	case m.confirmTool != nil:
+		return "the question"
+	case m.verifying:
+		return "the SSH form"
+	case m.theming:
+		return "the themes"
+	case m.entering:
+		return "an address"
+	case m.incidentViewing:
+		return "incidents"
+	case m.retestView != nil:
+		return "the comparison"
+	case m.detailsViewing:
+		return "details"
+	case m.viewing:
+		return "the output"
+	}
+	return ""
+}
+
+// overlayFits says whether the window shows enough of it to use and to leave.
+func (m *model) overlayFits() bool {
+	cols, rows := viewMinCols, viewMinRows
+	switch {
+	case m.helping:
+	case m.confirmTool != nil && m.height > 0:
+		// Nobody can agree to half a question: the headline, all of it, the keys.
+		rows = lipgloss.Height(m.wrap(m.confirmText())) + 2
+	case m.verifying:
+		cols, rows = 40, 10
+	}
+	exit, _ := m.overlayExit()
+	return exit != "" && (m.width <= 0 || m.width >= cols) && (m.height <= 0 || m.height >= rows)
+}
+
+// overlayExit is a key that leaves it, with what the key does, as far as the
+// two fit the width. The key is "" where none is set or none fits.
+func (m *model) overlayExit() (key, does string) {
+	switch {
+	case m.helping, m.verifying:
+		return "esc", "close"
+	case m.confirmTool != nil, m.theming:
+		return "esc", "cancel"
+	case m.entering, m.incidentViewing:
+		return "esc", "back"
+	}
+	acts := []keyAction{actClearFilter, actBack}
+	if output := m.viewing && !m.detailsViewing && m.retestView == nil; output {
+		if m.filtering {
+			return "esc", "clear"
+		}
+		if m.filter != "" && len(m.keys.keysFor(ctxViewer, actBack)) > 0 {
+			acts = acts[1:] // the other one only clears the filter
+		}
+	}
+	labels := []string{m.keys.pairLabel(ctxViewer, acts[0], acts[len(acts)-1])}
+	if len(acts) == 1 {
+		labels = nil
+	}
+	for _, act := range acts {
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			labels = append(labels, displaySeq(seq))
+		}
+	}
+	for _, label := range labels {
+		if label != "" && (m.width <= 0 || textWidth(label+" back") <= m.width) {
+			return label, "back"
+		}
+	}
+	return "", "back"
+}
+
+// leaves says whether msg is a way out of what has the keyboard.
+func (m *model) leaves(msg tea.KeyMsg) bool {
+	key := msg.String()
+	switch {
+	case m.helping, m.verifying, m.confirmTool != nil, m.theming, m.entering:
+		return key == "esc"
+	case m.incidentViewing:
+		return key == "esc" || key == "q" || key == "i"
+	}
+	output := m.viewing && !m.detailsViewing && m.retestView == nil
+	if output && m.filtering {
+		return key == "esc"
+	}
+	act, pending := m.resolveKey(ctxViewer, key)
+	if output && m.filter != "" && act == actClearFilter {
+		return len(m.keys.keysFor(ctxViewer, actBack)) == 0
+	}
+	return len(pending) > 0 || act == actClearFilter || act == actBack
+}
+
+// handleKeyMsg gives a key to what owns the keyboard, under the rule above.
+func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	open := m.overlay()
+	if open != "" && msg.Type != tea.KeyCtrlC && !m.overlayFits() && !m.leaves(msg) {
+		return m, nil
+	}
+	out, cmd := m.routeKey(msg)
+	next, ok := out.(model)
+	if !ok {
+		return out, cmd
+	}
+	what, fits := next.overlay(), false
+	switch {
+	case what != "":
+		fits = what == open || next.overlayFits()
+	case next.actionsOpen:
+		what, fits = "actions", m.actionsOpen || next.compactActionsCanFit()
+	default:
+		fits = true
+	}
+	if !fits {
+		next.width = 0
+		no := "window too small for " + what
+		if exit, _ := next.overlayExit(); exit == "" {
+			no = "no key is set to leave " + what
+		}
+		m.closeActions()
+		m.pendingKeys = nil
+		return m, m.setNotice(no, false)
+	}
+	m.closeActions() // a menu that closed is no answer to what was chosen in it
+	if what != "" || next.actionsOpen || next.notice != "" || next.View() != m.View() {
+		return next, cmd
+	}
+	if next.cur.active != nil && next.cur.active != m.cur.active {
+		return next, tea.Batch(cmd, next.setNotice("running "+next.cur.name, true))
+	}
+	// Without a size nothing is cut. What differs there and not here would be a
+	// change nobody sees until the window grows. What already does something
+	// comes with a command and is not taken back.
+	was, is := m, next
+	was.width, was.height, is.width, is.height = 0, 0, 0, 0
+	if cmd == nil && was.View() != is.View() {
+		m.pendingKeys = nil
+		return m, m.setNotice("window too small to show that", false)
+	}
+	return next, cmd
+}
+
+// smallView stands in for what has the keyboard until the window has room.
+func (m *model) smallView() string {
+	exit, does := m.overlayExit()
+	if exit == "" {
+		wide := *m
+		wide.width = 0
+		exit, _ = wide.overlayExit()
+	}
+	rows := []string{m.st.fail.Render("✗ window too small"), renderHelpKeys(&m.st, 0, exit, does)}
+	if m.notice == ctrlCNotice {
+		rows[1] = m.noticeView()
+	}
+	if m.height == 1 {
+		rows = rows[1:]
+	}
+	for i := range rows {
+		rows[i] = truncateText(rows[i], max(m.width, 1), "…")
+	}
+	return strings.Join(rows, "\n")
+}
+
+// viewChrome is the title and the keys around a scrolling view, and whether the
+// line count has a row too. Where all of it would leave the view less than
+// three lines, one line of title and the way out remain.
+func (m *model) viewChrome(header, footer, title string) (string, string, bool) {
+	if m.height <= 0 || lipgloss.Height(header)+lipgloss.Height(footer)+viewMinRows-1 <= m.height {
+		return header, footer, true
+	}
+	width := max(m.width, 1)
+	exit, does := m.overlayExit()
+	foot := m.chordHint(renderHelpKeys(&m.st, width, exit, does))
+	scroll := "↑/↓"
+	if !m.incidentViewing {
+		scroll = m.keys.pairLabel(ctxViewer, actUp, actDown)
+	}
+	typing := m.filtering && m.viewing && !m.detailsViewing && m.retestView == nil
+	if scroll != "" && !typing {
+		if both := m.chordHint(renderHelpKeys(&m.st, 0, scroll, "scroll", exit, does)); textWidth(both) <= width {
+			foot = both
+		}
+	}
+	foot = truncateText(foot, width, "…")
+	switch {
+	case m.notice == ctrlCNotice:
+		foot = m.wrap(m.noticeView())
+	case m.notice != "":
+		title = m.noticeView() // what the last key was told, not at the cost of the way out
+	}
+	if typing {
+		input := m.filterInput
+		input.Width = max(width-textWidth(input.Prompt)-1, 1)
+		foot = input.View() + "\n" + foot
+	}
+	return truncateText(title, width, "…"), foot, false
+}
+
+// viewRows is what the title and the keys leave for the view itself.
+func (m *model) viewRows(header, footer string, full bool) int {
+	rows := m.height - lipgloss.Height(header) - lipgloss.Height(footer)
+	if full {
+		rows--
+	}
+	return max(rows, 1)
+}
+
+// viewFrame puts them together. The keys are the last to go.
+func (m *model) viewFrame(header, body, context, footer string, full bool) string {
+	top := header + "\n" + body
+	if full {
+		top += "\n" + context
+	}
+	if rows := m.height - lipgloss.Height(footer); rows > 0 {
+		top = clipLines(top, rows)
+	}
+	return top + "\n" + footer
+}
+
+// focusView frames a dialog, with its keys under it, the way out last. A window
+// too short for that gets the lines from the one the reader is on, without a
+// frame or blank lines, and as many of the last keys as one row takes.
+func (m *model) focusView(body string, line, width int, keys ...string) string {
+	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, keys...))
+	framed := m.st.focusPanel.Width(width).Render(body) + "\n" + footer
+	if m.height <= 0 || lipgloss.Height(framed) < m.height {
+		return framed
+	}
+	for from := 2; m.notice != ctrlCNotice && lipgloss.Height(footer) > max(m.height/6, 1) && from < len(keys); from += 2 {
+		footer = renderHelpKeys(&m.st, m.width, keys[from:]...)
+	}
+	var lines []string
+	at := 0
+	for i, text := range strings.Split(body, "\n") {
+		if i == line {
+			at = len(lines)
+		}
+		if strings.TrimSpace(text) != "" {
+			lines = append(lines, strings.Split(m.wrap(text), "\n")...)
+		}
+	}
+	rows := max(m.height-1-lipgloss.Height(footer), 1)
+	start := max(min(at-rows/4, len(lines)-rows), 0)
+	return strings.Join(lines[start:min(start+rows, len(lines))], "\n") + "\n" + footer
+}

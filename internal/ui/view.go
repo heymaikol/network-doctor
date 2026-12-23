@@ -574,6 +574,9 @@ func (m model) View() string {
 	if !m.analysisReady {
 		m.refreshAnalysis()
 	}
+	if m.overlay() != "" && !m.overlayFits() {
+		return m.smallView()
+	}
 	if m.helping {
 		return m.helpOverlay()
 	}
@@ -975,15 +978,41 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	}
 	b.WriteString(job)
 	b.WriteString(tail)
-	out := b.String()
-	if m.height > 0 {
-		// Last resort: a terminal too short for the banner, the header and the
-		// help bar together. Clip from the bottom: losing the help bar beats
-		// the renderer eating the top of the screen, which is where the
-		// verdict and the guidance under it live.
-		out = clipLines(out, m.height)
+	return m.clipLayout(b.String(), tail), bodyKept
+}
+
+// clipLayout cuts a layout that ends in tail to the window.
+func (m *model) clipLayout(out, tail string) string {
+	if m.height <= 0 {
+		return out
 	}
-	return out, bodyKept
+	// Last resort: a terminal too short for the banner, the header and the
+	// help bar together. The top stays, which is where the verdict and the
+	// guidance under it live. What was just opened, or what the last key
+	// answered, takes the rows it needs under them, because a prompt or a
+	// question nobody can see still owns the keyboard. Only the ordinary
+	// help bar goes.
+	answer := ""
+	switch {
+	case m.actionsOpen:
+	case len(m.pendingKeys) > 0:
+		answer = truncateText(m.chordHint("press the next key"), max(m.width, 1), "…")
+	case m.notice != "":
+		answer = m.noticeView()
+	}
+	opened := m.entering || m.confirmTool != nil || m.theming || m.verifying || m.actionsOpen
+	if strings.Count(out, "\n") >= m.height && m.height > 1 && (opened || answer != "") {
+		foot := clipLines(strings.TrimSuffix(tail, "\n"), m.height-1)
+		if !opened {
+			foot = clipLines(answer, max(m.height/4, 1))
+		}
+		out = clipLines(strings.TrimSuffix(out, tail), m.height-lipgloss.Height(foot)) + "\n" + foot
+	}
+	out = clipLines(out, m.height)
+	if m.height == 1 && answer != "" {
+		out = clipLines(answer, 1) // for as long as it stands
+	}
+	return out
 }
 
 // bodyMinRows is the shortest useful results block: the Checks heading with
@@ -2995,15 +3024,17 @@ func renderHelpKeysFast(st *styles, width int, kv []string) (string, bool) {
 // confirmView replaces the help bar with the pending advanced tool's exact
 // command and a run/cancel gate, so the scan is always shown before it runs.
 func (m *model) confirmView() string {
+	return m.focusView(m.confirmText(), 0, min(fitPanelWidth(m.st.focusPanel, m.width), 76), "y", "run", "esc", "cancel")
+}
+
+func (m *model) confirmText() string {
 	_, _, display := m.confirmTool.Build(m.target, m.selectedIP())
 	if m.confirmTool.Bin != "" {
 		display = "$ " + display
 	}
-	body := m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
+	return m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
 		m.st.faint.Render("Actively probes the shown scope, and may trip intrusion detection.") + "\n" +
 		display
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
 // promptView is the panel that asks for an address, shown in place of the help
@@ -3018,9 +3049,7 @@ func (m *model) promptView(withForms bool) string {
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
+	return m.focusView(body, 1, min(fitPanelWidth(m.st.focusPanel, m.width), 76), "↑/↓", "history", "enter", "run", "esc", "back")
 }
 
 // promptForms says what to type. It names the forms most people need; --help
@@ -3048,9 +3077,8 @@ func (m *model) themeView() string {
 		pad := strings.Repeat(" ", names-lipgloss.Width(t.Name)+2)
 		b.WriteString(marker + name + pad + m.st.faint.Render(t.About) + "\n")
 	}
-	w := fitPanelWidth(m.st.focusPanel, m.width)
-	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
-		m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel"))
+	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width),
+		"\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel")
 }
 
 // menuHeadings is how many group labels the window items[first:first+n) draws:
@@ -3706,7 +3734,11 @@ func (m *model) refreshHelpViewport(reset bool) {
 	offset := m.helpVP.YOffset
 	foot := m.helpScrollFooter()
 	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.Height = m.height - 1 - lipgloss.Height(foot)
+	if m.helpVP.Height < viewMinRows-2 {
+		foot = truncateText(renderHelpKeys(&m.st, m.width, "other key", "close"), max(m.width, 1), "…")
+		m.helpVP.Height = max(m.height-1, 1)
+	}
 	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
@@ -3734,6 +3766,9 @@ func (m model) helpOverlay() string {
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
+	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
+		return m.helpVP.View() + "\n" + m.help.scrollFoot
+	}
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
@@ -3743,7 +3778,7 @@ func (m model) helpOverlay() string {
 
 func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
-		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+		return m.st.panelTitle.Render("Bluetooth adapters · local snapshot")
 	}
 	rows := m.checkRows()
 	name, at, total := "selected check", 0, len(rows)
@@ -3751,7 +3786,7 @@ func (m *model) detailsHeader() string {
 		name = m.probes[m.selected].Name
 		at = slices.Index(rows, m.selected) + 1
 	}
-	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
+	return m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total))
 }
 
 func (m *model) detailsContent() string {
@@ -3789,7 +3824,7 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	m.detailsVP.Width = max(m.width, 1)
 	height := 20
 	if m.height > 0 {
-		height = max(m.height-lipgloss.Height(m.detailsHeader())-1-lipgloss.Height(m.detailsFooter()), 1)
+		height = m.viewRows(m.viewChrome(m.wrap(m.detailsHeader()), m.detailsFooter(), m.detailsHeader()))
 	}
 	m.detailsVP.Height = height
 	m.detailsVP.SetContent(m.detailsContent())
@@ -3815,8 +3850,8 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
+	header, footer, full := m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeFooter(m.detailsFooter()), m.detailsHeader())
+	return m.viewFrame(header, m.detailsVP.View(), context, footer, full)
 }
 
 func (m *model) noticeView() string {
@@ -4489,18 +4524,18 @@ func (m *model) viewerHeader() string {
 
 // outputView is the full-screen scrollable output viewer (Enter).
 func (m *model) outputView() string {
-	var b strings.Builder
-	b.WriteString(m.viewerHeader() + "\n")
-	b.WriteString(m.vp.View() + "\n")
 	// The context line is budgeted at exactly one row, so trim it rather than
 	// wrap it, since a long filter is the usual way it outgrows the terminal.
 	ctx := m.vpContext()
 	if m.width > 0 {
 		ctx = truncateText(ctx, m.width, "")
 	}
-	b.WriteString(m.st.renderFaint(ctx) + "\n")
-	b.WriteString(m.viewerFooter())
-	return b.String()
+	header, footer, full := m.outputChrome()
+	return m.viewFrame(header, m.vp.View(), m.st.renderFaint(ctx), footer, full)
+}
+
+func (m *model) outputChrome() (string, string, bool) {
+	return m.viewChrome(m.viewerHeader(), m.viewerFooter(), m.st.renderTitle("$ "+m.cur.display))
 }
 
 func (m *model) viewerFooter() string {

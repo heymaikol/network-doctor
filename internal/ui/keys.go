@@ -78,6 +78,67 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// routeKey hands a key to what owns the keyboard.
+func (m model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.helping {
+		return m.handleHelpKey(msg)
+	}
+	// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
+	// matches no binding; replay them one at a time, so a fast chord and a
+	// slow chord behave identically.
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
+		var cmds []tea.Cmd
+		cur := tea.Model(m)
+		for _, r := range msg.Runes {
+			var cmd tea.Cmd
+			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			cmds = append(cmds, cmd)
+		}
+		return cur, tea.Batch(cmds...)
+	}
+	// Ctrl+C while the confirm gate is up cancels the gate, not the app.
+	if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if msg.Type == tea.KeyCtrlC {
+		// Ctrl+C reaches quit directly rather than through the quit
+		// binding: it is the terminal's own way out, and rebinding quit
+		// must not take it away.
+		if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
+			return m.quit()
+		}
+		return m, m.setNotice(ctrlCNotice, false)
+	}
+	if m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if m.verifying {
+		return m.handleVerifyKey(msg)
+	}
+	if m.theming {
+		return m.handleThemeKey(msg)
+	}
+	if m.entering {
+		return m.handlePromptKey(msg)
+	}
+	if m.incidentViewing {
+		return m.handleIncidentKey(msg)
+	}
+	if m.retestView != nil {
+		return m.handleRetestViewKey(msg)
+	}
+	if m.detailsViewing {
+		return m.handleDetailsKey(msg)
+	}
+	if m.viewing {
+		return m.handleViewKey(msg)
+	}
+	if m.actionsOpen {
+		return m.handleActionsKey(msg)
+	}
+	return m.handleKey(msg)
+}
+
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	act, pending := m.resolveKey(ctxList, msg.String())
 	m.pendingKeys = pending

@@ -201,9 +201,5 @@ func (m *model) vpHeight() int {
 		return 20
 	}
 	// header above, one context line below, then the footer
-	h := m.height - lipgloss.Height(m.viewerHeader()) - 1 - lipgloss.Height(m.viewerFooter())
-	if h < 3 {
-		h = 3
-	}
-	return h
+	return m.viewRows(m.outputChrome())
 }

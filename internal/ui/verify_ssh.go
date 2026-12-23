@@ -806,12 +806,13 @@ func (m model) verifyView() string {
 	if p.note != "" {
 		b.WriteString("\n" + m.st.warn.Render(textsafe.Clean(p.note)))
 	}
-	keys := []string{"↑/↓", "navigate", "enter", "run", "tab", "next", "esc", "close"}
+	keys := []string{"↑/↓", "navigate", "tab", "next", "enter", "run", "esc", "close"}
 	if p.row == vrProfile || (p.row == vrKey && verifyMethods[p.method] == sshverify.MethodKey) || (p.row == vrAgent && verifyMethods[p.method] == sshverify.MethodAgent) {
-		keys = []string{"↑/↓", "choose/move", "enter", "select", "tab", "next", "esc", "close"}
+		keys = []string{"↑/↓", "choose/move", "tab", "next", "enter", "select", "esc", "close"}
 	}
-	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
-		m.quitNoticeFooter(helpKeys(m.st, m.width, keys...))
+	body := strings.TrimRight(b.String(), "\n")
+	before, _, _ := strings.Cut(body, "▸ ")
+	return m.focusView(body, strings.Count(before, "\n"), w, keys...)
 }
 
 // Leave the verification buttons reachable when the terminal is short. The

@@ -652,6 +652,7 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 	fail := func(cause string) *diagnostic.ProbeResult {
 		return &diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: cause}
 	}
+	skip := &diagnostic.ProbeResult{Status: diagnostic.StatusSkip}
 	for name, tc := range map[string]struct {
 		spec   string
 		failed map[diagnostic.ProbeID]*diagnostic.ProbeResult
@@ -696,7 +697,7 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 		"offline, and no site was named": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{
-				diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout), diagnostic.ProbeProxy: fail(""), diagnostic.ProbeDNS: fail(""),
+				diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout), diagnostic.ProbeProxy: fail(""), diagnostic.ProbeDNS: fail(diagnostic.DNSCauseTimeout),
 			}, `
 ╭───────────────╮   ┏━━━━━━━━━━━┓   ╭─────────────╮
 │ This computer │╌?╌┃ Internet  ┃   │ Name lookup │
@@ -727,10 +728,31 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 		"a sign-in page": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}}, `
-╭───────────────╮   ┏━━━━━━━━━━━━━━┓
-│ This computer ┝━━━┫   Internet   ┃
-╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛
-                      sign-in page`,
+╭───────────────╮   ┏━━━━━━━━━━━━━━━┓
+│ This computer ┝━━━┫   Internet    ┃
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━┛
+                      sign-in page?`,
+		},
+		"no interface has a link": {
+			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
+┏━━━━━━━━━━━━━━━┓   ╭──────────╮   ╭─────────────╮
+┃ This computer ┃╌╌╌│ Internet │   │ Name lookup │
+┗━━━━━━ ✗ ━━━━━━┛   ╰─── ⊘ ────╯   ╰───── ⊘ ─────╯
+  not connected`,
+		},
+		"whether there is a link is not known": {
+			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
+┏━━━━━━━━━━━━━━━┓   ╭──────────╮   ╭─────────────╮
+┃ This computer ┃╌╌╌│ Internet │   │ Name lookup │
+┗━━━━━━ ✗ ━━━━━━┛   ╰─── ⊘ ────╯   ╰───── ⊘ ─────╯
+  check failed`,
+		},
+		"the name server answered with an error": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: fail(diagnostic.DNSCauseTemporaryFailure)}, `
+╭───────────────╮   ┏━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
+│ This computer │╌?╌┃ Name lookup  ┃╌╌╌│ example.com │   │ Internet check │
+╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+                      check failed`,
 		},
 	} {
 		status := map[diagnostic.ProbeID]diagnostic.Status{}
@@ -750,6 +772,10 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		m.refreshAnalysis()
 		if got := ansi.Strip(m.pathBoxes()); got != tc.want[1:] {
 			t.Errorf("%s:\n%s\nwant:\n%s", name, got, tc.want[1:])
+		}
+		// The picture must not claim what the words above it leave open.
+		if said := m.currentAnalysis().explanation.Headline; strings.Contains(tc.want, "not connected") != strings.Contains(strings.ToLower(said), "not connected") {
+			t.Errorf("%s: the headline is %q", name, said)
 		}
 		m.width = 34
 		if got := m.pathBoxes(); got != "" {

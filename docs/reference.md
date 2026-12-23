@@ -274,7 +274,12 @@ incident each time. The first later working or degraded pass closes it as a
 recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
-latest incident, left/right to select another retained incident, and `w` there
+latest incident. A timeline comes first: the last full check that passed, what failed
+and for how long, a move to another network interface seen in the same run, stretches
+in which Watch was paused, and the first run that passed again. Passed does not
+mean that a website is healthy: one that answers with an error page has answered. Press `e` for
+the technical record with every recorded change.
+Press left/right to select another retained incident, and `w` there
 to save the selected incident as `.ndoc`. Press `Esc` to return to the results
 without stopping Watch Mode. With the default keys, press `q` on the results
 screen to stop Watch Mode. A target restart clears the incident
@@ -327,7 +332,7 @@ The TUI's default key bindings:
 | `a` | expand the checks a finished run collapsed (passed, N/A, or skipped because another check failed), and collapse them again |
 | `e` | show the technical account of the result and the checks it rests on, and hide them again |
 | `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
-| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
+| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
 | `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |
@@ -349,7 +354,7 @@ The TUI's default key bindings:
 
 The bottom bar is not a short copy of that table. It carries only what the region on screen needs: how to move in it, what the primary key does to the selected row, and how to leave it, followed by a fixed tail of `space` (Actions), `?` (help) and `q` (quit). Every other binding above stays live and stays unadvertised, because the Actions menu lists what applies right now and `?` lists everything. On a terminal too narrow for one row the bar wraps rather than truncating, so no chip is ever silently dropped, and under height pressure it is replaced by a shorter bar that keeps only the current region's navigation rather than being cut.
 
-The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (`Move`, `This run`, `This network`, `Drill down`, `Report`, `Session`), then the output viewer's own keys. The drill-down tools are listed under `Drill down` rather than mixed into the built-in actions, so the installed binaries are visibly a separate group from the keys the TUI itself owns.
+The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (`Move`, `This run`, `This network`, `Drill down`, `Report`, `Session`), then the output viewer's own keys. A screen of about 80 columns or more shows two columns, with the drill-down tools and the output viewer on the right. The drill-down tools are listed under `Drill down` rather than mixed into the built-in actions, so the installed binaries are visibly a separate group from the keys the TUI itself owns.
 
 `space` opens the Actions menu: the actions and drill-down tools that apply to the current state, labelled with their active-preset key when they have one. Up/down or `j`/`k` move, `enter` runs the selected row, `esc` closes, and any shortcut pressed while it is open runs exactly as it does outside it, the confirmation gate on the active scans included. Rescan network is deliberately menu-only and appears after a LAN scan finishes. So is `Compare with last retest`, which appears once a retest has produced a comparison (see [Manual retest comparison](#manual-retest-comparison)). The rows are generated from the same action and tool definitions used by dispatch, so menu selection keeps stable action identity even as rows appear or disappear.
 

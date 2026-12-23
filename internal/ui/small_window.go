@@ -149,6 +149,21 @@ func (m *model) overlayExit() (key, does string) {
 	return "", "back"
 }
 
+// exitRest is what is left to press of a way out whose first keys wait, or "".
+func (m *model) exitRest() string {
+	if len(m.pendingKeys) == 0 {
+		return ""
+	}
+	for _, act := range []keyAction{actBack, actClearFilter} {
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			if rest, ok := strings.CutPrefix(seq, strings.Join(m.pendingKeys, " ")+" "); ok {
+				return displaySeq(rest)
+			}
+		}
+	}
+	return ""
+}
+
 // leaves says whether msg is a way out of what has the keyboard.
 func (m *model) leaves(msg tea.KeyMsg) bool {
 	key := msg.String()
@@ -329,6 +344,9 @@ func (m *model) smallView() string {
 		wide := *m
 		wide.width = 0
 		exit, _ = wide.overlayExit()
+	}
+	if rest := m.exitRest(); rest != "" && m.height == 1 {
+		exit = rest // the first key is in the same row already
 	}
 	title := m.st.fail.Render("✗ window too small")
 	armed := m.notice == ctrlCNotice

@@ -446,6 +446,43 @@ func TestARemappedWayOutWorksAtEverySize(t *testing.T) {
 	}
 }
 
+// TestTheFirstKeyOfTwoIsSeenInTheSmallestWindow: the first key of a way out
+// shows in a window of one row, and it takes no message off the screen that was
+// just given.
+func TestTheFirstKeyOfTwoIsSeenInTheSmallestWindow(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actBack], preset[ctxViewer][actClearFilter] = []string{"ctrl+f x"}, nil
+	preset[ctxViewer][actDown] = []string{"ctrl+f y"}
+	owners := keyboardOwners(t)
+	for _, name := range []string{"details", "output", "comparison"} {
+		m := owners[name].m
+		m.keys, m.frame = newKeymap(preset), nil
+		for _, w := range []int{16, 20, 24, 40, 80} {
+			for _, h := range []int{1, 2, 3, 4, 5, 6, 8, 12, 24} {
+				small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+				for _, message := range []string{"", "copied"} {
+					if message != "" {
+						small.setNotice(message, true)
+					}
+					fits := small.overlayFits()
+					said := strings.Contains(ansi.Strip(small.View()), message)
+					if name == "output" && fits && !said {
+						t.Errorf("output at %dx%d does not say %q", w, h, message)
+					}
+					view := ansi.Strip(typed(t, small, "ctrl+f").View())
+					if !strings.Contains(view, "ctrl+f…") || fits && !strings.Contains(view, displaySeq("ctrl+f x")) || said && !strings.Contains(view, message) {
+						t.Errorf("%s at %dx%d after %q: the first key, the way out and the message are not all there:\n%s", name, w, h, message, view)
+					}
+					if rows := strings.Count(view, "\n") + 1; rows > h {
+						t.Errorf("%s at %dx%d after %q: %d rows:\n%s", name, w, h, message, rows, view)
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestAKeptFrameIsNoOldFrame: the frame of the last key serves as the one before
 // the next key. A line of a running tool replaces it, and a move at the end of
 // the list can still close the reasons.

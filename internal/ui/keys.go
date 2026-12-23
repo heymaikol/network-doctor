@@ -617,9 +617,19 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// explainsWith says whether key is, or starts, what explains the result.
+func (m *model) explainsWith(key string) bool {
+	return slices.ContainsFunc(m.keys.keysFor(ctxList, actExplain), func(seq string) bool {
+		return splitSeq(seq)[0] == key
+	})
+}
+
 func (m *model) canBrowseDetails() bool {
 	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
 		return false
+	}
+	if m.why != nil && (m.explainsWith("left") || m.explainsWith("right")) {
+		return false // the key that opened the reasons closes them
 	}
 	return !m.keys.takes(ctxViewer, "left") && !m.keys.takes(ctxViewer, "right") && len(m.checkRows()) > 1
 }

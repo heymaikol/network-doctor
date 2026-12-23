@@ -376,6 +376,36 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 	}
 }
 
+// TestAnArrowThatExplainsLeavesTheReasons holds that the key named as the way
+// out is one, also where it is the arrow that would go to the next check.
+func TestAnArrowThatExplainsLeavesTheReasons(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	for seq, presses := range map[string][]tea.KeyMsg{
+		"right":   {{Type: tea.KeyRight}},
+		"right x": {{Type: tea.KeyRight}, {Type: tea.KeyRunes, Runes: []rune("x")}},
+	} {
+		keys := clonePreset(defaultPreset)
+		keys[ctxList][actExplain] = []string{seq}
+		keys[ctxViewer][actClearFilter], keys[ctxViewer][actBack] = nil, nil
+		m := resolverExplanationModel(t)
+		m.keys, m.width, m.height = newKeymap(keys), 40, 8
+		explain := func(m model) model {
+			for _, press := range presses {
+				next, _ := m.Update(press)
+				m = asModel(t, next)
+			}
+			return m
+		}
+		open := explain(m)
+		if view := ansi.Strip(open.View()); !open.detailsViewing || !strings.Contains(view, displaySeq(seq)+" back") || strings.Contains(view, "change check") {
+			t.Fatalf("%s: not open with its way out:\n%s", seq, view)
+		}
+		if back := explain(open); back.detailsViewing || back.View() != m.View() {
+			t.Errorf("%s: the key did not leave:\n%s", seq, back.View())
+		}
+	}
+}
+
 // TestAWatchPassUnderTheReasons holds that new results change what the reasons
 // say and nothing about the way back: at every step of a pass, leaving shows
 // the screen of somebody who never opened them, and the title says Why only

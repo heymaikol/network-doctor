@@ -3404,8 +3404,7 @@ func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
 // shortMapLine is the folded map where the whole line does not fit. What stands
 // last gets cut, so the keys go first, and the rest is added by importance: the
 // row, its state, its name, how to move. A device's name is its row on the map,
-// which starts with the address. That stays out: part of one is no address, and
-// a whole one may not stand on the map without its age.
+// which starts with the address. That stays out: part of one is no address.
 func (m *model) shortMapLine(exit, move, row, name, state string) string {
 	const sep = " · "
 	row = strings.TrimSuffix(row, ": ")
@@ -3466,11 +3465,14 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		}
 		sep := " · "
 		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back+m.resumeHint(sep)
-		if m.svc.host != "" && len(m.svc.scan.Open) == 0 {
+		// Measured with the hint it may lack, so that one device and two get
+		// their address at the same width.
+		short := m.width > 0 && textWidth(prefix+item+sep+state+sep+move+exit) > m.width
+		if _, n := m.mapCursor(); n < 2 {
 			move = ""
 		}
 		help := prefix + item + sep + state + sep + move + exit
-		if m.width > 0 && textWidth(help) > m.width {
+		if short {
 			help = m.shortMapLine(exit, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
 		if notice := m.noticeView(); notice != "" {

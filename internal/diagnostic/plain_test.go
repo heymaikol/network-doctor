@@ -253,21 +253,28 @@ func TestSpecificExplanations(t *testing.T) {
 
 // TestAMissingRouteIsNotBlamedOnTheRouter: a computer without a way out of its
 // network is told to renew its own connection. A router that is known and does
-// not answer, or a cause nobody saw, keeps the router as the suspect.
+// not answer, another route the kernel would have used, or a cause nobody saw
+// keeps the router as the suspect.
 func TestAMissingRouteIsNotBlamedOnTheRouter(t *testing.T) {
+	reconnect := plainTexts[DiagnosisLocalEgressFailure].try
 	for _, name := range []string{"generic offline", "targeted DNS failure"} {
-		for cause, want := range map[string]string{
-			RouteCauseNoDefaultRoute:     plainTexts[DiagnosisLocalEgressFailure].try,
-			RouteCauseGatewayUnreachable: plainTryOffline,
-			RouteCauseSelectedPathFailed: plainTryOffline,
-			"":                           plainTryOffline,
+		for _, tc := range []struct {
+			cause, want string
+			routes      []RouteDecision
+		}{
+			{RouteCauseNoDefaultRoute, reconnect, nil},
+			{RouteCauseNoDefaultRoute, reconnect, []RouteDecision{{Unreachable: true}}},
+			{RouteCauseNoDefaultRoute, plainTryOffline, []RouteDecision{{Unreachable: true}, {Iface: "tun0"}}},
+			{RouteCauseGatewayUnreachable, plainTryOffline, nil},
+			{RouteCauseSelectedPathFailed, plainTryOffline, nil},
+			{"", plainTryOffline, nil},
 		} {
 			c := matrixCaseNamed(t, name)
 			r := c.res[ProbeInternet]
-			r.Cause = cause
+			r.Cause, r.Routes = tc.cause, tc.routes
 			c.res[ProbeInternet] = r
-			if e := Explain(c.target, c.order, c.res); e.TryFirst != want {
-				t.Errorf("%s, cause %q: first step %q, want %q", name, cause, e.TryFirst, want)
+			if e := Explain(c.target, c.order, c.res); e.TryFirst != tc.want {
+				t.Errorf("%s, cause %q, routes %+v: first step %q, want %q", name, tc.cause, tc.routes, e.TryFirst, tc.want)
 			}
 		}
 	}

@@ -272,6 +272,14 @@ func Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanatio
 	return Interpret(t, order, res).Explain(t, order, res)
 }
 
+// noWayOut reports whether nothing led off this network when the internet check
+// failed. A missing default alone does not show that: a VPN can cover the same
+// addresses with two halves, and the kernel then had a route for them.
+func noWayOut(r ProbeResult) bool {
+	return r.Cause == RouteCauseNoDefaultRoute &&
+		!slices.ContainsFunc(r.Routes, func(d RouteDecision) bool { return !d.Unreachable })
+}
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -301,7 +309,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	f := d.Findings[0]
 	text := plainTexts[f.ID]
 	// Without a way out of this network the router is not the first suspect.
-	noRoute := res[ProbeInternet].Cause == RouteCauseNoDefaultRoute
+	noRoute := noWayOut(res[ProbeInternet])
 	if noRoute && f.ID == DiagnosisOffline {
 		text = plainTexts[DiagnosisLocalEgressFailure]
 	}

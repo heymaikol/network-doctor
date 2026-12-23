@@ -383,7 +383,8 @@ func TestOnlyASecondCheckIsOfferedForSelection(t *testing.T) {
 								t.Errorf("%s: the row of keys is %q, want %q", at, got, want)
 							}
 						}
-						if label != "" && strings.Contains(view, label) || strings.Contains(view, label+" select") || strings.Contains(view, label+" move") {
+						offered := label != "" && strings.Contains(view, label) || strings.Contains(view, label+" select") || strings.Contains(view, label+" move")
+						if offered {
 							if named[name+" "+keys]++; !two || label == "" {
 								t.Errorf("%s offers a selection of one:\n%s", at, view)
 							}
@@ -391,7 +392,9 @@ func TestOnlyASecondCheckIsOfferedForSelection(t *testing.T) {
 						moved := m
 						if key := keymap.keysFor(ctxList, actDown); len(key) > 0 {
 							moved = sendKey(t, m, key[0])
-							if (moved.selected != m.selected) != two || two && moved.probes[moved.selected].ID != dns {
+							if two && !offered && moved.selected == m.selected && strings.Contains(moved.View(), "too small") {
+								moved = m // the window has no room to show the second check, and says so
+							} else if (moved.selected != m.selected) != two || two && moved.probes[moved.selected].ID != dns {
 								t.Errorf("%s: the key selected row %d", at, moved.selected)
 							}
 						} else if sendKey(t, m, "down").selected != m.selected {

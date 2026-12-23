@@ -219,15 +219,27 @@ async function main(){
     for(const component of ['Page','Runtime','Network'])await send(component+'.enable');
     await send('Network.setBypassServiceWorker',{bypass:true});
     await send('Network.setCacheDisabled',{cacheDisabled:true});
-    let arm, netError, denied=0;
-    const received=new Set();
-    listeners.set('Fetch.requestPaused',({request,requestId})=>{
+    let arm, netError, denied=0, stage='startup', lane='startup', lastFetch=Date.now();
+    const received=new Set(), pendingFetch=new Set(), failures=new Map(), diagnostics=[];
+    listeners.set('Network.loadingFailed',({requestId,canceled,type})=>{
+      if(failures.size>=64)failures.delete(failures.keys().next().value);
+      failures.set(requestId,{canceled:!!canceled,type});
+    });
+    listeners.set('Fetch.requestPaused',({request,requestId,networkId,resourceType})=>{
+      lastFetch=Date.now();
       let u; try{u=new URL(request.url);}catch{}
-      const ok=!!u&&u.origin===origins[arm]&&!u.username&&!u.password&&!u.search&&request.method==='GET'&&
+      const target=u?.origin===origins[arm]&&typeof arm==='string';
+      const ok=!!u&&target&&!u.username&&!u.password&&!u.search&&request.method==='GET'&&
         (u.pathname===page||routes[arm].has(u.pathname));
-      if(!ok)denied++;
-      void send(ok?'Fetch.continueRequest':'Fetch.failRequest',ok?{requestId}:{requestId,errorReason:'BlockedByClient'})
-        .catch(e=>{netError=e;});
+      const label={arm:arm||'none',stage,lane,type:/^[A-Za-z]{1,30}$/.test(resourceType||'')?resourceType:'other',
+        method:/^[A-Z]{1,12}$/.test(request.method)?request.method:'other',
+        route:target&&(u.pathname===page||routes[arm].has(u.pathname))?u.pathname:'[other]',allowed:ok};
+      if(!ok){denied++;if(diagnostics.length<6)diagnostics.push(label);}
+      const operation=ok?'Fetch.continueRequest':'Fetch.failRequest';
+      const p=send(operation,ok?{requestId}:{requestId,errorReason:'BlockedByClient'})
+        .catch(e=>{if(!netError)netError={error:e.message,label,networkId};})
+        .finally(()=>{pendingFetch.delete(p);lastFetch=Date.now();});
+      pendingFetch.add(p);
     });
     listeners.set('Network.responseReceived',({response})=>{
       const u=new URL(response.url);
@@ -248,18 +260,49 @@ async function main(){
       await send('Input.dispatchKeyEvent',{type:'keyUp',...d});
     }
     const tab=()=>key('Tab','Tab',9), enter=()=>key('Enter','Enter',13,'\r'), space=()=>key(' ','Space',32,' ');
-    const fence=()=>{if(netError)throw netError;a.equal(denied,0,'unexpected request blocked');};
+    const fence=()=>{
+      if(netError)throw Error(JSON.stringify({at:stage,error:netError.error,request:netError.label,
+        loadingFailed:failures.get(netError.networkId)||null,denied,samples:diagnostics}));
+      if(denied)throw Error(JSON.stringify({at:stage,error:'unexpected request blocked',denied,samples:diagnostics}));
+    };
+    async function drain(){
+      for(let i=0;i<50;i++){
+        if(netError){
+          // Give independent Network.loadingFailed a bounded chance to arrive
+          // for diagnosis only. Even an explicitly canceled request still fails.
+          await pause(120);fence();
+        }
+        fence();
+        if(pendingFetch.size===0&&Date.now()-lastFetch>=160)return;
+        await pause(35);
+      }
+      throw Error(JSON.stringify({at:stage,error:'Fetch did not drain',pending:pendingFetch.size}));
+    }
+    async function park(){
+      stage='drain-before-blank';await drain();
+      stage='navigate-blank';const blank=await send('Page.navigate',{url:'about:blank'});a(!blank.errorText);
+      let ready=false;
+      for(let i=0;i<20;i++){
+        try{ready=await ev('location.href==="about:blank" && document.readyState==="complete"');}
+        catch(e){if(!/Execution context was destroyed|Cannot find context/.test(e.message))throw e;}
+        if(ready)break;await pause(35);
+      }
+      a(ready,'blank document not ready');
+      await drain();
+      arm=undefined;received.clear();
+    }
     async function media(w,h,s,force){
+      // Avoid media/viewport changes while the previous page may load assets.
+      await park();lane=[w,h,s,force?'forced':'normal'].join('-');stage='set-media';
       await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
       await send('Emulation.setEmulatedMedia',{media:'screen',features:[
         {name:'prefers-color-scheme',value:s},{name:'forced-colors',value:force?'active':'none'},
         {name:'prefers-reduced-motion',value:force?'reduce':'no-preference'}]});
     }
     async function load(next,hash=''){
-      arm=next;received.clear();
+      if(arm)await park();
+      arm=next;received.clear();stage='navigate-'+next+(hash?'#'+hash:'');
       const url=origins[arm]+page+(hash?'#'+hash:'');
-      // Force a fresh document even when only the hash/name is changing.
-      await send('Page.navigate',{url:'about:blank'});
       const nav=await send('Page.navigate',{url});a(!nav.errorText);
       let p;
       const req=[page,'/assets/style.css','/assets/docs.css','/assets/signal-serif.woff2'];
@@ -269,7 +312,9 @@ async function main(){
         try{
           if(await ev('location.href==='+JSON.stringify(url)+'&&document.readyState==="complete"')){
             p=await inspectNow();
-            if(p?.font && p?.logo && p.sheets===2 && [...req,p.logo].every(x=>received.has(x)))return p;
+            if(p?.font && p?.logo && p.sheets===2 && [...req,p.logo].every(x=>received.has(x))){
+              stage='document-ready-'+next+(hash?'#'+hash:'');await drain();return p;
+            }
           }
         }catch(e){if(!/Execution context was destroyed|Cannot find context/.test(e.message))throw e;}
         await pause(75);
@@ -389,7 +434,7 @@ async function main(){
     await load('noJS');await findFocus(p=>p.os[0]?.focused);await enter();
     a((await inspectNow()).os[0].open);
     const fallback=(await call(commands)).normal[0];a(fallback.exists&&fallback.warning&&fallback.available&&!fallback.copy);
-    fence();a.equal(lanes.length,14);a.equal(photos.length,16);
+    stage='before-proof';await drain();a.equal(lanes.length,14);a.equal(photos.length,16);
     save('proof.json',Buffer.from(JSON.stringify({version:version.product,node:process.version,htmlPins,lanes,photos,interaction,anchors,
       noJS:{mechanism:'CSP script-src none',restricted:'visible collapsed summary then natural Tab/Enter opens useful warning and commands',tabs:noJSRestrictedTabs,local:noJSLocal},files},null,2)+'\n'));
     console.log(JSON.stringify({out,lanes:lanes.length,photos:photos.length,proofSHA256:sha(fs.readFileSync(path.join(out,'proof.json')))}));

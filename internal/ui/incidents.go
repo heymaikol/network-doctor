@@ -139,15 +139,31 @@ func (m *model) incidentFooter() string {
 	if m.incidentRecord {
 		record = "hide record"
 	}
-	keys := []string{"e", record, "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back"}
+	keys := []string{"↑/↓", "scroll", "pgup/pgdn", "page", "e", record, "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back"}
 	if len(m.incidents.Incidents()) > 1 {
 		keys = append([]string{"←/→", "incident"}, keys...)
 	}
-	footer := renderHelpKeys(&m.st, m.width, keys...)
-	if m.incidentVP.TotalLineCount() > m.incidentRows(footer) {
-		footer = renderHelpKeys(&m.st, m.width, append([]string{"↑/↓", "scroll", "pgup/pgdn", "page"}, keys...)...)
+	render := func(without ...string) string {
+		var shown []string
+		for i := 0; i < len(keys); i += 2 {
+			if !slices.Contains(without, keys[i]) {
+				shown = append(shown, keys[i], keys[i+1])
+			}
+		}
+		return renderHelpKeys(&m.st, m.width, shown...)
 	}
-	return footer
+	// A short window keeps its rows for the incident. These hints go, in this
+	// order, until the keys take no more than a third of it and leave three rows.
+	spare := []string{"pgup/pgdn", "w", "y", "←/→", "↑/↓"}
+	for n := 0; ; n++ {
+		footer := render(append([]string{"↑/↓", "pgup/pgdn"}, spare[:n]...)...)
+		if m.incidentVP.TotalLineCount() > m.incidentRows(footer) {
+			footer = render(spare[:n]...)
+		}
+		if n == len(spare) || m.height <= 0 || strings.Count(footer, "\n") < max(min(m.height/3, m.height-5), 1) {
+			return footer
+		}
+	}
 }
 
 // incidentRows is how many rows the footer leaves for the incident.

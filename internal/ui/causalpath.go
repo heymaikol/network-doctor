@@ -229,7 +229,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 // rungs out without shredding them. It wraps only between rungs, never inside
 // one, and continuation lines open with the arrow that carried them there. The
 // check beside the path has no arrow, and is left to the Checks list where it
-// would need a row of its own.
+// would need a row of its own, unless it is what went wrong.
 func (m *model) pathView() string {
 	if !m.allDone() {
 		return "" // the strip explains the answer, and there is no answer yet
@@ -268,7 +268,7 @@ func (m *model) pathView() string {
 			case col+1+w <= m.width:
 				b.WriteByte(' ')
 				col++
-			case id == beside:
+			case id == beside && id != root:
 				return b.String()
 			default:
 				b.WriteByte('\n')

@@ -466,9 +466,27 @@ func TestPathStripDrawsTheInternetCheckBesideTheWay(t *testing.T) {
 			t.Errorf("connect %v: way %q, beside %q", connect, way, beside)
 		}
 		delete(m.results, diagnostic.ProbeInternet)
+		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
 		m.refreshAnalysis()
 		if got := pathLine(m); got != way {
 			t.Errorf("connect %v, no internet check in the run: strip = %q, want %q", connect, got, way)
+		}
+	}
+}
+
+// TestPathStripKeepsTheInternetCheckItBlames: the check beside the way gives up
+// its place on a narrow screen, but not where it is the thing that went wrong.
+func TestPathStripKeepsTheInternetCheckItBlames(t *testing.T) {
+	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{
+		diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeTargetTCP: diagnostic.StatusFail,
+	})
+	if focus := m.diagnosis().Focus(); focus != diagnostic.ProbeInternet {
+		t.Fatalf("the fixture blames %q", focus)
+	}
+	for width := 22; width <= 120; width++ {
+		m.width = width
+		if line := pathLine(m); line != "" && !strings.Contains(line, "[✗ Internet check]") {
+			t.Errorf("width %d leaves out what went wrong:\n%s", width, line)
 		}
 	}
 }
@@ -501,6 +519,7 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 		m.width = width
 		with := strings.Count(pathLine(m), "\n")
 		delete(m.results, diagnostic.ProbeInternet)
+		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
 		if without := strings.Count(pathLine(m), "\n"); with != without {
 			t.Errorf("width %d: %d line breaks with the internet check, %d without", width, with, without)
 		}

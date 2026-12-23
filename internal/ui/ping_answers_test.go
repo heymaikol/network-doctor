@@ -87,3 +87,31 @@ func TestTraceSaysHowFarItGot(t *testing.T) {
 		}
 	}
 }
+
+// TestDigSaysWhatTheServerAnswered: the same for dig, which has fixed words for
+// it. nslookup has none, so nothing is said about it.
+func TestDigSaysWhatTheServerAnswered(t *testing.T) {
+	head := func(status, kind string) string {
+		return ";; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: " + status + ", id: 34455\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; QUESTION SECTION:\n;shop.example.\t\t\tIN\t" + kind + "\n\n"
+	}
+	for name, tc := range map[string]struct{ output, want string }{
+		"one address":     {head("NOERROR", "A") + ";; ANSWER SECTION:\nshop.example.\t\t300\tIN\tA\t203.0.113.9\n", "1 address found"},
+		"behind an alias": {head("NOERROR", "AAAA") + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tCNAME\tcdn.example.\ncdn.example.\t300\tIN\tAAAA\t2001:db8::9\ncdn.example.\t300\tIN\tAAAA\t2001:db8::a\n", "2 addresses found"},
+		"none of a kind":  {head("NOERROR", "AAAA") + ";; AUTHORITY SECTION:\nexample.\t300\tIN\tSOA\tns.example. admin.example. 1 7200 900 1209600 86400\n", "the DNS server gave no IPv6 address"},
+		"no such name":    {head("NXDOMAIN", "A"), "the DNS server knows no such name"},
+		"server trouble":  {head("SERVFAIL", "A"), "the DNS server gave an error (SERVFAIL)"},
+		"no server":       {";; communications error to 192.0.2.53#53: timed out\n\n; <<>> DiG 9.18.51 <<>> +time=2 +tries=1 shop.example\n;; global options: +cmd\n;; no servers could be reached", "no DNS server answered"},
+		"nslookup":        {"Server:  dns.example\nAddress:  192.0.2.53\n\n*** dns.example can't find shop.example: Non-existent domain", ""},
+		"stopped":         {"", ""},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.cur = jobState{name: dnsName, status: JobDone, dur: 40 * time.Millisecond, lines: strings.Split(tc.output, "\n")}
+		want := "DNS lookup: done · 40ms"
+		if tc.want != "" {
+			want += " · " + tc.want
+		}
+		if got := ansi.Strip(m.jobStatusLine()); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

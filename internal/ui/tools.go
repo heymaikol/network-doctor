@@ -39,6 +39,7 @@ var toolLookPath = exec.LookPath
 const (
 	pingName  = "ping the host"
 	traceName = "trace the path"
+	dnsName   = "DNS lookup"
 )
 
 // toolAnswer is what a finished tool found, in words, or nothing where its
@@ -49,6 +50,8 @@ func toolAnswer(job *jobState) string {
 		return pingAnswers(job.lines)
 	case job.name == traceName && job.status == JobDone:
 		return traceAnswer(job.lines)
+	case job.name == dnsName:
+		return digAnswer(job.lines)
 	}
 	return ""
 }
@@ -124,6 +127,41 @@ func traceAnswer(lines []string) string {
 		return fmt.Sprintf("step %d answered last, the trace ended there", answered)
 	}
 	return fmt.Sprintf("step %d answered last, many networks hide the rest", answered)
+}
+
+// digAnswer says what a DNS server answered. Only dig says it in fixed words;
+// nslookup, which Windows has instead, says it in the system's language.
+func digAnswer(lines []string) string {
+	status, kind, found := "", "IPv4", 0
+	for _, line := range lines {
+		if strings.Contains(line, "no servers could be reached") {
+			return "no DNS server answered"
+		}
+		if _, rest, ok := strings.Cut(line, " status: "); ok {
+			status, _, _ = strings.Cut(rest, ",")
+		}
+		// A record is "name ttl IN type data", and the question the same behind a
+		// semicolon, without ttl and data.
+		fields := strings.Fields(line)
+		if n := len(fields); n == 3 && strings.HasPrefix(line, ";") && fields[1] == "IN" && fields[2] == "AAAA" {
+			kind = "IPv6"
+		} else if n == 5 && !strings.HasPrefix(line, ";") && (fields[3] == "A" || fields[3] == "AAAA") {
+			found++
+		}
+	}
+	switch {
+	case status == "":
+		return ""
+	case status == "NXDOMAIN":
+		return "the DNS server knows no such name"
+	case status != "NOERROR":
+		return "the DNS server gave an error (" + status + ")"
+	case found == 0:
+		return "the DNS server gave no " + kind + " address"
+	case found == 1:
+		return "1 address found"
+	}
+	return fmt.Sprintf("%d addresses found", found)
 }
 
 // selectedIP is the address the target TCP probe reached the host on, or nil
@@ -278,7 +316,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	}
 
 	if goos == "windows" {
-		tools = append(tools, staticTool(quote, "d", "DNS lookup", "nslookup", name))
+		tools = append(tools, staticTool(quote, "d", dnsName, "nslookup", name))
 	} else if t.IP != nil {
 		tools = append(tools, staticTool(quote, "d", "reverse DNS lookup", "dig", "+time=2", "+tries=1", "-x", name))
 	} else {
@@ -382,7 +420,7 @@ func isIPv6(ip net.IP) bool { return ip != nil && ip.To4() == nil }
 // left off and dig's default (A) applies.
 func digTool(quote func([]string) string, host string) Tool {
 	return Tool{
-		Key: "d", Name: "DNS lookup", Bin: "dig",
+		Key: "d", Name: dnsName, Bin: "dig",
 		Build: func(t *diagnostic.Target, sel net.IP) ([]string, []string, string) {
 			args := []string{"+time=2", "+tries=1"}
 			if ip := targetIP(t, sel); ip != nil {

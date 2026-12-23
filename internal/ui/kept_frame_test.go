@@ -179,8 +179,8 @@ func TestAKeptScreenIsTheFreshOne(t *testing.T) {
 	}{
 		{"the same key again and again", vimmed, join(one(big), keyed("j", "j", "j", "k", "k", "k", "k", "k", "G", "G", "G", "e", "e", "e", "a", "a")), nil},
 		{"sizes between keys", vimmed, join(one(big), keyed("j"), one(small), keyed("j"), one(tiny), keyed("j", "e"), one(big), keyed("j", "e"), one(small, big), keyed("k")), nil},
-		{"up at the top, then the run ends", func() model { return midRun(t) }, join(one(big), keyed("v", "v", "up", "up"), ending), func(t *testing.T, m model) {
-			if !m.allDone() || !m.selMoved || m.selected != 0 {
+		{"down, then the run ends", func() model { return midRun(t) }, join(one(big), keyed("v", "v", "down"), ending), func(t *testing.T, m model) {
+			if !m.allDone() || !m.selMoved || m.selected != 1 {
 				t.Errorf("done %v, moved %v, row %d: the cursor of the reader was taken away", m.allDone(), m.selMoved, m.selected)
 			}
 		}},

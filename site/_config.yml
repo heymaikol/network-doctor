@@ -65,8 +65,8 @@ defaults:
       path: "docs/installation.md"
     values:
       description: >-
-        Install and update Network Doctor with Scoop, Homebrew, or Linux packages.
-        Learn how to verify release artifacts, signatures, and package contents.
+        Install and run Network Doctor on Windows, macOS, or Linux. Find Windows ZIP,
+        standalone downloads, package-manager options, verification and updates.
   - scope:
       path: "docs/release-notes-v2.md"
     values:

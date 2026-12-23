@@ -9,40 +9,39 @@ At work or school, [ask first](#restricted-networks).
 
 1. <strong id="windows-zip-no-package-manager-needed">Download the ZIP</strong>
 
-   <img src="../site/assets/install-files-windows.svg" width="400" height="210" alt="Intel or AMD PC: the file ending in _windows_amd64.zip. ARM PC: _windows_arm64.zip. Skip .sbom.json and source code. 32-bit Windows is not supported.">
+   | Your PC | Pick |
+   | --- | --- |
+   | x64 (Intel, AMD) | `…_windows_amd64.zip` |
+   | ARM | `…_windows_arm64.zip` |
+   | 32-bit | **Stop.** Not supported. |
+
+   Not sure? **Settings → System → About → System type**
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
-2. **Extract it**
+2. **Extract it** ([verify it first](#verify-a-windows-zip-in-powershell), if you like)
+
+   Right-click the ZIP → **Extract All**.
 
    <img src="../site/assets/install-extract.svg" width="400" height="210" alt="Right-click the ZIP and choose Extract All. The new folder holds netdoc.exe.">
 
 3. **Open PowerShell in that folder**
 
+   Click the address bar, type `powershell`, press Enter.
+
    <img src="../site/assets/install-address-bar.svg" width="400" height="210" alt="Click the address bar at the top of the folder, not the search box. Type powershell and press Enter.">
 
 4. **Run it**
 
-   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
    ```powershell
    .\netdoc.exe
    ```
 
-   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
+   An example. Yours can look different:
 
-<details markdown="1">
-<summary>Which PC do I have?</summary>
-
-**Settings → System → About → System type**
-
-| It says | Pick |
-| --- | --- |
-| x64-based processor | `_windows_amd64.zip` |
-| ARM-based processor | `_windows_arm64.zip` |
-| 32-bit operating system | Not supported |
-
-</details>
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
 <summary>PowerShell can’t find netdoc.exe</summary>
@@ -70,9 +69,13 @@ Update: `scoop update network-doctor`
 
 1. <strong id="choose-a-macos-install">Open Terminal</strong>
 
+   Press Command and Space, type `Terminal`, press Return.
+
    <img src="../site/assets/install-mac-terminal.svg" width="400" height="210" alt="Press Command and Space, type Terminal and press Return.">
 
 2. <strong id="macos-and-linux-homebrew">Install with <a href="https://brew.sh/">Homebrew</a></strong>
+
+   No Homebrew on this Mac? [Use the single file](#run-the-standalone-mac-download).
 
    ```sh
    brew install network-doctor
@@ -80,35 +83,41 @@ Update: `scoop update network-doctor`
 
 3. **Run it**
 
-   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
    ```sh
    netdoc
    ```
 
-   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
+   An example. Yours can look different:
+
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
-<summary><span id="run-the-standalone-mac-download">No Homebrew</span> (<code>brew: command not found</code>)</summary>
+<summary><span id="run-the-standalone-mac-download">No Homebrew: use the single file</span></summary>
 
 1. **Download the file for your Mac**
 
-   <img src="../site/assets/install-files-mac.svg" width="400" height="210" alt="Apple menu, About This Mac. Chip: the file ending in _darwin_arm64. Processor: _darwin_amd64. Skip .sbom.json and source code.">
+   | Apple menu → **About This Mac** says | Pick |
+   | --- | --- |
+   | Chip | `netdoc_…_darwin_arm64` |
+   | Processor | `netdoc_…_darwin_amd64` |
 
-   Apple menu → **About This Mac** says Chip or Processor.
+   Not `.sbom.json`, not the source code.
+
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
 2. **[Verify it](#verify-the-standalone-mac-file)**
 
-3. **Run it from Terminal.** Replace `FILENAME` with the full filename.
+3. **Run it from Terminal.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+   Replace `FILENAME` with the full filename:
 
    ```sh
    cd ~/Downloads
    chmod +x ./FILENAME
    ./FILENAME
    ```
-
-   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
 
 **macOS blocks it?** Keep the protection on. Use Homebrew, or follow [Apple’s guidance](https://support.apple.com/en-us/102445). The file is not notarized by Apple.
 
@@ -132,46 +141,47 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 1. <strong id="other-linux-distributions">Download the package</strong>
 
-   <img src="../site/assets/install-files-linux.svg" width="400" height="210" alt="Debian, Ubuntu, Mint: the .deb file. Fedora, RHEL, Rocky, Alma: the .rpm file. If uname -m prints x86_64 take amd64, for aarch64 take arm64. Anything else is not supported.">
+   | Your computer | Debian, Ubuntu, Mint | Fedora, RHEL, Rocky, Alma |
+   | --- | --- | --- |
+   | 64-bit Intel, AMD (`x86_64`) | `…_amd64.deb` | `…_amd64.rpm` |
+   | 64-bit ARM (`aarch64`) | `…_arm64.deb` | `…_arm64.rpm` |
+   | Anything else | **Stop.** Not supported. | **Stop.** Not supported. |
+
+   Not sure? `uname -m` in a terminal prints it. The name starts with `network-doctor_`.
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
-2. **Install it**
+2. **Open a terminal in that folder**
 
-   Debian, Ubuntu, Mint:
+   Right-click an empty place → **Open in Terminal**. Not there? Open a terminal and use `cd` to get to the folder.
+
+   <img src="../site/assets/install-linux-terminal.svg" width="400" height="210" alt="Right-click an empty place in the folder with the package and choose Open in Terminal.">
+
+3. **Install it** ([verify it first](#verify-your-download), if you like)
+
+   Write the full name of your file. Debian, Ubuntu, Mint:
 
    ```sh
-   sudo apt install ~/Downloads/network-doctor_*.deb
+   sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
    ```
 
-   Fedora, RHEL, Rocky, Alma:
+   <strong id="fedora-stable-and-rawhide-prebuilt-release-rpm">Fedora, RHEL, Rocky, Alma:</strong>
 
    ```sh
-   sudo dnf install ~/Downloads/network-doctor_*.rpm
+   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
    ```
 
-3. **Run it**
+4. **Run it**
 
-   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
    ```sh
    netdoc
    ```
 
-   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
+   An example. Yours can look different:
 
-<details markdown="1">
-<summary>Which file do I need?</summary>
-
-| `uname -m` prints | Pick |
-| --- | --- |
-| `x86_64` | `network-doctor_…_linux_amd64` |
-| `aarch64` | `network-doctor_…_linux_arm64` |
-| Something else | Not supported |
-
-Take `.deb` for Debian, Ubuntu and Mint, `.rpm` for Fedora, RHEL, Rocky and Alma. Not `.sbom.json`.
-
-</details>
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
 <summary><span id="arch-linux-community-aur">Arch Linux</span></summary>
@@ -186,11 +196,15 @@ You need `git` and `base-devel`. Run this as a regular user:
 ```sh
 git clone https://aur.archlinux.org/network-doctor.git
 cd network-doctor
-# Review PKGBUILD and the other files first.
+```
+
+**Read `PKGBUILD` and the other files.** Building runs them. Then:
+
+```sh
 makepkg -si
 ```
 
-For the binary package, use `network-doctor-bin` in both lines. More in the [ArchWiki](https://wiki.archlinux.org/title/Arch_User_Repository). Release attestations do not cover packages built by the AUR recipe.
+For the binary package, use `network-doctor-bin` in the first two lines. More in the [ArchWiki](https://wiki.archlinux.org/title/Arch_User_Repository). Release attestations do not cover packages built by the AUR recipe.
 
 </details>
 
@@ -212,28 +226,21 @@ If you may run downloaded software:
 
 1. On the [download page](https://github.com/heymaikol/network-doctor/releases/latest), pick the `netdoc_` file ending in `_linux_amd64` (`uname -m` prints `x86_64`) or `_linux_arm64` (`aarch64`). Not `netdoc-sim_`, not `.sbom.json`.
 2. [Verify it](#verify-your-download).
-3. Run it from the download folder:
+3. Run it from the download folder. This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
    ```sh
    chmod +x ./FILENAME
    ./FILENAME
    ```
 
-   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
-
 If you may not, the [troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ) need no installation.
 
 </details>
 
 <details markdown="1">
-<summary><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Update</span></summary>
+<summary>Update</summary>
 
-`apt` and `dnf` do not find new versions by themselves. Download the newer package and install it by its full name:
-
-```sh
-sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
-sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
-```
+`apt` and `dnf` do not find new versions by themselves. Download the newer package and repeat steps 1 to 3 with its name.
 
 On Debian, `dpkg-query -W network-doctor` shows the installed version. The former Fedora COPR repository is no longer updated.
 

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Debian, Ubuntu and Mint: the .deb file. Fedora, RHEL, Rocky and Alma: the .rpm file. x86_64 means amd64, aarch64 means arm64. Anything else is not supported.">
-<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
-<rect width="400" height="210" rx="10" fill="#122826"/>
-<rect class="g" x="16" y="24" width="368" height="46" rx="8"/><text class="m a" x="30" y="53">.deb</text><text class="b" x="370" y="53" text-anchor="end">Debian, Ubuntu, Mint</text>
-<rect class="g" x="16" y="82" width="368" height="46" rx="8"/><text class="m a" x="30" y="111">.rpm</text><text class="b" x="370" y="111" text-anchor="end">Fedora, RHEL, Rocky, Alma</text>
-<text x="30" y="153"><tspan class="m d">x86_64</tspan><tspan class="d">  →  </tspan><tspan class="m a">amd64</tspan></text><text x="30" y="175"><tspan class="m d">aarch64</tspan><tspan class="d"> →  </tspan><tspan class="m a">arm64</tspan></text><text x="30" y="197"><tspan class="d">other</tspan><tspan class="d">  →  </tspan><tspan class="x">not supported</tspan></text><text class="d m" x="370" y="153" text-anchor="end">uname -m</text>
-</svg>

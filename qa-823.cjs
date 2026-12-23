@@ -1,4 +1,120 @@
 'use strict';
+const {qualifyCanceledWindowsSVG}=(()=>{
+  const module={exports:{}};
+'use strict';
+const assert = require('node:assert/strict');
+const route='/assets/os-windows.svg';
+const message='Fetch.continueRequest: Invalid InterceptionId.';
+const kinds=['errors','sent','loadingFailed','continued','responses','finished'];
+const id=x=>typeof x==='string'&&/^[A-Za-z0-9._:-]{1,96}$/.test(x);
+const tick=x=>Number.isSafeInteger(x)&&x>0;
+const canonicalOrigin=x=>{
+  if(typeof x!=='string'||!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(x))return false;
+  try{const u=new URL(x);return u.origin===x&&u.port!=='';}catch{return false;}
+};
+const identity=(e,n)=>e.nav===n.nav&&e.loader===n.loader&&e.frame===n.frame&&e.origin===n.origin;
+const exact=(e,n)=>identity(e,n)&&e.arm==='candidate'&&e.route===route&&e.allowed===true&&e.method==='GET'&&e.type==='Image';
+function qualifyCanceledWindowsSVG(x){
+  const bad=reason=>({ok:false,reason});
+  if(x?.denied!==0||x?.unknown!==0||x?.ambiguity!==false||x?.overflow!==false)return bad('request ledger not clean and complete');
+  const n=x.navigation;
+  if(!n||![n.nav,n.loader,n.frame].every(id)||!canonicalOrigin(n.origin)||n.arm!=='candidate'||
+     n.observed!==true||!tick(n.seq))return bad('navigation not independently tied to observed loader/frame/origin');
+  const seenTicks=new Set([n.seq]), by={};
+  for(const k of kinds){
+    const rows=x[k];
+    if(!Array.isArray(rows)||rows.length>48)return bad('invalid '+k);
+    by[k]=new Map();
+    for(const r of rows){
+      if(!r||!id(r.networkId)||!exact(r,n)||!tick(r.seq)||r.seq<=n.seq||
+         seenTicks.has(r.seq)||by[k].has(r.networkId))return bad('duplicate/invalid/ambiguous '+k);
+      seenTicks.add(r.seq);by[k].set(r.networkId,r);
+    }
+  }
+  for(const k of kinds.filter(k=>k!=='sent'))for(const [i,row] of by[k]){
+    const req=by.sent.get(i);
+    if(!req||row.seq<=req.seq)return bad('orphan or time-reversed '+k);
+  }
+  if(x.errors.length===0){
+    if(x.loadingFailed.length!==0)return bad('unaccounted image failure');
+    return {ok:true,accounted:0};
+  }
+  if(x.errors.length!==1||x.loadingFailed.length!==1||x.sent.length!==2||
+     x.continued.length!==1||x.responses.length!==1||x.finished.length!==1)
+    return bad('unaccounted, missing, or duplicate lifecycle');
+  const err=x.errors[0], canceled=by.loadingFailed.get(err.networkId);
+  if(err.error!==message||!canceled||canceled.canceled!==true||by.continued.has(err.networkId)||
+     by.responses.has(err.networkId)||by.finished.has(err.networkId))
+    return bad('not the exact correlated canceled request');
+  const cont=x.continued[0], res=x.responses[0], fin=x.finished[0], replacement=cont.networkId;
+  if(replacement===err.networkId||replacement!==res.networkId||replacement!==fin.networkId||
+     by.loadingFailed.has(replacement)||by.errors.has(replacement)||
+     cont.ok!==true||res.status!==200||res.redirected!==false||fin.ok!==true||fin.seq<=res.seq)
+    return bad('no unique continued, nonredirected HTTP 200 and completed replacement');
+  const d=x.dom;
+  const latest=Math.max(err.seq,canceled.seq,cont.seq,res.seq,fin.seq);
+  if(!d||!identity(d,n)||!tick(d.seq)||d.seq<=latest||d.count!==1||d.exactSrc!==true||
+     d.currentSrcExactOriginPath!==true||d.complete!==true||
+     !(Number.isSafeInteger(d.naturalWidth)&&d.naturalWidth>0)||d.rendered!==true)
+    return bad('post-settlement exact rendered icon not proved');
+  return {ok:true,accounted:1};
+}
+module.exports={qualifyCanceledWindowsSVG};
+
+if(require.main===module || process.argv[1]==='-' && process.argv[2]==='--self-test'){
+  assert.deepEqual(process.argv.slice(2),['--self-test']);
+  const n={nav:'n1',loader:'l1',frame:'f1',origin:'http://127.0.0.1:49152',arm:'candidate',observed:true,seq:1};
+  const s=(i,seq)=>({...n,seq,route,networkId:i,allowed:true,method:'GET',type:'Image'});
+  const scenario=()=>({navigation:{...n},denied:0,unknown:0,ambiguity:false,overflow:false,
+    sent:[s('1.2',2),s('1.3',3)],
+    continued:[{...s('1.3',4),ok:true}],responses:[{...s('1.3',5),status:200,redirected:false}],
+    finished:[{...s('1.3',6),ok:true}],errors:[{...s('1.2',8),error:message}],
+    loadingFailed:[{...s('1.2',7),canceled:true}],
+    dom:{...n,seq:9,count:1,exactSrc:true,currentSrcExactOriginPath:true,complete:true,naturalWidth:28,rendered:true}});
+  assert.deepEqual(qualifyCanceledWindowsSVG(scenario()),{ok:true,accounted:1});
+  const later=scenario();later.finished[0].seq=10;later.dom.seq=11;
+  assert.deepEqual(qualifyCanceledWindowsSVG(later),{ok:true,accounted:1});
+  const reversedReports=scenario();reversedReports.errors[0].seq=7;reversedReports.loadingFailed[0].seq=8;
+  assert.deepEqual(qualifyCanceledWindowsSVG(reversedReports),{ok:true,accounted:1});
+  const clean=scenario();clean.errors=[];clean.loadingFailed=[];clean.sent.shift();
+  assert.deepEqual(qualifyCanceledWindowsSVG(clean),{ok:true,accounted:0});
+  for(const [label,mutate] of Object.entries({
+    denied:x=>{x.denied=1},unknown:x=>{x.unknown=1},ambiguity:x=>{x.ambiguity=true},overflow:x=>{x.overflow=true},
+    unobservedNav:x=>{x.navigation.observed=false},
+    external:x=>{x.responses[0].origin='https://example.invalid'},wrongPort:x=>{x.finished[0].origin='http://127.0.0.1:49153'},
+    wrongLoader:x=>{x.loadingFailed[0].loader='l2'},wrongFrame:x=>{x.sent[1].frame='f2'},wrongDOMFrame:x=>{x.dom.frame='f2'},
+    noncanonicalOrigin:x=>{x.navigation.origin='http://127.0.0.1:49152/'},
+    wrongError:x=>{x.errors[0].error='Fetch.failRequest: Invalid InterceptionId.'},
+    wrongPath:x=>{x.errors[0].route='/assets/result-dns.svg'},wrongMethod:x=>{x.errors[0].method='POST'},
+    wrongType:x=>{x.errors[0].type='Document'},unallowed:x=>{x.errors[0].allowed=false},
+    duplicateSent:x=>{x.sent.push({...x.sent[1],seq:15})},
+    duplicateResponse:x=>{x.responses.push({...x.responses[0],seq:16})},
+    contradictoryResponse:x=>{x.responses.push({...x.responses[0],seq:16,status:404})},
+    duplicateFinish:x=>{x.finished.push({...x.finished[0],seq:18})},
+    duplicateContinue:x=>{x.continued.push({...x.continued[0],seq:20,ok:false})},
+    secondError:x=>{x.errors.push({...x.errors[0],networkId:'1.3',seq:12})},
+    wrongCancelID:x=>{x.loadingFailed[0].networkId='1.4'},wrongCancelNav:x=>{x.loadingFailed[0].nav='n2'},
+    notCanceled:x=>{x.loadingFailed[0].canceled=false},
+    replacementCanceled:x=>{x.loadingFailed.push({...x.loadingFailed[0],seq:12,networkId:'1.3'})},
+    noFinish:x=>{x.finished=[]},staleFinish:x=>{x.finished[0].seq=2},
+    finishBeforeResponse:x=>{x.finished[0].seq=4;x.continued[0].seq=6},
+    staleDOMAfterFinishOnly:x=>{x.dom.seq=7},
+    staleDOMAfterErrorOnly:x=>{x.finished[0].seq=10}, staleDOMTiesFinish:x=>{x.finished[0].seq=x.dom.seq},
+    duplicateEventSeq:x=>{x.continued[0].seq=x.responses[0].seq},
+    wrongReplacementId:x=>{x.finished[0].networkId='1.2'},redirected:x=>{x.responses[0].redirected=true},
+    wrongCode:x=>{x.responses[0].status=304},failedContinue:x=>{x.continued[0].ok=false},
+    wrongCurrentSrc:x=>{x.dom.currentSrcExactOriginPath=false},noDecode:x=>{x.dom.naturalWidth=0},
+    notComplete:x=>{x.dom.complete=false},notRendered:x=>{x.dom.rendered=false},
+    duplicateIcon:x=>{x.dom.count=2},staleDOMNav:x=>{x.dom.nav='n2'},
+  })){
+    const x=scenario();mutate(x);
+    assert.equal(qualifyCanceledWindowsSVG(x).ok,false,label);
+  }
+  console.log('4 positive / 43 negative synthetic controls passed');
+}
+
+  return module.exports;
+})();
 const a = require('node:assert/strict');
 const {spawn, execFileSync} = require('node:child_process');
 const fs = require('node:fs');
@@ -220,12 +336,60 @@ async function main(){
     await send('Network.setBypassServiceWorker',{bypass:true});
     await send('Network.setCacheDisabled',{cacheDisabled:true});
     let arm, netError, denied=0, stage='startup', lane='startup', lastFetch=Date.now();
-    const received=new Set(), pendingFetch=new Set(), failures=new Map(), diagnostics=[];
+    const received=new Set(), pendingFetch=new Set(), failures=new Map(), diagnostics=[], cancellations=[];
+    const watched='/assets/os-windows.svg', specialError='Fetch.continueRequest: Invalid InterceptionId.';
+    let logical=0, tick=0, log;
+    const bounded=(l,key,entry)=>{
+      if(l[key].length>=48){l.overflow=true;return;}
+      l[key].push(entry);
+    };
+    const observe=(l,key,req,detail)=>bounded(l,key,{...req,...detail,seq:++tick});
+    function watchedURL(raw){
+      if(!log)return false;
+      try{
+        const u=new URL(raw);
+        return u.origin===log.origin&&u.pathname===watched;
+      }catch{return false;}
+    }
+    listeners.set('Page.frameNavigated',({frame})=>{
+      if(!log || frame.parentId)return;
+      let u;try{u=new URL(frame.url);}catch{return;}
+      if(u.origin!==log.origin || u.pathname!==page || u.search)return;
+      if(log.navigation){log.ambiguity=true;return;}
+      log.navigation={nav:log.nav,loader:frame.loaderId,frame:frame.id,origin:u.origin,
+        arm:'candidate',observed:true,seq:++tick};
+    });
+    listeners.set('Network.requestWillBeSent',({requestId,request,loaderId,frameId,type,redirectResponse,documentURL})=>{
+      if(!watchedURL(request.url)){
+        if(log?.byID.has(requestId))log.ambiguity=true;
+        return;
+      }
+      const l=log,n=l.navigation;
+      // No backfilling identity if this starts before the actual frame commit.
+      if(!n){l.unknown++;return;}
+      let u,doc;try{u=new URL(request.url);doc=new URL(documentURL);}catch{l.unknown++;return;}
+      if(redirectResponse || l.byID.has(requestId)){l.ambiguity=true;return;}
+      if(!requestId||loaderId!==n.loader||frameId!==n.frame||u.origin!==n.origin||
+         doc.origin!==n.origin||doc.pathname!==page||doc.search||u.search||u.username||u.password||
+         type!=='Image'||request.method!=='GET'||!routes.candidate.has(u.pathname)){
+        l.unknown++;return;
+      }
+      const req={nav:n.nav,loader:loaderId,frame:frameId,origin:u.origin,arm:'candidate',
+        route:u.pathname,method:request.method,type,allowed:true,networkId:requestId};
+      if(l.byID.size>=48){l.overflow=true;return;}
+      l.byID.set(requestId,req);observe(l,'sent',req,{});
+    });
+    listeners.set('Network.loadingFinished',({requestId})=>{
+      const req=log?.byID.get(requestId);
+      if(req)observe(log,'finished',req,{ok:true});
+    });
     listeners.set('Network.loadingFailed',({requestId,canceled,type})=>{
       if(failures.size>=64)failures.delete(failures.keys().next().value);
       failures.set(requestId,{canceled:!!canceled,type});
+      const req=log?.byID.get(requestId);
+      if(req)observe(log,'loadingFailed',req,{type,canceled:canceled===true});
     });
-    listeners.set('Fetch.requestPaused',({request,requestId,networkId,resourceType})=>{
+    listeners.set('Fetch.requestPaused',({request,requestId,networkId,resourceType,frameId})=>{
       lastFetch=Date.now();
       let u; try{u=new URL(request.url);}catch{}
       const target=u?.origin===origins[arm]&&typeof arm==='string';
@@ -236,14 +400,28 @@ async function main(){
         route:target&&(u.pathname===page||routes[arm].has(u.pathname))?u.pathname:'[other]',allowed:ok};
       if(!ok){denied++;if(diagnostics.length<6)diagnostics.push(label);}
       const operation=ok?'Fetch.continueRequest':'Fetch.failRequest';
+      const watchIt=arm==='candidate'&&watchedURL(request.url), l=watchIt?log:null, req=l?.byID.get(networkId);
+      const eligible=!!req&&ok&&resourceType==='Image'&&req.frame===frameId&&request.method===req.method&&req.origin===u.origin&&req.route===u.pathname;
+      if(l&&!eligible)l.unknown++;
       const p=send(operation,ok?{requestId}:{requestId,errorReason:'BlockedByClient'})
-        .catch(e=>{if(!netError)netError={error:e.message,label,networkId};})
+        .then(()=>{if(eligible)observe(l,'continued',req,{ok:true});})
+        .catch(e=>{
+          if(eligible&&l===log&&stage!=='navigate-blank'&&e.message===specialError){
+            observe(l,'errors',req,{error:e.message});
+          }else if(!netError)netError={error:e.message,label,networkId};
+        })
         .finally(()=>{pendingFetch.delete(p);lastFetch=Date.now();});
       pendingFetch.add(p);
     });
-    listeners.set('Network.responseReceived',({response})=>{
+    listeners.set('Network.responseReceived',({requestId,response,loaderId,frameId,type})=>{
       const u=new URL(response.url);
       if(u.origin===origins[arm]&&response.status===200)received.add(u.pathname);
+      const req=log?.byID.get(requestId);
+      if(req){
+        if(u.origin!==req.origin||u.pathname!==req.route||u.search||u.username||u.password||
+           loaderId!==req.loader||frameId!==req.frame||type!==req.type)log.ambiguity=true;
+        else observe(log,'responses',req,{status:response.status,redirected:false});
+      }else if(watchedURL(response.url)&&log.errors.length)log.unknown++;
     });
     await send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
     // Stub clipboard only, never touch the real clipboard or execute any command.
@@ -278,8 +456,56 @@ async function main(){
       }
       throw Error(JSON.stringify({at:stage,error:'Fetch did not drain',pending:pendingFetch.size}));
     }
+    async function checkCancellation(){
+      const l=log;
+      if(!l?.errors.length){
+        if(l?.loadingFailed.length)throw Error('unaccounted Windows icon failure '+lane);
+        return;
+      }
+      let last;
+      for(let tries=0;tries<30;tries++){
+        await drain();
+        if(!l.navigation||!l.navigateResult)throw Error('canceled Image without observed commit '+lane);
+        const n=l.navigation, before=(await send('Page.getFrameTree')).frameTree.frame;
+        if(before.id!==n.frame||before.loaderId!==n.loader||before.securityOrigin!==n.origin||
+           l.navigateResult.frameId!==n.frame||l.navigateResult.loaderId!==n.loader){
+          throw Error('canceled Image navigation/frame not attributable '+lane);
+        }
+        // This lower bound precedes the actual Runtime.evaluate; an event
+        // delivered during the evaluation cannot backdate DOM acceptance.
+        const sampleSeq=++tick;
+        const dom=await ev(`(() => {
+          const e=document.getElementById('windows')?.closest('summary');
+          const imgs=[...(e?.querySelectorAll('img')||[])], im=imgs[0], r=im?.getBoundingClientRect();
+          return {sameDocument:location.href===${JSON.stringify(l.href)}&&location.origin===${JSON.stringify(n.origin)},
+            count:imgs.length,exactSrc:im?.getAttribute('src')===${JSON.stringify(watched)},
+            currentSrcExactOriginPath:im?.currentSrc===${JSON.stringify(n.origin+watched)},
+            complete:im?.complete===true,naturalWidth:im?.naturalWidth||0,
+            rendered:!!im?.checkVisibility({contentVisibilityAuto:true,visibilityProperty:true,opacityProperty:true})&&r.width>0&&r.height>0};
+        })()`);
+        const after=(await send('Page.getFrameTree')).frameTree.frame;
+        if(!dom.sameDocument||after.id!==before.id||after.loaderId!==before.loaderId||
+           after.securityOrigin!==before.securityOrigin||l!==log)throw Error('stale canceled Image DOM receipt '+lane);
+        last=qualifyCanceledWindowsSVG({...l,denied,dom:{...dom,seq:sampleSeq,nav:n.nav,
+          origin:after.securityOrigin,frame:after.id,loader:after.loaderId}});
+        if(last.ok){
+          if(!l.reported){
+            if(cancellations.length>=18)throw Error('too many navigation cancellation receipts');
+            cancellations.push({lane,phase:stage,nav:n.nav,accounted:last.accounted,
+              canceled:l.errors[0].networkId,replacement:l.finished[0].networkId});l.reported=true;
+          }
+          return;
+        }
+        if(l.ambiguity||l.unknown||l.overflow||l.errors.length>1)break;
+        await pause(40);
+      }
+      throw Error(JSON.stringify({lane,stage,reason:last?.reason||'unqualified image cancellation',
+        nav:l.nav,unknown:l.unknown,ambiguity:l.ambiguity,overflow:l.overflow,
+        events:Object.fromEntries(['sent','errors','loadingFailed','continued','responses','finished'].map(k=>[k,{count:l[k].length,first:l[k].slice(0,4).map(e=>[e.networkId,e.seq])}]))}));
+    }
     async function park(){
-      stage='drain-before-blank';await drain();
+      stage='drain-before-blank';await drain();await checkCancellation();
+      const previous=log?.errors.length||0;
       stage='navigate-blank';const blank=await send('Page.navigate',{url:'about:blank'});a(!blank.errorText);
       let ready=false;
       for(let i=0;i<20;i++){
@@ -289,7 +515,8 @@ async function main(){
       }
       a(ready,'blank document not ready');
       await drain();
-      arm=undefined;received.clear();
+      if((log?.errors.length||0)!==previous)throw Error('late image cancellation while parking '+lane);
+      arm=undefined;log=undefined;received.clear();
     }
     async function media(w,h,s,force){
       // Avoid media/viewport changes while the previous page may load assets.
@@ -303,7 +530,10 @@ async function main(){
       if(arm)await park();
       arm=next;received.clear();stage='navigate-'+next+(hash?'#'+hash:'');
       const url=origins[arm]+page+(hash?'#'+hash:'');
+      if(next==='candidate')log={nav:'n'+(++logical),origin:origins.candidate,href:url,byID:new Map(),
+        unknown:0,ambiguity:false,overflow:false,sent:[],errors:[],loadingFailed:[],continued:[],responses:[],finished:[]};
       const nav=await send('Page.navigate',{url});a(!nav.errorText);
+      if(log)log.navigateResult=nav;
       let p;
       const req=[page,'/assets/style.css','/assets/docs.css','/assets/signal-serif.woff2'];
       if(arm==='candidate')req.push('/assets/copy.js','/assets/disclose.js','/assets/table-scroll.js');
@@ -313,7 +543,7 @@ async function main(){
           if(await ev('location.href==='+JSON.stringify(url)+'&&document.readyState==="complete"')){
             p=await inspectNow();
             if(p?.font && p?.logo && p.sheets===2 && [...req,p.logo].every(x=>received.has(x))){
-              stage='document-ready-'+next+(hash?'#'+hash:'');await drain();return p;
+              stage='document-ready-'+next+(hash?'#'+hash:'');await drain();await checkCancellation();return p;
             }
           }
         }catch(e){if(!/Execution context was destroyed|Cannot find context/.test(e.message))throw e;}
@@ -434,9 +664,9 @@ async function main(){
     await load('noJS');await findFocus(p=>p.os[0]?.focused);await enter();
     a((await inspectNow()).os[0].open);
     const fallback=(await call(commands)).normal[0];a(fallback.exists&&fallback.warning&&fallback.available&&!fallback.copy);
-    stage='before-proof';await drain();a.equal(lanes.length,14);a.equal(photos.length,16);
+    stage='before-proof';await drain();await checkCancellation();a.equal(lanes.length,14);a.equal(photos.length,16);
     save('proof.json',Buffer.from(JSON.stringify({version:version.product,node:process.version,htmlPins,lanes,photos,interaction,anchors,
-      noJS:{mechanism:'CSP script-src none',restricted:'visible collapsed summary then natural Tab/Enter opens useful warning and commands',tabs:noJSRestrictedTabs,local:noJSLocal},files},null,2)+'\n'));
+      cancellations,noJS:{mechanism:'CSP script-src none',restricted:'visible collapsed summary then natural Tab/Enter opens useful warning and commands',tabs:noJSRestrictedTabs,local:noJSLocal},files},null,2)+'\n'));
     console.log(JSON.stringify({out,lanes:lanes.length,photos:photos.length,proofSHA256:sha(fs.readFileSync(path.join(out,'proof.json')))}));
   } finally {
     client?.close();

@@ -2,12 +2,16 @@ package ui
 
 import (
 	"context"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func TestPrivateWatchSwitchboardEvidence(t *testing.T) {
@@ -319,5 +323,65 @@ func TestWatchSwitchboardShowsAnUnfinishedVimChord(t *testing.T) {
 	done := asModel(t, n)
 	if cmd != nil || len(done.pendingKeys) != 0 || strings.Contains(ansi.Strip(done.View()), "g…") {
 		t.Fatal("completed chord left stale feedback")
+	}
+}
+
+// TestOnlyASecondCheckIsOfferedForSelection holds that no footer names keys
+// for selecting a check where there is no other row to select. SSID is part of
+// the plan without a row of its own.
+func TestOnlyASecondCheckIsOfferedForSelection(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	plan := func(m model, ids ...diagnostic.ProbeID) model {
+		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return !slices.Contains(ids, p.ID) })
+		m.results = maps.Clone(m.results)
+		maps.DeleteFunc(m.results, func(id diagnostic.ProbeID, _ diagnostic.ProbeResult) bool { return !slices.Contains(ids, id) })
+		for _, id := range ids {
+			if _, ok := m.results[id]; !ok {
+				t.Fatalf("no result for %s", id)
+			}
+		}
+		m.selected = 0
+		return m
+	}
+	watch := watchSwitchFixture(t, "Recovered")
+	watch.results[diagnostic.ProbeSSID] = diagnostic.ProbeResult{ID: diagnostic.ProbeSSID, Status: diagnostic.StatusPass, Detail: "synthetic"}
+	if !slices.ContainsFunc(watch.probes, func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeSSID }) {
+		watch.probes = append(watch.probes, diagnostic.Probe{ID: diagnostic.ProbeSSID, Name: "SSID"})
+	}
+	shown := map[string]int{}
+	for name, base := range map[string]model{"watch": watch, "result": wifiModel(t)} {
+		for _, w := range []int{40, 60, 80, 120} {
+			for h := 6; h <= 30; h++ {
+				for _, two := range []bool{false, true} {
+					ids := []diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeSSID}
+					if two {
+						ids = append(ids, diagnostic.ProbeDNS)
+					}
+					m := plan(base, ids...)
+					m.width, m.height = w, h
+					view := ansi.Strip(m.View())
+					if strings.Contains(view, "Selected check: ") {
+						shown["switchboard"]++
+					}
+					named := strings.Contains(view, "↑/↓")
+					if !two && named {
+						t.Errorf("%s at %dx%d offers a selection of one:\n%s", name, w, h, view)
+					}
+					if two && named {
+						shown[name]++
+					}
+					down := sendKey(t, m, "down")
+					if moved := down.selected != m.selected; moved != two {
+						t.Errorf("%s at %dx%d: the arrow moved %v with a second row %v", name, w, h, moved, two)
+					}
+					if back := sendKey(t, down, "up"); back.selected != m.selected {
+						t.Errorf("%s at %dx%d: no way back to the first check", name, w, h)
+					}
+				}
+			}
+		}
+	}
+	if shown["watch"] == 0 || shown["result"] == 0 || shown["switchboard"] < 2 {
+		t.Fatalf("a footer was never drawn: %v", shown)
 	}
 }

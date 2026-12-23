@@ -141,7 +141,7 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 		return m, !m.actionsOpen
 	}
 
-	fixtures := map[string]model{"short DNS": shortDNSFixture(t), "resolver": resolverExplanationModel(t)}
+	fixtures := map[string]model{"short DNS": shortDNSFixture(t, "example.com:443"), "resolver": resolverExplanationModel(t)}
 	for name, km := range explainKeymaps(t) {
 		seqs := km.keysFor(ctxList, actExplain)
 		for kind, m := range fixtures {
@@ -168,7 +168,7 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 	}
 	for _, profile := range []termenv.Profile{termenv.Ascii, termenv.TrueColor} {
 		withTestRenderer(t, profile, true)
-		cases := map[string]model{"short DNS": shortDNSFixture(t), "watch": watchSwitchFixture(t, "Failing")}
+		cases := map[string]model{"short DNS": shortDNSFixture(t, "example.com:443"), "watch": watchSwitchFixture(t, "Failing")}
 		for _, sc := range answerScenarios(t) {
 			if m := sc.build(t); m.actionAvailable(actExplain) {
 				cases[sc.name] = m
@@ -195,7 +195,7 @@ func TestAnOpenAccountIsNotClosedUnseen(t *testing.T) {
 		u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 		return asModel(t, u)
 	}
-	m := pressed(t, at(shortDNSFixture(t), 80, 24), keyPress("e"))
+	m := pressed(t, at(shortDNSFixture(t, "example.com:443"), 80, 24), keyPress("e"))
 	open := m.View()
 	small := at(m, 40, 8)
 	if !small.reasons || strings.Contains(small.View(), "Technical: ") {
@@ -337,7 +337,7 @@ func TestDetailsOpenOnlyWhereTheyCanBeReadAndLeft(t *testing.T) {
 func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 	withTestRenderer(t, termenv.Ascii, true)
 	words := func(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
-	fixtures := map[string]model{"short DNS": shortDNSFixture(t)}
+	fixtures := map[string]model{"short DNS": shortDNSFixture(t, "example.com:443")}
 	for _, sc := range answerScenarios(t) {
 		fixtures[sc.name] = sc.build(t)
 	}

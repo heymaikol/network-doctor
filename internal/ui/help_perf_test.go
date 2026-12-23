@@ -125,8 +125,8 @@ func TestHelpOverlayParity(t *testing.T) {
 	}
 
 	profiles := []termenv.Profile{termenv.Ascii, termenv.ANSI, termenv.ANSI256, termenv.TrueColor}
-	keyGeoms := [][2]int{{120, 60}, {80, 24}, {10, 16}}
-	allGeoms := [][2]int{{0, 0}, {120, 60}, {100, 40}, {80, 24}, {80, 16}, {20, 16}, {10, 16}, {5, 12}}
+	keyGeoms := [][2]int{{120, 60}, {80, 24}, {20, 16}}
+	allGeoms := [][2]int{{0, 0}, {120, 60}, {100, 40}, {80, 24}, {80, 16}, {30, 16}, {20, 16}}
 
 	checkParity := func(label string, m model, geoms [][2]int) {
 		t.Helper()
@@ -136,16 +136,19 @@ func TestHelpOverlayParity(t *testing.T) {
 				t.Fatalf("cold helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
 			}
+			if g[1] == 0 {
+				continue // nothing opens while the size is unknown
+			}
 			u, _ := m.Update(keyMsg("?"))
 			hm := asModel(t, u)
-			if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+			if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 				t.Fatalf("warm helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
 			}
 			if hm.helpScrolls() {
 				u, _ = hm.Update(keyPress("pgdown"))
 				sm := asModel(t, u)
-				if got, want := sm.View(), referenceHelpOverlay(sm); got != want {
+				if got, want := sm.View(), ownColors(referenceHelpOverlay(sm)); got != want {
 					t.Fatalf("scrolled helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 						label, g[0], g[1], got, want)
 				}
@@ -268,7 +271,7 @@ func TestHelpOverlayCacheInvalidation(t *testing.T) {
 		if hm.helpCacheHit() {
 			t.Fatalf("%s: mutation failed to invalidate helpCache", label)
 		}
-		if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+		if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 			t.Fatalf("%s: View() after invalidation diverged from reference\ngot:\n%q\nwant:\n%q", label, got, want)
 		}
 	}

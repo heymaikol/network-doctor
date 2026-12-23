@@ -739,6 +739,9 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 	if m.retestView != nil {
 		m.refreshRetestCompare()
 	}
+	if m.detailsViewing {
+		m.fitDetailsViewport()
+	}
 	return tea.Tick(window, func(time.Time) tea.Msg { return noticeDoneMsg{deadline: deadline} })
 }
 
@@ -775,63 +778,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if m.helping {
-			return m.handleHelpKey(msg)
-		}
-		// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
-		// matches no binding; replay them one at a time, so a fast chord and a
-		// slow chord behave identically.
-		if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
-			var cmds []tea.Cmd
-			cur := tea.Model(m)
-			for _, r := range msg.Runes {
-				var cmd tea.Cmd
-				cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-				cmds = append(cmds, cmd)
-			}
-			return cur, tea.Batch(cmds...)
-		}
-		// Ctrl+C while the confirm gate is up cancels the gate, not the app.
-		if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
-			return m.handleConfirmKey(msg)
-		}
-		if msg.Type == tea.KeyCtrlC {
-			// Ctrl+C reaches quit directly rather than through the quit
-			// binding: it is the terminal's own way out, and rebinding quit
-			// must not take it away.
-			if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
-				return m.quit()
-			}
-			return m, m.setNotice(ctrlCNotice, false)
-		}
-		if m.confirmTool != nil {
-			return m.handleConfirmKey(msg)
-		}
-		if m.verifying {
-			return m.handleVerifyKey(msg)
-		}
-		if m.theming {
-			return m.handleThemeKey(msg)
-		}
-		if m.entering {
-			return m.handlePromptKey(msg)
-		}
-		if m.incidentViewing {
-			return m.handleIncidentKey(msg)
-		}
-		if m.retestView != nil {
-			return m.handleRetestViewKey(msg)
-		}
-		if m.detailsViewing {
-			return m.handleDetailsKey(msg)
-		}
-		if m.viewing {
-			return m.handleViewKey(msg)
-		}
-		if m.actionsOpen {
-			return m.handleActionsKey(msg)
-		}
-		return m.handleKey(msg)
+		return m.handleKeyMsg(msg)
 
 	case verifyResolvedMsg, verifyResultMsg, verifyKeysMsg:
 		next, cmd, _ := m.handleVerifyMsg(msg)
@@ -858,6 +805,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.retestView != nil {
 				m.refreshRetestCompare()
+			}
+			if m.detailsViewing {
+				m.fitDetailsViewport()
 			}
 		}
 		return m, nil

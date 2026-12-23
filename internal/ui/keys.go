@@ -78,6 +78,67 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// routeKey hands a key to what owns the keyboard.
+func (m model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.helping {
+		return m.handleHelpKey(msg)
+	}
+	// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
+	// matches no binding; replay them one at a time, so a fast chord and a
+	// slow chord behave identically.
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
+		var cmds []tea.Cmd
+		cur := tea.Model(m)
+		for _, r := range msg.Runes {
+			var cmd tea.Cmd
+			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			cmds = append(cmds, cmd)
+		}
+		return cur, tea.Batch(cmds...)
+	}
+	// Ctrl+C while the confirm gate is up cancels the gate, not the app.
+	if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if msg.Type == tea.KeyCtrlC {
+		// Ctrl+C reaches quit directly rather than through the quit
+		// binding: it is the terminal's own way out, and rebinding quit
+		// must not take it away.
+		if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
+			return m.quit()
+		}
+		return m, m.setNotice(ctrlCNotice, false)
+	}
+	if m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if m.verifying {
+		return m.handleVerifyKey(msg)
+	}
+	if m.theming {
+		return m.handleThemeKey(msg)
+	}
+	if m.entering {
+		return m.handlePromptKey(msg)
+	}
+	if m.incidentViewing {
+		return m.handleIncidentKey(msg)
+	}
+	if m.retestView != nil {
+		return m.handleRetestViewKey(msg)
+	}
+	if m.detailsViewing {
+		return m.handleDetailsKey(msg)
+	}
+	if m.viewing {
+		return m.handleViewKey(msg)
+	}
+	if m.actionsOpen {
+		return m.handleActionsKey(msg)
+	}
+	return m.handleKey(msg)
+}
+
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	act, pending := m.resolveKey(ctxList, msg.String())
 	m.pendingKeys = pending
@@ -184,9 +245,6 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		}
 		return m.explainWhy()
 	case actBluetooth:
-		if no := m.refuseDetails("for Bluetooth"); no != "" {
-			return m, m.setNotice(no, false)
-		}
 		ctx, cancel := context.WithCancel(context.Background())
 		view := &bluetoothView{cancel: cancel, text: "Reading local Bluetooth state..."}
 		m.bluetooth = view
@@ -199,9 +257,6 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
 			return m, m.setNotice("no check details are available here", false)
-		}
-		if no := m.refuseDetails("for details"); no != "" {
-			return m, m.setNotice(no, false)
 		}
 		m.openDetailsViewer()
 		return m, nil
@@ -634,10 +689,22 @@ func (m *model) canBrowseDetails() bool {
 	return !m.keys.takes(ctxViewer, "left") && !m.keys.takes(ctxViewer, "right") && len(m.checkRows()) > 1
 }
 
+// resolveViewerKey is resolveKey for a view. The key that opened the reasons
+// closes them too, unless the viewer uses it.
+func (m *model) resolveViewerKey(key string) (keyAction, []string) {
+	act, pending := m.resolveKey(ctxViewer, key)
+	if m.why != nil && act == actNone && len(pending) == 0 {
+		act, pending = m.resolveKey(ctxList, key)
+		if act != actExplain && !m.keys.startsSeq(ctxList, actExplain, pending) {
+			return actNone, nil
+		}
+	}
+	return act, pending
+}
+
 // The arrows browse checks only when both are free in the viewer keymap.
 func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	fits := m.detailsFit()
-	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && fits && m.canBrowseDetails() {
+	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && m.canBrowseDetails() {
 		delta := 1
 		if msg.Type == tea.KeyLeft {
 			delta = -1
@@ -652,14 +719,7 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshDetailsViewport(true)
 		return m, nil
 	}
-	act, pending := m.resolveKey(ctxViewer, msg.String())
-	if m.why != nil && act == actNone && len(pending) == 0 {
-		// The key that opened the reasons closes them, unless the viewer uses it.
-		act, pending = m.resolveKey(ctxList, msg.String())
-		if act != actExplain && !m.keys.startsSeq(ctxList, actExplain, pending) {
-			act, pending = actNone, nil
-		}
-	}
+	act, pending := m.resolveViewerKey(msg.String())
 	m.pendingKeys = pending
 	if len(pending) > 0 {
 		return m, nil
@@ -667,9 +727,6 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if act == actClearFilter || act == actBack || act == actExplain {
 		m.closeDetailsViewer()
 		return m, nil
-	}
-	if !fits {
-		return m, nil // nothing moves where it cannot be seen
 	}
 	switch act {
 	case actUp:
@@ -702,8 +759,7 @@ type whyReturn struct {
 // explainWhy opens or closes the reasons for the result, and never without the
 // reader seeing it. They open in place where the whole answer fits with the key
 // that closes them. A smaller screen gets them in Check details, and leaving it
-// brings the result back as it was, at that size and at any other. A screen too
-// small for that too gets a clear no, and nothing changes.
+// brings the result back as it was, at that size and at any other.
 func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	next, flipped := m, m
 	flipped.reasons = !m.reasons
@@ -732,15 +788,11 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	if shown {
 		return next, nil
 	}
+	if row < 0 {
+		return m, m.setNotice("window too small for the reasons", false)
+	}
 	next = m
 	next.why = &whyReturn{m.selected, m.explaining}
-	no := next.refuseDetails("to show why")
-	if row < 0 {
-		no = "window too small to show why"
-	}
-	if no != "" {
-		return m, m.setNotice(no, false)
-	}
 	next.selected, next.explaining = row, true
 	next.openDetailsViewer()
 	return next, nil

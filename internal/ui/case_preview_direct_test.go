@@ -369,14 +369,27 @@ func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
 				!strings.HasSuffix(figure, "[Esc] Back to case") {
 				t.Fatalf("Figure lost scoped details or the Stats rail: %s", figure)
 			}
-			for _, caller := range []tea.Model{casePanel, evidence} {
+			for _, from := range []struct {
+				caller tea.Model
+				back   string
+			}{{casePanel, "case"}, {evidence, "evidence"}} {
+				caller := from.caller
 				opened := click(caller, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
 				if opened.panel != 3 || opened.inner.probes[opened.statIndex].ID != diagnostic.ProbeDNS {
 					t.Fatal("Stats used the underlying stock cursor instead of the diagnosis")
 				}
+				frame := ansi.Strip(opened.View())
+				if !strings.Contains(frame, "Target: "+m.target.Raw) || !strings.Contains(frame, "Not a shareable report.") ||
+					!strings.Contains(frame, "[Left/Right] change check") || strings.Contains(frame, "scroll") ||
+					strings.Contains(frame, "Lines ") || !strings.HasSuffix(frame, "[Esc] Back to "+from.back) {
+					t.Fatal(frame)
+				}
 				scanned := click(opened, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
 				if scanned.panel != 3 || scanned.statIndex != opened.statIndex+1 {
 					t.Fatal("second Right did not move one Stats check")
+				}
+				if after := click(scanned, keyPress("D")); after.View() != scanned.View() {
+					t.Fatal("Stats jumped to the unrelated stock selection")
 				}
 				returned := click(scanned, tea.KeyMsg{Type: tea.KeyEsc})
 				if returned.View() != caller.View() {
@@ -390,5 +403,25 @@ func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCaseStatsScrollKeepsTargetAndBack(t *testing.T) {
+	m := casePilotFixture(t, "case-workbench.invalid.:443")
+	m.width, m.height = 80, 24
+	m.setTheme(resolveTheme("monochrome"))
+	r := m.results[diagnostic.ProbeDNS]
+	r.Detail = strings.Repeat("long observation ", 180) + "last observation"
+	m.results[diagnostic.ProbeDNS] = r
+	p, _ := WithCasePreviewModel(m).Update(keyPress("C"))
+	stats, _ := p.Update(tea.KeyMsg{Type: tea.KeyRight})
+	end, cmd := stats.Update(keyPress("end"))
+	frame := ansi.Strip(end.View())
+	assertFitsWidth(t, frame, m.width)
+	if cmd != nil || len(viewLines(frame)) > m.height || !strings.Contains(frame, "last observation") ||
+		!strings.Contains(frame, "Target: "+m.target.Raw) || !strings.Contains(frame, "Lines ") ||
+		!strings.Contains(frame, "[Left/Right] change check") || !strings.Contains(frame, "[Up/Down] scroll") ||
+		!strings.HasSuffix(frame, "[Esc] Back to case") {
+		t.Fatal(frame)
 	}
 }

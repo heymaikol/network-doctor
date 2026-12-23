@@ -634,6 +634,49 @@ func TestNavigationCoversTheRepositoryDocs(t *testing.T) {
 	}
 }
 
+// The shared preview is meaningful on link-sharing surfaces that support
+// alternative text. Keep the image path and its text together in the default.
+func TestDefaultSocialPreviewHasAltText(t *testing.T) {
+	t.Chdir("../..")
+	data, err := os.ReadFile(filepath.Join("site", "_config.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Image    string `yaml:"image"`
+		Defaults []struct {
+			Scope  map[string]string `yaml:"scope"`
+			Values struct {
+				Image yaml.Node `yaml:"image"`
+			} `yaml:"values"`
+		} `yaml:"defaults"`
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, entry := range cfg.Defaults {
+		scope, ok := entry.Scope["path"]
+		if !ok || scope != "" || entry.Scope["type"] != "" || entry.Values.Image.Kind == 0 {
+			continue
+		}
+		count++
+		var image map[string]string
+		if err := entry.Values.Image.Decode(&image); err != nil {
+			t.Fatal(err)
+		}
+		if image["path"] == "" || image["path"] != cfg.Image {
+			t.Errorf("default social preview path %q does not match site image %q", image["path"], cfg.Image)
+		}
+		if strings.TrimSpace(image["alt"]) == "" {
+			t.Error("default social preview has no alternative text")
+		}
+	}
+	if count != 1 {
+		t.Errorf("found %d site-wide social preview image defaults, want 1", count)
+	}
+}
+
 // When a page has no description override, jekyll-seo-tag uses the site's
 // generic product description. Every linked documentation page needs a unique
 // summary, while the wiki and repository Markdown remain the sole content

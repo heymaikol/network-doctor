@@ -46,7 +46,9 @@ defaults:
       path: ""
     values:
       layout: doc
-      image: /assets/social-preview.png
+      image:
+        path: /assets/social-preview.png
+        alt: "Network Doctor: Find where your connection breaks. A magnifier highlights a broken link in a network diagram."
   # These pages originate in docs/ or the separate wiki. Their search snippets
   # belong to the site shell, not to the files edited in those repositories.
   - scope:

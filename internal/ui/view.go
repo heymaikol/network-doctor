@@ -3255,7 +3255,7 @@ func (m *model) shortAddress(line string) string {
 	// Reserve two ellipses and a wide cell under the cursor.
 	left := min(cursor-(room-4)/2, total-width+2)
 	if left > 0 {
-		line = m.st.renderKey(m.input.Prompt) + ansi.TruncateLeft(line, label+left, "…")
+		line = m.st.renderKey(m.input.Prompt) + "…" + ansi.TruncateLeft(line, label+left, "")
 	}
 	return truncateText(line, width, "…")
 }

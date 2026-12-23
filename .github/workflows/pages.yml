@@ -102,6 +102,15 @@ jobs:
           python3 .github/scripts/capture_pages_preview.py
           printf 'source commit: '; git rev-parse HEAD
           printf 'wiki commit: '; git -C wiki rev-parse HEAD
+      - name: Verify native page zoom in isolated headed Chromium
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
+        timeout-minutes: 4
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          command -v Xvfb xvfb-run xauth node
+          test -x /usr/bin/google-chrome
+          timeout --kill-after=5s 150s xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' env ND_QA_PRIVATE_XVFB=1 node ./qa-native-zoom-host.cjs ./_site/docs/installation/index.html ./_site/assets
       - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

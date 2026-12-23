@@ -709,6 +709,15 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 │ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
 ╰────── ✓ ──────╯   ╰───── ! ─────╯   ╰───── ✓ ─────╯`,
 		},
+		"an address needs no name lookup, so none is drawn": {
+			"192.0.2.1:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{
+				diagnostic.ProbeDNS: {Status: diagnostic.StatusNA}, diagnostic.ProbeTargetTCP: fail(diagnostic.ConnectionCauseRefused),
+			}, `
+╭───────────────╮   ┏━━━━━━━━━━━┓   ╭────────────────╮
+│ This computer ┝━━━┫ 192.0.2.1 ┃   │ Internet check │
+╰────── ✓ ──────╯   ┗━━━━ ✗ ━━━━┛   ╰────── ✓ ───────╯
+                       refused`,
+		},
 		"a sign-in page": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━┓

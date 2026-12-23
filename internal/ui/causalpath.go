@@ -359,7 +359,8 @@ func pathNote(r diagnostic.ProbeResult) string {
 // No line leads to the check beside the way, because it is no part of it.
 //
 // Security and the page itself are checks of the site, not places after it, so
-// the site's box carries the first of them that went wrong.
+// the site's box carries the first of them that went wrong. A check that does
+// not apply, such as looking up an address that needs no lookup, has no box.
 func (m *model) pathBoxes() string {
 	var pathBuf [8]diagnostic.ProbeID
 	path, beside := m.drawnPath(pathBuf[:0])
@@ -371,6 +372,9 @@ func (m *model) pathBoxes() string {
 	site := false
 	for _, id := range path {
 		r := m.results[id]
+		if r.Status == diagnostic.StatusNA {
+			continue
+		}
 		if site && id != beside {
 			last := &boxes[len(boxes)-1]
 			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn) {
@@ -392,7 +396,9 @@ func (m *model) pathBoxes() string {
 		}
 		boxes = append(boxes, b)
 	}
-
+	if len(boxes) < 2 {
+		return ""
+	}
 	width := 3 * (len(boxes) - 1)
 	for _, b := range boxes {
 		width += b.inner() + 2

@@ -1762,7 +1762,7 @@ A finished run that did not go well draws the way from this computer to the targ
 | `╌?╌` | nothing usable came back, and the picture does not claim to know where it was lost |
 | `╌╌╌` | no check tried it |
 
-Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
+A check that does not apply has no box, such as name lookup for an IP address. Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
 
 ## Diagnostic snapshots
 

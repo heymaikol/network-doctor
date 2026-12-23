@@ -147,7 +147,7 @@ Using a download? Use the executable from ZIP or standalone setup above.
 
 - **One website won’t load and online checks are allowed:** Run `netdoc github.com`, replacing `github.com` with that site’s name.
 - **The connection keeps dropping and online checks are allowed:** Run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
-- **SKIP:** The check didn’t run, so you can’t tell whether it would have passed. If the **Target path** shows it, follow its prerequisite chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. Leave the reason unknown if you can’t establish the prerequisite.
+- **SKIP:** The check didn’t run, so you can’t tell whether it would have passed. If the line that starts with **This computer** shows it, follow that chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. Leave the reason unknown if you can’t establish the prerequisite.
 
 </details>
 
@@ -240,6 +240,8 @@ See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/chec
 Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
 
 [Sponsor once](https://github.com/sponsors/heymaikol?frequency=one-time) or [sponsor monthly](https://github.com/sponsors/heymaikol).
+
+[Tip the project on Ko-fi](https://ko-fi.com/networkdoctor).
 
 ## Project status
 

@@ -326,7 +326,7 @@ The TUI's default key bindings:
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
 | `a` | expand the checks a finished run collapsed, and collapse them again |
 | `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
-| `D` | open the selected check's complete evidence; `q` or `esc` returns to the same check |
+| `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
@@ -335,7 +335,7 @@ The TUI's default key bindings:
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
 | `y` / `w` (viewer) | copy / save the viewer's retained output (up to 5,000 lines; respects its filter) |
-| `r` | restart with a new target |
+| `r` | check another website or address, or run the general checks |
 | `R` | retest: rerun the same checks on the same target, after acting on the remediation the answer block shows. See [Manual retest comparison](#manual-retest-comparison) for what it compares |
 | `tab` | switch between running tool jobs |
 | `esc` | cancel the focused job only (`tab` picks which), or leave an opened device on the map; `q` is the stop-everything path |
@@ -353,7 +353,7 @@ The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (
 
 `space` opens the Actions menu: the actions and drill-down tools that apply to the current state, labelled with their active-preset key when they have one. Up/down or `j`/`k` move, `enter` runs the selected row, `esc` closes, and any shortcut pressed while it is open runs exactly as it does outside it, the confirmation gate on the active scans included. Rescan network is deliberately menu-only and appears after a LAN scan finishes. So is `Compare with last retest`, which appears once a retest has produced a comparison (see [Manual retest comparison](#manual-retest-comparison)). The rows are generated from the same action and tool definitions used by dispatch, so menu selection keeps stable action identity even as rows appear or disappear.
 
-The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, expand checks, explain why, incidents, compare with last retest, retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (restart, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
+The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, explain why, retest, check another address, check details, expand checks, incidents, compare with last retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (pause, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
 
 `T` opens the theme picker: up/down or `j`/`k` move through the built-in themes and apply the highlighted one at once, `enter` keeps it, and `esc` restores the theme that was active when the picker opened. It is presentation only, so no probe, diagnosis, status, report, snapshot, or exit code changes with it, and every status keeps the glyph and word it always had. The built-ins are `terminal` (the default, the 16 ANSI colours, which follow your terminal's own palette), `harbor`, `ember`, `contrast` (high contrast), and `monochrome` (colour-free, with bold and faint emphasis). There is no `--theme` flag: the picker is the way to choose one. `NO_COLOR=1 netdoc ...` disables colour for a run; an empty `NO_COLOR` value does not.
 
@@ -1098,7 +1098,7 @@ unsupported system (including macOS and Windows), or an output error exits
 ### Local devices
 
 <div class="map-run-scope">
-  <p><strong>Run or reopen.</strong> On Windows, confirm a scan only if a brief routing change during discovery is acceptable. Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
+  <p><strong>Run or reopen.</strong> On Windows, a routing change can send a discovery ping along a different path. Confirm only if that is acceptable. Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
   <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, within both its subnet and the source’s <code>/24</code> (shown on the map). After changing networks, use Retest. If <code>--iface</code> selected an address that changed, relaunch with the current interface or address using <code>--iface</code> instead. When checks finish, open Network map and confirm.</p>
 </div>
 
@@ -1754,11 +1754,13 @@ In the TUI the action and its `command` appear in the answer block at the top of
 
 ### Plain-language answer
 
-The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one. Under it, marked `Technical:`, is the diagnosis's own sentence, followed by the remediation, the next tool, and the evidence line. A failing run also names the key that saves a report to send to someone who can help.
+The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest and save a report to send to someone who can help next to it. Below them, marked `Technical:`, is the diagnosis's own sentence, followed by the next tool, the evidence line, and the remediation. A failing run without a first step names both keys at the end.
 
 It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
 
-It is interactive text only. The JSON report, saved reports, snapshots, comparisons and exit codes do not carry it and are unchanged by it. On a terminal too short for both the plain lines and the checks, the plain lines yield first and the headline and the technical answer stay.
+If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
+
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
 
 ## Diagnostic snapshots
 

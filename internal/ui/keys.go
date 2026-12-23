@@ -134,8 +134,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		// Open the restart prompt; an active job keeps streaming until Enter commits.
 		m.entering, m.inputErr = true, ""
 		ti := textinput.New()
-		ti.Prompt = "netdoc "
-		ti.Placeholder = "example.com:443, or empty for a general check"
+		ti.Prompt = "Address: "
+		ti.Placeholder = "example.com, or empty for a general check"
 		ti.PromptStyle = m.st.key
 		if m.target != nil {
 			ti.SetValue(m.target.Raw)
@@ -173,8 +173,14 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actExplain:
 		d := m.diagnosis()
-		if !m.allDone() || len(d.Findings) == 0 || len(d.Findings[0].Evidence) == 0 {
-			return m, m.setNotice("no diagnosis explanation is available yet", false)
+		if !m.allDone() {
+			return m, m.setNotice("the explanation is ready when the checks finish", false)
+		}
+		if len(d.Findings) == 0 || len(d.Findings[0].Evidence) == 0 {
+			if d.Verdict == diagnostic.VerdictOK {
+				return m, m.setNotice("no problem found, so there is nothing to explain", true)
+			}
+			return m, m.setNotice("there is no explanation for this result", false)
 		}
 		m.explaining = !m.explaining
 		if m.explaining {
@@ -503,7 +509,12 @@ func (m model) handleThemeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.setTheme(themes[m.themeSel])
 	case "enter":
 		m.theming = false
-		saveTheme(m.themePath, m.theme.Name)
+		if m.themePath == "" {
+			return m, m.setNotice("Theme kept for this run only.", true)
+		}
+		if err := saveTheme(m.themePath, m.theme.Name); err != nil {
+			return m, m.setNotice("Theme kept for this run; couldn't save it.", false)
+		}
 		return m, m.setNotice("theme: "+m.theme.Name, true)
 	case "esc":
 		m.theming = false
@@ -606,10 +617,35 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleDetailsKey scrolls the selected check's evidence. It uses the output
-// viewer bindings, so both key presets agree with the footer without adding a
-// second navigation vocabulary.
+func (m *model) canBrowseDetails() bool {
+	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
+		return false
+	}
+	for _, key := range []string{"left", "right"} {
+		if _, bound := m.keys.lookupSeq(ctxViewer, key); bound || m.keys.isPrefix(ctxViewer, []string{key}) {
+			return false
+		}
+	}
+	return len(m.checkRows()) > 1
+}
+
+// The arrows browse checks only when both are free in the viewer keymap.
 func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if (msg.Type == tea.KeyLeft || msg.Type == tea.KeyRight) && !msg.Alt && !msg.Paste && m.canBrowseDetails() {
+		delta := 1
+		if msg.Type == tea.KeyLeft {
+			delta = -1
+		}
+		before, moved := m.selected, m.selMoved
+		m.moveRow(delta)
+		if m.selected == before {
+			m.selMoved = moved
+			return m, nil
+		}
+		m.explaining = false
+		m.refreshDetailsViewport(true)
+		return m, nil
+	}
 	act, pending := m.resolveKey(ctxViewer, msg.String())
 	m.pendingKeys = pending
 	if len(pending) > 0 {
@@ -775,8 +811,8 @@ func (m model) restartWithTarget(t *diagnostic.Target, newQuestion bool) (tea.Mo
 	return m, m.doRestart()
 }
 
-// parseRunArgs parses the restart prompt as a netdoc command line: an optional
-// leading binary name, then at most one target argument. An
+// parseRunArgs parses the restart prompt: at most one target, after an optional
+// binary name, so that a pasted netdoc command line works too. An
 // empty line means a general, targetless run.
 func parseRunArgs(line string) (*diagnostic.Target, error) {
 	fields := strings.Fields(line)

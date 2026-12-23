@@ -329,6 +329,81 @@ func TestLayoutFocusedPanelsAndOverlaysFitNarrowWidths(t *testing.T) {
 	}
 }
 
+func TestDetailsBrowseChecksInPlace(t *testing.T) {
+	for _, preset := range KeyPresets() {
+		t.Run(preset, func(t *testing.T) {
+			m := evidenceModel(t)
+			m.keys, _ = PresetKeymap(preset)
+			m.setTheme(resolveTheme("monochrome"))
+			m.width, m.height = 40, 8
+			m = openCheckDetails(t, m)
+			step := func(key tea.KeyType) {
+				t.Helper()
+				next, cmd := m.Update(tea.KeyMsg{Type: key})
+				if cmd != nil {
+					t.Fatal("browsing evidence scheduled work")
+				}
+				m = asModel(t, next)
+			}
+			rows := m.checkRows()
+			at := slices.Index(rows, m.selected)
+			step(tea.KeyEnd)
+			if m.detailsVP.YOffset == 0 {
+				t.Fatal("fixture must scroll")
+			}
+			step(tea.KeyRight)
+			if m.selected != rows[at+1] || !m.detailsVP.AtTop() || !m.selMoved {
+				t.Fatal("Right did not open the next check at the top")
+			}
+			for i := at; i >= 0; i-- {
+				step(tea.KeyLeft)
+				assertViewFits(t, m)
+				view := ansi.Strip(m.View())
+				if !m.detailsViewing || m.selected != rows[i] || !strings.Contains(view, "←/→ change check") ||
+					!strings.Contains(reflowed(view), m.probes[rows[i]].Name) || !strings.Contains(view, "back") {
+					t.Fatal(view)
+				}
+			}
+			step(tea.KeyEnd)
+			before := m.View()
+			step(tea.KeyLeft)
+			if m.View() != before {
+				t.Fatal("Left at the first check disturbed the view")
+			}
+			step(tea.KeyEsc)
+			if m.detailsViewing || m.selected != rows[0] {
+				t.Fatal("Back lost the current check")
+			}
+		})
+	}
+}
+
+func TestDetailsArrowsRespectViewerBindingsAndBluetooth(t *testing.T) {
+	m := evidenceModel(t)
+	m.width, m.height = 80, 10
+	for _, binding := range []string{"right", "right g"} {
+		keys := clonePreset(defaultPreset)
+		keys[ctxViewer][actBottom] = []string{binding}
+		m.keys = newKeymap(keys)
+		v := openCheckDetails(t, m)
+		next, _ := v.Update(tea.KeyMsg{Type: tea.KeyRight})
+		if binding != "right" {
+			next, _ = next.Update(keyPress("g"))
+		}
+		got := asModel(t, next)
+		if got.selected != m.selected || !got.detailsVP.AtBottom() || strings.Contains(v.View(), "change check") {
+			t.Fatal("Details overrode a viewer binding", binding)
+		}
+	}
+	m.keys, _ = PresetKeymap("default")
+	m.bluetooth = &bluetoothView{text: "local snapshot"}
+	m.openDetailsViewer()
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if asModel(t, next).selected != m.selected || strings.Contains(m.View(), "change check") {
+		t.Fatal("Bluetooth must not navigate the underlying checks")
+	}
+}
+
 func TestLayoutShortTerminalDetailsMapAndJobEscape(t *testing.T) {
 	t.Run("Check details contract, reachability, presets in monochrome, resize, and Watch stability", func(t *testing.T) {
 		doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference.md"))

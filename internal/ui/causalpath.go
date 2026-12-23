@@ -4,7 +4,7 @@
 //
 // It presents what the diagnosis already decided and interprets nothing: the
 // rungs come from the probes this run was actually built with, the glyphs from
-// their results, and the root marker from the diagnosis's own focus.
+// their results, and the brackets around one rung from the diagnosis's own focus.
 
 package ui
 
@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
@@ -30,29 +29,36 @@ func isPathTip(id diagnostic.ProbeID) bool {
 	return false
 }
 
-// pathLabels are the short names the strip draws. The probe rows carry the
-// host and port, which is what the Checks panel below is for; a path is only
-// scannable if each rung is one word.
+// pathLabels are the stops the strip draws, in words that need no networking
+// vocabulary. The endpoint connect is named after the host it reaches, and the
+// Checks panel below keeps the technical names.
 var pathLabels = map[diagnostic.ProbeID]string{
-	diagnostic.ProbeIface:     "Interface",
-	diagnostic.ProbeDNS:       "DNS",
-	diagnostic.ProbeTargetTCP: "TCP",
-	diagnostic.ProbeTLS:       "TLS",
-	diagnostic.ProbeHTTP:      "HTTP",
-	diagnostic.ProbeHTTPS:     "HTTPS",
-	diagnostic.ProbeSSH:       "SSH",
-	diagnostic.ProbeSMTP:      "SMTP",
+	diagnostic.ProbeIface: "This computer",
+	diagnostic.ProbeDNS:   "Name lookup",
+	diagnostic.ProbeTLS:   "Security",
+	diagnostic.ProbeHTTP:  "Website",
+	diagnostic.ProbeHTTPS: "Website",
+	diagnostic.ProbeSSH:   "SSH",
+	diagnostic.ProbeSMTP:  "Mail server",
 }
 
-// pathRootLabel marks the rung the diagnosis is about. It is a word rather than
-// a colour, for the same reason the consequence label is: colour alone is not a
-// distinction every reader or every terminal can see.
-const pathRootLabel = "[root]"
+// pathHostWidth bounds the host's stop. The headline above has the full name.
+const pathHostWidth = 24
+
+func (m *model) pathLabel(id diagnostic.ProbeID) string {
+	if id == diagnostic.ProbeTargetTCP && m.target != nil {
+		return truncateText(m.target.Host, pathHostWidth, "…")
+	}
+	if label, ok := pathLabels[id]; ok {
+		return label
+	}
+	return string(id)
+}
 
 // pathMaxRows is how far the strip may wrap before it stops being something to
 // take in at a glance. Past it the line is dropped: the Checks panel below is
 // still saying all of this, at length.
-const pathMaxRows = 2
+const pathMaxRows = 3
 
 // servicePath is the chain this run has to walk to reach the target's service:
 // the longest dependency chain ending at one of pathTips, root first. It is
@@ -133,7 +139,7 @@ func appendDepChain(probes []diagnostic.Probe, id diagnostic.ProbeID, dst []diag
 	return append(dst, id)
 }
 
-// pathRoot is the rung the strip marks as the root cause: the row the
+// pathRoot is the rung the strip puts in brackets as the root cause: the row the
 // diagnosis itself focuses on, when that row is on the drawn path and did
 // actually fail. Empty otherwise, and empty is a perfectly good answer.
 //
@@ -187,156 +193,41 @@ func (m *model) pathView() string {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
-	if m.st.matchesRenderer() && m.width > 0 {
-		if strip, ok := m.pathViewFast(path, root); ok {
-			return strip
-		}
-	}
-	chips := make([]string, len(path))
-	arrow := m.st.renderFaint("→ ")
+	var b strings.Builder
+	rows, col := 1, 0
 	for i, id := range path {
-		label, ok := pathLabels[id]
-		if !ok {
-			label = string(id)
+		label := m.pathLabel(id)
+		w := 2 + textWidth(label) // the status glyph and its space
+		if id == root {
+			w += 2
 		}
-		if m.results[id].Status == diagnostic.StatusSkip {
+		if i > 0 {
+			w += 2
+			if col+1+w <= m.width {
+				b.WriteByte(' ')
+				col++
+			} else {
+				b.WriteByte('\n')
+				rows, col = rows+1, 0
+			}
+			b.WriteString(m.st.renderFaint("→ "))
+		}
+		if col += w; col > m.width || rows > pathMaxRows {
+			return ""
+		}
+		switch {
+		case id == root:
+			// Brackets as well as colour, for the reader or the terminal that
+			// cannot tell colours apart.
+			b.WriteString(m.st.renderStatusBold(diagnostic.StatusFail, "["+probeGlyph(diagnostic.StatusFail)+" "+label+"]"))
+			continue
+		case m.results[id].Status == diagnostic.StatusSkip:
 			// A skipped rung is downstream of one that already failed. The
 			// glyph says so, and dimming the label keeps it from reading as a
 			// failure of its own.
 			label = m.st.renderFaint(label)
 		}
-		chips[i] = m.glyph(id) + " " + label
-		if id == root {
-			chips[i] += " " + m.st.renderFail(pathRootLabel)
-		}
-		if i > 0 {
-			chips[i] = arrow + chips[i]
-		}
+		b.WriteString(m.glyph(id) + " " + label)
 	}
-	// The title rides on the first rung so line 1's width math includes it,
-	// so the first label participates in the strip's width calculation.
-	chips[0] = m.st.renderTitle("Target path") + "  " + chips[0]
-	// An unknown width puts every rung on its own line, which the row guard
-	// below then drops, and no strip is the right answer for a terminal that
-	// has not said how wide it is.
-	strip := joinChips(m.width, " ", chips)
-	if lipgloss.Height(strip) > pathMaxRows {
-		return ""
-	}
-	return strip
-}
-
-func (m *model) pathViewFast(path []diagnostic.ProbeID, root diagnostic.ProbeID) (string, bool) {
-	const (
-		titleText = "Target path"
-		titleW    = len(titleText)
-		arrowText = "→ "
-		arrowW    = 2
-		rootW     = len(pathRootLabel)
-	)
-	type rung struct {
-		glyph   string
-		label   string
-		skipped bool
-		isRoot  bool
-		width   int
-	}
-	var rungsBuf [8]rung
-	rungs := rungsBuf[:0]
-	if len(path) > len(rungsBuf) {
-		rungs = make([]rung, 0, len(path))
-	}
-	tFix := len(m.st.titleSpan.prefix) + len(m.st.titleSpan.suffix)
-	fFix := len(m.st.faintSpan.prefix) + len(m.st.faintSpan.suffix)
-	failFix := len(m.st.failSpan.prefix) + len(m.st.failSpan.suffix)
-	rows := 1
-	curW := 0
-	need := tFix + len(titleText) + 2
-	for i, id := range path {
-		label, ok := pathLabels[id]
-		if !ok {
-			label = string(id)
-		}
-		lw, lLines, lTrail, lUnclosed, lOK := fastTextMetrics(label)
-		glyph := m.glyph(id)
-		gw, gLines, gTrail, gUnclosed, gOK := fastTextMetrics(glyph)
-		if label == "" || glyph == "" || !lOK || !gOK || lLines != 1 || gLines != 1 || lTrail || gTrail || lUnclosed || gUnclosed {
-			return "", false
-		}
-		skipped := m.results[id].Status == diagnostic.StatusSkip
-		isRoot := id == root
-		cW := gw + 1 + lw
-		if isRoot {
-			cW += 1 + rootW
-		}
-		if i == 0 {
-			cW += titleW + 2
-		} else {
-			cW += arrowW
-		}
-		if cW > m.width {
-			return "", false
-		}
-		if i == 0 {
-			curW = cW
-		} else if curW+1+cW <= m.width {
-			curW += 1 + cW
-		} else {
-			rows++
-			if rows > pathMaxRows {
-				return "", true
-			}
-			curW = cW
-		}
-		rungs = append(rungs, rung{glyph: glyph, label: label, skipped: skipped, isRoot: isRoot, width: cW})
-		need += len(glyph) + 1 + len(label) + 1
-		if i > 0 {
-			need += fFix + len(arrowText)
-		}
-		if skipped {
-			need += fFix
-		}
-		if isRoot {
-			need += 1 + failFix + len(pathRootLabel)
-		}
-	}
-	var b strings.Builder
-	b.Grow(need)
-	curW = 0
-	for i, r := range rungs {
-		if i == 0 {
-			b.WriteString(m.st.titleSpan.prefix)
-			b.WriteString(titleText)
-			b.WriteString(m.st.titleSpan.suffix)
-			b.WriteString("  ")
-			curW = r.width
-		} else {
-			if curW+1+r.width <= m.width {
-				b.WriteByte(' ')
-				curW += 1 + r.width
-			} else {
-				b.WriteByte('\n')
-				curW = r.width
-			}
-			b.WriteString(m.st.faintSpan.prefix)
-			b.WriteString(arrowText)
-			b.WriteString(m.st.faintSpan.suffix)
-		}
-		b.WriteString(r.glyph)
-		b.WriteByte(' ')
-		if r.skipped {
-			b.WriteString(m.st.faintSpan.prefix)
-			b.WriteString(r.label)
-			b.WriteString(m.st.faintSpan.suffix)
-		} else {
-			b.WriteString(r.label)
-		}
-		if r.isRoot {
-			b.WriteByte(' ')
-			b.WriteString(m.st.failSpan.prefix)
-			b.WriteString(pathRootLabel)
-			b.WriteString(m.st.failSpan.suffix)
-		}
-	}
-	return b.String(), true
+	return b.String()
 }

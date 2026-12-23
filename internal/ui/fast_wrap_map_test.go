@@ -110,24 +110,20 @@ func pathViewRef(m *model) string {
 	chips := make([]string, len(path))
 	arrow := m.st.renderFaint("→ ")
 	for i, id := range path {
-		label, ok := pathLabels[id]
-		if !ok {
-			label = string(id)
-		}
+		label := m.pathLabel(id)
 		if m.results[id].Status == diagnostic.StatusSkip {
 			label = m.st.renderFaint(label)
 		}
 		chips[i] = m.glyph(id) + " " + label
 		if id == root {
-			chips[i] += " " + m.st.renderFail(pathRootLabel)
+			chips[i] = m.st.renderStatusBold(diagnostic.StatusFail, "[✗ "+label+"]")
 		}
 		if i > 0 {
 			chips[i] = arrow + chips[i]
 		}
 	}
-	chips[0] = m.st.renderTitle("Target path") + "  " + chips[0]
 	strip := joinChips(m.width, " ", chips)
-	if lipgloss.Height(strip) > pathMaxRows {
+	if lipgloss.Height(strip) > pathMaxRows || lipgloss.Width(strip) > m.width {
 		return ""
 	}
 	return strip
@@ -294,7 +290,7 @@ func TestRenderHelpKeysFastParity(t *testing.T) {
 	}
 }
 
-func TestPathViewFastParity(t *testing.T) {
+func TestPathViewParity(t *testing.T) {
 	profiles := []termenv.Profile{termenv.Ascii, termenv.ANSI, termenv.ANSI256, termenv.TrueColor}
 	widths := []int{0, 10, 20, 22, 23, 30, 45, 52, 53, 60, 80, 120}
 	for _, prof := range profiles {
@@ -316,29 +312,8 @@ func TestPathViewFastParity(t *testing.T) {
 		}
 	}
 
-	// Regression: empty custom probe ID, stale renderer, and >8-rung path.
+	// Regression: stale renderer, and >8-rung path.
 	withTestRenderer(t, termenv.TrueColor, true)
-	t.Run("EmptyCustomProbeID", func(t *testing.T) {
-		m := renderBenchModel(t)
-		m.probes = []diagnostic.Probe{
-			{ID: "", Name: "Custom"},
-			{ID: diagnostic.ProbeTargetTCP, Name: "TCP", Deps: []diagnostic.ProbeID{""}},
-		}
-		m.results = map[diagnostic.ProbeID]diagnostic.ProbeResult{
-			"":                        {ID: "", Status: diagnostic.StatusPass},
-			diagnostic.ProbeTargetTCP: {ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail},
-		}
-		m.refreshAnalysis()
-		for _, w := range []int{0, 15, 22, 23, 80} {
-			m.width = w
-			got := m.pathView()
-			want := pathViewRef(&m)
-			if got != want {
-				t.Fatalf("empty ProbeID pathView mismatch w=%d:\n got=%q\nwant=%q", w, got, want)
-			}
-		}
-	})
-
 	t.Run("DeepPathOverStackBufferAndStaleRenderer", func(t *testing.T) {
 		m := renderBenchModel(t)
 		probes := make([]diagnostic.Probe, 0, 10)

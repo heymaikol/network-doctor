@@ -299,9 +299,9 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		return m
 	}
 	t.Run("a choice from the menu is refused like its key", func(t *testing.T) {
-		// A healthy result keeps its answer when the checks open, so there is
-		// nothing to see here. "Explain why" opens the reasons instead.
-		m := answerScenarios(t)[0].build(t)
+		// A warning keeps its answer when the checks open, so there is nothing to
+		// see here. "Explain why" opens the reasons instead.
+		m := answerScenarios(t)[3].build(t)
 		m.width, m.height = 40, 8
 		got := sendKey(t, selectMenu(t, m, "Expand checks"), "enter")
 		if got.actionsOpen || !strings.Contains(got.notice, "too small") {

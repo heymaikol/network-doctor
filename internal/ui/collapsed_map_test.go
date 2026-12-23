@@ -105,7 +105,7 @@ func TestAMessageLeavesAFoldedMapItsKeys(t *testing.T) {
 
 func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
 	m := lanLifecycleModel(t)
-	m.networkMap, m.width, m.height = true, 40, 6
+	m.networkMap, m.width, m.height = true, 40, 4
 	clock := time.Date(2026, 12, 21, 17, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return clock }
 	m.cur = lanSnapshot(clock.Add(-5*time.Minute), JobDone, "")

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func TestConsequenceSaysItIsDownstream(t *testing.T) {
 }
 
 // TestHealthyCheckStaysInspectableAndShort: a passing row keeps every
-// measurement it took and spends nothing on saying that all is well.
+// measurement it took in Check details, and beside the checks only its result.
 func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	m := newModel(mustTarget(t, "example.com:443"), false)
 	m.width, m.height = 100, 40
@@ -155,6 +156,10 @@ func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	r.Attempts = []diagnostic.Attempt{{IP: net.ParseIP("93.184.216.34"), Dur: 23 * time.Millisecond}}
 	m.results[diagnostic.ProbeTargetTCP] = r
 	m.selected = probeIndex(t, m, diagnostic.ProbeTargetTCP)
+	if rows := plainDetails(m); !slices.Equal(rows, []string{"PASS: connected in 23ms"}) {
+		t.Errorf("beside the checks a passing row says more than its result:\n%s", strings.Join(rows, "\n"))
+	}
+	m.detailsViewing = true
 	rows := plainDetails(m)
 	if rows[0] != "PASS: connected in 23ms" {
 		t.Errorf("a passing row opens on %q:\n%s", rows[0], strings.Join(rows, "\n"))

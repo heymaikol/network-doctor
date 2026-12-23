@@ -16,6 +16,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
 
@@ -563,14 +564,14 @@ func TestLocalDeviceHint(t *testing.T) {
 			m := newModel(c.target, false)
 			doneResults(&m, "")
 			c.setup(&m)
-			if got := strings.Contains(m.banner(), "to find a device on your network"); got != c.want {
+			if got := strings.Contains(ansi.Strip(m.banner()), "[v] find a device"); got != c.want {
 				t.Errorf("hint shown = %v, want %v; banner:\n%s", got, c.want, m.banner())
 			}
 			if !c.want {
 				return
 			}
-			// The hint is the widest sentence a healthy run prints, so it is
-			// the one that would run off a narrow terminal.
+			// The keys are the widest line of a healthy run, so they would be
+			// the first to run off a narrow terminal.
 			u, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
 			nm := asModel(t, u)
 			for _, line := range strings.Split(nm.View(), "\n") {
@@ -578,7 +579,7 @@ func TestLocalDeviceHint(t *testing.T) {
 					t.Errorf("line %q is %d columns wide on a %d-column terminal", line, got, nm.width)
 				}
 			}
-			if !strings.Contains(flat(nm.View()), "to find a device on your network") {
+			if !strings.Contains(flat(ansi.Strip(nm.View())), "[v] find a device") {
 				t.Errorf("the hint did not survive a narrow terminal:\n%s", nm.View())
 			}
 		})

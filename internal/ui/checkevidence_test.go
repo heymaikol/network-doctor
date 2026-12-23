@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 // plainDetails is the selected row's evidence as text, its heading dropped and
@@ -434,26 +436,58 @@ func TestCheckDetailsRefreshesFirstDispatchedCheck(t *testing.T) {
 	}
 }
 
-func TestCheckDetailsToolboxDoesNotShowUnscheduledChecksAsWaiting(t *testing.T) {
-	for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}} {
-		t.Run(fmt.Sprintf("%dx%d", dim.width, dim.height), func(t *testing.T) {
-			m := newModel(mustTarget(t, "deferred-details.invalid:443"), true)
-			m.width, m.height = dim.width, dim.height
-			selected := m.selected
-			next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
-			m = next.(model)
-			if cmd != nil || !m.detailsViewing || m.chainRan() {
-				t.Fatal("opening Details must not start Toolbox checks")
-			}
-			rendered := ansi.Strip(m.detailsVP.View())
-			if !strings.Contains(rendered, "Run checks to see details.") || strings.Contains(rendered, "Waiting to run.") || strings.Contains(rendered, "checking") {
-				t.Fatalf("unscheduled Toolbox check shown as pending or active: %q", rendered)
-			}
-			next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-			m = next.(model)
-			if cmd != nil || m.detailsViewing || m.chainRan() || m.selected != selected {
-				t.Fatal("Esc must return to the same deferred Toolbox selection")
-			}
-		})
+// TestToolboxOffersDetailsOnlyWithEvidence holds that Check details waits for a
+// check that ran: before that neither the menu nor a hint offers it, and the
+// key says why and changes nothing.
+func TestToolboxOffersDetailsOnlyWithEvidence(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	unbound := clonePreset(defaultPreset)
+	delete(unbound[ctxList], actRestart)
+	for name, tc := range map[string]struct {
+		keys Keymap
+		says string
+	}{
+		"default":         {newKeymap(defaultPreset), "no details yet: press r to check"},
+		"vim":             {newKeymap(vimPreset), "no details yet: press r to check"},
+		"restart unbound": {newKeymap(unbound), "no details yet: nothing was checked"},
+	} {
+		for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}, {120, 40}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", name, dim.width, dim.height), func(t *testing.T) {
+				m := newModel(mustTarget(t, "deferred-details.invalid:443"), true)
+				m.keys, m.width, m.height = tc.keys, dim.width, dim.height
+				details := m.keys.keysFor(ctxList, actCheckDetails)[0]
+				offered := func(m model) bool {
+					return slices.ContainsFunc(m.actionItems(), func(item actionItem) bool { return item.act == actCheckDetails })
+				}
+				next, cmd := m.Update(keyPress(details))
+				got := asModel(t, next)
+				if offered(m) || got.detailsViewing || got.chainRan() || got.selected != m.selected {
+					t.Fatalf("offered %v, opened %v, checks started %v", offered(m), got.detailsViewing, got.chainRan())
+				}
+				if view := ansi.Strip(got.View()); cmd == nil || got.notice != tc.says || !strings.Contains(strings.Join(strings.Fields(view), " "), tc.says) {
+					t.Errorf("the key does not say why:\n%s", view)
+				}
+				if got.notice = ""; got.View() != m.View() {
+					t.Error("the key changed the screen behind the message")
+				}
+
+				// A check that has started, and one that has finished, keep theirs.
+				m.started[m.probes[m.selected].ID] = true
+				if !offered(m) || !sendKey(t, m, details).detailsViewing {
+					t.Error("no details for a running check")
+				}
+				doneResults(&m, "")
+				if !offered(m) {
+					t.Error("no details for a finished check")
+				}
+				open := sendKey(t, m, details)
+				if view := ansi.Strip(open.detailsVP.View()); !open.detailsViewing || strings.Contains(view, "Run checks to see details.") {
+					t.Errorf("a finished check has no evidence:\n%s", view)
+				}
+				if back := sendKey(t, open, "esc"); back.detailsViewing || back.View() != m.View() {
+					t.Error("Esc does not bring back the same screen")
+				}
+			})
+		}
 	}
 }

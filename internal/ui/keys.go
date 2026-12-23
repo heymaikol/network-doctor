@@ -201,7 +201,14 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		}
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
-			return m, m.setNotice("no check details are available here", false)
+			no := "no check details are available here"
+			if m.toolbox && !m.chainRan() {
+				no = "no details yet: nothing was checked"
+				if key := m.keys.label(ctxList, actRestart); key != "" {
+					no = "no details yet: press " + key + " to check"
+				}
+			}
+			return m, m.setNotice(no, false)
 		}
 		m.openDetailsViewer()
 		return m, nil

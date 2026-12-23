@@ -3072,12 +3072,41 @@ func (m *model) confirmView() string {
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
+// Keep the cursor on the address row when the full prompt has already yielded.
+func (m *model) shortAddress(line string) string {
+	width := min(fitPanelWidth(m.st.focusPanel, m.width), 76) - m.st.focusPanel.GetHorizontalPadding()
+	label := textWidth(m.input.Prompt)
+	room := width - label
+	total := textWidth(line)
+	if total <= width || room < 5 {
+		return line
+	}
+	value := m.input.Value()
+	if value == "" {
+		input := m.input
+		input.Placeholder = "empty for a general check"
+		return input.View()
+	}
+	// The editor counts runes, but the terminal scrolls by display cells.
+	cursor := textWidth(string([]rune(value)[:m.input.Position()]))
+	// Reserve two ellipses and a wide cell under the cursor.
+	left := min(cursor-(room-4)/2, total-width+2)
+	if left > 0 {
+		line = m.st.renderKey(m.input.Prompt) + ansi.TruncateLeft(line, label+left, "…")
+	}
+	return truncateText(line, width, "…")
+}
+
 // promptView is the panel that asks for an address, shown in place of the help
 // bar and titled like the action that opens it. withForms adds what to type;
 // View drops that when the terminal is too short (the input and any job pane
 // always outrank it).
 func (m *model) promptView(withForms bool) string {
-	body := m.st.panelTitle.Render("Check another address") + "\n" + m.input.View()
+	field := m.input.View()
+	if !withForms {
+		field = m.shortAddress(field)
+	}
+	body := m.st.panelTitle.Render("Check another address") + "\n" + field
 	if withForms {
 		body += "\n\n" + m.st.faint.Render(promptForms)
 	}

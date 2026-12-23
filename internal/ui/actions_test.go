@@ -629,16 +629,13 @@ func TestActionsMenuFallsBackWhenTheSelectedActionGoesAway(t *testing.T) {
 		t.Fatalf("the cursor landed on %q, which is not on the menu: %v", shown, menuNames(m))
 	}
 	// The fallback is the row, so it stays next to where the reader left it:
-	// Retest is the last of "This run" here, and the row that slides into its
-	// slot is the first of "This network".
-	if shown != "Network map" {
+	// the row that slides into the slot Retest had is the one below it.
+	if shown != "Check another address" {
 		t.Fatalf("the cursor fell back to %q, want the row Retest vacated", shown)
 	}
-	// And enter runs that row rather than the one the index used to name: this
-	// fixture has no private source address, so the map says so and nothing
-	// about the theme the old index pointed at changes.
-	if !strings.Contains(run.notice, "private IPv4 network") || run.theming || run.actionsOpen {
-		t.Errorf("enter on the fallback row left notice=%q theming=%v open=%v", run.notice, run.theming, run.actionsOpen)
+	// And enter runs that row rather than the action that went away.
+	if !run.entering || run.generation != m.generation || run.actionsOpen {
+		t.Errorf("enter on the fallback row left entering=%v generation=%d open=%v", run.entering, run.generation, run.actionsOpen)
 	}
 }
 
@@ -725,8 +722,11 @@ func TestActionsMenuRanksDiagnosisAboveHousekeeping(t *testing.T) {
 		}
 		return i
 	}
-	for _, next := range []string{"Explain why", "Expand checks", "Retest checks"} {
-		for _, chrome := range []string{"Copy report", "Save report", "Check another address", "Theme", "Help", "Quit"} {
+	if want := []string{"Explain why", "Retest checks", "Check another address"}; !slices.Equal(names[:len(want)], want) {
+		t.Errorf("the menu starts with %v, want %v", names[:len(want)], want)
+	}
+	for _, next := range []string{"Explain why", "Expand checks", "Retest checks", "Check another address"} {
+		for _, chrome := range []string{"Copy report", "Save report", "Theme", "Help", "Quit"} {
 			if rank(next) > rank(chrome) {
 				t.Errorf("%q sorts below %q: %v", next, chrome, names)
 			}

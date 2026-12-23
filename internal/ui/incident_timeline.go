@@ -47,6 +47,12 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 	}
 	failed := m.st.renderStatusGlyph(diagnostic.StatusFail)
 
+	later := "" // what the latest failed run said, where that is something else
+	if i.During != nil {
+		if s := plainVerdict(i.During.Snap); s != plainVerdict(i.Onset.Snap) {
+			later = s
+		}
+	}
 	spans, end := m.incidentPauses(i)
 	var pauses []timelineEvent
 	paused, recovery := false, "Passed again" // paused while it failed, and not only before
@@ -56,7 +62,7 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		switch {
 		case i.Recovered != nil && s.to.Equal(end):
 			recovery = "The first run after the pause passed"
-		case s.to.Before(end) && !s.to.Equal(i.Started) && (i.During == nil || !s.to.Equal(i.During.At)):
+		case s.to.Before(end) && !s.to.Equal(i.Started) && (later == "" || !s.to.Equal(i.During.At)):
 			// Not "still failing": this run may have reused results, and such a
 			// run is not recorded.
 			pauses = append(pauses, timelineEvent{s.to, m.st.renderFaint("│"), []string{"Watched again"}})
@@ -90,10 +96,8 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		glyph, text := health(i.Before.Snap, "The last full check passed")
 		events = append(events, timelineEvent{i.Before.At, glyph, []string{text}})
 	}
-	if i.During != nil {
-		if s := plainVerdict(i.During.Snap); s != onset[0] {
-			events = append(events, timelineEvent{i.During.At, failed, []string{s}})
-		}
+	if later != "" {
+		events = append(events, timelineEvent{i.During.At, failed, []string{later}})
 	}
 	if i.Recovered != nil {
 		glyph, text := health(i.Recovered.Snap, recovery)

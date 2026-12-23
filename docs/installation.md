@@ -1,16 +1,15 @@
 # Install Network Doctor
 
-<a id="installation-details"></a><a id="choose-your-os"></a>
+<strong id="installation-details"><span id="choose-your-os">Which computer is it for?</span></strong>
 
-**Which computer is it for?**
+At work or school, [ask first](#restricted-networks).
 
 <details class="install-os" markdown="1">
 <summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> Windows</h2></summary>
-<a id="windows-zip-no-package-manager-needed"></a>
 
-1. **Download the ZIP**
+1. <strong id="windows-zip-no-package-manager-needed">Download the ZIP</strong>
 
-   <img src="../site/assets/install-files-windows.svg" width="400" height="210" alt="Intel or AMD PC: the file ending in _windows_amd64.zip. ARM PC: _windows_arm64.zip. Skip .sbom.json and source code.">
+   <img src="../site/assets/install-files-windows.svg" width="400" height="210" alt="Intel or AMD PC: the file ending in _windows_amd64.zip. ARM PC: _windows_arm64.zip. Skip .sbom.json and source code. 32-bit Windows is not supported.">
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
@@ -30,7 +29,7 @@
    .\netdoc.exe
    ```
 
-   It contacts [public test services](#restricted-networks).
+   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
 
 <details markdown="1">
 <summary>Which PC do I have?</summary>
@@ -68,13 +67,12 @@ Update: `scoop update network-doctor`
 
 <details class="install-os" markdown="1">
 <summary><h2 id="macos"><picture><img src="../site/assets/os-macos.svg" width="28" height="28" alt=""></picture> macOS</h2></summary>
-<a id="choose-a-macos-install"></a><a id="macos-and-linux-homebrew"></a>
 
-1. **Open Terminal**
+1. <strong id="choose-a-macos-install">Open Terminal</strong>
 
    <img src="../site/assets/install-mac-terminal.svg" width="400" height="210" alt="Press Command and Space, type Terminal and press Return.">
 
-2. **Install with [Homebrew](https://brew.sh/)**
+2. <strong id="macos-and-linux-homebrew">Install with <a href="https://brew.sh/">Homebrew</a></strong>
 
    ```sh
    brew install network-doctor
@@ -88,10 +86,10 @@ Update: `scoop update network-doctor`
    netdoc
    ```
 
-   It contacts [public test services](#restricted-networks).
+   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
 
 <details markdown="1">
-<summary><span id="run-the-standalone-mac-download">No Homebrew (<code>brew: command not found</code>)</span></summary>
+<summary><span id="run-the-standalone-mac-download">No Homebrew</span> (<code>brew: command not found</code>)</summary>
 
 1. **Download the file for your Mac**
 
@@ -129,28 +127,25 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 <details class="install-os" markdown="1">
 <summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> Linux</h2></summary>
-<a id="other-linux-distributions"></a>
 
-1. **Download the package**
+1. <strong id="other-linux-distributions">Download the package</strong>
 
-   <img src="../site/assets/install-files-linux.svg" width="400" height="210" alt="Debian, Ubuntu, Mint: the .deb file. Fedora, RHEL, Rocky, Alma: the .rpm file. If uname -m prints x86_64 take amd64, for aarch64 take arm64.">
+   <img src="../site/assets/install-files-linux.svg" width="400" height="210" alt="Debian, Ubuntu, Mint: the .deb file. Fedora, RHEL, Rocky, Alma: the .rpm file. If uname -m prints x86_64 take amd64, for aarch64 take arm64. Anything else is not supported.">
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
-2. **Install it.** Replace `FILENAME`, keep `./`.
+2. **Install it**
 
    Debian, Ubuntu, Mint:
 
    ```sh
-   cd ~/Downloads
-   sudo apt install ./FILENAME
+   sudo apt install ~/Downloads/network-doctor_*.deb
    ```
 
    Fedora, RHEL, Rocky, Alma:
 
    ```sh
-   cd ~/Downloads
-   sudo dnf install ./FILENAME
+   sudo dnf install ~/Downloads/network-doctor_*.rpm
    ```
 
 3. **Run it**
@@ -161,7 +156,7 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
    netdoc
    ```
 
-   It contacts [public test services](#restricted-networks).
+   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
 
 <details markdown="1">
 <summary>Which file do I need?</summary>
@@ -229,10 +224,11 @@ If you may not, the [troubleshooting guides](https://github.com/heymaikol/networ
 <details markdown="1">
 <summary><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Update</span></summary>
 
-`apt` and `dnf` do not find new versions by themselves. Download the newer package and install it the same way:
+`apt` and `dnf` do not find new versions by themselves. Download the newer package and install it by its full name:
 
 ```sh
-sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm    # amd64 or arm64
+sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
+sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
 ```
 
 On Debian, `dpkg-query -W network-doctor` shows the installed version. The former Fedora COPR repository is no longer updated.
@@ -244,16 +240,24 @@ On Debian, `dpkg-query -W network-doctor` shows the installed version. The forme
 [**Next: read your first result →**](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen)
 
 <details markdown="1">
-<summary><span id="restricted-networks">At work or school? Know what it contacts</span></summary>
+<summary><span id="restricted-networks">At work or school? What it contacts, and the local check</span></summary>
 
-Ask first if you are not sure that diagnostic tools are allowed.
+Not sure that you may install software or run network diagnostics? Ask first.
 
-| Command | Contacts |
-| --- | --- |
-| `netdoc` | Built-in test services and a public DNS resolver |
-| `netdoc --no-reference-egress --public-dns=` | Neither. It checks the interface and link of this computer, and cannot tell whether the internet is reachable |
+- **Online checks allowed:** `netdoc` contacts built-in test services and a public DNS resolver.
+- **Only local checks allowed:** this contacts neither. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
 
-A site name after the command can contact that site and use your configured DNS server.
+  ```sh
+  netdoc --no-reference-egress --public-dns=
+  ```
+
+  Windows ZIP:
+
+  ```powershell
+  .\netdoc.exe --no-reference-egress --public-dns=
+  ```
+
+Do not add a site name. That can contact the site and use your configured DNS server.
 
 </details>
 
@@ -286,13 +290,13 @@ gh attestation verify "./FILENAME" \
   --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-<a id="verify-a-windows-zip-in-powershell"></a>**Windows:** verify the ZIP before you extract it.
+<strong id="verify-a-windows-zip-in-powershell">Windows:</strong> verify the ZIP before you extract it.
 
 ```powershell
 gh attestation verify ".\FILENAME" --repo heymaikol/network-doctor --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-<a id="verify-the-standalone-mac-file"></a>**macOS:** the same command as on Linux. It does not mean that Apple notarized the file.
+<strong id="verify-the-standalone-mac-file">macOS:</strong> the same command as on Linux. It does not mean that Apple notarized the file.
 
 It works for every release file: programs, packages, the Windows ZIP, the source and `*-vendor.tar.gz` (dependencies for offline source builds with the RPM spec). Versions up to v1.8.4 have no attestation.
 
@@ -300,9 +304,8 @@ It works for every release file: programs, packages, the Windows ZIP, the source
 
 <details markdown="1">
 <summary><h3 id="install-from-source">Build from source</h3></summary>
-<a id="prebuilt-binaries-go-install-and-building-from-a-clone"></a>
 
-You need a current patched Go release, 1.27.4 or newer.
+<span id="prebuilt-binaries-go-install-and-building-from-a-clone">You need a current patched Go release</span>, 1.27.4 or newer.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

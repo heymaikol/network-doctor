@@ -5,9 +5,13 @@
     for (let d = el?.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
   };
   const target = () => {
-    const el = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    const el = document.getElementById(location.hash.slice(1));
+    if (!el) return;
     open(el);
-    el?.scrollIntoView();
+    // The next Tab continues from here, not from the top of the page.
+    if (!el.closest("summary, a, button")) el.tabIndex = -1;
+    (el.closest("summary, a, button") ?? el).focus({ preventScroll: true });
+    el.scrollIntoView();
     return el;
   };
   addEventListener("hashchange", target);

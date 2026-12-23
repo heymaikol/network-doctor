@@ -483,6 +483,32 @@ func TestTheFirstKeyOfTwoIsSeenInTheSmallestWindow(t *testing.T) {
 	}
 }
 
+// TestTheSecondKeyOfAWayOutIsNotCut: in a window of one row the first key is
+// named once, so that the key still to press has room beside it.
+func TestTheSecondKeyOfAWayOutIsNotCut(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actBack], preset[ctxViewer][actClearFilter] = []string{"ctrl+f ctrl+b"}, nil
+	owners := keyboardOwners(t)
+	for _, name := range []string{"details", "output", "comparison"} {
+		m := owners[name].m
+		m.keys, m.frame = newKeymap(preset), nil
+		for _, w := range []int{19, 20, 24, 40, 80} {
+			small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: 1})
+			if view := ansi.Strip(small.View()); !strings.Contains(view, displaySeq("ctrl+f ctrl+b")) {
+				t.Errorf("%s, %d columns: the way out is not named: %q", name, w, view)
+			}
+			first := typed(t, small, "ctrl+f")
+			if view := ansi.Strip(first.View()); !strings.HasPrefix(view, "ctrl+f… ") || !strings.HasSuffix(view, " ctrl+b back") {
+				t.Errorf("%s, %d columns, after the first key: %q", name, w, view)
+			}
+			if out := typed(t, first, "ctrl+b"); out.overlay() != "" {
+				t.Errorf("%s, %d columns: the two keys do not leave %s", name, w, out.overlay())
+			}
+		}
+	}
+}
+
 // TestAKeptFrameIsNoOldFrame: the frame of the last key serves as the one before
 // the next key. A line of a running tool replaces it, and a move at the end of
 // the list can still close the reasons.

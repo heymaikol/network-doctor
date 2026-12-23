@@ -14,7 +14,7 @@
 <details markdown="1">
 <summary><a id="a-row-says-warn-is-that-a-failure" name="a-row-says-warn-is-that-a-failure">A check says WARN. Is something broken?</a></summary>
 
-**No.** It worked, but something is worth knowing: a slow answer, one address family missing, DNS servers that disagree, more than one possible network interface, or a large transfer that nobody confirmed.
+**No.** Something is worth a look: a slow answer, one address family missing, DNS servers that disagree, more than one possible network interface, or a large transfer that nobody confirmed.
 
 WARN never counts as a failure and never changes the exit code. In scripts, use the `verdict` field or the exit code.
 

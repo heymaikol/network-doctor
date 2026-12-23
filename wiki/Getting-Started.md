@@ -80,7 +80,7 @@ They leave out the built-in online checks and the comparison with a public DNS r
 
 The rows below are the single checks. You can leave them for later.
 
-<img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/result-marks.svg" width="368" height="196" alt="✓ PASS: works. ! WARN: works, with a problem. ✗ FAIL: does not work. ⊘ SKIP: not checked, so there is no result. – N/A: does not apply.">
+<img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/result-marks.svg" width="368" height="196" alt="✓ PASS: works. ! WARN: not a failure, worth a look. ✗ FAIL: does not work. ⊘ SKIP: not checked, so there is no result. – N/A: does not apply.">
 
 <details markdown="1">
 <summary>What a failed row means</summary>

@@ -6,7 +6,7 @@
 
 *An example.* The name is not found, so the three checks after it have nothing to work with. All others still run.
 
-<picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/result-marks.svg" width="368" height="196" alt="✓ PASS: works. ! WARN: works, with a problem. ✗ FAIL: does not work. ⊘ SKIP: not checked, so there is no result. – N/A: does not apply."></picture>
+<picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/result-marks.svg" width="368" height="196" alt="✓ PASS: works. ! WARN: not a failure, worth a look. ✗ FAIL: does not work. ⊘ SKIP: not checked, so there is no result. – N/A: does not apply."></picture>
 
 **What next?** [Understand your result](Understanding-Your-Diagnosis) · [Questions](Troubleshooting-and-FAQ)
 

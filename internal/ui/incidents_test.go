@@ -738,6 +738,11 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 	recordWatchPass(&before, at(65), false, "wlan0")
 	before.unobserved = []unobservedSpan{{from: at(0), to: at(60)}}
 
+	fresh := watched()
+	recordWatchPass(&fresh, at(0), false, "wlan0")
+	recordWatchPass(&fresh, at(60), true, "wlan0")
+	fresh.unobserved = before.unobserved
+
 	first := watched()
 	recordWatchPass(&first, at(0), true, "wlan0")
 
@@ -810,6 +815,13 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 │               About 5s after a pause, 1 failed run
 │
 ✓ 12:04:46 UTC  Passed again`},
+		{"just seen after a pause", fresh, 80, `
+✓ 12:03:41 UTC  The last full check passed
+┊ 12:03:41 UTC  Not watched for 1m0s (paused)
+✗ 12:04:41 UTC  example.com did not answer
+│               1 failed run after a pause
+│
+·               No run has passed since`},
 		{"failing from the first run", first, 80, `
 ·               Not watched before this
 ✗ 12:03:41 UTC  example.com did not answer

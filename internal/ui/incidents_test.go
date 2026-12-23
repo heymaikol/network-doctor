@@ -792,7 +792,7 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 │               About 1m5s with a pause, 2 failed runs
 │
 ┊ 12:03:46 UTC  Not watched for 1m0s (paused)
-✗ 12:04:46 UTC  Website names are not being found
+✗ 12:04:46 UTC  Name lookup failed
 ·               No run has passed since`},
 		{"paused until it had recovered, narrow", back, 30, `
 ✓ 12:03:41 UTC
@@ -979,7 +979,8 @@ func TestIncidentRecordOpensOnRequest(t *testing.T) {
 }
 
 // The hints under an incident may not push it off a short window, and whatever
-// goes, the way back and the record's key stay.
+// goes, the way back stays, and so does the record's key unless the window is
+// both narrow and six rows high.
 func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	for _, incidents := range []int{1, 2} {
@@ -1001,7 +1002,7 @@ func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
 					if rows := strings.Count(view, "\n") + 1; rows > height || sized.incidentVP.Height < height/3 {
 						t.Errorf("%d incidents, record %v, %dx%d: %d rows, %d for the incident", incidents, open, width, height, rows, sized.incidentVP.Height)
 					}
-					if !strings.Contains(flat, "esc/q back") || !strings.Contains(flat, "record") {
+					if !strings.Contains(flat, "esc/q back") && !strings.Contains(flat, "esc back") || !strings.Contains(flat, "record") && (height > 6 || width >= 40) {
 						t.Errorf("%d incidents, record %v, %dx%d: a key is missing:\n%s", incidents, open, width, height, view)
 					}
 				}

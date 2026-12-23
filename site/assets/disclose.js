@@ -1,7 +1,16 @@
 // A closed part must not hide what a link points at: open the parts around it.
 (() => {
+  // Not every screen reader lists a heading that stands in a <summary>. So a
+  // copy that is only heard goes in front of the part.
+  for (const title of document.querySelectorAll(".prose summary > :is(h2, h3)")) {
+    const heard = document.createElement(title.localName);
+    heard.className = "heard";
+    heard.textContent = title.textContent;
+    title.closest("details").before(heard);
+    title.setAttribute("role", "presentation");
+  }
   const target = () => {
-    const el = document.getElementById(location.hash.slice(1));
+    let el = document.getElementById(location.hash.slice(1));
     if (!el) return;
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     // The next Tab continues from here, not from the top of the page.

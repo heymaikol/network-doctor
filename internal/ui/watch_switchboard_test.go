@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -327,61 +328,65 @@ func TestWatchSwitchboardShowsAnUnfinishedVimChord(t *testing.T) {
 }
 
 // TestOnlyASecondCheckIsOfferedForSelection holds that no footer names keys
-// for selecting a check where there is no other row to select. SSID is part of
-// the plan without a row of its own.
+// for selecting a check where there is no other row to select, in every keymap
+// and at every size, and that the keys, Check details and Esc work as named.
+// SSID is part of the plan without a row of its own.
 func TestOnlyASecondCheckIsOfferedForSelection(t *testing.T) {
 	withTestRenderer(t, termenv.Ascii, true)
+	custom := clonePreset(defaultPreset)
+	custom[ctxList][actUp], custom[ctxList][actDown], custom[ctxList][actCheckDetails] = []string{"u"}, []string{"n"}, []string{"z"}
+	keymaps := map[string]Keymap{"default": newKeymap(defaultPreset), "vim": newKeymap(vimPreset), "custom": newKeymap(custom)}
 	plan := func(m model, ids ...diagnostic.ProbeID) model {
-		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return !slices.Contains(ids, p.ID) })
-		m.results = maps.Clone(m.results)
-		maps.DeleteFunc(m.results, func(id diagnostic.ProbeID, _ diagnostic.ProbeResult) bool { return !slices.Contains(ids, id) })
+		m.probes, m.results, m.selected = nil, maps.Clone(m.results), 0
 		for _, id := range ids {
-			if _, ok := m.results[id]; !ok {
-				t.Fatalf("no result for %s", id)
-			}
+			m.probes = append(m.probes, diagnostic.Probe{ID: id, Name: string(id)})
+			m.results[id] = diagnostic.ProbeResult{ID: id, Status: diagnostic.StatusPass, Detail: "synthetic " + string(id)}
 		}
-		m.selected = 0
+		maps.DeleteFunc(m.results, func(id diagnostic.ProbeID, _ diagnostic.ProbeResult) bool { return !slices.Contains(ids, id) })
 		return m
 	}
-	watch := watchSwitchFixture(t, "Recovered")
-	watch.results[diagnostic.ProbeSSID] = diagnostic.ProbeResult{ID: diagnostic.ProbeSSID, Status: diagnostic.StatusPass, Detail: "synthetic"}
-	if !slices.ContainsFunc(watch.probes, func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeSSID }) {
-		watch.probes = append(watch.probes, diagnostic.Probe{ID: diagnostic.ProbeSSID, Name: "SSID"})
-	}
-	shown := map[string]int{}
-	for name, base := range map[string]model{"watch": watch, "result": wifiModel(t)} {
-		for _, w := range []int{40, 60, 80, 120} {
-			for h := 6; h <= 30; h++ {
-				for _, two := range []bool{false, true} {
-					ids := []diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeSSID}
-					if two {
-						ids = append(ids, diagnostic.ProbeDNS)
-					}
-					m := plan(base, ids...)
-					m.width, m.height = w, h
-					view := ansi.Strip(m.View())
-					if strings.Contains(view, "Selected check: ") {
-						shown["switchboard"]++
-					}
-					named := strings.Contains(view, "↑/↓")
-					if !two && named {
-						t.Errorf("%s at %dx%d offers a selection of one:\n%s", name, w, h, view)
-					}
-					if two && named {
-						shown[name]++
-					}
-					down := sendKey(t, m, "down")
-					if moved := down.selected != m.selected; moved != two {
-						t.Errorf("%s at %dx%d: the arrow moved %v with a second row %v", name, w, h, moved, two)
-					}
-					if back := sendKey(t, down, "up"); back.selected != m.selected {
-						t.Errorf("%s at %dx%d: no way back to the first check", name, w, h)
+	iface, ssid, dns := diagnostic.ProbeIface, diagnostic.ProbeSSID, diagnostic.ProbeDNS
+	named := map[string]int{}
+	for name, base := range map[string]model{"watch": watchSwitchFixture(t, "Recovered"), "result": wifiModel(t)} {
+		for keys, keymap := range keymaps {
+			for _, ids := range [][]diagnostic.ProbeID{{iface}, {iface, ssid}, {iface, dns}, {iface, ssid, dns}} {
+				two := slices.Contains(ids, dns)
+				for _, w := range []int{40, 60, 80, 120} {
+					for h := 6; h <= 30; h++ {
+						m := plan(base, ids...)
+						m.keys, m.width, m.height = keymap, w, h
+						at := fmt.Sprintf("%s, %s keys, %v at %dx%d", name, keys, ids, w, h)
+						up, down := keymap.keysFor(ctxList, actUp)[0], keymap.keysFor(ctxList, actDown)[0]
+						if view := ansi.Strip(m.View()); strings.Contains(view, keymap.pairLabel(ctxList, actUp, actDown)) {
+							if named[name+" "+keys]++; !two {
+								t.Errorf("%s offers a selection of one:\n%s", at, view)
+							}
+						}
+						moved := sendKey(t, m, down)
+						if (moved.selected != m.selected) != two || two && moved.probes[moved.selected].ID != dns {
+							t.Errorf("%s: the key selected row %d", at, moved.selected)
+						}
+						if back := sendKey(t, moved, up); back.selected != m.selected {
+							t.Errorf("%s: no way back to the first check", at)
+						}
+						open := sendKey(t, moved, keymap.keysFor(ctxList, actCheckDetails)[0])
+						if want := "synthetic " + string(moved.probes[moved.selected].ID); !open.detailsViewing || !strings.Contains(strings.Join(open.detailRows(false, w), " "), want) {
+							t.Errorf("%s: the details are not those of the selected check", at)
+						}
+						if back := sendKey(t, open, "esc"); back.detailsViewing || back.selected != moved.selected || back.View() != moved.View() {
+							t.Errorf("%s: Esc does not bring back the same screen", at)
+						}
 					}
 				}
 			}
 		}
 	}
-	if shown["watch"] == 0 || shown["result"] == 0 || shown["switchboard"] < 2 {
-		t.Fatalf("a footer was never drawn: %v", shown)
+	t.Logf("sizes that name the keys: %v", named)
+	for _, name := range []string{"watch", "result"} {
+		for keys := range keymaps {
+			if named[name+" "+keys] == 0 {
+				t.Errorf("%s with %s keys never offered the second check", name, keys)
+			}
+		}
 	}
 }

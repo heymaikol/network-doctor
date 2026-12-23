@@ -743,7 +743,7 @@ func (m *model) shortDNSActions() (string, bool) {
 	if retest := m.keys.label(ctxList, actRetest); retest != "" {
 		keys = append(keys, retest, "retest")
 	}
-	if move := m.checkMoveKeys(); move != "" {
+	if move := m.keys.pairLabel(ctxList, actUp, actDown); move != "" {
 		keys = append(keys, move, "checks")
 	}
 	footer := renderHelpKeys(&m.st, m.width, keys...)
@@ -4369,15 +4369,14 @@ func (m *model) checkRows() []int {
 // other row to select: a hint for them would name keys that do nothing.
 func (m *model) checkMoveKeys() string {
 	rows := 0
-	for _, probe := range m.probes {
-		if hasCheckRow(probe.ID) {
-			rows++
+	for i := range m.probes {
+		if hasCheckRow(m.probes[i].ID) {
+			if rows++; rows == 2 {
+				return m.keys.pairLabel(ctxList, actUp, actDown)
+			}
 		}
 	}
-	if rows < 2 {
-		return ""
-	}
-	return m.keys.pairLabel(ctxList, actUp, actDown)
+	return ""
 }
 
 // collapsedChecksRow is the one line the hidden passing and not-applicable

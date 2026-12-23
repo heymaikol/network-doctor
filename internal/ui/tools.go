@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,38 @@ type Tool struct {
 }
 
 var toolLookPath = exec.LookPath
+
+const pingName = "ping the host"
+
+// pingTotals is ping's own closing count: "4 packets transmitted, 3 received" on
+// Linux, the same with "packets received" on macOS, and "Sent = 4, Received = 3,
+// Lost = 1" on Windows, where the words follow the system language.
+var pingTotals = regexp.MustCompile(`(?:^|\D)(\d+) packets transmitted, (\d+) (?:packets )?received|= (\d+), [^=]+ = (\d+), [^=]+ = \d+`)
+
+// pingAnswers says in words how many pings came back, or nothing where the output
+// does not say it for certain.
+func pingAnswers(lines []string) string {
+	sent, got, windows, replies := 0, 0, false, 0
+	for _, line := range lines {
+		if strings.Contains(line, "TTL=") {
+			replies++
+		}
+		if n := pingTotals.FindStringSubmatch(line); n != nil {
+			windows = n[3] != ""
+			sent, _ = strconv.Atoi(n[1] + n[3])
+			got, _ = strconv.Atoi(n[2] + n[4])
+		}
+	}
+	switch {
+	case sent == 0 || got > sent, windows && got != replies:
+		return "" // Windows counts a router's "unreachable" as received
+	case got == 0:
+		return fmt.Sprintf("none of %d pings answered, and many devices ignore pings", sent)
+	case got == sent:
+		return fmt.Sprintf("all %d pings answered", sent)
+	}
+	return fmt.Sprintf("%d of %d pings answered", got, sent)
+}
 
 // selectedIP is the address the target TCP probe reached the host on, or nil
 // before that probe has a result (toolbox mode, a failed or unfinished run).
@@ -175,14 +209,14 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", b.named("-b", "-S"), host, "-c", "4"))
+		tools = append(tools, boundTool(quote, "p", pingName, "ping", b.named("-b", "-S"), host, "-c", "4"))
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000"))
+		tools = append(tools, boundTool(quote, "p", pingName, "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000"))
 	default:
 		// iputils ping's -I takes "either interface name or address".
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", b.either("-I"), host, "-c", "4", "-W", "2"))
+		tools = append(tools, boundTool(quote, "p", pingName, "ping", b.either("-I"), host, "-c", "4", "-W", "2"))
 	}
 
 	if goos == "windows" {

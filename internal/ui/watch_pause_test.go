@@ -10,9 +10,11 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
+	"github.com/muesli/termenv"
 )
 
 func togglePause(t *testing.T, m model) model {
@@ -853,6 +855,20 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 					t.Errorf("%v: %s did not resume on the %s", size, key, name)
 				}
 			}
+		}
+	}
+}
+
+// TestTheResumeKeyStandsOut: the sentence that names the key is quiet, the key is not.
+func TestTheResumeKeyStandsOut(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	fresh := watchModelOn(t, newFakeWatchClock())
+	for name, m := range map[string]model{"no result yet": fresh, "result": watchRun(t, fresh, nil)} {
+		m.width, m.height = 100, 30
+		if view := togglePause(t, m).View(); !strings.Contains(view, m.st.renderSel("p")) {
+			t.Errorf("%s: the key looks like the text around it:\n%s", name, view)
 		}
 	}
 }

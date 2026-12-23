@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -164,6 +165,15 @@ func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Inci
 		}
 	}
 	return session, record, optional
+}
+
+// pausedText is a quiet sentence whose one key stands out.
+func (m *model) pausedText(w watchPause, text string) string {
+	before, after, found := strings.Cut(text, w.untilResumed())
+	if !found || w.resumeKey == "" {
+		return m.st.renderFaint(text)
+	}
+	return m.st.renderFaint(before+"until you press ") + m.st.renderSel(w.resumeKey) + m.st.renderFaint(after)
 }
 
 // watchVerdictNote qualifies the verdict under the banner while paused. The

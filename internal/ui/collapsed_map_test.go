@@ -2,6 +2,8 @@ package ui
 
 import (
 	"net/netip"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,5 +102,44 @@ func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
 	two := ansi.Strip(m.View())
 	if !strings.Contains(one, "Device 1/2") || !strings.Contains(two, "Device 2/2") || one == two {
 		t.Fatalf("the fallback must retain the visible selection, not freshness alone:\nfirst:\n%s\nsecond:\n%s", one, two)
+	}
+}
+
+// A folded map is one line. Whatever that line has to cut, it is not the way out.
+func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
+	m := slotMapModel(t)
+	device := m
+	device.svc.host, device.svc.name = "192.168.12.50", "192.168.12.50  a printer with a long name.lan"
+	service := device
+	service.svc.scan.Open = []diagnostic.LocalService{{Port: 443, Name: "https"}, {Port: 8443, Name: "https-alt"}}
+	alone, only := m, service
+	setLANHosts(&alone, "192.168.12.50 printer.lan")
+	only.svc.scan.Open = service.svc.scan.Open[:1]
+	addresses := regexp.MustCompile(`\d+(\.\d*)+…?`)
+	for name, tc := range map[string]struct {
+		m     model
+		back  string
+		moves bool
+	}{
+		"map": {m, "v back", true}, "one device": {alone, "v back", false}, "device": {device, "esc back", false},
+		"service": {service, "esc back", true}, "one service": {only, "esc back", false},
+	} {
+		for width := 24; width <= 120; width++ {
+			tc.m.width = width
+			line := ansi.Strip(tc.m.hiddenRegionHelp(false))
+			if textWidth(line) > width || !strings.Contains(line, tc.back) {
+				t.Errorf("%s, %d columns: %q", name, width, line)
+			}
+			// What fits is shown, and moving only where there is something to move to.
+			spare := width - textWidth(line)
+			if !strings.Contains(line, " · Cached") && spare >= textWidth(" · Cached") ||
+				tc.moves && !strings.Contains(line, "↑/↓ move") && spare >= textWidth("↑/↓ move · ") ||
+				!tc.moves && strings.Contains(line, "move") {
+				t.Errorf("%s, %d columns: wrong hints: %q", name, width, line)
+			}
+			if at := addresses.FindString(line); at != "" && !slices.Contains([]string{"192.168.12.1", "192.168.12.50"}, at) {
+				t.Errorf("%s, %d columns: part of an address: %q", name, width, line)
+			}
+		}
 	}
 }

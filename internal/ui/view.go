@@ -3381,6 +3381,32 @@ func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
 	return m.hiddenRegionHelp(deferred)
 }
 
+// shortMapLine is the folded map where the whole line does not fit. What stands
+// last gets cut, so the keys go first, and the rest is added by importance: the
+// row, its state, its name, how to move. A device's name is its row on the map,
+// which starts with the address. That stays out: part of one is no address.
+func (m *model) shortMapLine(exit, move, row, name, state string) string {
+	const sep = " · "
+	row = strings.TrimSuffix(row, ": ")
+	if m.svc.host == "" {
+		name = ""
+	} else if len(m.svc.scan.Open) == 0 {
+		_, name, _ = strings.Cut(name, " ")
+		name = strings.TrimSpace(name)
+	}
+	room := m.width - textWidth(exit+sep+row+sep+state)
+	if room < 0 {
+		return exit + sep + row
+	}
+	if name != "" && room >= min(textWidth(": "+name), 8) {
+		row += truncateText(": "+name, room, "…")
+	}
+	if textWidth(exit+sep+move+row+sep+state) > m.width {
+		move = ""
+	}
+	return exit + sep + move + row + sep + state
+}
+
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
@@ -3418,11 +3444,17 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			back = m.keys.label(ctxList, actNetworkMap) + " back"
 		}
 		sep := " · "
-		suffix := strings.Join([]string{state, m.keys.pairLabel(ctxList, actUp, actDown) + " move", back}, sep)
-		if m.width > 0 {
-			item = truncateText(item, max(m.width-textWidth(prefix)-textWidth(suffix)-2*textWidth(sep), 1), "…")
+		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back
+		// Measured with the hint it may lack, so that one device and two get
+		// their address at the same width.
+		short := m.width > 0 && textWidth(prefix+item+sep+state+sep+move+exit) > m.width
+		if _, n := m.mapCursor(); n < 2 {
+			move = ""
 		}
-		help := prefix + item + sep + suffix
+		help := prefix + item + sep + state + sep + move + exit
+		if short {
+			help = m.shortMapLine(exit, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
+		}
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help
 		}
@@ -3969,10 +4001,10 @@ func (m *model) bannerFor(elaborate bool) string {
 	w := m.watchPauseState()
 	if m.paused {
 		if w.lastPassAt.IsZero() {
-			return m.st.faint.Render(watchPausedBanner(w))
+			return m.pausedText(w, watchPausedBanner(w))
 		}
 		if !m.allDone() {
-			finishing := m.st.faint.Render(watchPausedBanner(w))
+			finishing := m.pausedText(w, watchPausedBanner(w))
 			if !m.confirmedPlan() {
 				return finishing
 			}
@@ -4037,7 +4069,7 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string 
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {
-		lines = append(lines, "  "+m.st.renderFaint(note))
+		lines = append(lines, "  "+m.pausedText(w, note))
 	}
 	if elaborate {
 		meaning := plain.Meaning

@@ -177,10 +177,16 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if open != "" && msg.Type != tea.KeyCtrlC && !m.overlayFits() && !m.leaves(msg) {
 		return *m, nil
 	}
-	out, cmd := m.routeKey(msg)
-	next, ok := out.(model)
-	if !ok {
-		return out, cmd
+	next, out, cmd := *m, tea.Model(nil), tea.Cmd(nil)
+	move := m.moves(msg)
+	if move != actNone {
+		next.moveCursor(move) // the same as below, for the key that is held down
+	} else {
+		var ok bool
+		out, cmd = m.routeKey(msg)
+		if next, ok = out.(model); !ok {
+			return out, cmd
+		}
 	}
 	what := next.overlay()
 	if what != "" && what != open && !next.overlayFits() {
@@ -203,10 +209,9 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if what != "" || said {
 		return next, cmd
 	}
-	if open == "" && before != "" && len(m.pendingKeys) == 0 &&
-		m.cursor() == next.cursor() && m.explaining == next.explaining && m.moves(msg) {
+	if move != actNone && before != "" && m.cursor() == next.cursor() && m.explaining == next.explaining {
 		m.frame.keep(&next, before) // at the end of the list: nothing moved
-		return out, cmd
+		return next, nil
 	}
 	view := next.draw()
 	if next.cur.active != nil && next.cur.active != m.cur.active {
@@ -221,6 +226,9 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.frame.keep(&next, view)
 	// What already does something comes with a command and is not taken back.
 	if view != before || cmd != nil || !hides(*m, next) {
+		if out == nil {
+			out = next
+		}
 		return out, cmd // as it came, not a second copy of it
 	}
 	no := m.tooSmall(" to show that")
@@ -254,10 +262,15 @@ func hides(m, next model) bool {
 	return m.View() != next.View()
 }
 
-// moves says whether a key only moves the cursor of the list.
-func (m *model) moves(msg tea.KeyMsg) bool {
-	act, _ := m.lookupKey(ctxList, []string{msg.String()})
-	return act == actUp || act == actDown || act == actTop || act == actBottom
+// moves is what a key does that only moves the row in use, or actNone.
+func (m *model) moves(msg tea.KeyMsg) keyAction {
+	if m.overlay() == "" && len(m.pendingKeys) == 0 && msg.Type != tea.KeyCtrlC {
+		switch act, _ := m.lookupKey(ctxList, []string{msg.String()}); act {
+		case actUp, actDown, actTop, actBottom:
+			return act
+		}
+	}
+	return actNone
 }
 
 // cursor is the row in use in the list on the screen.

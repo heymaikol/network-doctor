@@ -79,7 +79,7 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 }
 
 // routeKey hands a key to what owns the keyboard.
-func (m model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.helping {
 		return m.handleHelpKey(msg)
 	}
@@ -88,7 +88,7 @@ func (m model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// slow chord behave identically.
 	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
 		var cmds []tea.Cmd
-		cur := tea.Model(m)
+		cur := tea.Model(*m)
 		for _, r := range msg.Runes {
 			var cmd tea.Cmd
 			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
@@ -107,7 +107,9 @@ func (m model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
 			return m.quit()
 		}
-		return m, m.setNotice(ctrlCNotice, false)
+		next := *m
+		cmd := next.setNotice(ctrlCNotice, false)
+		return next, cmd
 	}
 	if m.confirmTool != nil {
 		return m.handleConfirmKey(msg)
@@ -299,39 +301,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actSwitchJob:
 		return m, m.switchJob()
-	case actUp:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(-1)
-			return m, nil
-		}
-		m.moveRow(-1)
-		return m, nil
-	case actDown:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(1)
-			return m, nil
-		}
-		m.moveRow(1)
-		return m, nil
-	case actTop:
-		m.explaining = false
-		if m.networkMap {
-			at, _ := m.mapCursor()
-			*at = 0
-			return m, nil
-		}
-		m.moveRow(-len(m.probes))
-		return m, nil
-	case actBottom:
-		m.explaining = false
-		if m.networkMap {
-			at, n := m.mapCursor()
-			*at = max(n-1, 0)
-			return m, nil
-		}
-		m.moveRow(len(m.probes))
+	case actUp, actDown, actTop, actBottom:
+		m.moveCursor(act)
 		return m, nil
 	case actOpen:
 		// Two steps, because a device is not an endpoint: the first opens the
@@ -457,6 +428,26 @@ func (m *model) mapCursor() (*int, int) {
 		return &m.svc.sel, len(m.svc.scan.Open)
 	}
 	return &m.mapSelected, len(m.cur.lanHosts)
+}
+
+// moveCursor moves the row in use, on the map or in the list of checks.
+func (m *model) moveCursor(act keyAction) {
+	m.explaining = false
+	const everyRow = 1 << 16 // both stop at their ends
+	delta := 1
+	switch act {
+	case actUp:
+		delta = -1
+	case actTop:
+		delta = -everyRow
+	case actBottom:
+		delta = everyRow
+	}
+	if m.networkMap {
+		m.moveMap(delta)
+	} else {
+		m.moveRow(delta)
+	}
 }
 
 // moveMap walks the map's cursor by delta and clamps it at both ends.

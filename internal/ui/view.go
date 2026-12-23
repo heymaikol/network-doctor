@@ -3856,7 +3856,16 @@ func (m *model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
-		return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
+		switch {
+		case restart == "" && actions == "":
+			return "Network toolbox"
+		case restart == "":
+			return m.st.sel.Render(actions) + " browse tools"
+		case actions == "":
+			return m.st.sel.Render(restart) + " check connection"
+		default:
+			return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
+		}
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started

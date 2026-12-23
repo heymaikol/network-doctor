@@ -3618,7 +3618,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	nav := renderHelpKeys(&m.st, m.width, kv...)
 	sep := m.st.renderFaint("  ·  ")
 	if m.width > 0 {
-		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
+		room := m.width - textWidth(nav) - textWidth(sep)
+		if room < 8 || strings.Contains(nav, "\n") {
+			room = m.width // the keys go to the next row
+		}
+		context = truncateText(context, room, "…")
 	}
 	help := m.chordHint(joinChips(m.width, sep, []string{m.st.renderFaint(context), nav}))
 	if notice := m.noticeView(); notice != "" {

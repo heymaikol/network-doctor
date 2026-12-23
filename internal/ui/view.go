@@ -483,16 +483,46 @@ func (m *model) answerBlockFor(elaborate bool) string {
 			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
 	}
 	block := m.bannerFor(elaborate)
-	if rem := m.answerRemediation(); len(rem) > 0 {
+	// The plain first step has the keys for asking again and for help next to
+	// it. Neither is offered a second time below.
+	keys := m.stepKeys()
+	stepped := elaborate && keys != "" && strings.Contains(block, "\n  "+keys+"\n")
+	if rem := m.answerRemediation(!stepped); len(rem) > 0 {
 		block += "\n" + strings.Join(rem, "\n")
 	}
-	if elaborate && m.allDone() && m.chainRan() && m.keys.bound(ctxList, actSave) && m.actionAvailable(actSave) {
-		if _, verdict := m.diagnose(); verdict != diagnostic.VerdictOK {
-			block += "\n  " + m.st.renderFaint("Need help? Press ") + m.st.renderSel(m.keys.label(ctxList, actSave)) +
-				m.st.renderFaint(" to save a report you can send to someone technical")
-		}
+	if elaborate && !stepped && m.reportHelps() {
+		block += "\n  " + m.st.renderFaint("Need help? Press ") + m.st.renderSel(m.keys.label(ctxList, actSave)) +
+			m.st.renderFaint(" to save a report you can send to someone technical")
 	}
 	return m.answerWrap(block)
+}
+
+// reportHelps reports whether there is a problem to hand to someone else, and
+// a key that saves it.
+func (m *model) reportHelps() bool {
+	if !m.allDone() || !m.chainRan() || !m.keys.bound(ctxList, actSave) || !m.actionAvailable(actSave) {
+		return false
+	}
+	_, verdict := m.diagnose()
+	return verdict != diagnostic.VerdictOK
+}
+
+// stepKeys is the line under the plain first step: how to ask again once it is
+// done, and whom to turn to when it did not help. Empty when neither has a key
+// that works now: a paused run refuses a retest.
+func (m *model) stepKeys() string {
+	line := ""
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
+		line = m.st.renderFaint("Press ") + m.st.renderSel(m.keys.label(ctxList, actRetest)) + m.st.renderFaint(" to retest")
+	}
+	if m.reportHelps() {
+		or := ", or "
+		if line == "" {
+			or = "Press "
+		}
+		line += m.st.renderFaint(or) + m.st.renderSel(m.keys.label(ctxList, actSave)) + m.st.renderFaint(" to save a report for someone technical")
+	}
+	return line
 }
 
 func (m *model) glyph(id diagnostic.ProbeID) string {
@@ -2223,7 +2253,8 @@ func (m *model) remediation() (diagnostic.Remediation, bool) {
 
 // answerRemediation is the acted-on half of the diagnosis's next action: what
 // to do, the command that inspects it, and the key that asks the question
-// again. It is part of the answer block rather than of the Details section,
+// again, unless retest is false because the plain first step has shown it. It
+// is part of the answer block rather than of the Details section,
 // because "what do I do" is half of what the whole screen exists to answer,
 // and beside the probe table it read as a footnote to whichever row the
 // cursor happened to be on. Nil when the diagnosis supports no action.
@@ -2235,7 +2266,7 @@ func (m *model) remediation() (diagnostic.Remediation, bool) {
 // The command is shown, never run. netdoc is a diagnostic tool, and a
 // remediation command is a thing to read and decide about, which is also why
 // it is only ever a read-only inspection of local state.
-func (m *model) answerRemediation() []string {
+func (m *model) answerRemediation(retest bool) []string {
 	rem, ok := m.remediation()
 	if !ok {
 		return nil
@@ -2249,11 +2280,11 @@ func (m *model) answerRemediation() []string {
 	}
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
-	// custom keymap is free to leave it unbound.
+	// custom keymap is free to leave it unbound, and while a pause refuses it.
 	if rem.ID == diagnostic.RemedySignInToPortal {
 		return append(lines, "  Unsure? Verify with the operator.")
 	}
-	if m.keys.bound(ctxList, actRetest) {
+	if retest && m.keys.bound(ctxList, actRetest) && !m.paused {
 		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
 			m.st.renderFaint(" to retest"))
 	}
@@ -3846,19 +3877,20 @@ func (m *model) bannerFor(elaborate bool) string {
 			done.results = m.published
 			done.analysisReady = false
 			done.refreshAnalysis()
-			return finishing + "\n" + done.verdictBanner(elaborate, w)
+			return finishing + "\n" + done.verdictBanner(elaborate, w, m.stepKeys())
 		}
 	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
-	return m.verdictBanner(elaborate, w)
+	return m.verdictBanner(elaborate, w, m.stepKeys())
 }
 
 // verdictBanner is the banner for a run whose verdict is shown: the answer, the
 // note that qualifies it while paused, and the guidance under it. w is the pause
-// state the note is drawn from.
-func (m *model) verdictBanner(elaborate bool, w watchPause) string {
+// state the note is drawn from. keys are the live run's, whose checks can still
+// be running when the verdict is the last pass's.
+func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string {
 	a := m.currentAnalysis()
 	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
 	st, plain := verdictStatus(verdict), a.explanation
@@ -3921,6 +3953,11 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 		}
 		if plain.TryFirst != "" {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
+			// The keys that go on from the step stand next to it, and a gap
+			// parts what a beginner acts on from the technical account.
+			if keys != "" {
+				lines = append(lines, "  "+keys, "")
+			}
 		}
 	}
 	// The endpoint is already on the short context row. Retain the limit of a

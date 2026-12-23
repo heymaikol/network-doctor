@@ -398,7 +398,7 @@ func (m *model) pathBoxes() string {
 		}
 		site = site || id == diagnostic.ProbeTargetTCP
 		b := pathBox{label: truncateText(m.stopLabel(id, beside), pathHostWidth, "…"), status: r.Status, root: id == root, apart: id == beside, waiting: !done, busy: !done}
-		if r.Status == diagnostic.StatusFail {
+		if r.Status == diagnostic.StatusFail || r.Downgraded() {
 			b.note = pathNote(r)
 			if b.silent = b.note == ""; b.silent {
 				b.note = "no answer"
@@ -431,7 +431,7 @@ func (m *model) pathBoxes() string {
 			case b.apart:
 				link = "   "
 			case b.silent:
-				link, st = "╌?╌", diagnostic.StatusFail
+				link, st = "╌?╌", b.status
 			case !b.joined():
 				link = "╌╌╌"
 			}

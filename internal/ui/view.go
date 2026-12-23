@@ -4269,10 +4269,10 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	w := m.watchPauseState()
 	if m.paused {
 		if w.lastPassAt.IsZero() {
-			return m.st.faint.Render(watchPausedBanner(w))
+			return m.pausedText(w, watchPausedBanner(w))
 		}
 		if !m.allDone() {
-			finishing := m.st.faint.Render(watchPausedBanner(w))
+			finishing := m.pausedText(w, watchPausedBanner(w))
 			if !m.confirmedPlan() {
 				return finishing
 			}
@@ -4345,7 +4345,7 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {
-		lines = append(lines, "  "+m.st.renderFaint(note))
+		lines = append(lines, "  "+m.pausedText(w, note))
 	}
 	step := plain.TryFirst != "" && (elaborate || account == accountClosed)
 	if step {

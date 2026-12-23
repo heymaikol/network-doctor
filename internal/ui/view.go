@@ -3401,6 +3401,33 @@ func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
 	return m.hiddenRegionHelp(deferred)
 }
 
+// shortMapLine is the folded map where the whole line does not fit. What stands
+// last gets cut, so the keys go first, and the rest is added by importance: the
+// row, its state, its name, how to move. A device's name is its row on the map,
+// which starts with the address. That stays out: part of one is no address, and
+// a whole one may not stand on the map without its age.
+func (m *model) shortMapLine(exit, move, row, name, state string) string {
+	const sep = " · "
+	row = strings.TrimSuffix(row, ": ")
+	if m.svc.host == "" {
+		name = ""
+	} else if len(m.svc.scan.Open) == 0 {
+		_, name, _ = strings.Cut(name, " ")
+		name = strings.TrimSpace(name)
+	}
+	room := m.width - textWidth(exit+sep+row+sep+state)
+	if room < 0 {
+		return exit + sep + row
+	}
+	if name != "" && room >= min(textWidth(": "+name), 8) {
+		row += truncateText(": "+name, room, "…")
+	}
+	if textWidth(exit+sep+move+row+sep+state) > m.width {
+		move = ""
+	}
+	return exit + sep + move + row + sep + state
+}
+
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
@@ -3438,21 +3465,13 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			back = m.keys.label(ctxList, actNetworkMap) + " back"
 		}
 		sep := " · "
-		suffix := strings.Join([]string{state, m.keys.pairLabel(ctxList, actUp, actDown) + " move", back}, sep)
-		resume := m.resumeHint(sep)
-		suffix += resume
-		room := m.width - textWidth(prefix) - textWidth(suffix) - textWidth(sep)
-		help := prefix + truncateText(item, max(room, 0), "…") + sep + suffix
-		if m.width <= 0 {
-			help = prefix + item + sep + suffix
-		} else if room < min(textWidth(item), 8) {
-			// Too narrow for all of it. What stands last is cut, so the keys go
-			// first. An address may not stand here without its age.
-			at := strings.TrimPrefix(prefix, mapTitle+sep) + item
-			if m.svc.host == "" {
-				at = strings.TrimSuffix(strings.TrimPrefix(prefix, mapTitle+sep), ": ")
-			}
-			help = back + resume + sep + at + sep + state
+		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back+m.resumeHint(sep)
+		if m.svc.host != "" && len(m.svc.scan.Open) == 0 {
+			move = ""
+		}
+		help := prefix + item + sep + state + sep + move + exit
+		if m.width > 0 && textWidth(help) > m.width {
+			help = m.shortMapLine(exit, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help

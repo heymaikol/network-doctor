@@ -210,7 +210,8 @@
   padding: 0;
   border: 0;
 }
-#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 48rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 #content.home .home-symptoms li { margin: 0; max-width: none; }
 #content.home .home-symptoms img { display: block; inline-size: 100%; block-size: auto; margin-block-end: .5rem; border-radius: .45rem; }
 #content.home .home-symptoms li a { display: block; block-size: 100%; }

@@ -18,6 +18,11 @@
   jekyll-titles-from-headings, so a page's search result is written by the page.
   {%- endcomment -%}
   {% seo %}
+  {%- assign social_preview_alt = site.social_preview_alt | strip %}
+  {%- if page.image == site.image and site.image == '/assets/social-preview.png' and social_preview_alt != '' %}
+  <meta property="og:image:alt" content="{{ social_preview_alt | escape }}" />
+  <meta name="twitter:image:alt" content="{{ social_preview_alt | escape }}" />
+  {%- endif %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
   {%- if docs_page %}
   <link rel="stylesheet" href="{{ '/assets/docs.css' | relative_url }}">

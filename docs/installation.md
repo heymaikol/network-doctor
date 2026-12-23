@@ -5,9 +5,9 @@
 At work or school, [ask first](#restricted-networks).
 
 <details class="install-os" markdown="1">
-<summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> Windows</h2></summary>
+<summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> <span id="windows-zip-no-package-manager-needed">Windows</span></h2></summary>
 
-1. <strong id="windows-zip-no-package-manager-needed">Download the ZIP</strong>
+1. **Download the ZIP**
 
    | Your PC | Pick |
    | --- | --- |
@@ -65,15 +65,15 @@ Update: `scoop update network-doctor`
 </details>
 
 <details class="install-os" markdown="1">
-<summary><h2 id="macos"><picture><img src="../site/assets/os-macos.svg" width="28" height="28" alt=""></picture> macOS</h2></summary>
+<summary><h2 id="macos"><picture><img src="../site/assets/os-macos.svg" width="28" height="28" alt=""></picture> <span id="choose-a-macos-install"><span id="macos-and-linux-homebrew">macOS</span></span></h2></summary>
 
-1. <strong id="choose-a-macos-install">Open Terminal</strong>
+1. **Open Terminal**
 
    Press Command and Space, type `Terminal`, press Return.
 
    <img src="../site/assets/install-mac-terminal.svg" width="400" height="210" alt="Press Command and Space, type Terminal and press Return.">
 
-2. <strong id="macos-and-linux-homebrew">Install with <a href="https://brew.sh/">Homebrew</a></strong>
+2. **Install with [Homebrew](https://brew.sh/)**
 
    No Homebrew on this Mac? [Use the single file](#run-the-standalone-mac-download).
 
@@ -137,9 +137,9 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 </details>
 
 <details class="install-os" markdown="1">
-<summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> Linux</h2></summary>
+<summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> <span id="other-linux-distributions"><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Linux</span></span></h2></summary>
 
-1. <strong id="other-linux-distributions">Download the package</strong>
+1. **Download the package**
 
    | Debian, Ubuntu, Mint | Pick |
    | --- | --- |
@@ -171,7 +171,7 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
    sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
    ```
 
-   <strong id="fedora-stable-and-rawhide-prebuilt-release-rpm">Fedora, RHEL, Rocky, Alma:</strong>
+   **Fedora, RHEL, Rocky, Alma:**
 
    ```sh
    sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
@@ -299,7 +299,7 @@ A downloaded file needs its path: `.\netdoc.exe --version` on Windows, `./FILENA
 </details>
 
 <details markdown="1">
-<summary><h3 id="verify-your-download">Verify a download</h3></summary>
+<summary><h3 id="verify-your-download"><span id="verify-a-windows-zip-in-powershell"><span id="verify-the-standalone-mac-file">Verify a download</span></span></h3></summary>
 
 A signed attestation ties each release file to the workflow run that built it. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Open the folder with the download, for example with `cd ~/Downloads`, and replace `FILENAME`:
 
@@ -309,22 +309,22 @@ gh attestation verify "./FILENAME" \
   --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-<strong id="verify-a-windows-zip-in-powershell">Windows:</strong> verify the ZIP before you extract it.
+**Windows:** verify the ZIP before you extract it.
 
 ```powershell
 gh attestation verify ".\FILENAME" --repo heymaikol/network-doctor --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-<strong id="verify-the-standalone-mac-file">macOS:</strong> the same command as on Linux. It does not mean that Apple notarized the file.
+**macOS:** the same command as on Linux. It does not mean that Apple notarized the file.
 
 It works for every release file: programs, packages, the Windows ZIP, the source and `*-vendor.tar.gz` (dependencies for offline source builds with the RPM spec). Versions up to v1.8.4 have no attestation.
 
 </details>
 
 <details markdown="1">
-<summary><h3 id="install-from-source">Build from source</h3></summary>
+<summary><h3 id="install-from-source"><span id="prebuilt-binaries-go-install-and-building-from-a-clone">Build from source</span></h3></summary>
 
-<span id="prebuilt-binaries-go-install-and-building-from-a-clone">You need a current patched Go release</span>, 1.27.4 or newer.
+You need a current patched Go release, 1.27.4 or newer.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest

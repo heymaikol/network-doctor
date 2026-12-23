@@ -1,0 +1,137 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/heymaikol/network-doctor/v2/internal/incident"
+	ndoc "github.com/heymaikol/network-doctor/v2/internal/snapshot"
+)
+
+// timelineEvent is one place on the line: what a run saw, or that none looked.
+type timelineEvent struct {
+	at    time.Time // zero for a place no run stands behind
+	glyph string
+	text  []string
+}
+
+// incidentTimeline draws an incident as a line from top to bottom. Each mark is
+// one run, so it says when a run worked or failed, and never what happened
+// between two of them.
+func (m *model) incidentTimeline(i incident.Incident, width int) string {
+	health := func(s ndoc.Snapshot, worked string) (string, string) {
+		if incident.Classify(s) == incident.Degraded {
+			return m.st.renderStatusGlyph(diagnostic.StatusWarn), worked + ", with a warning"
+		}
+		return m.st.renderStatusGlyph(diagnostic.StatusPass), worked
+	}
+	failed := m.st.renderStatusGlyph(diagnostic.StatusFail)
+
+	end := m.incidentNow()
+	if i.Recovered != nil {
+		end = i.Recovered.At
+	}
+	var pauses []timelineEvent
+	paused := false // while it failed, and not only before
+	for _, s := range m.unobservedSpans() {
+		if spanOverlapsWindow(s, incidentWindowStart(i), end) {
+			paused = paused || spanOverlapsWindow(s, i.Started, end)
+			pauses = append(pauses, timelineEvent{s.from, "┊", []string{"Not watched for " + durationText(s.to.Sub(s.from)) + " (paused)"}})
+		}
+	}
+	seen := fmt.Sprintf("%d failed runs", i.Passes)
+	if i.Passes == 1 {
+		seen = "1 failed run"
+	}
+	if d := i.Duration(m.observedNow()); d >= time.Second {
+		long := "About " + durationText(d)
+		if paused {
+			long += " with a pause" // or it would pass for an observed time
+		}
+		seen = long + ", " + seen
+	}
+	onset := []string{plainVerdict(i.Onset.Snap), seen}
+	// Of what else differed only this is plain to see: another cable, Wi-Fi or VPN.
+	for _, c := range incident.Environment(i.OnsetChanges) {
+		if strings.HasSuffix(c.Path, ".interface") && c.Before != "" && c.After != "" {
+			onset = append(onset, "Connection: "+c.Before+" → "+c.After+". That need not be the cause.")
+			break
+		}
+	}
+	events := []timelineEvent{{i.Started, failed, onset}}
+	if i.Before != nil {
+		glyph, text := health(i.Before.Snap, "Worked")
+		events = append(events, timelineEvent{i.Before.At, glyph, []string{text}})
+	}
+	if i.During != nil {
+		if s := plainVerdict(i.During.Snap); s != onset[0] {
+			events = append(events, timelineEvent{i.During.At, failed, []string{s}})
+		}
+	}
+	if i.Recovered != nil {
+		glyph, text := health(i.Recovered.Snap, "Worked again")
+		events = append(events, timelineEvent{i.Recovered.At, glyph, []string{text}})
+	}
+	events = append(events, pauses...)
+	// A pause starts at the last run before it, and is told after that run.
+	slices.SortStableFunc(events, func(a, b timelineEvent) int { return a.at.Compare(b.at) })
+	form := "15:04:05"
+	if last := events[len(events)-1].at.UTC(); last.Format(time.DateOnly) != events[0].at.UTC().Format(time.DateOnly) {
+		form = "Jan 02 15:04:05"
+	}
+	if i.Before == nil {
+		events = slices.Insert(events, 0, timelineEvent{glyph: "·", text: []string{"Not watched before this"}})
+	}
+	if i.Recovered == nil {
+		events = append(events, timelineEvent{glyph: "·", text: []string{"No run has worked since"}})
+	}
+
+	// The times stand in a column of their own while the text keeps the larger
+	// part of the row, and above it otherwise.
+	indent := len("x ") + len(form) + len(" UTC  ")
+	beside := width >= 2*indent
+	if !beside {
+		indent = 2
+	}
+	var b strings.Builder
+	for n, e := range events {
+		last := n == len(events)-1
+		rail := m.st.renderFaint("│")
+		if last {
+			rail = " "
+		}
+		stamp := ""
+		if !e.at.IsZero() {
+			stamp = e.at.UTC().Format(form) + watchZone
+		}
+		var rows []string
+		for _, text := range e.text {
+			rows = append(rows, strings.Split(wrapText(text, max(width-indent, 1)), "\n")...)
+		}
+		first := e.glyph + " " + stamp
+		if beside || stamp == "" {
+			first = e.glyph + " " + stamp + padSpaces(indent-2-textWidth(stamp)) + rows[0]
+			rows = rows[1:]
+		}
+		b.WriteString(first + "\n")
+		for _, row := range rows {
+			b.WriteString(rail + padSpaces(indent-1) + row + "\n")
+		}
+		if !last && len(e.text) > 1 {
+			b.WriteString(rail + "\n")
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// plainVerdict is the sentence the result screen leads with, read back from a
+// recorded run.
+func plainVerdict(s ndoc.Snapshot) string {
+	if e, err := diagnostic.ExplainSnapshot(s); err == nil {
+		return e.Headline
+	}
+	return snapshotVerdict(s)
+}

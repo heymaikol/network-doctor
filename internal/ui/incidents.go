@@ -115,7 +115,8 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	m.fitIncidentViewport(m.incidentFooter())
 	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
 		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
-	m.incidentVP.SetContent(wrapText(report, width))
+	m.incidentVP.SetContent(m.incidentTimeline(selected, width) + "\n\n" +
+		m.st.renderPanelTitle("Technical record") + "\n" + wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
 	} else {

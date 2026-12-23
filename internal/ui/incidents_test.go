@@ -7,12 +7,15 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/muesli/termenv"
+
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -58,7 +61,7 @@ const incidentDiscardedNotice = "incident discarded by the retention bound"
 func TestWatchCapturesAndDisplaysOneContinuingIncident(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 3, 41, 0, time.UTC)
 	m := newModel(mustTarget(t, "example.com:443"), false)
-	m.watch, m.width, m.height = true, 100, 40
+	m.watch, m.width, m.height = true, 100, 50 // the timeline and most of the record
 	recordWatchPass(&m, start, false, "wlan0")
 	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
 	recordWatchPass(&m, start.Add(10*time.Second), true, "wg0")
@@ -433,12 +436,12 @@ func TestIncidentViewerReportsTheIncidentBeingReadWasDiscarded(t *testing.T) {
 		t.Fatalf("the viewer landed on row %d (%s), want the oldest kept at %s", m.incidentSelected, now.Started, items[0].Started)
 	}
 	view := m.incidentView()
-	for _, want := range []string{"1 of 10", incidentDiscardedNotice, now.Started.UTC().Format(time.RFC3339)} {
+	for _, want := range []string{"1 of 10", incidentDiscardedNotice, "✗ " + now.Started.UTC().Format("15:04:05")} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the view is missing %q:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, was.Started.UTC().Format(time.RFC3339)) {
+	if strings.Contains(view, was.Started.UTC().Format("15:04:05")) {
 		t.Errorf("the view still shows the discarded incident:\n%s", view)
 	}
 	// A different incident opens at its top, as one chosen by key would.
@@ -521,7 +524,7 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	onset := start.Add(5 * time.Second)
 	m := newModel(mustTarget(t, "example.com:443"), false)
-	m.watch, m.width, m.height = true, 100, 12
+	m.watch, m.width, m.height = true, 100, 24 // the timeline and the first lines of the record
 	recordWatchPass(&m, start, false, "wlan0")
 	recordWatchPass(&m, onset, true, "wg0")
 	m.openIncidentViewer()
@@ -538,7 +541,7 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 
 	m.now = func() time.Time { return onset.Add(4 * time.Second) }
 	view := m.View()
-	if !strings.Contains(view, "duration: 4s") || strings.Contains(view, "duration: 0s") {
+	if !strings.Contains(view, "duration: 4s") || strings.Contains(view, "duration: 0s") || !strings.Contains(view, "About 4s, 1 failed run") {
 		t.Errorf("the viewer shows a stale duration four seconds after onset:\n%s", view)
 	}
 	if header := m.headerView(); !strings.Contains(header, "incident active for 4s") {
@@ -664,5 +667,153 @@ func TestWatchIncidentDisclosureFitsCompactTerminal(t *testing.T) {
 			}
 			check(copied.View(), "copy requested (OSC 52)", "w saves raw .ndoc")
 		})
+	}
+}
+
+// TestIncidentTimelineDrawsWhatTheRunsSaw: the line on top of an incident has one
+// mark for each run it tells about, and says where none looked.
+func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	start := time.Date(2026, 8, 25, 12, 3, 41, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	slowDNS := func(res map[diagnostic.ProbeID]diagnostic.ProbeResult) {
+		r := res[diagnostic.ProbeDNS]
+		r.Status = diagnostic.StatusWarn
+		res[diagnostic.ProbeDNS] = r
+	}
+	watched := func() model {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 80, 40
+		return m
+	}
+	draw := func(m model, width int) string {
+		items := m.incidents.Incidents()
+		drawn := strings.ReplaceAll(ansi.Strip(m.incidentTimeline(items[len(items)-1], width)), "\u00a0", " ")
+		return regexp.MustCompile(` +(\n|$)`).ReplaceAllString(drawn, "$1")
+	}
+
+	recovered := watched()
+	recordWatchPass(&recovered, at(0), false, "wlan0")
+	recordWatchPass(&recovered, at(5), true, "wg0")
+	recordWatchPass(&recovered, at(10), true, "wg0")
+	recordWatchPass(&recovered, at(15), false, "wlan0")
+
+	paused := watched()
+	recordWatchPass(&paused, at(0), false, "wlan0", slowDNS)
+	recordWatchPass(&paused, at(5), true, "wlan0")
+	recordWatchPass(&paused, at(65), true, "wlan0")
+	paused.unobserved = []unobservedSpan{{from: at(5), to: at(65)}}
+	paused.now = func() time.Time { return at(70) }
+
+	first := watched()
+	recordWatchPass(&first, at(0), true, "wlan0")
+
+	for _, tc := range []struct {
+		name  string
+		m     model
+		width int
+		want  string
+	}{
+		{"recovered", recovered, 80, `
+✓ 12:03:41 UTC  Worked
+✗ 12:03:46 UTC  example.com did not answer
+│               About 10s, 2 failed runs
+│               Connection: wlan0 → wg0. That need not be the cause.
+│
+✓ 12:03:56 UTC  Worked again`},
+		{"recovered, narrow", recovered, 30, `
+✓ 12:03:41 UTC
+│ Worked
+✗ 12:03:46 UTC
+│ example.com did not answer
+│ About 10s, 2 failed runs
+│ Connection: wlan0 → wg0.
+│ That need not be the cause.
+│
+✓ 12:03:56 UTC
+  Worked again`},
+		{"active, paused in between", paused, 80, `
+! 12:03:41 UTC  Worked, with a warning
+✗ 12:03:46 UTC  example.com did not answer
+│               About 1m5s with a pause, 2 failed runs
+│
+┊ 12:03:46 UTC  Not watched for 1m0s (paused)
+·               No run has worked since`},
+		{"failing from the first run", first, 80, `
+·               Not watched before this
+✗ 12:03:41 UTC  example.com did not answer
+│               1 failed run
+│
+·               No run has worked since`},
+	} {
+		if got := draw(tc.m, tc.width); got != strings.TrimPrefix(tc.want, "\n") {
+			t.Errorf("%s:\n%s", tc.name, got)
+		}
+	}
+}
+
+// TestIncidentTimelineFitsItsWidth: no row is wider than the window, whatever an
+// incident has to tell.
+func TestIncidentTimelineFitsItsWidth(t *testing.T) {
+	start := time.Date(2026, 8, 25, 23, 59, 50, 0, time.UTC)
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	m.watch, m.width, m.height = true, 80, 40
+	recordWatchPass(&m, start, false, "wlan0")
+	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+	recordWatchPass(&m, start.Add(15*time.Second), true, "wg1")
+	recordWatchPass(&m, start.Add(25*time.Second), false, "wlan0")
+	m.unobserved = []unobservedSpan{{from: start.Add(5 * time.Second), to: start.Add(15 * time.Second)}}
+	for width := 1; width <= 120; width++ {
+		for _, row := range strings.Split(m.incidentTimeline(m.incidents.Incidents()[0], width), "\n") {
+			if cells := ansi.StringWidth(row); cells > max(width, 22) { // the mark and its time stay whole
+				t.Errorf("width %d: %d cells: %q", width, cells, row)
+			}
+		}
+	}
+}
+
+// TestIncidentTimelineNamesAFaultLikeTheResult: the words on the line are read
+// back from the recorded run, and are the ones the result screen led with.
+func TestIncidentTimelineNamesAFaultLikeTheResult(t *testing.T) {
+	compared := 0
+	for _, sc := range answerScenarios(t) {
+		m := sc.build(t)
+		if got, want := plainVerdict(m.snapshotOf()), plainHeadline(m); got != want {
+			t.Errorf("%s: %q, want %q", sc.name, got, want)
+		}
+		compared++
+	}
+	if compared < 5 {
+		t.Fatalf("only %d results compared", compared)
+	}
+}
+
+// TestIncidentTimelineNeverHidesAPause: a pause makes the duration uncertain, so in
+// no window does the duration stand there without it.
+func TestIncidentTimelineNeverHidesAPause(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 3, 41, 0, time.UTC)
+	seen := 0
+	for _, pause := range []bool{false, true} {
+		for height := 8; height <= 24; height++ {
+			m := newModel(mustTarget(t, "example.com:443"), false)
+			m.watch, m.width, m.height = true, 40, height
+			recordWatchPass(&m, start, false, "wlan0")
+			recordWatchPass(&m, start.Add(5*time.Second), true, "wlan0")
+			recordWatchPass(&m, start.Add(65*time.Second), false, "wlan0")
+			if pause {
+				m.unobserved = []unobservedSpan{{from: start.Add(5 * time.Second), to: start.Add(60 * time.Second)}}
+			}
+			m.openIncidentViewer()
+			view := ansi.Strip(m.View())
+			if !strings.Contains(view, "About 1m0s") {
+				continue
+			}
+			if seen++; strings.Contains(view, "About 1m0s with a pause") != pause {
+				t.Errorf("%d rows, paused %v:\n%s", height, pause, view)
+			}
+		}
+	}
+	if seen < 20 {
+		t.Errorf("the duration was on only %d screens", seen)
 	}
 }

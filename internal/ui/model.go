@@ -281,7 +281,7 @@ type model struct {
 	bluetooth      *bluetoothView
 	detailsVP      textViewport
 
-	// Restart prompt (r): an editable netdoc command line. Enter parses
+	// Restart prompt (r): an editable address. Enter parses
 	// and restarts; esc closes without touching the current run. Up/down
 	// walk this session's past targets, shell-style; histDraft keeps the
 	// line being typed while browsing.

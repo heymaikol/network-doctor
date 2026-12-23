@@ -177,49 +177,59 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 	return false
 }
 
-// pathStops is what the strip draws for a dependency chain: the internet stands
-// between this computer and the rest, and the stops past the site that nothing
-// tried are left to the Checks list. A run without a target has no chain, and is
-// about this computer, the internet and names.
+// pathStops is what the strip draws: the way to the site without the stops
+// behind it that nothing tried, and beside it one check that is no part of the
+// way. The internet check connects to a server of its own, so it is never drawn
+// as a step toward the site. It is there to tell "only this site" from "the
+// whole internet", so a site that was reached, or that is on this network, does
+// without it.
 //
-// The internet check is a connection of its own, not a step toward the site. It
-// is drawn where it says something about the way there: not for an address on
-// this network, and in front of a site that was reached only when it passed.
-func (m *model) pathStops(chain []diagnostic.ProbeID) []diagnostic.ProbeID {
+// A run without a site has no way to draw. Its two questions, the internet and
+// names, are asked separately: the one in trouble follows this computer, and
+// the other one stands beside it.
+func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID, beside diagnostic.ProbeID) {
 	internet, checked := m.results[diagnostic.ProbeInternet]
 	local := diagnostic.LocalTarget(m.target, m.results)
 	if internet.Portal != nil && !local {
 		// A sign-in page answers for everything behind it.
-		return append(chain[:0], diagnostic.ProbeIface, diagnostic.ProbeInternet)
+		return append(chain[:0], diagnostic.ProbeIface, diagnostic.ProbeInternet), ""
 	}
 	if m.target == nil {
-		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeInternet, diagnostic.ProbeDNS} {
+		first, second := diagnostic.ProbeDNS, diagnostic.ProbeInternet
+		if _, names := m.results[first]; !names || pathImpaired(m.results, []diagnostic.ProbeID{second}) {
+			first, second = second, first
+		}
+		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, first} {
 			if _, ok := m.results[id]; ok {
 				chain = append(chain, id)
 			}
 		}
-		return chain
+		if _, ok := m.results[second]; ok {
+			beside = second
+		}
+		return chain, beside
 	}
 	site := slices.Index(chain, diagnostic.ProbeTargetTCP)
 	if site < 0 {
-		return chain
+		return chain, ""
 	}
 	for len(chain) > site+1 && m.results[chain[len(chain)-1]].Status == diagnostic.StatusSkip {
 		chain = chain[:len(chain)-1]
 	}
-	connect := m.results[diagnostic.ProbeTargetTCP].Status
-	reached := connect != diagnostic.StatusFail && connect != diagnostic.StatusSkip
-	if !checked || local || reached && internet.Status != diagnostic.StatusPass || chain[0] != diagnostic.ProbeIface {
-		return chain
+	if connect := m.results[diagnostic.ProbeTargetTCP].Status; checked && !local &&
+		(connect == diagnostic.StatusFail || connect == diagnostic.StatusSkip) {
+		beside = diagnostic.ProbeInternet
 	}
-	return slices.Insert(chain, 1, diagnostic.ProbeInternet)
+	return chain, beside
 }
 
 // pathView is the strip itself, unterminated and empty whenever there is
 // nothing truthful, useful or readable to draw: an unfinished run, one with no
 // target path, one whose path is intact, or a terminal too narrow to lay the
 // rungs out without shredding them. It wraps only between rungs, never inside
-// one, and continuation lines open with the arrow that carried them there.
+// one, and continuation lines open with the arrow that carried them there. The
+// check beside the path has no arrow, and is left to the Checks list where it
+// would need a row of its own.
 func (m *model) pathView() string {
 	if !m.allDone() {
 		return "" // the strip explains the answer, and there is no answer yet
@@ -227,29 +237,44 @@ func (m *model) pathView() string {
 	// A single node is a rung rather than a path, and an intact path is the
 	// verdict's line to deliver on its own.
 	var pathBuf [8]diagnostic.ProbeID
-	path := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
-	if len(path) < 2 || !pathImpaired(m.results, path) {
+	path, beside := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
+	if len(path) < 2 {
+		return ""
+	}
+	if beside != "" {
+		path = append(path, beside)
+	}
+	if !pathImpaired(m.results, path) {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
 	var b strings.Builder
 	rows, col := 1, 0
 	for i, id := range path {
-		label := m.pathLabel(id)
+		label, link := m.pathLabel(id), "→ "
+		if id == beside {
+			link = "· "
+			if id == diagnostic.ProbeInternet {
+				label += " check"
+			}
+		}
 		w := 2 + textWidth(label) // the status glyph and its space
 		if id == root {
 			w += 2
 		}
 		if i > 0 {
 			w += 2
-			if col+1+w <= m.width {
+			switch {
+			case col+1+w <= m.width:
 				b.WriteByte(' ')
 				col++
-			} else {
+			case id == beside:
+				return b.String()
+			default:
 				b.WriteByte('\n')
 				rows, col = rows+1, 0
 			}
-			b.WriteString(m.st.renderFaint("→ "))
+			b.WriteString(m.st.renderFaint(link))
 		}
 		if col += w; col > m.width || rows > pathMaxRows {
 			return ""

@@ -887,6 +887,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
 		}
+		// Without a site the path only sums up the Checks list, so it never costs
+		// the list a row.
+		if path != "" && m.target == nil && needsBodyFit() {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			tryFull()
+		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if
 		// dropping inline or a 2-row path crosses past bodyFloor, evaluate

@@ -1,0 +1,26 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Getting Started · heading 1
+key h                              | h · 1. Install · heading 2
+key h                              | h · 2. Run it · heading 2
+key h                              | h · 3. Read the result · heading 2
+key h                              | h · More · heading 2
+key Down                           | It comes and goes: Watch Mode · heading 3
+key Return                         | return
+key Down                           | It comes and goes: Watch Mode · collapsed button
+key Down                           | See the evidence yourself · heading 3
+key Down                           | See the evidence yourself · collapsed button
+key Down                           | For scripts and bug reports: JSON · heading 3
+key Down                           | For scripts and bug reports: JSON · collapsed button
+key Down                           | Only some checks · heading 3
+key Down                           | Only some checks · collapsed button
+key Down                           | Exit codes · heading 3
+key Down                           | Exit codes · collapsed button
+key Down                           | What a run checks, and what else to install · heading 3
+key Down                           | What a run checks, and what else to install · collapsed button
+key Down                           | Next: · understand your result · link ·  ·  · how it works · link ·  ·  · rows that surprise people · link
+key Down                           | separator
+key Down                           | Edit this page · link
+key g                              | g · Wrapping to top. · collapsed · In a terminal, type netdoc and press Enter. · image
+key g                              | g · collapsed · Example result: this computer and the internet work, the name lookup fails, the website was not checked. · image
+key h                              | h · More · heading 2
+key h                              | h · It comes and goes: Watch Mode · heading 3

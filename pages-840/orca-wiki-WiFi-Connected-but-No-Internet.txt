@@ -1,0 +1,26 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Wi-Fi Connected but No Internet? Find Where the Connection Fails · heading 1
+key h                              | h · Every device fails · heading 2
+key h                              | h · Only one device fails · heading 2
+key h                              | h · Only some sites fail · heading 2
+key h                              | h · Network Doctor finds nothing, the browser fails · heading 2
+key Down                           | Network Doctor finds nothing, the browser fails · collapsed button
+key Return                         | return · expanded
+key Down                           | Try the exact address in another browser. ·  Then compare the proxy settings, the extensions and 
+key Down                           | where the page redirects.
+key Down                           | A good result does not repeat a whole visit, and does not prove that a sign-in works.
+key Down                           | How do I test a phone on the same Wi-Fi? · collapsed button
+key Down                           | Find out more · heading 2
+key Down                           | Let Network Doctor check it · heading 3
+key Down                           | Let Network Doctor check it · collapsed button
+key Down                           | Read the result · heading 3
+key Down                           | Read the result · collapsed button
+key Down                           | It comes and goes · heading 3
+key Down                           | It comes and goes · collapsed button
+key Down                           | Still stuck? · More: · rows that surprise people · link ·  ·  · Getting Started · link ·  · for a home 
+key Down                           | network, the  · optional paid diagnosis · link ·  (paused, no new requests for now). At work, 
+key Down                           | ask your IT team.
+key g                              | g · No more images.
+key g                              | g · No more images.
+key h                              | h · Wrapping to top. · leaving article. · leaving main content. · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Wi-Fi Connected but No Internet? Find Where the Connection Fails · heading 1

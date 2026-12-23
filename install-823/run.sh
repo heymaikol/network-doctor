@@ -5,7 +5,7 @@ cd "$(dirname "$(realpath "$0")")" || exit 1; export HERE=$PWD P=$(realpath "$1"
 one() { # KIND ARG
   d=$OUT/$1-$2; mkdir -p "$d"
   if [ "$1" = say ]; then echo "timeout 60 python3 $HERE/drive.py $HERE/$2.txt $d/orca.log $d/said.txt > $d/result.txt 2>&1; echo \"exit \$?\" >> $d/result.txt" > "$d/go.sh"
-  else export FFARGS=--marionette; echo "timeout 85 python3 $HERE/$1.py $d $2 \"\$IDS\" > $d/result.txt 2>&1; echo \"exit \$?\" >> $d/result.txt" > "$d/go.sh"; fi
+  else export FFARGS=--marionette NOORCA=1; echo "timeout 85 python3 $HERE/$1.py $d $2 \"\$IDS\" > $d/result.txt 2>&1; echo \"exit \$?\" >> $d/result.txt" > "$d/go.sh"; fi
   bash room.sh "$P" "$d" "$d/go.sh" 1280x900 > "$d/start.log" 2>&1
 }
 export -f one

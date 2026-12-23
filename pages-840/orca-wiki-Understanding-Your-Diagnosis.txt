@@ -1,0 +1,26 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Understanding Your Diagnosis · heading 1
+key h                              | h · No problem found ok · heading 2
+key h                              | h · It works, but something is off degraded · heading 2
+key h                              | h · The name was not found dns · heading 2
+key h                              | h · No working connection network · heading 2
+key Down                           | This computer works, the internet does not answer. No working connection network · collapsed button
+key Return                         | return · expanded
+key Down                           | Look for the first row that fails.
+key Down                           | Interface · collapsed button
+key Down                           | A sign-in page (captive portal) · collapsed button
+key Down                           | Internet, on this side · collapsed button
+key Down                           | Only the proxy works · collapsed button
+key Down                           | TCP connects, then nothing more arrives · collapsed button
+key Down                           | Perhaps only the target did not answer. This result does not say whose fault it is.
+key Down                           | One site or service fails service · heading 2
+key Down                           | This computer, the internet and the name lookup work, the website fails. One site or service fails service · collapsed button
+key Down                           | Not finished incomplete · heading 2
+key Down                           | This computer and the internet work, the other two have no result yet. Not finished incomplete · collapsed button
+key Down                           | More · heading 2
+key Down                           | The same symptom, two different results · heading 3
+key Down                           | The same symptom, two different results · collapsed button
+key g                              | g · Wrapping to top. · collapsed · This computer, internet, name lookup and website: all work. · image
+key g                              | g · collapsed · Everything works, but the name lookup has a warning. · image
+key h                              | h · The name was not found dns · heading 2
+key h                              | h · No working connection network · heading 2

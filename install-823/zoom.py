@@ -43,15 +43,15 @@ WIDE = "const w=document.documentElement; return w.scrollWidth>innerWidth ? w.sc
 if js(WIDE): bad.append("closed: too wide " + js(WIDE))
 shot("closed"); js("document.activeElement.blur(); scrollTo(0,0)")
 FOCUS = """const e=document.activeElement; if(!e||e===document.body||e===document.documentElement) return null;
-const r=e.getClientRects()[0]||e.getBoundingClientRect(), s=getComputedStyle(e), x=Math.min(Math.max(r.left+Math.min(r.width/2,20),1),innerWidth-2),
+const r=e.getClientRects()[0]||e.getBoundingClientRect(), s=[getComputedStyle(e), e.tagName==='VIDEO'?getComputedStyle(e.parentElement):{outlineStyle:'none',boxShadow:'none'}], x=Math.min(Math.max(r.left+Math.min(r.width/2,20),1),innerWidth-2),
 a=Math.max(r.top,0), b=Math.min(r.bottom,innerHeight), y=a+Math.min((b-a)/2,10), h=document.elementFromPoint(x,y);
 if(!e.dataset.stop) e.dataset.stop=document.querySelectorAll('[data-stop]').length+1;
 return {t:e.tagName, n:(e.getAttribute('aria-label')||e.innerText||e.alt||'').trim().slice(0,46), seen:r.width>0&&r.left>=-1&&r.right<=innerWidth+1&&b-a>=Math.min(r.height,20)-1,
-ring:(s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0)||s.boxShadow!=='none', top:!!h&&(e.contains(h)||h.contains(e)), open:e.tagName==='SUMMARY'?e.parentElement.open:null, id:+e.dataset.stop}"""
+ring:s.some(s=>(s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0)||s.boxShadow!=='none'), top:!!h&&(e.contains(h)||h.contains(e)), open:e.tagName==='SUMMARY'?e.parentElement.open:null, id:+e.dataset.stop}"""
 seen, stops, opened = set(), 0, 0
-last, nowhere, where = None, 0, []
-for _ in range(260):
-    for _ in range(4):
+last, nowhere, where, video = None, 0, [], False
+for _ in range(700):
+    for _ in range(16 if video else 4):   # a video has controls of its own, and the focus stays on it
         key("Tab")
         for _ in range(40):   # until the focus has moved
             e = js(FOCUS)
@@ -64,7 +64,7 @@ for _ in range(260):
         nowhere += 1; where.append(f"after stop {stops}: " + js("return document.activeElement.tagName+' focus='+document.hasFocus()")); last = 0
         if nowhere == 3: break
         js("return 1"); time.sleep(.3); continue
-    last = e["id"]
+    last = e["id"]; video = e["t"] == "VIDEO"
     if e["id"] in seen: where.append(f"after stop {stops}: back at stop {e['id']} {e['n']!r}"); break
     seen.add(e["id"]); stops += 1
     if not (e["seen"] and e["ring"] and e["top"]): time.sleep(.3); e = js(FOCUS)   # smooth scrolling may still run

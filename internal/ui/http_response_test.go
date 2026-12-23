@@ -144,7 +144,7 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 				t.Errorf("paused banner lacks %q:\n%s", want, answer)
 			}
 		}
-		if strings.Contains(answer, "looks healthy") || strings.Contains(answer, "Try first:") {
+		if strings.Contains(answer, "looks healthy") || strings.Contains(answer, "Next step:") {
 			t.Errorf("paused banner appears live:\n%s", answer)
 		}
 	}

@@ -210,6 +210,8 @@ func TestSpecificExplanations(t *testing.T) {
 		{"target unreachable and the routing table names the break", "Can't reach the internet", "reconnect"},
 		{"generic captive portal", "may need sign-in", "If you trust this network"},
 		{"generic proxy failed", "proxy", "Ask whoever"},
+		// The check reads the proxy from the environment, not from the system's settings.
+		{"generic proxy-only network", "Only the proxy worked", "the same proxy"},
 		{"generic proxy-only network with broken DNS", "Name lookup failed", "ask IT"},
 		{"target reachable over IPv4 only", "answers only one way", "change nothing"},
 		{"target reachable over IPv6 only", "answers only one way", "change nothing"},

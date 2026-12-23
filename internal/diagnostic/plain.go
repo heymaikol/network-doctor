@@ -122,7 +122,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisProxyOnlyNetwork: {
 		"Only the proxy worked during this run",
 		"Direct connections failed during this run. Apps that use the proxy may work.",
-		"Set failing apps to use the system proxy, then run the check again.",
+		"Set failing apps to use the same proxy, then run the check again.",
 	},
 	DiagnosisProbablePathMTU: {
 		"Large transfers to {host} get stuck",

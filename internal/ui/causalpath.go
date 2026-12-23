@@ -461,8 +461,16 @@ func (m *model) pathBoxes() string {
 		m.st.writeEdge(&notes, b.status, b.note)
 		gap = inner + 2 - left - textWidth(b.note)
 	}
-	return top.String() + "\n" + middle.String() + "\n" + bottom.String() + "\n" + notes.String()
+	drawn := top.String() + "\n" + middle.String() + "\n" + bottom.String()
+	if notes.Len() > 0 {
+		drawn += "\n" + notes.String()
+	}
+	return drawn
 }
+
+// boxesBodyMin is how many rows stay below the boxes, so that the first lines
+// about the selected check are read without a key.
+const boxesBodyMin = 10
 
 // The rules reach across the widest box: pathHostWidth and its two spaces.
 const (

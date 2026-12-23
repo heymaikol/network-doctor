@@ -472,7 +472,12 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		tail = m.promptView(false) + "\n"
 	}
 	if path != strip && avail() < minAvail {
-		path = strip
+		shown, pass, na := m.compactRows()
+		var plan bodyLayout
+		plan.init(m, deferred, shown, pass, na)
+		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
+			path = strip
+		}
 	}
 	if m.height > 0 && ordinaryHelp && avail() < minAvail {
 		tail = m.compactHelpView(deferred) + "\n"

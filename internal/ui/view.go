@@ -987,8 +987,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// before the selected evidence; and the final height clamp can only cut from
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
-		if path != strip && overflows() {
-			// The boxes say what the strip says, so they cost no other row.
+		// The picture may take rows from the text beside the list, which Check
+		// details has in full, but never a check.
+		readable := func() bool {
+			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			return bodyPlan.readable(m, maxBody())
+		}
+		if path != strip && overflows() && !readable() {
 			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
 			path = strip
 			tryFull()
@@ -1011,7 +1016,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		}
 		// Without a site the path only sums up the Checks list, so it never costs
 		// the list a row.
-		if path != "" && m.target == nil && needsBodyFit() {
+		if path != "" && m.target == nil && needsBodyFit() && !readable() {
 			topLines -= strings.Count(path, "\n")
 			path = ""
 			tryFull()
@@ -1590,6 +1595,17 @@ func (p *bodyLayout) checksRowsAt(m *model, budget int) []string {
 		out = append(out, p.itemAt(m, j))
 	}
 	return out
+}
+
+// readable reports whether a body of that many rows still has every check, and
+// beside the list the first of its text. Stacked, both share the rows, so
+// anything less than all of them costs a check.
+func (p *bodyLayout) readable(m *model, rows int) bool {
+	if p.stacked || rows < boxesBodyMin {
+		return false
+	}
+	return lipgloss.Height(strings.Join(p.checksRowsAt(m, 0), "\n")) <= rows &&
+		(len(p.rightRows) == 0 || p.fitRightLines(rows) != nil)
 }
 
 func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {

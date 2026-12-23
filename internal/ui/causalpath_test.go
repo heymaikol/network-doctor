@@ -741,28 +741,78 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 	}
 }
 
-// TestPathBoxesCostNoOtherRow: the boxes say what the strip says, so a screen
-// has them only where everything else is as complete as on an endless one.
-func TestPathBoxesCostNoOtherRow(t *testing.T) {
-	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
-	for _, width := range []int{80, 120} {
-		m.width, m.height = width, 200
-		whole := m.View()
-		if lineWith(viewLines(whole), "│ This computer") < 0 {
-			t.Fatalf("%d columns and 200 rows have no boxes:\n%s", width, whole)
+// TestPathBoxesNeverCostACheck: the boxes may take rows from the text beside
+// the list, which Check details has in full. The answer, the keys and every
+// check stay, and so do the first rows of that text.
+func TestPathBoxesNeverCostACheck(t *testing.T) {
+	const box = "│ This computer"
+	for _, tc := range []struct {
+		target string
+		fails  diagnostic.ProbeID
+		words  int
+	}{
+		{"example.com:443", diagnostic.ProbeTargetTCP, 60}, {"example.com:443", diagnostic.ProbeDNS, 60}, {"", diagnostic.ProbeInternet, 60},
+		{"example.com:443", diagnostic.ProbeDNS, 200},                                    // one paragraph taller than the space it gets
+		{"a-name-too-long-for-its-row.example-company.com:443", diagnostic.ProbeDNS, 60}, // the rows of the list wrap
+	} {
+		var target *diagnostic.Target
+		if tc.target != "" {
+			target = mustTarget(t, tc.target)
 		}
-		strips := 0
-		for h := 60; h >= 16; h-- {
-			m.height = h
-			v := m.View()
-			if lineWith(viewLines(v), "│ This computer") < 0 {
-				strips++
-			} else if v != whole || strips > 0 {
-				t.Errorf("%dx%d has boxes and lost something else:\n%s", width, h, v)
+		m := newModel(target, false)
+		finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{tc.fails: diagnostic.StatusFail})
+		for id, r := range m.results {
+			r.Detail = strings.Repeat("seen ", tc.words)
+			m.results[id] = r
+		}
+		m.selected = m.focusRow()
+		// parts is the screen above the boxes, the list, and how many rows the
+		// list and the text beside it have together.
+		parts := func(v string) (top string, list []string, body int) {
+			lines := viewLines(v)
+			start := lineWith(lines, "Checks  ")
+			if start < 0 {
+				t.Fatalf("no list beside its text:\n%s", v)
 			}
+			column := strings.Index(lines[start], "Details:")
+			for _, line := range lines[start:] {
+				if strings.TrimSpace(line) == "" {
+					break
+				}
+				body++
+				if left := strings.TrimSpace(ansi.Truncate(line, column, "")); left != "" {
+					list = append(list, left)
+				}
+			}
+			return strings.Join(lines[:max(lineWith(lines, box)-1, 0)], "\n"), list, body
 		}
-		if strips == 0 || strips == 45 {
-			t.Errorf("%d columns: %d of 45 heights have no boxes, want some of both", width, strips)
+		for _, width := range []int{80, 120} {
+			m.width, m.height = width, 200
+			whole := m.View()
+			wantTop, wantList, wantBody := parts(whole)
+			if lineWith(viewLines(whole), box) < 0 {
+				t.Fatalf("%q: %d columns and 200 rows have no boxes:\n%s", tc.target, width, whole)
+			}
+			boxes, strips, shorter := 0, 0, 0
+			for h := 60; h >= 16; h-- {
+				m.height = h
+				v := m.View()
+				if lineWith(viewLines(v), box) < 0 {
+					strips++
+					continue
+				}
+				boxes++
+				top, list, body := parts(v)
+				if body < wantBody {
+					shorter++
+				}
+				if strips > 0 || top != wantTop || !slices.Equal(list, wantList) || lineWith(viewLines(v), "Checks  ") > h-boxesBodyMin || !strings.Contains(v, ": seen") || !strings.Contains(v, " details") {
+					t.Errorf("%q at %dx%d: the boxes cost more than text beside the list:\n%s", tc.target, width, h, v)
+				}
+			}
+			if boxes == 0 || strips == 0 || shorter == 0 {
+				t.Errorf("%q, %d columns: %d heights with boxes, %d of them with less text, %d without; want some of each", tc.target, width, boxes, shorter, strips)
+			}
 		}
 	}
 }

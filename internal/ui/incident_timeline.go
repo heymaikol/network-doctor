@@ -72,14 +72,16 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 	if i.Passes == 1 {
 		seen = "1 failed run"
 	}
+	pause := ""
+	if paused {
+		pause = " with a pause" // or the duration would pass for an observed time
+	} else if len(pauses) > 0 {
+		pause = " after a pause" // it may have begun in there
+	}
 	if d := i.Duration(m.observedNow()); d >= time.Second {
-		long := "About " + durationText(d)
-		if paused {
-			long += " with a pause" // or it would pass for an observed time
-		} else if len(pauses) > 0 {
-			long += " after a pause" // it may have begun in there
-		}
-		seen = long + ", " + seen
+		seen = "About " + durationText(d) + pause + ", " + seen
+	} else if !paused {
+		seen += pause
 	}
 	onset := []string{plainVerdict(i.Onset.Snap), seen}
 	// Of what else differed only this is plain to see: another cable, Wi-Fi or VPN.

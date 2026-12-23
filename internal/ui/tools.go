@@ -38,17 +38,21 @@ var toolLookPath = exec.LookPath
 
 const pingName = "ping the host"
 
-// pingTotals is ping's own closing count: "4 packets transmitted, 3 received" on
-// Linux, the same with "packets received" on macOS, and "Sent = 4, Received = 3,
-// Lost = 1" on Windows, where the words follow the system language.
-var pingTotals = regexp.MustCompile(`(?:^|\D)(\d+) packets transmitted, (\d+) (?:packets )?received|= (\d+), [^=]+ = (\d+), [^=]+ = \d+`)
+// The words around ping's numbers follow the system language, their order does
+// not. pingTotals is the closing count: "4 packets transmitted, 3 received, 25%
+// packet loss" on Linux and macOS, "Sent = 4, Received = 3, Lost = 1" on Windows.
+// pingReply is an answer there: over IPv6 it has a time and no TTL.
+var (
+	pingTotals = regexp.MustCompile(`^(\d+) [^\d,]+, (\d+) [^\d,]+, .*\d%|= (\d+)[,、，][^=]+= (\d+)[,、，][^=]+= \d`)
+	pingReply  = regexp.MustCompile(`TTL=|[=<]\d+ ?ms`)
+)
 
 // pingAnswers says in words how many pings came back, or nothing where the output
 // does not say it for certain.
 func pingAnswers(lines []string) string {
 	sent, got, windows, replies := 0, 0, false, 0
 	for _, line := range lines {
-		if strings.Contains(line, "TTL=") {
+		if pingReply.MatchString(line) {
 			replies++
 		}
 		if n := pingTotals.FindStringSubmatch(line); n != nil {

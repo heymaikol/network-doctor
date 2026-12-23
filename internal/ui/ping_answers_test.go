@@ -31,7 +31,11 @@ Reply from 192.0.2.7: bytes=32 time=1ms TTL=64
 		"Windows, a router":   {strings.Repeat("Reply from 192.0.2.1: Destination host unreachable.\n", 4) + "    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),", ""},
 		"stopped":             {"64 bytes from 127.0.0.1: icmp_seq=1 ttl=64 time=0.131 ms", ""},
 		"a name not resolved": {"ping: shop.invalid: Name or service not known", ""},
-		"more than were sent": {"4 packets transmitted, 8 received", ""},
+		"more than were sent": {"4 packets transmitted, 8 received, 0% packet loss", ""},
+		"Linux in German":     {"4 Pakete übertragen, 4 empfangen, 0% Paketverlust, Zeit 3004ms", "all 4 pings answered"},
+		"Windows, IPv6":       {strings.Repeat("Reply from ::1: time<1ms \n", 4) + "    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms", "all 4 pings answered"},
+		"Windows in Japanese": {strings.Repeat("192.0.2.7 からの応答: バイト数 =32 時間 =1ms TTL=64\n", 4) + "    パケット数: 送信 = 4、受信 = 4、損失 = 0 (0% の損失)、\nラウンド トリップの概算時間 (ミリ秒):\n    最小 = 1ms、最大 = 1ms、平均 = 1ms", "all 4 pings answered"},
+		"Windows in French":   {"Réponse de 192.0.2.7 : octets=32 temps=20 ms TTL=64\nDélai d’attente de la demande dépassé.\n    Paquets : envoyés = 2, reçus = 1, perdus = 1 (perte 50%),", "1 of 2 pings answered"},
 	} {
 		m := newModel(mustTarget(t, "example.com:443"), false)
 		m.cur = jobState{name: pingName, status: JobDone, dur: 3 * time.Second, lines: strings.Split(tc.output, "\n")}

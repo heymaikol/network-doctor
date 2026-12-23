@@ -1834,6 +1834,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
 		quiet := answered && !m.detailsViewing && m.account() == accountClosed
+		if quiet { // an answer without a first step, such as a sign-in page, closes nothing
+			plain, _, _ := m.verdictWords(m.watchPauseState())
+			quiet = plain.TryFirst != ""
+		}
 		if !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
 			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}

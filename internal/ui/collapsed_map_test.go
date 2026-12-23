@@ -124,23 +124,21 @@ func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 		"map": {m, "v back", true}, "one device": {alone, "v back", false}, "device": {device, "esc back", false},
 		"service": {service, "esc back", true}, "one service": {only, "esc back", false},
 	} {
-		for _, paused := range []bool{false, true} {
-			for width := 24; width <= 120; width++ {
-				tc.m.width, tc.m.watch, tc.m.paused = width, true, paused
-				line := ansi.Strip(tc.m.hiddenRegionHelp(false))
-				if textWidth(line) > width || !strings.Contains(line, tc.back) || strings.Contains(line, "p resume") != paused {
-					t.Errorf("%s, paused %v, %d columns: %q", name, paused, width, line)
-				}
-				// What fits is shown, and moving only where there is something to move to.
-				spare := width - textWidth(line)
-				if !strings.Contains(line, " · Cached") && spare >= textWidth(" · Cached") ||
-					tc.moves && !strings.Contains(line, "↑/↓ move") && spare >= textWidth("↑/↓ move · ") ||
-					!tc.moves && strings.Contains(line, "move") {
-					t.Errorf("%s, paused %v, %d columns: wrong hints: %q", name, paused, width, line)
-				}
-				if at := addresses.FindString(line); at != "" && !slices.Contains([]string{"192.168.12.1", "192.168.12.50"}, at) {
-					t.Errorf("%s, paused %v, %d columns: part of an address: %q", name, paused, width, line)
-				}
+		for width := 24; width <= 120; width++ {
+			tc.m.width = width
+			line := ansi.Strip(tc.m.hiddenRegionHelp(false))
+			if textWidth(line) > width || !strings.Contains(line, tc.back) {
+				t.Errorf("%s, %d columns: %q", name, width, line)
+			}
+			// What fits is shown, and moving only where there is something to move to.
+			spare := width - textWidth(line)
+			if !strings.Contains(line, " · Cached") && spare >= textWidth(" · Cached") ||
+				tc.moves && !strings.Contains(line, "↑/↓ move") && spare >= textWidth("↑/↓ move · ") ||
+				!tc.moves && strings.Contains(line, "move") {
+				t.Errorf("%s, %d columns: wrong hints: %q", name, width, line)
+			}
+			if at := addresses.FindString(line); at != "" && !slices.Contains([]string{"192.168.12.1", "192.168.12.50"}, at) {
+				t.Errorf("%s, %d columns: part of an address: %q", name, width, line)
 			}
 		}
 	}

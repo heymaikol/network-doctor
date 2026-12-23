@@ -3525,12 +3525,16 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if m.width > 0 {
 			item = truncateText(item, max(m.width-textWidth(prefix)-textWidth(suffix)-2*textWidth(sep), 1), "…")
 		}
-		help := prefix + item + sep + suffix
-		if notice := m.noticeView(); notice != "" {
-			help = notice + "\n" + help
+		// Each row is cut on its own: cut together, a message takes the keys with it.
+		cut := func(row string) string {
+			if m.width > 0 {
+				return truncateText(row, m.width, "…")
+			}
+			return row
 		}
-		if m.width > 0 {
-			help = truncateText(help, m.width, "…")
+		help := cut(prefix + item + sep + suffix)
+		if notice := m.noticeView(); notice != "" {
+			help = cut(notice) + "\n" + help
 		}
 		return m.chordHint(help)
 	}

@@ -323,7 +323,7 @@
 .docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 64rem) {
   .docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]):has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]):has(> :nth-child(4 of .result):nth-last-child(1 of .result)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .docs-page .prose .result { margin: 0; padding: .6rem; border: 2px solid var(--rule); border-radius: .6rem; }
 .docs-page .prose .result:is([open], :hover) { border-color: var(--doc-accent); }

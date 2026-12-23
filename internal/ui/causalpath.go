@@ -348,8 +348,9 @@ func pathNote(r diagnostic.ProbeResult) string {
 }
 
 // pathBoxes is the same path with room to spare: a box for each place and a
-// line for what lies between them, four rows with nothing wrapped. Empty when
-// the screen is too narrow, and pathView still says it in one row.
+// line for what lies between them, with nothing wrapped: three rows, and a fourth
+// when a box has a note. Empty when the screen is too narrow, and pathView still
+// says it in one row.
 //
 //	━━━ something came back from the place it leads to
 //	╌?╌ nothing usable did, and where it was lost is not known

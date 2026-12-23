@@ -703,6 +703,12 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 ╰────── ✓ ──────╯   ┗━━━━ ✗ ━━━━┛   ╰───── ✗ ─────╯
                       no answer        no answer`,
 		},
+		"a step that worked with a warning has no note, and leaves no empty row": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusWarn}}, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ! ─────╯   ╰───── ✓ ─────╯`,
+		},
 		"a sign-in page": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━┓
@@ -712,8 +718,8 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 	} {
 		status := map[diagnostic.ProbeID]diagnostic.Status{}
-		for id := range tc.failed {
-			status[id] = diagnostic.StatusFail
+		for id, r := range tc.failed {
+			status[id] = r.Status
 		}
 		m := newModel(nil, false)
 		if finishedRun(&m, status); tc.spec != "" {

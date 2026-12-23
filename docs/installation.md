@@ -11,8 +11,8 @@ At work or school, [ask first](#restricted-networks).
 
    | Your PC | Pick |
    | --- | --- |
-   | x64 (Intel, AMD) | `…_windows_amd64.zip` |
-   | ARM | `…_windows_arm64.zip` |
+   | x64 (Intel, AMD) | <code>…_windows_<wbr>amd64.zip</code> |
+   | ARM | <code>…_windows_<wbr>arm64.zip</code> |
    | 32-bit | **Stop.** Not supported. |
 
    Not sure? **Settings → System → About → System type**
@@ -100,8 +100,8 @@ Update: `scoop update network-doctor`
 
    | Apple menu → **About This Mac** says | Pick |
    | --- | --- |
-   | Chip | `netdoc_…_darwin_arm64` |
-   | Processor | `netdoc_…_darwin_amd64` |
+   | Chip | <code>netdoc_…_<wbr>darwin_arm64</code> |
+   | Processor | <code>netdoc_…_<wbr>darwin_amd64</code> |
 
    Not `.sbom.json`, not the source code.
 
@@ -163,7 +163,9 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 3. **Install it** ([verify it first](#verify-your-download), if you like)
 
-   Write the full name of your file. Debian, Ubuntu, Mint:
+   Write the full name of your file.
+
+   **Debian, Ubuntu, Mint:**
 
    ```sh
    sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb

@@ -259,7 +259,8 @@
 @media (min-width: 40rem) { .docs-page .prose .install-os ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .docs-page .prose .install-os ol > li > p > strong:focus { outline: none; }
 /* Which file to take: the same boxes as in the pictures, but as text. */
-.docs-page .prose .install-os ol td code { font-weight: 700; }
+.docs-page .prose .install-os ol td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
+.docs-page .prose .install-os ol :is(th, td) { padding-inline: .55rem; }
 /* The copy button sits on the command. */
 .docs-page .prose div.highlight:has(> .copy) { position: relative; }
 .docs-page .prose .copy {

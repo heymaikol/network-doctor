@@ -561,6 +561,34 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 	}
 }
 
+// In a narrow window the duration of a running incident wraps to one row more
+// between two passes. Every key that leads to the end still reaches the last row.
+func TestIncidentViewerReachesTheEndOfARunningIncident(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	m.watch, m.width, m.height = true, 20, 10
+	recordWatchPass(&m, start, false, "wlan0")
+	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+	m.openIncidentViewer()
+	before := m.incidentVP.TotalLineCount()
+	m.now = func() time.Time { return start.Add(9 * time.Second) }
+	for _, key := range []string{"end", "pgdown", "down"} {
+		moved := m
+		for range 200 {
+			u, _ := moved.handleIncidentKey(keyPress(key))
+			moved = asModel(t, u)
+		}
+		drawn := moved
+		drawn.refreshIncidentViewport(false)
+		if drawn.incidentVP.TotalLineCount() <= before {
+			t.Fatal("the running duration takes no row more, so this test shows nothing")
+		}
+		if !drawn.incidentVP.AtBottom() {
+			t.Errorf("%s: row %d of %d is the last one shown", key, drawn.incidentVP.YOffset+drawn.incidentVP.Height, drawn.incidentVP.TotalLineCount())
+		}
+	}
+}
+
 func TestIncidentViewerRecoveredDurationStaysFixed(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	m := newModel(mustTarget(t, "example.com:443"), false)

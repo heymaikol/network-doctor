@@ -82,20 +82,20 @@ type actionHelp struct {
 // cheatsheet order.
 var actionDefs = []actionDef{
 	{actUp, "up", "", groupMove, map[keyContext]actionHelp{
-		ctxList:   {"select", "previous check, or device/service on the network map"},
+		ctxList:   {"select", "previous check or device"},
 		ctxViewer: {"scroll", "scroll up"},
 	}},
 	{actDown, "down", "", groupMove, map[keyContext]actionHelp{
-		ctxList:   {"select", "next check, or device/service on the network map"},
+		ctxList:   {"select", "next check or device"},
 		ctxViewer: {"scroll", "scroll down"},
 	}},
 	{actTop, "top", "", groupMove, map[keyContext]actionHelp{
-		ctxList:   {"first/last", "first check, or device/service on the network map"},
+		ctxList:   {"first/last", "first check or device"},
 		ctxViewer: {"top/bottom", "jump to top"},
 	}},
 	{actBottom, "bottom", "", groupMove, map[keyContext]actionHelp{
-		ctxList:   {"first/last", "last check, or device/service on the network map"},
-		ctxViewer: {"top/bottom", "jump to bottom (re-enables follow)"},
+		ctxList:   {"first/last", "last check or device"},
+		ctxViewer: {"top/bottom", "jump to bottom and follow"},
 	}},
 	{actPageUp, "page-up", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"page", "page up"}}},
 	{actPageDown, "page-down", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"page", "page down"}}},
@@ -103,41 +103,41 @@ var actionDefs = []actionDef{
 	{actHalfPageDown, "half-page-down", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"half page", "half page down"}}},
 	// "full output" rather than "open": the Checks bar carries this chip
 	// beside the selected check's own key, so it has to name what it opens.
-	{actOpen, "open", "Full output", groupRun, map[keyContext]actionHelp{ctxList: {"full output", "full output; on the network map, check a device's ports before diagnosing a service"}}},
+	{actOpen, "open", "Full output", groupRun, map[keyContext]actionHelp{ctxList: {"full output", "full output or device ports"}}},
 	{actFilter, "filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"filter", "filter lines"}}},
 	{actCopy, "copy", "Copy report", groupReport, map[keyContext]actionHelp{
-		ctxList:   {"copy", "copy selected portal URL, otherwise report"},
-		ctxViewer: {"copy output", "copy output (filtered if a filter is on)"},
+		ctxList:   {"copy", "copy report or portal URL"},
+		ctxViewer: {"copy output", "copy output as filtered"},
 	}},
 	{actSave, "save", "Save report", groupReport, map[keyContext]actionHelp{
 		ctxList:   {"save report", "save report"},
-		ctxViewer: {"save output", "save output (filtered if a filter is on)"},
+		ctxViewer: {"save output", "save output as filtered"},
 	}},
 	{actSwitchJob, "switch-job", "Switch job", groupRun, map[keyContext]actionHelp{
 		ctxList:   {"switch job", "switch job"},
 		ctxViewer: {"switch job", "switch job"},
 	}},
-	{actCancelJob, "cancel-job", "Cancel job", groupRun, map[keyContext]actionHelp{ctxList: {"cancel job", "cancel the focused job, or leave an opened device on the network map"}}},
-	{actNetworkMap, "network-map", "Network map", groupNetwork, map[keyContext]actionHelp{ctxList: {"network map", "show the latest LAN snapshot, or discover the local network when none exists"}}},
-	{actBluetooth, "bluetooth", "Bluetooth adapters", groupNetwork, map[keyContext]actionHelp{ctxList: {"Bluetooth", "read local Bluetooth power and radio blocks without scanning"}}},
-	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
+	{actCancelJob, "cancel-job", "Cancel job", groupRun, map[keyContext]actionHelp{ctxList: {"cancel job", "cancel job or leave device"}}},
+	{actNetworkMap, "network-map", "Network map", groupNetwork, map[keyContext]actionHelp{ctxList: {"network map", "find devices on the network"}}},
+	{actBluetooth, "bluetooth", "Bluetooth adapters", groupNetwork, map[keyContext]actionHelp{ctxList: {"Bluetooth", "Bluetooth state, no scan"}}},
+	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "find the devices again"}}},
 	// The menu keeps this order, so what most readers want next comes before
 	// the rows about single checks: why, the retest, another address.
-	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show or hide the technical account of the result and the checks it rests on"}}},
-	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
-	{actRestart, "restart", "Check another address", groupRun, map[keyContext]actionHelp{ctxList: {"another address", "check another website or address, or run the general checks"}}},
-	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},
-	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show the collapsed passing checks"}}},
-	{actIncidents, "incidents", "Incidents", groupRun, map[keyContext]actionHelp{ctxList: {"incidents", "inspect failures recorded during this watch session"}}},
-	{actCompareRetest, "compare-retest", "Compare with last retest", groupRun, map[keyContext]actionHelp{ctxList: {"", "open the full before and after comparison of the last retest"}}},
+	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "reasons for the result"}}},
+	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "retest, compare in Actions"}}},
+	{actRestart, "restart", "Check another address", groupRun, map[keyContext]actionHelp{ctxList: {"another address", "check another address"}}},
+	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "everything about a check"}}},
+	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show every check"}}},
+	{actIncidents, "incidents", "Incidents", groupRun, map[keyContext]actionHelp{ctxList: {"incidents", "failures of this watch"}}},
+	{actCompareRetest, "compare-retest", "Compare with last retest", groupRun, map[keyContext]actionHelp{ctxList: {"", "compare with last retest"}}},
 	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
-	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},
-	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear the filter, or back when none is set"}}},
+	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "pause or resume watching"}}},
+	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear filter or go back"}}},
 	{actBack, "back", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"back", "back"}}},
-	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "list what the run can do right now, and run one without knowing its key"}}},
-	{actVerifySSH, "verify-ssh", "Verify SSH credentials", groupNetwork, map[keyContext]actionHelp{ctxList: {"verify SSH", "list the methods the target's server offers, then verify one credential; no shell is opened"}}},
-	{actTheme, "theme", "Theme", groupSession, map[keyContext]actionHelp{ctxList: {"theme", "pick a colour theme, previewed as you move and remembered between sessions"}}},
-	{actHelp, "help", "Help", groupSession, map[keyContext]actionHelp{ctxList: {"help", "full-screen key cheatsheet"}}},
+	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "menu of what you can do now"}}},
+	{actVerifySSH, "verify-ssh", "Verify SSH credentials", groupNetwork, map[keyContext]actionHelp{ctxList: {"verify SSH", "test an SSH login, no shell"}}},
+	{actTheme, "theme", "Theme", groupSession, map[keyContext]actionHelp{ctxList: {"theme", "pick a colour theme"}}},
+	{actHelp, "help", "Help", groupSession, map[keyContext]actionHelp{ctxList: {"help", "this list of keys"}}},
 	{actQuit, "quit", "Quit", groupSession, map[keyContext]actionHelp{ctxList: {"quit", "quit"}}},
 }
 

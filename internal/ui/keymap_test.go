@@ -263,7 +263,7 @@ func TestActionMetadataMatchesDispatchAndHelp(t *testing.T) {
 }
 
 func TestRetestComparisonPathInHelp(t *testing.T) {
-	const want = "R rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."
+	const want = "R retest, compare in Actions"
 	for _, size := range [][2]int{{40, 20}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, _ := sized(t, completePlainRun(t, &tuiLink{}), size[0], size[1])

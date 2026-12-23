@@ -265,7 +265,7 @@
 .docs-page .prose .install-os ol > li > p > strong:focus { outline: none; }
 /* Which file to take: the same boxes as in the pictures, but as text. */
 .docs-page .prose:has(.install-os) td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
-.docs-page .prose .install-os ol :is(th, td) { padding-inline: .55rem; }
+.docs-page .prose:has(.install-os) :is(th, td) { padding-inline: .55rem; }
 /* The copy button sits on the command. */
 .docs-page .prose div.highlight:has(> .copy) { position: relative; }
 .docs-page .prose .copy {

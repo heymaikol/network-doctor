@@ -370,7 +370,7 @@ Current releases include attested SPDX bills of materials for packages and progr
 | You want | Read |
 | --- | --- |
 | Files in a Linux package | The package SBOM |
-| Go dependencies in a Linux package | Both `netdoc_VERSION_linux_ARCH.sbom.json` and `netdoc-sim_VERSION_linux_ARCH.sbom.json` |
+| Go dependencies in a Linux package | Both <code>netdoc_<wbr>VERSION_<wbr>linux_<wbr>ARCH<wbr>.sbom.json</code> and <code>netdoc-sim_<wbr>VERSION_<wbr>linux_<wbr>ARCH<wbr>.sbom.json</code> |
 | Go dependencies on Windows or macOS | The matching `netdoc` SBOM |
 
 [Verify](#verify-your-download) an SBOM file the same way as a download.

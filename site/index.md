@@ -51,9 +51,9 @@ permalink: /
     <li><a href="{{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}"><img src="{{ '/assets/symptom-drops.svg' | relative_url }}" alt="" width="240" height="120"> It keeps disconnecting</a></li>
     <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}"><img src="{{ '/assets/symptom-nothing-loads.svg' | relative_url }}" alt="" width="240" height="120"> Wi-Fi is on, but nothing loads</a></li>
     <li><a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}"><img src="{{ '/assets/symptom-no-address.svg' | relative_url }}" alt="" width="240" height="120"> The address can’t be found</a></li>
-    <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}"><img src="{{ '/assets/symptom-some-sites.svg' | relative_url }}" alt="" width="240" height="120"> Only some sites won’t load</a></li>
+    <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}#1-start-with-the-exact-failing-website"><img src="{{ '/assets/symptom-some-sites.svg' | relative_url }}" alt="" width="240" height="120"> Only some sites won’t load</a></li>
   </ul>
-  <p><a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">Something else</a></p>
+  <p><a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">Something else? See all guides</a></p>
 </section>
 
 <section class="home-options signal-v2-options" aria-labelledby="start-here">

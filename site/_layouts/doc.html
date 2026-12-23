@@ -28,7 +28,7 @@ layout: default
   {%- comment -%}
     A long page starts as a list of its section titles. Each h2 section becomes
     a closed <details>, and so does each h3 inside a section with three or more.
-    A page that puts its titles in <summary> itself is left alone.
+    What puts its titles in <summary> itself is left alone, a page or a section.
   {%- endcomment -%}
   {%- assign sections = body | split: '<h2' -%}
   {%- if sections.size < 2 or body contains '</h2></summary>' -%}
@@ -42,7 +42,7 @@ layout: default
       {%- assign rest = section | remove_first: head -%}
       <details class="part"><summary><h2{{ head }}</summary>
       {%- assign topics = rest | split: '<h3' -%}
-      {%- if topics.size < 4 -%}
+      {%- if topics.size < 4 or rest contains '<summary' -%}
         {{- rest -}}
       {%- else -%}
         {{- topics.first -}}

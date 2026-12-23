@@ -336,6 +336,9 @@ func (m *model) smallView() string {
 		title = m.noticeView()
 	}
 	rows := append([]string{title}, strings.Split(m.chordHint(renderHelpKeys(&m.st, 0, exit, does)), "\n")...)
+	if m.height == 1 {
+		rows = []string{strings.Join(rows[1:], " ")} // the first key of two that waits, then the way out
+	}
 	rows = rows[max(len(rows)-max(m.height, 1), 0):] // the way out is the last to go
 	if m.height == 1 && armed {
 		rows[0] = renderHelpKeys(&m.st, 0, exit, does, "ctrl+c", "quit")
@@ -375,10 +378,10 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 	switch first, below, two := strings.Cut(foot, "\n"); {
 	case m.notice == ctrlCNotice:
 		title = m.wrap(m.noticeView()) // the next one quits, so all of it
-	case two:
-		title, foot = first, below // the first key of two, where it has no room beside the way out
 	case m.notice != "":
 		title = truncateText(m.noticeView(), width, "…") // what an earlier key was told
+	case two:
+		title, foot = first, below // the first key of two, where it has no room beside the way out
 	}
 	if typing {
 		input := m.filterInput

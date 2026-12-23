@@ -3437,6 +3437,7 @@ func (m *model) renderHelpView(deferred bool) string {
 		}
 		add(m.keys.label(ctxList, actActions), desc)
 	}
+	m.addResume(add)
 	switch {
 	case m.networkMap && m.svc.host != "":
 		// An opened device is two levels deep, so both ways out are named:
@@ -3470,7 +3471,6 @@ func (m *model) renderHelpView(deferred bool) string {
 			addAction(actSwitchJob)
 		}
 	default:
-		m.addResume(add)
 		if help, ok := actionHelpFor(ctxList, actUp); ok {
 			add(m.checkMoveKeys(), help.bar)
 		}
@@ -3514,6 +3514,16 @@ func (m *model) addResume(add func(label, desc string)) {
 	}
 }
 
+// resumeHint is the same way out for the lines that are plain text.
+func (m *model) resumeHint(sep string) (hint string) {
+	m.addResume(func(label, desc string) {
+		if label != "" {
+			hint = sep + label + " " + desc
+		}
+	})
+	return hint
+}
+
 // compactHelpView keeps only the controls needed to navigate the region on
 // screen and reach the Actions menu. It replaces the full help bar only under
 // height pressure, so convenience commands spend no rows that could carry
@@ -3525,6 +3535,7 @@ func (m *model) compactHelpView(deferred bool) string {
 			kv = append(kv, label, desc)
 		}
 	}
+	m.addResume(add)
 	switch {
 	case m.networkMap && m.svc.host != "":
 		add(m.keys.pairLabel(ctxList, actUp, actDown), "select service")
@@ -3546,7 +3557,6 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
-		m.addResume(add)
 		add(m.checkMoveKeys(), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
@@ -3613,8 +3623,20 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		}
 		sep := " · "
 		suffix := strings.Join([]string{state, m.keys.pairLabel(ctxList, actUp, actDown) + " move", back}, sep)
-		if m.width > 0 {
-			item = truncateText(item, max(m.width-textWidth(prefix)-textWidth(suffix)-2*textWidth(sep), 1), "…")
+		resume := m.resumeHint(sep)
+		suffix += resume
+		room := m.width - textWidth(prefix) - textWidth(suffix) - textWidth(sep)
+		help := prefix + truncateText(item, max(room, 0), "…") + sep + suffix
+		if m.width <= 0 {
+			help = prefix + item + sep + suffix
+		} else if room < min(textWidth(item), 8) {
+			// Too narrow for all of it. What stands last is cut, so the keys go
+			// first. An address may not stand here without its age.
+			at := strings.TrimPrefix(prefix, mapTitle+sep) + item
+			if m.svc.host == "" {
+				at = strings.TrimSuffix(strings.TrimPrefix(prefix, mapTitle+sep), ": ")
+			}
+			help = back + resume + sep + at + sep + state
 		}
 		// Each row is cut on its own: cut together, a message takes the keys with it.
 		cut := func(row string) string {
@@ -3623,7 +3645,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			}
 			return row
 		}
-		help := cut(prefix + item + sep + suffix)
+		help = cut(help)
 		if notice := m.noticeView(); notice != "" {
 			help = cut(notice) + "\n" + help
 		}
@@ -3682,11 +3704,11 @@ func (m *model) narrowMapSelection(rows int) string {
 	}
 	// The fallback is useful only when both the complete provenance and
 	// selected row will be drawn. Otherwise retain the stock one-line cue.
-	cue := m.wrap(m.snapshotLine(true))
+	const sep = " · "
+	cue := m.wrap(m.snapshotLine(true) + m.resumeHint(sep))
 	if strings.Count(cue, "\n")+2 > rows {
 		return ""
 	}
-	const sep = " · "
 	ip := obs.IP.String()
 	evidence := "Unverified"
 	if obs.Evidence.Confirmed() {

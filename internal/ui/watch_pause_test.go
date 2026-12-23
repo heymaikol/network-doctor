@@ -839,8 +839,20 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			if rows := strings.Count(view, "\n") + 1; rows > size[1] {
 				t.Errorf("%v: %d rows", size, rows)
 			}
-			if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {
-				t.Errorf("%v: %s did not resume", size, key)
+			onMap := m
+			onMap.networkMap, onMap.cur.networkCIDR = true, "192.0.2.0/24"
+			onMap.cur.name, onMap.cur.status = lanDiscoveryName, JobDone
+			setLANHosts(&onMap, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
+			onDevice := onMap
+			onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
+			for name, m := range map[string]model{"result": m, "map": onMap, "device": onDevice} {
+				m, _ = sized(t, m, size[0], size[1])
+				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), key+" resume") != 1 {
+					t.Errorf("%v: the %s does not name %s once:\n%s", size, name, key, view)
+				}
+				if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {
+					t.Errorf("%v: %s did not resume on the %s", size, key, name)
+				}
 			}
 		}
 	}

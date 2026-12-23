@@ -120,3 +120,26 @@ func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
 		t.Fatalf("the fallback must retain the visible selection, not freshness alone:\nfirst:\n%s\nsecond:\n%s", one, two)
 	}
 }
+
+// A folded map is one line. Whatever that line has to cut, it is not the way out.
+func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
+	m := slotMapModel(t)
+	device := m
+	device.svc.host, device.svc.name = "192.168.12.50", "a printer with a long name.lan"
+	service := device
+	service.svc.scan.Open = []diagnostic.LocalService{{Port: 443, Name: "https"}, {Port: 8443, Name: "https-alt"}}
+	for name, tc := range map[string]struct {
+		m    model
+		back string
+	}{"map": {m, "v back"}, "device": {device, "esc back"}, "service": {service, "esc back"}} {
+		for _, paused := range []bool{false, true} {
+			for width := 24; width <= 120; width++ {
+				tc.m.width, tc.m.watch, tc.m.paused = width, true, paused
+				line := ansi.Strip(tc.m.hiddenRegionHelp(false))
+				if textWidth(line) > width || !strings.Contains(line, tc.back) || strings.Contains(line, "p resume") != paused {
+					t.Errorf("%s, paused %v, %d columns: %q", name, paused, width, line)
+				}
+			}
+		}
+	}
+}

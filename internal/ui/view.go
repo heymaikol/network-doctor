@@ -1657,10 +1657,11 @@ func sectionHeadInPlace(st *styles, rows []string, width int) []string {
 // moment the cursor row has something to say.
 func (m *model) detailRows(deferred bool, width int) []string {
 	if deferred {
-		return []string{
-			m.st.renderPanelTitle("Details"),
-			m.st.renderFaint("Run checks to see details."),
+		hint := "Run checks to see details."
+		if m.keys.label(ctxList, actRestart) == "" {
+			hint = "Nothing was checked yet." // no key starts them
 		}
+		return []string{m.st.renderPanelTitle("Details"), m.st.renderFaint(hint)}
 	}
 	// No row to describe: --check and --skip can between them select nothing
 	// at all, and a run with no checks has no evidence to lay out.

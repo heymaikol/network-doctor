@@ -437,56 +437,78 @@ func TestCheckDetailsRefreshesFirstDispatchedCheck(t *testing.T) {
 }
 
 // TestToolboxOffersDetailsOnlyWithEvidence holds that Check details waits for a
-// check that ran: before that neither the menu nor a hint offers it, and the
-// key says why and changes nothing.
+// check that ran: before that neither the menu nor the pane offers it, and the
+// key says why and changes nothing. A check that waits, runs or has finished
+// keeps its details.
 func TestToolboxOffersDetailsOnlyWithEvidence(t *testing.T) {
 	withTestRenderer(t, termenv.Ascii, true)
-	unbound := clonePreset(defaultPreset)
+	unbound, custom := clonePreset(defaultPreset), clonePreset(defaultPreset)
 	delete(unbound[ctxList], actRestart)
+	custom[ctxList][actRestart], custom[ctxList][actCheckDetails] = []string{"ctrl+r"}, []string{"z"}
 	for name, tc := range map[string]struct {
-		keys Keymap
-		says string
+		keys       Keymap
+		says, pane string
 	}{
-		"default":         {newKeymap(defaultPreset), "no details yet: press r to check"},
-		"vim":             {newKeymap(vimPreset), "no details yet: press r to check"},
-		"restart unbound": {newKeymap(unbound), "no details yet: nothing was checked"},
+		"default":         {newKeymap(defaultPreset), "no details yet: press r to check", "Run checks to see details."},
+		"vim":             {newKeymap(vimPreset), "no details yet: press r to check", "Run checks to see details."},
+		"custom":          {newKeymap(custom), "no details yet: press ctrl+r to check", "Run checks to see details."},
+		"restart unbound": {newKeymap(unbound), "no details yet: nothing was checked", "Nothing was checked yet."},
 	} {
 		for _, dim := range []struct{ width, height int }{{80, 24}, {40, 8}, {120, 40}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", name, dim.width, dim.height), func(t *testing.T) {
 				m := newModel(mustTarget(t, "deferred-details.invalid:443"), true)
 				m.keys, m.width, m.height = tc.keys, dim.width, dim.height
 				details := m.keys.keysFor(ctxList, actCheckDetails)[0]
-				offered := func(m model) bool {
-					return slices.ContainsFunc(m.actionItems(), func(item actionItem) bool { return item.act == actCheckDetails })
+				words := func(m model) string { return strings.Join(strings.Fields(ansi.Strip(m.View())), " ") }
+				label := func(m model) string {
+					items := m.actionItems()
+					if i := slices.IndexFunc(items, func(item actionItem) bool { return item.act == actCheckDetails }); i >= 0 {
+						return items[i].name
+					}
+					return ""
+				}
+				if view := words(m); dim.width == 120 && !strings.Contains(view, tc.pane) || tc.pane != "Run checks to see details." && strings.Contains(view, "Run checks to see details.") {
+					t.Errorf("the pane does not say %q:\n%s", tc.pane, ansi.Strip(m.View()))
 				}
 				next, cmd := m.Update(keyPress(details))
 				got := asModel(t, next)
-				if offered(m) || got.detailsViewing || got.chainRan() || got.selected != m.selected {
-					t.Fatalf("offered %v, opened %v, checks started %v", offered(m), got.detailsViewing, got.chainRan())
+				if label(m) != "" || got.detailsViewing || got.chainRan() || got.selected != m.selected {
+					t.Fatalf("offered %q, opened %v, checks started %v", label(m), got.detailsViewing, got.chainRan())
 				}
-				if view := ansi.Strip(got.View()); cmd == nil || got.notice != tc.says || !strings.Contains(strings.Join(strings.Fields(view), " "), tc.says) {
-					t.Errorf("the key does not say why:\n%s", view)
+				if cmd == nil || got.notice != tc.says || !strings.Contains(words(got), tc.says) {
+					t.Errorf("the key does not say why:\n%s", ansi.Strip(got.View()))
 				}
-				if got.notice = ""; got.View() != m.View() {
-					t.Error("the key changed the screen behind the message")
+				next, _ = got.Update(noticeDoneMsg{deadline: got.noticeDeadline})
+				if after := asModel(t, next); after.View() != m.View() {
+					t.Error("the screen is another one when the message is gone")
+				}
+				if back := sendKey(t, sendKey(t, m, " "), "esc"); back.View() != m.View() {
+					t.Error("the menu does not go back to the same screen")
 				}
 
-				// A check that has started, and one that has finished, keep theirs.
-				m.started[m.probes[m.selected].ID] = true
-				if !offered(m) || !sendKey(t, m, details).detailsViewing {
-					t.Error("no details for a running check")
+				// evidence opens the details, looks for want and goes back.
+				evidence := func(state string, m model, want string) {
+					t.Helper()
+					if label(m) == "" {
+						t.Errorf("%s: the menu does not offer details", state)
+					}
+					open := sendKey(t, m, details)
+					if view := ansi.Strip(open.detailsVP.View()); !open.detailsViewing || !strings.Contains(view, want) {
+						t.Errorf("%s: no %q in the details:\n%s", state, want, view)
+					}
+					if back := sendKey(t, open, "esc"); back.detailsViewing || back.View() != m.View() || back.selected != m.selected {
+						t.Errorf("%s: Esc does not bring back the same screen", state)
+					}
 				}
+				first, second := m.probes[0].ID, m.probes[1].ID
+				m.started = map[diagnostic.ProbeID]bool{first: true}
+				m.selected, m.selMoved = 0, true
+				evidence("running", m, "checking")
+				m.selected = 1
+				evidence("waiting", m, "Waiting to run.")
 				doneResults(&m, "")
-				if !offered(m) {
-					t.Error("no details for a finished check")
-				}
-				open := sendKey(t, m, details)
-				if view := ansi.Strip(open.detailsVP.View()); !open.detailsViewing || strings.Contains(view, "Run checks to see details.") {
-					t.Errorf("a finished check has no evidence:\n%s", view)
-				}
-				if back := sendKey(t, open, "esc"); back.detailsViewing || back.View() != m.View() {
-					t.Error("Esc does not bring back the same screen")
-				}
+				m.results[second] = diagnostic.ProbeResult{ID: second, Status: diagnostic.StatusPass, Detail: "synthetic evidence"}
+				evidence("finished", m, "synthetic evidence")
 			})
 		}
 	}

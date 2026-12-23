@@ -183,6 +183,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			return m, m.setNotice("there is no explanation for this result", false)
 		}
 		m.explaining = !m.explaining
+		m.reasons = m.explaining
 		if m.explaining {
 			if i := m.focusRow(); i >= 0 {
 				m.selected = i

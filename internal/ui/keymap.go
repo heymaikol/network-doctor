@@ -122,7 +122,7 @@ var actionDefs = []actionDef{
 	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
 	// The menu keeps this order, so what most readers want next comes before
 	// the rows about single checks: why, the retest, another address.
-	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
+	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show or hide the technical account of the result and the checks it rests on"}}},
 	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
 	{actRestart, "restart", "Check another address", groupRun, map[keyContext]actionHelp{ctxList: {"another address", "check another website or address, or run the general checks"}}},
 	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},

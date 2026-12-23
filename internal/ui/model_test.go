@@ -1219,6 +1219,7 @@ func TestCompletionSelectsBlamedRow(t *testing.T) {
 			// finalizes the run and moves the cursor.
 			u, _ := m.Update(probeDoneMsg{id: last.ID, gen: m.generation, res: m.results[last.ID]})
 			done := asModel(t, u)
+			done.reasons = true
 			if got := done.probes[done.selected].ID; got != tt.want {
 				t.Fatalf("selected row = %s, want %s", got, tt.want)
 			}

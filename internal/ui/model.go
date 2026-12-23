@@ -346,6 +346,10 @@ type model struct {
 	// explaining swaps the focused Details panel to the diagnosis's typed
 	// causal evidence. It changes no result, diagnosis, or report.
 	explaining bool
+	// reasons keeps the technical account open under the plain first step. The
+	// explain action opens and closes it. It outlives the cursor and the run: a
+	// reader who wants the account wants it for every result.
+	reasons bool
 
 	toolbox bool // --toolbox: chain deferred until 'r'
 	watch   bool

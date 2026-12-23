@@ -35,6 +35,7 @@ func newModel(t *diagnostic.Target, toolbox bool) model {
 	m := NewWithSelection(t, nil, toolbox, false, "", "test", diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{}).(model)
 	// Synthetic fixtures below write inputs directly instead of using Update.
 	m.analysisReady = false
+	m.height = 200 // nothing opens while the size of the window is unknown
 	return m
 }
 
@@ -977,8 +978,8 @@ func TestCtrlCNoticeVisibleInOverlays(t *testing.T) {
 	cases := []struct {
 		name string
 		open func(m *model)
-		// footer is a word from the overlay's own footer, which must be back
-		// once the notice clears.
+		// footer is a word from the overlay's own footer, which works all the
+		// time and so stays on screen.
 		footer string
 	}{
 		{"theme picker", func(m *model) { m.theming = true }, "preview"},
@@ -1005,8 +1006,9 @@ func TestCtrlCNoticeVisibleInOverlays(t *testing.T) {
 				t.Errorf("armed quit is invisible: View() lacks %q", ctrlCNotice)
 			}
 
-			// The notice takes the footer's slot rather than sitting under it,
-			// so the overlay's keys come back only once it clears.
+			if !strings.Contains(armed.View(), tc.footer) {
+				t.Errorf("overlay footer %q gave way to the notice", tc.footer)
+			}
 			expired, _ := armed.Update(noticeDoneMsg{deadline: armed.noticeDeadline})
 			cleared := asModel(t, expired)
 			if strings.Contains(cleared.View(), ctrlCNotice) {

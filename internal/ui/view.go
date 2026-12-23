@@ -594,9 +594,6 @@ func (m model) View() string {
 	}
 	if m.actionsOpen {
 		if screen, restricted := m.compactActionsScreen(); restricted {
-			if m.height == 1 {
-				return screen // make the only available exit visible
-			}
 			verdict, _, _ := strings.Cut(m.wrap(m.banner()), "\n")
 			return verdict + "\n" + clipLines(screen, m.height-1)
 		}
@@ -3108,7 +3105,7 @@ func (m *model) actionsView(avail int) string {
 	for _, item := range items {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
+	footer := m.quitNoticeAbove(m.chordHint(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close")))
 	// At a group boundary, use following rows of that group when they
 	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {
@@ -3850,7 +3847,7 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	header, footer, full := m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeFooter(m.detailsFooter()), m.detailsHeader())
+	header, footer, full := m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeAbove(m.detailsFooter()), m.detailsHeader())
 	return m.viewFrame(header, m.detailsVP.View(), context, footer, full)
 }
 
@@ -3870,11 +3867,18 @@ func (m *model) noticeView() string {
 	return m.st.fail.Render("✗ " + m.notice)
 }
 
-// quitNoticeFooter swaps a panel's own footer for the armed-quit notice. The
-// overlays draw their footer where the help bar goes, and that footer must not
-// be the reason an armed Ctrl+C goes unseen: the next one quits the whole
-// program. Only the Ctrl+C notice takes the slot, so an overlay's keys are
-// still on screen for every other notice, and they come back as it clears.
+// quitNoticeAbove puts the armed-quit notice over the keys of what has the
+// keyboard. They still work, so they stay on screen.
+func (m *model) quitNoticeAbove(footer string) string {
+	if m.notice == ctrlCNotice {
+		return m.wrap(m.noticeView()) + "\n" + footer
+	}
+	return footer
+}
+
+// quitNoticeFooter shows the armed-quit notice in place of the keys, where the
+// rows are counted and there is none to spare: the next Ctrl+C quits the whole
+// program, and that must not go unseen. The keys come back as it clears.
 func (m *model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
 		return m.wrap(m.noticeView())
@@ -4540,7 +4544,7 @@ func (m *model) outputChrome() (string, string, bool) {
 
 func (m *model) viewerFooter() string {
 	if m.filtering {
-		return m.filterInput.View() + "\n" + m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
+		return m.filterInput.View() + "\n" + m.quitNoticeAbove(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
 	}
 	if m.notice != "" {
 		return m.noticeAndExit()

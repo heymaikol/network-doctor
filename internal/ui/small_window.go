@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -12,7 +13,8 @@ import (
 // message says no and nothing changes. When the window shrinks under something
 // that is open, it says so, keeps everything as it is, and only its way out
 // works until there is room again. A key that would only change something the
-// window has no room for is refused the same way.
+// window has no room for is refused the same way. A window whose size is not
+// known has room for nothing.
 const (
 	viewMinCols = 20
 	viewMinRows = 5
@@ -40,6 +42,8 @@ func (m *model) overlay() string {
 		return "details"
 	case m.viewing:
 		return "the output"
+	case m.actionsOpen:
+		return "actions"
 	}
 	return ""
 }
@@ -48,15 +52,17 @@ func (m *model) overlay() string {
 func (m *model) overlayFits() bool {
 	cols, rows := viewMinCols, viewMinRows
 	switch {
+	case m.overlay() == "actions":
+		return m.compactActionsCanFit()
 	case m.helping:
-	case m.confirmTool != nil && m.height > 0:
+	case m.confirmTool != nil:
 		// Nobody can agree to half a question: the headline, all of it, the keys.
 		rows = lipgloss.Height(m.wrap(m.confirmText())) + 2
 	case m.verifying:
 		cols, rows = 40, 10
 	}
 	exit, _ := m.overlayExit()
-	return exit != "" && (m.width <= 0 || m.width >= cols) && (m.height <= 0 || m.height >= rows)
+	return exit != "" && m.width >= cols && m.height >= rows
 }
 
 // overlayExit is a key that leaves it, with what the key does, as far as the
@@ -69,6 +75,8 @@ func (m *model) overlayExit() (key, does string) {
 		return "esc", "cancel"
 	case m.entering, m.incidentViewing:
 		return "esc", "back"
+	case m.overlay() == "actions":
+		return "esc", "close"
 	}
 	acts := []keyAction{actClearFilter, actBack}
 	if output := m.viewing && !m.detailsViewing && m.retestView == nil; output {
@@ -104,6 +112,9 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 		return key == "esc"
 	case m.incidentViewing:
 		return key == "esc" || key == "q" || key == "i"
+	case m.overlay() == "actions":
+		act, _ := m.resolveKey(ctxList, key)
+		return key == "esc" || act == actActions || act == actQuit
 	}
 	output := m.viewing && !m.detailsViewing && m.retestView == nil
 	if output && m.filtering {
@@ -113,7 +124,11 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 	if output && m.filter != "" && act == actClearFilter {
 		return len(m.keys.keysFor(ctxViewer, actBack)) == 0
 	}
-	return len(pending) > 0 || act == actClearFilter || act == actBack
+	// Of the keys that take two presses, only the first press of a way out counts.
+	begins := func(seq string) bool { return strings.HasPrefix(seq, strings.Join(pending, " ")+" ") }
+	return act == actClearFilter || act == actBack || len(pending) > 0 &&
+		(slices.ContainsFunc(m.keys.keysFor(ctxViewer, actClearFilter), begins) ||
+			slices.ContainsFunc(m.keys.keysFor(ctxViewer, actBack), begins))
 }
 
 // handleKeyMsg gives a key to what owns the keyboard, under the rule above.
@@ -127,18 +142,13 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return out, cmd
 	}
-	what, fits := next.overlay(), false
-	switch {
-	case what != "":
-		fits = what == open || next.overlayFits()
-	case next.actionsOpen:
-		what, fits = "actions", m.actionsOpen || next.compactActionsCanFit()
-	default:
-		fits = true
-	}
-	if !fits {
-		next.width = 0
+	what := next.overlay()
+	if what != "" && what != open && !next.overlayFits() {
 		no := "window too small for " + what
+		if next.width <= 0 || next.height <= 0 {
+			no = "window size unknown"
+		}
+		next.width = 0
 		if exit, _ := next.overlayExit(); exit == "" {
 			no = "no key is set to leave " + what
 		}
@@ -149,7 +159,7 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.closeActions() // a menu that closed is no answer to what was chosen in it
 	// A message of an earlier key is no answer to this one.
 	said := next.notice != "" && !next.noticeDeadline.Equal(m.noticeDeadline)
-	if what != "" || next.actionsOpen || said || next.View() != m.View() {
+	if what != "" || said || next.View() != m.View() {
 		return next, cmd
 	}
 	if next.cur.active != nil && next.cur.active != m.cur.active {
@@ -175,12 +185,16 @@ func (m *model) smallView() string {
 		wide.width = 0
 		exit, _ = wide.overlayExit()
 	}
-	rows := []string{m.st.fail.Render("✗ window too small"), renderHelpKeys(&m.st, 0, exit, does)}
-	if m.notice == ctrlCNotice {
-		rows[1] = m.noticeView()
+	rows := []string{m.st.fail.Render("✗ window too small"), m.chordHint(renderHelpKeys(&m.st, 0, exit, does))}
+	armed := m.notice == ctrlCNotice
+	if armed {
+		rows[0] = m.noticeView()
 	}
 	if m.height == 1 {
 		rows = rows[1:]
+		if armed {
+			rows[0] = renderHelpKeys(&m.st, 0, exit, does, "ctrl+c", "quit")
+		}
 	}
 	for i := range rows {
 		rows[i] = truncateText(rows[i], max(m.width, 1), "…")
@@ -209,10 +223,7 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 		}
 	}
 	foot = truncateText(foot, width, "…")
-	switch {
-	case m.notice == ctrlCNotice:
-		foot = m.wrap(m.noticeView())
-	case m.notice != "":
+	if m.notice != "" {
 		title = m.noticeView() // what the last key was told, not at the cost of the way out
 	}
 	if typing {
@@ -220,13 +231,16 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 		input.Width = max(width-textWidth(input.Prompt)-1, 1)
 		foot = input.View() + "\n" + foot
 	}
+	if m.notice == ctrlCNotice {
+		return m.wrap(title), foot, false // the next one quits, so all of it
+	}
 	return truncateText(title, width, "…"), foot, false
 }
 
 // noticeAndExit is a message in place of the keys of a view. The way out stays.
 func (m *model) noticeAndExit() string {
 	exit, does := m.overlayExit()
-	if m.notice == ctrlCNotice || exit == "" {
+	if exit == "" {
 		return m.wrap(m.noticeView())
 	}
 	return m.wrap(m.noticeView()) + "\n" + renderHelpKeys(&m.st, m.width, exit, does)
@@ -254,17 +268,19 @@ func (m *model) viewFrame(header, body, context, footer string, full bool) strin
 }
 
 // focusView frames a dialog, with its keys under it, the way out last. A window
-// that would keep less than three lines of the result above it gets the lines from the one the reader is on, without a
-// frame or blank lines, and as many of the last keys as one row takes.
+// that would keep less than three lines of the result above it gets the lines
+// from the one the reader is on, without a frame or blank lines, and as many of
+// the last keys as one row takes.
 func (m *model) focusView(body string, line, width int, keys ...string) string {
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, keys...))
-	framed := m.st.focusPanel.Width(width).Render(body) + "\n" + footer
+	footer := renderHelpKeys(&m.st, m.width, keys...)
+	framed := m.st.focusPanel.Width(width).Render(body) + "\n" + m.quitNoticeAbove(footer)
 	if m.height <= 0 || lipgloss.Height(framed)+3 <= m.height {
 		return framed
 	}
-	for from := 2; m.notice != ctrlCNotice && lipgloss.Height(footer) > max(m.height/6, 1) && from < len(keys); from += 2 {
+	for from := 2; lipgloss.Height(footer) > max(m.height/6, 1) && from < len(keys); from += 2 {
 		footer = renderHelpKeys(&m.st, m.width, keys[from:]...)
 	}
+	footer = m.quitNoticeAbove(footer)
 	var lines []string
 	at := 0
 	for i, text := range strings.Split(body, "\n") {

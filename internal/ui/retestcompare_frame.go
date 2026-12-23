@@ -98,7 +98,7 @@ func (m model) retestCompareChrome() (string, string, bool) {
 	}
 	// The quit notice takes the footer's place, as it does for the other overlays,
 	// so an armed Ctrl+C is never hidden behind the comparison's keys.
-	return m.viewChrome(header, m.quitNoticeFooter(m.retestCompareFooter()), header)
+	return m.viewChrome(header, m.quitNoticeAbove(m.retestCompareFooter()), header)
 }
 
 // retestCompareRows is how many rows the scrolled text may take: the terminal less

@@ -122,6 +122,12 @@ func keyboardOwners(t *testing.T) map[string]keyboardOwner {
 	vim.keys = newKeymap(vimPreset)
 	add("result: vim", vim, []string{"g", "j", "k", "G", "e", "a"}, "")
 	add("result: vim, half a chord", typed(t, vim, "g"), []string{"g", "j", "esc", "r"}, "")
+	pairs := clonePreset(defaultPreset)
+	pairs[ctxList][actDown], pairs[ctxViewer][actDown] = []string{"x x"}, []string{"x x"}
+	two := bad
+	two.keys = newKeymap(pairs)
+	add("actions: a key of two", typed(t, two, " "), []string{"x", "up", "esc"}, "esc")
+	add("details: a key of two", typed(t, two, "D"), []string{"x", "up", "esc"}, "back")
 	add("details: vim, half a chord", typed(t, vim, "D", "g"), []string{"g", "j", "G", "esc"}, "back")
 	job := checkAndJob(t)
 	job.width, job.height = 100, 40
@@ -238,15 +244,25 @@ func TestATooSmallWindowSaysNo(t *testing.T) {
 	withTestRenderer(t, termenv.Ascii, true)
 	owners := keyboardOwners(t)
 	watch, job := owners["result: watch with incidents"].m, owners["result: with output"].m
+	for _, name := range []string{"actions: a key of two", "details: a key of two"} {
+		u, _ := owners[name].m.Update(tea.WindowSizeMsg{Width: 40, Height: 2})
+		if got := typed(t, asModel(t, u), "x"); len(got.pendingKeys) > 0 {
+			t.Errorf("%s: a window too small for it keeps the first key %q", name, got.pendingKeys)
+		}
+	}
 	for _, open := range []struct {
 		key string
 		m   model
 	}{{"r", job}, {"T", job}, {"?", job}, {"D", job}, {" ", job}, {"enter", job}, {"i", watch}, {"S", typed(t, owners["SSH form"].m, "esc")}} {
-		for _, size := range [][2]int{{40, 1}, {40, 2}, {40, 4}, {19, 12}, {120, 4}} {
+		for _, size := range [][2]int{{40, 1}, {40, 2}, {40, 4}, {19, 12}, {120, 4}, {100, 0}, {0, 0}} {
+			no := "window too"
+			if size[1] == 0 {
+				no = "window size unknown"
+			}
 			u, _ := open.m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			base := asModel(t, u)
 			got := typed(t, base, open.key)
-			if got.overlay() != "" || got.actionsOpen || !strings.Contains(ansi.Strip(got.View()), "window too") {
+			if got.overlay() != "" || got.actionsOpen || !strings.Contains(ansi.Strip(got.View()), no) {
 				t.Errorf("%q at %dx%d is not a clear no:\n%s", open.key, size[0], size[1], ansi.Strip(got.View()))
 			}
 			if got.notice = ""; got.View() != base.View() {
@@ -363,6 +379,23 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 				m.setNotice("saved it", true)
 				view := ansi.Strip(m.View())
 				if !strings.Contains(view, owner.out) || (name == "output" || name == "incidents") && !strings.Contains(view, "saved it") {
+					t.Errorf("%s at %v shows not both:\n%s", name, size, view)
+				}
+			}
+		}
+	})
+	t.Run("the quit message leaves the keys on the screen", func(t *testing.T) {
+		for name, owner := range keyboardOwners(t) {
+			for _, size := range [][2]int{{30, 5}, {40, 8}, {80, 24}, {120, 40}} {
+				if owner.m.overlay() == "" || owner.m.helping {
+					continue
+				}
+				m := owner.m
+				m.width, m.height = size[0], size[1]
+				m.notice, m.noticeDeadline = ctrlCNotice, time.Now().Add(time.Hour)
+				view := ansi.Strip(m.View())
+				if !strings.Contains(view, owner.out) || !strings.Contains(strings.Join(strings.Fields(view), " "), ctrlCNotice) ||
+					name == "address" && !strings.Contains(view, "enter run") {
 					t.Errorf("%s at %v shows not both:\n%s", name, size, view)
 				}
 			}

@@ -136,6 +136,9 @@ func TestHelpOverlayParity(t *testing.T) {
 				t.Fatalf("cold helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
 			}
+			if g[1] == 0 {
+				continue // nothing opens while the size is unknown
+			}
 			u, _ := m.Update(keyMsg("?"))
 			hm := asModel(t, u)
 			if got, want := hm.View(), referenceHelpOverlay(hm); got != want {

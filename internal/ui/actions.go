@@ -367,9 +367,9 @@ func (m *model) actionsCompact() bool {
 func (m *model) compactActionFooter(keys string) string {
 	move := m.keys.pairLabel(ctxList, actUp, actDown)
 	if both := move + "  " + keys; move != "" && (m.width <= 0 || textWidth(both) <= m.width) {
-		return both
+		keys = both
 	}
-	return keys
+	return m.chordHint(keys)
 }
 
 func (m *model) actionsCompactSelectionExpired() bool {
@@ -394,8 +394,9 @@ func (m *model) retireCompactAction(force bool) {
 }
 
 func (m *model) compactActionsCanFit() bool {
-	return (m.height <= 0 || m.height >= 5) && (m.width <= 0 || m.width >= 29)
+	return m.height >= viewMinRows && m.width >= 29
 }
+
 func (m *model) compactActionRow(item actionItem) (string, bool) {
 	name := "› " + item.name
 	return name, m.width <= 0 || textWidth(name) <= m.width
@@ -406,14 +407,8 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 		return "", false
 	}
 	if m.notice == ctrlCNotice {
-		if m.height > 0 && m.height < 3 {
-			return m.truncateShortActions("Ctrl+C or esc"), true
-		}
 		budget := m.height - 2 // first verdict and final exit hint
 		return clipLines(m.wrap(m.noticeView()), budget) + "\nesc close", true
-	}
-	if !m.compactActionsCanFit() {
-		return m.truncateShortActions("esc close"), true
 	}
 	items := m.actionItems()
 	sel := m.actionsRow(items)
@@ -434,19 +429,11 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 	return out + "\n" + row + "\n\n" + m.compactActionFooter(keys), true
 }
 
-func (m *model) truncateShortActions(s string) string {
-	if m.width <= 0 {
-		return s
-	}
-	return truncateText(s, m.width, "")
-}
-
 func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.Paste {
 		return m, nil
 	}
 	act, pending := m.resolveKey(ctxList, msg.String())
-	m.pendingKeys = pending
 	if msg.Type == tea.KeyEsc || act == actActions || act == actQuit {
 		m.pendingKeys = nil
 		m.closeActions()
@@ -455,9 +442,10 @@ func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if !m.compactActionsCanFit() || m.notice == ctrlCNotice {
-		return m, nil
+	if m.notice == ctrlCNotice {
+		return m, nil // its keys are not on screen
 	}
+	m.pendingKeys = pending
 	items := m.actionItems()
 	if len(items) == 0 {
 		return m, nil

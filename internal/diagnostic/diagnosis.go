@@ -577,7 +577,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// the egress rung is not evidence about it either way and none of the
 		// sentences below fit: they explain a failure by a route this target
 		// never takes. What is left is what the connect itself said.
-		if localTarget(t, res) {
+		if LocalTarget(t, res) {
 			switch {
 			case res[ProbeTargetTCP].Cause == ConnectionCauseRefused:
 				// A refusal proves the client received a rejection, not who sent it.
@@ -875,7 +875,7 @@ func endedHow(cause string) string {
 // observable from a client, and neither is whatever a browser did next about it.
 const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved in the same run. The resolver may be unavailable, the network may block or interfere with DoH/DoT, or the path may have been slow or briefly interrupted while that check ran: run the check again to see whether it persists."
 
-// localTarget reports whether the endpoint under test sits on a local network
+// LocalTarget reports whether the endpoint under test sits on a local network
 // rather than out on the internet. That distinction is what decides whether
 // the direct-egress rung is evidence about reaching it at all: a printer down
 // the hall is reached over the same link whether or not anything past the
@@ -884,7 +884,7 @@ const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchang
 // A literal settles it on its own. A name settles it only when every address
 // it resolved to is local, so a name that also has a public address keeps the
 // ordinary internet-facing reading.
-func localTarget(t *Target, res map[ProbeID]ProbeResult) bool {
+func LocalTarget(t *Target, res map[ProbeID]ProbeResult) bool {
 	if t == nil {
 		return false
 	}

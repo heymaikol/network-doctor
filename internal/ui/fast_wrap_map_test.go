@@ -102,7 +102,7 @@ func pathViewRef(m *model) string {
 	if !m.allDone() {
 		return ""
 	}
-	path := servicePathRef(m.probes)
+	path := m.pathStops(servicePathRef(m.probes))
 	if len(path) < 2 || !pathImpaired(m.results, path) {
 		return ""
 	}

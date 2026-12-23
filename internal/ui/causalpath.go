@@ -33,13 +33,14 @@ func isPathTip(id diagnostic.ProbeID) bool {
 // vocabulary. The endpoint connect is named after the host it reaches, and the
 // Checks panel below keeps the technical names.
 var pathLabels = map[diagnostic.ProbeID]string{
-	diagnostic.ProbeIface: "This computer",
-	diagnostic.ProbeDNS:   "Name lookup",
-	diagnostic.ProbeTLS:   "Security",
-	diagnostic.ProbeHTTP:  "Website",
-	diagnostic.ProbeHTTPS: "Website",
-	diagnostic.ProbeSSH:   "SSH",
-	diagnostic.ProbeSMTP:  "Mail server",
+	diagnostic.ProbeIface:    "This computer",
+	diagnostic.ProbeInternet: "Internet",
+	diagnostic.ProbeDNS:      "Name lookup",
+	diagnostic.ProbeTLS:      "Security",
+	diagnostic.ProbeHTTP:     "Website",
+	diagnostic.ProbeHTTPS:    "Website",
+	diagnostic.ProbeSSH:      "SSH",
+	diagnostic.ProbeSMTP:     "Mail server",
 }
 
 // pathHostWidth bounds the host's stop. The headline above has the full name.
@@ -176,6 +177,44 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 	return false
 }
 
+// pathStops is what the strip draws for a dependency chain: the internet stands
+// between this computer and the rest, and the stops past the site that nothing
+// tried are left to the Checks list. A run without a target has no chain, and is
+// about this computer, the internet and names.
+//
+// The internet check is a connection of its own, not a step toward the site. It
+// is drawn where it says something about the way there: not for an address on
+// this network, and not as failed in front of a site that was reached.
+func (m *model) pathStops(chain []diagnostic.ProbeID) []diagnostic.ProbeID {
+	internet, checked := m.results[diagnostic.ProbeInternet]
+	local := diagnostic.LocalTarget(m.target, m.results)
+	if internet.Portal != nil && !local {
+		// A sign-in page answers for everything behind it.
+		return append(chain[:0], diagnostic.ProbeIface, diagnostic.ProbeInternet)
+	}
+	if m.target == nil {
+		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeInternet, diagnostic.ProbeDNS} {
+			if _, ok := m.results[id]; ok {
+				chain = append(chain, id)
+			}
+		}
+		return chain
+	}
+	site := slices.Index(chain, diagnostic.ProbeTargetTCP)
+	if site < 0 {
+		return chain
+	}
+	for len(chain) > site+1 && m.results[chain[len(chain)-1]].Status == diagnostic.StatusSkip {
+		chain = chain[:len(chain)-1]
+	}
+	connect := m.results[diagnostic.ProbeTargetTCP].Status
+	reached := connect != diagnostic.StatusFail && connect != diagnostic.StatusSkip
+	if !checked || local || reached && internet.Status == diagnostic.StatusFail || chain[0] != diagnostic.ProbeIface {
+		return chain
+	}
+	return slices.Insert(chain, 1, diagnostic.ProbeInternet)
+}
+
 // pathView is the strip itself, unterminated and empty whenever there is
 // nothing truthful, useful or readable to draw: an unfinished run, one with no
 // target path, one whose path is intact, or a terminal too narrow to lay the
@@ -188,7 +227,7 @@ func (m *model) pathView() string {
 	// A single node is a rung rather than a path, and an intact path is the
 	// verdict's line to deliver on its own.
 	var pathBuf [8]diagnostic.ProbeID
-	path := servicePathInto(m.probes, pathBuf[:0])
+	path := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
 	if len(path) < 2 || !pathImpaired(m.results, path) {
 		return ""
 	}

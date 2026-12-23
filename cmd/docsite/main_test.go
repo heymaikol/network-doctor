@@ -634,6 +634,65 @@ func TestNavigationCoversTheRepositoryDocs(t *testing.T) {
 	}
 }
 
+// Keep the default preview scalar: jekyll-seo-tag uses it for canonical image
+// URLs. The layout adds alt only to that shared image, not to page overrides.
+func TestDefaultSocialPreviewHasAltText(t *testing.T) {
+	t.Chdir("../..")
+	data, err := os.ReadFile(filepath.Join("site", "_config.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Image    yaml.Node `yaml:"image"`
+		Alt      yaml.Node `yaml:"social_preview_alt"`
+		Defaults []struct {
+			Scope  map[string]string `yaml:"scope"`
+			Values struct {
+				Image yaml.Node `yaml:"image"`
+			} `yaml:"values"`
+		} `yaml:"defaults"`
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	const shared = "/assets/social-preview.png"
+	isString := func(n yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" }
+	if !isString(cfg.Image) || cfg.Image.Value != shared {
+		t.Fatalf("site image must be scalar %q, got %q", shared, cfg.Image.Value)
+	}
+	if !isString(cfg.Alt) || strings.TrimSpace(cfg.Alt.Value) == "" {
+		t.Fatal("shared social preview must have nonblank scalar alternative text")
+	}
+	if len(cfg.Defaults) == 0 {
+		t.Fatal("missing default social preview")
+	}
+	for i, entry := range cfg.Defaults {
+		path, scoped := entry.Scope["path"]
+		siteWide := scoped && path == "" && entry.Scope["type"] == ""
+		image := entry.Values.Image
+		if i == 0 && (!siteWide || !isString(image) || image.Value != shared) {
+			t.Fatalf("first site-wide image default must remain scalar %q", shared)
+		}
+		if i > 0 && siteWide && image.Kind != 0 {
+			t.Fatalf("unexpected extra site-wide image default at index %d", i)
+		}
+	}
+	layout, err := os.ReadFile(filepath.Join("site", "_layouts", "default.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expected = `  {% seo %}
+  {%- assign social_preview_alt = site.social_preview_alt | strip %}
+  {%- if page.image == site.image and site.image == '/assets/social-preview.png' and social_preview_alt != '' %}
+  <meta property="og:image:alt" content="{{ social_preview_alt | escape }}" />
+  <meta name="twitter:image:alt" content="{{ social_preview_alt | escape }}" />
+  {%- endif %}
+`
+	if strings.Count(string(layout), expected) != 1 {
+		t.Fatal("expected one escaped, default-image-only alt block immediately after the SEO tag")
+	}
+}
+
 // When a page has no description override, jekyll-seo-tag uses the site's
 // generic product description. Every linked documentation page needs a unique
 // summary, while the wiki and repository Markdown remain the sole content

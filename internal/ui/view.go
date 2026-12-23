@@ -3470,13 +3470,9 @@ func (m *model) renderHelpView(deferred bool) string {
 			addAction(actSwitchJob)
 		}
 	default:
-		addPair := func(a, b keyAction) {
-			help, ok := actionHelpFor(ctxList, a)
-			if ok {
-				add(m.keys.pairLabel(ctxList, a, b), help.bar)
-			}
+		if help, ok := actionHelpFor(ctxList, actUp); ok {
+			add(m.checkMoveKeys(), help.bar)
 		}
-		addPair(actUp, actDown)
 		// The only key that acts on the selected check. enter is not it: it
 		// opens the focused job's output, which is a different region and is
 		// there whether or not a check is selected, so without this chip the
@@ -3541,7 +3537,7 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
-		add(m.keys.pairLabel(ctxList, actUp, actDown), "select")
+		add(m.checkMoveKeys(), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
 		}
@@ -3636,7 +3632,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
-	add(m.keys.pairLabel(ctxList, actUp, actDown), "move")
+	add(m.checkMoveKeys(), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")
 	}
@@ -4699,6 +4695,20 @@ func (m *model) checkRows() []int {
 		}
 	}
 	return rows
+}
+
+// checkMoveKeys are the keys that select another check, or "" where there is no
+// other row to select: a hint for them would name keys that do nothing.
+func (m *model) checkMoveKeys() string {
+	rows := 0
+	for i := range m.probes {
+		if hasCheckRow(m.probes[i].ID) {
+			if rows++; rows == 2 {
+				return m.keys.pairLabel(ctxList, actUp, actDown)
+			}
+		}
+	}
+	return ""
 }
 
 // collapsedChecksRow is the one line the hidden rows are worth. It counts what

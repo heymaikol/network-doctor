@@ -1747,7 +1747,7 @@ It is a view of the finding, not a second diagnosis. It is chosen from the findi
 
 If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
 
-The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the sentences on what it means yield first and the headline and the first step stay.
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the sentences on what it means yield first and the headline and the first step stay. While the technical account is open there, its own action takes the place of the first step.
 
 ## Diagnostic snapshots
 

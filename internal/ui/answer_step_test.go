@@ -116,10 +116,14 @@ func TestTheExplainKeySwapsPlainForTechnical(t *testing.T) {
 
 	// Expanded checks always show the account, so the key only opens and closes
 	// the explanation of the row.
-	wide := pressed(t, answerScenarios(t)[1].build(t), keyPress("a"))
-	for _, open := range []bool{true, false} {
-		if wide = pressed(t, wide, keyPress("e")); wide.explaining != open {
-			t.Errorf("expanded: explaining = %v, want %v", wide.explaining, open)
+	for _, chosen := range []bool{false, true} {
+		wide := answerScenarios(t)[1].build(t)
+		wide.reasons = chosen
+		wide = pressed(t, wide, keyPress("a"))
+		for _, open := range []bool{true, false} {
+			if wide = pressed(t, wide, keyPress("e")); wide.explaining != open || wide.reasons != chosen {
+				t.Errorf("expanded: explaining = %v, want %v; account = %v, want %v", wide.explaining, open, wide.reasons, chosen)
+			}
 		}
 	}
 

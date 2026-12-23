@@ -185,8 +185,15 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		// The explanation of one row closes when the cursor moves on, and the
 		// account stays. The line beside the first step then still offers to
 		// hide it, so that is what the key does.
-		m.reasons = !m.explaining && m.account() != accountOpen
-		m.explaining = m.reasons
+		//
+		// Expanded checks always show the account. There the key is only about
+		// the row, and what the reader chose for the account waits.
+		if account := m.account(); account == accountBeside {
+			m.explaining = !m.explaining
+		} else {
+			m.reasons = account == accountClosed
+			m.explaining = m.reasons
+		}
 		if m.explaining {
 			if i := m.focusRow(); i >= 0 {
 				m.selected = i

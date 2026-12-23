@@ -1815,6 +1815,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
 		quiet := answered && !m.detailsViewing && m.account() == accountClosed
+		if quiet { // an answer without a first step, such as a sign-in page, closes nothing
+			plain, _, _ := m.verdictWords(m.watchPauseState())
+			quiet = plain.TryFirst != ""
+		}
 		if !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
 			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}
@@ -3961,6 +3965,9 @@ func (m *model) detailsContent() string {
 			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
 				account = append(account, "Next: "+exit+", then "+next) // the key does nothing in here
 			}
+		}
+		if detail := m.results[m.probes[m.selected].ID].Detail; !strings.Contains(ansi.Strip(strings.Join(m.whyRows(), "\n")), detail) {
+			account = append(account, m.st.renderFaint("Evidence: "+detail)) // whole, because this view scrolls
 		}
 		rows = append(account, rows...)
 	}

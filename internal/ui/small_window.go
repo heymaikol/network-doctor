@@ -116,15 +116,10 @@ func (m *model) overlayExit() (key, does string) {
 	case m.overlay() == "actions":
 		return "esc", "close"
 	}
-	acts := []keyAction{actClearFilter, actBack}
-	if output := m.viewing && !m.detailsViewing && m.retestView == nil; output {
-		if m.filtering {
-			return "esc", "clear"
-		}
-		if m.filter != "" && len(m.keys.keysFor(ctxViewer, actBack)) > 0 {
-			acts = acts[1:] // the other one only clears the filter
-		}
+	if m.inOutput() && m.filtering {
+		return "esc", "clear"
 	}
+	acts := m.exitActs()
 	labels := []string{m.keys.pairLabel(ctxViewer, acts[0], acts[len(acts)-1])}
 	if len(acts) == 1 {
 		labels = nil
@@ -149,16 +144,36 @@ func (m *model) overlayExit() (key, does string) {
 	return "", "back"
 }
 
+func (m *model) inOutput() bool { return m.viewing && !m.detailsViewing && m.retestView == nil }
+
+// exitActs are the actions that leave a view. Of a filtered output only Back
+// does, where it has a key: the other one takes the filter away and stays.
+func (m *model) exitActs() []keyAction {
+	if m.inOutput() && m.filter != "" && len(m.keys.keysFor(ctxViewer, actBack)) > 0 {
+		return []keyAction{actBack}
+	}
+	return []keyAction{actClearFilter, actBack}
+}
+
+// exitSeqs are the keys of those actions, and the key that opened the reasons.
+func (m *model) exitSeqs() (seqs []string) {
+	for _, act := range m.exitActs() {
+		seqs = append(seqs, m.keys.keysFor(ctxViewer, act)...)
+	}
+	if m.why != nil {
+		seqs = append(seqs, m.keys.keysFor(ctxList, actExplain)...)
+	}
+	return seqs
+}
+
 // exitRest is what is left to press of a way out whose first keys wait, or "".
 func (m *model) exitRest() string {
 	if len(m.pendingKeys) == 0 {
 		return ""
 	}
-	for _, act := range []keyAction{actBack, actClearFilter} {
-		for _, seq := range m.keys.keysFor(ctxViewer, act) {
-			if rest, ok := strings.CutPrefix(seq, strings.Join(m.pendingKeys, " ")+" "); ok {
-				return displaySeq(rest)
-			}
+	for _, seq := range m.exitSeqs() {
+		if rest, ok := strings.CutPrefix(seq, strings.Join(m.pendingKeys, " ")+" "); ok {
+			return displaySeq(rest)
 		}
 	}
 	return ""
@@ -176,20 +191,13 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 		act, _ := m.resolveKey(ctxList, key)
 		return key == "esc" || act == actActions || act == actQuit
 	}
-	output := m.viewing && !m.detailsViewing && m.retestView == nil
-	if output && m.filtering {
+	if m.inOutput() && m.filtering {
 		return key == "esc"
 	}
 	act, pending := m.resolveViewerKey(key)
-	if output && m.filter != "" && act == actClearFilter {
-		return len(m.keys.keysFor(ctxViewer, actBack)) == 0
-	}
 	// Of the keys that take two presses, only the first press of a way out counts.
 	begins := func(seq string) bool { return strings.HasPrefix(seq, strings.Join(pending, " ")+" ") }
-	return act == actClearFilter || act == actBack || act == actExplain || len(pending) > 0 &&
-		(slices.ContainsFunc(m.keys.keysFor(ctxViewer, actClearFilter), begins) ||
-			slices.ContainsFunc(m.keys.keysFor(ctxViewer, actBack), begins) ||
-			m.why != nil && slices.ContainsFunc(m.keys.keysFor(ctxList, actExplain), begins))
+	return act == actExplain || slices.Contains(m.exitActs(), act) || len(pending) > 0 && slices.ContainsFunc(m.exitSeqs(), begins)
 }
 
 // handleKeyMsg gives a key to what owns the keyboard, under the rule above.

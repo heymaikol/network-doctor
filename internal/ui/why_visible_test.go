@@ -430,6 +430,30 @@ func TestAnArrowThatExplainsLeavesTheReasons(t *testing.T) {
 	}
 }
 
+// TestTheSecondKeyThatLeavesTheReasonsIsNamed: the key that opened the reasons
+// also closes them, so in a window of one row its second press is named too.
+func TestTheSecondKeyThatLeavesTheReasonsIsNamed(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	keys := clonePreset(defaultPreset)
+	keys[ctxList][actExplain], keys[ctxViewer][actClearFilter], keys[ctxViewer][actBack] = []string{"z j"}, nil, nil
+	m := resolverExplanationModel(t)
+	m.keys, m.width, m.height = newKeymap(keys), 40, 8
+	next, _ := m.explainWhy()
+	for _, w := range []int{19, 20, 40, 80} {
+		row := updated(t, asModel(t, next), tea.WindowSizeMsg{Width: w, Height: 1})
+		if view := ansi.Strip(row.View()); !strings.Contains(view, displaySeq("z j")+" back") {
+			t.Errorf("%d columns: the way out is not named: %q", w, view)
+		}
+		first := typed(t, row, "z")
+		if view := ansi.Strip(first.View()); !strings.HasPrefix(view, "z… ") || !strings.HasSuffix(view, " j back") {
+			t.Errorf("%d columns, after the first key: %q", w, view)
+		}
+		if out := typed(t, first, "j"); out.overlay() != "" {
+			t.Errorf("%d columns: the two keys do not leave %s", w, out.overlay())
+		}
+	}
+}
+
 // TestTheNamedWayOutIsNotTakenByTheView holds that a sequence the view names as
 // its way out leaves it, also where its later keys scroll the view when they
 // are pressed alone, and that these keys still scroll outside the sequence.

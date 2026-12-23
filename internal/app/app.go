@@ -132,7 +132,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				// The flag package has consumed the word that asked.
-				if strings.TrimLeft(args[len(args)-fs.NArg()-1], "-") == "h" {
+				asked, _, _ := strings.Cut(strings.TrimLeft(args[len(args)-fs.NArg()-1], "-"), "=")
+				if asked == "h" {
 					_, _ = io.WriteString(stdout, shortUsage)
 					return 0
 				}

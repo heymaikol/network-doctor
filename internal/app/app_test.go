@@ -334,7 +334,7 @@ func TestInvalidTargetExplainsHowToCorrectItWithoutEchoingSecrets(t *testing.T) 
 
 func TestShortHelpFitsOneScreen(t *testing.T) {
 	_, full, _ := runNetdoc(t, "--help")
-	for _, args := range [][]string{{"-h"}, {"--h"}, {"example.com", "-h"}, {"-json", "-h", "example.com"}} {
+	for _, args := range [][]string{{"-h"}, {"--h"}, {"-h=true"}, {"example.com", "-h"}, {"-json", "-h", "example.com"}} {
 		code, out, stderr := runNetdoc(t, args...)
 		if code != 0 || stderr != "" || out != shortUsage {
 			t.Errorf("%q: exit %d, stderr %q, output:\n%s", args, code, stderr, out)

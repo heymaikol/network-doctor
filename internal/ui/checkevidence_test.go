@@ -174,6 +174,29 @@ func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	}
 }
 
+// TestAReusedPassSaysSoBesideTheChecks: a passing row keeps its measurements for
+// Check details, but not that they come from an earlier Watch pass.
+func TestAReusedPassSaysSoBesideTheChecks(t *testing.T) {
+	clock := newFakeWatchClock()
+	m := tuiWatchSetup(t, clock, &tuiLink{})
+	clock.advance(5 * time.Second)
+	m = startWatchPass(t, m)
+	m.width, m.height = 100, 40
+	seen := false
+	for i, p := range m.probes {
+		m.selected, m.selMoved = i, true
+		_, reused := m.results[p.ID].ReusedFrom()
+		rows := plainDetails(m)
+		if said := rowIndex(rows, "reused, measured ") >= 0; said != reused {
+			t.Errorf("%s: reused = %v, said = %v:\n%s", p.ID, reused, said, strings.Join(rows, "\n"))
+		}
+		seen = seen || reused
+	}
+	if !seen {
+		t.Fatal("stable pass reused no row")
+	}
+}
+
 // TestMeasurementsAreLabelledAndComeLast: every raw line a probe recorded is
 // still there, grouped under one word, after the interpretation rather than
 // interleaved with it.

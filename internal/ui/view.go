@@ -1887,8 +1887,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// reader meets first, and so that a row with sixteen connection
 		// attempts still reads as one block of measurements rather than as the
 		// section itself. They wait in Check details too while the account is
-		// closed, and so do those of a check that found nothing wrong.
-		fine := r.Status == diagnostic.StatusPass && !m.detailsViewing && !m.expanded && m.keys.bound(ctxList, actCheckDetails) && m.allDone()
+		// closed, and so do those of a check that found nothing wrong, unless an
+		// earlier Watch pass measured it, which its result line does not say.
+		_, reused := r.ReusedFrom()
+		fine := r.Status == diagnostic.StatusPass && !reused && !m.detailsViewing && !m.expanded && m.keys.bound(ctxList, actCheckDetails) && m.allDone()
 		if !quiet && !fine {
 			for _, line := range observedLines(r, width) {
 				appendRow(m.st.renderFaint(line))

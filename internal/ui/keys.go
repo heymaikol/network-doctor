@@ -521,7 +521,6 @@ func (m model) diagnoseService() (tea.Model, tea.Cmd) {
 // was rather than selecting row -1; the check list is empty for as long as the
 // first probe takes to arrive.
 func (m *model) moveRow(delta int) {
-	m.selMoved = true
 	rows := m.checkRows()
 	if len(rows) == 0 {
 		return
@@ -530,7 +529,11 @@ func (m *model) moveRow(delta int) {
 	if at < 0 {
 		at = 0 // cursor on a rowless probe: the row list is where it belongs
 	}
-	m.selected = rows[min(max(at+delta, 0), len(rows)-1)]
+	// At either end nothing moves, and nothing the reader cannot see is kept
+	// about the key: the run still ends on what it found.
+	if row := rows[min(max(at+delta, 0), len(rows)-1)]; row != m.selected {
+		m.selected, m.selMoved = row, true
+	}
 }
 
 // handleConfirmKey handles keys while an advanced tool's command is shown: 'y'
@@ -720,10 +723,9 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyLeft {
 			delta = -1
 		}
-		before, moved := m.selected, m.selMoved
+		before := m.selected
 		m.moveRow(delta)
 		if m.selected == before {
-			m.selMoved = moved
 			return m, nil
 		}
 		m.explaining = false

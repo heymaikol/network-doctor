@@ -1167,6 +1167,61 @@ func TestCompletionKeepsMovedSelection(t *testing.T) {
 	}
 }
 
+// A key at the end of the list moves nothing the reader can see, so the run
+// ends as if it had never been pressed: on what it found. A cursor that moved
+// and came back was moved.
+func TestAKeyThatMovesNothingLeavesNothingBehind(t *testing.T) {
+	for _, tt := range []struct {
+		preset string
+		keys   []string
+		moved  bool
+	}{
+		{"default", []string{"up"}, false},
+		{"default", []string{"up", "up", "up"}, false},
+		{"vim", []string{"k"}, false},
+		{"vim", []string{"g", "g"}, false},
+		{"default", []string{"down", "up"}, true},
+		{"default", []string{"down", "up", "up"}, true},
+		{"vim", []string{"G", "g", "g"}, true},
+	} {
+		t.Run(tt.preset+" "+strings.Join(tt.keys, " "), func(t *testing.T) {
+			run := func(keys []string) model {
+				m := midRun(t)
+				m.keys, _ = PresetKeymap(tt.preset)
+				u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+				m = asModel(t, u)
+				before := m.View()
+				for _, key := range keys {
+					m = sendKey(t, m, key)
+				}
+				if got := m.View(); got != before {
+					t.Fatalf("the keys changed the screen:\n%s\nbefore:\n%s", got, before)
+				}
+				for _, p := range m.probes {
+					if _, done := m.results[p.ID]; !done {
+						u, _ := m.Update(probeDoneMsg{id: p.ID, gen: m.generation, res: diagnostic.ProbeResult{Status: diagnostic.StatusFail}})
+						m = asModel(t, u)
+					}
+				}
+				return m
+			}
+			got, untouched := run(tt.keys), run(nil)
+			if !got.allDone() || untouched.selected == 0 {
+				t.Fatalf("done %v, the run ends on row %d", got.allDone(), untouched.selected)
+			}
+			if tt.moved {
+				if got.selected != 0 {
+					t.Errorf("the run took the cursor from the reader to row %d", got.selected)
+				}
+				return
+			}
+			if got.selected != untouched.selected || got.View() != untouched.View() {
+				t.Errorf("the run ends on row %d, without the key on row %d:\n%s", got.selected, untouched.selected, got.View())
+			}
+		})
+	}
+}
+
 // A finished run parks the cursor on the row the verdict blames, which is not
 // always the first failure: a path MTU black hole fails TLS, HTTP, and HTTPS,
 // but the evidence and the remediation are on the Path MTU row, so leaving the

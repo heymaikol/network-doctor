@@ -266,8 +266,18 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	if !ok {
 		t.Fatal("installation guide's Fedora section never ends")
 	}
-	if !strings.Contains(fedora, "dnf install ./network-doctor_") {
-		t.Error("Fedora installation guide must document the prebuilt release RPM")
+	if !strings.Contains(fedora, "\n```sh\nsudo dnf install ./FILENAME\n```\n") {
+		t.Error("Fedora installation guide must show the local RPM install command with ./FILENAME")
+	}
+	for _, want := range []string{
+		"`x86_64` → `_linux_amd64.rpm`",
+		"`aarch64` → `_linux_arm64.rpm`",
+		"replace `FILENAME` with the full `.rpm` filename",
+		"Keep `./`",
+	} {
+		if !strings.Contains(fedora, want) {
+			t.Errorf("Fedora installation guide is missing %q", want)
+		}
 	}
 	if strings.Contains(fedora, "dnf copr enable") {
 		t.Error("Fedora installation guide must not recommend the retired COPR channel")

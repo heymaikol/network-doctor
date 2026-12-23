@@ -769,7 +769,7 @@ func (m *model) shortDNSContent() (shortDNSFields, bool) {
 }
 
 func (m *model) shortDNSActions() (string, bool) {
-	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining ||
+	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining && !m.reasons ||
 		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
 		m.confirmTool != nil || len(m.pendingKeys) != 0 {
 		return "", false

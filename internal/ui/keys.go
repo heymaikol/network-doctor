@@ -690,14 +690,25 @@ func (m *model) canBrowseDetails() bool {
 }
 
 // resolveViewerKey is resolveKey for a view. The key that opened the reasons
-// closes them too, unless the viewer uses it.
+// closes them too, unless the viewer uses it. Once a sequence for that has
+// begun, its next key belongs to it and not to what the view does with it.
 func (m *model) resolveViewerKey(key string) (keyAction, []string) {
-	act, pending := m.resolveKey(ctxViewer, key)
-	if m.why != nil && act == actNone && len(pending) == 0 {
-		act, pending = m.resolveKey(ctxList, key)
-		if act != actExplain && !m.keys.startsSeq(ctxList, actExplain, pending) {
-			return actNone, nil
+	if m.why == nil {
+		return m.resolveKey(ctxViewer, key)
+	}
+	if seq := append(slices.Clone(m.pendingKeys), key); !m.keys.takes(ctxViewer, seq[0]) {
+		if act, _ := m.lookupKey(ctxList, seq); act == actExplain {
+			return act, nil
 		}
+		if m.keys.startsSeq(ctxList, actExplain, seq) {
+			return actNone, seq
+		}
+	}
+	act, pending := m.resolveKey(ctxViewer, key)
+	if act == actNone && len(pending) == 0 && len(m.pendingKeys) > 0 {
+		alone := *m // the key that ended a sequence still has its own turn
+		alone.pendingKeys = nil
+		return alone.resolveViewerKey(key)
 	}
 	return act, pending
 }

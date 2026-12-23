@@ -130,7 +130,9 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 		}
 	}
 	menu := func(m model) (model, bool) {
-		m = press(m, " ")
+		if m = press(m, " "); !m.actionsOpen {
+			return m, false // refused, see TestATooSmallWindowSaysNo
+		}
 		items := m.actionItems()
 		i := slices.Index(menuNames(m), "Explain why")
 		if i < 0 {
@@ -178,6 +180,15 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 			for _, size := range sizes {
 				t.Run(fmt.Sprintf("%v/%s/%dx%d", profile, name, size[0], size[1]), func(t *testing.T) {
 					check(t, resize(m, size), func(m model) model { return press(m, "e") }, []string{"e"})
+					// With every check listed the key is about the row, and going
+					// there is no answer by itself. The cursor stays there.
+					away := resize(m, size)
+					away.expanded = true
+					rows := away.checkRows()
+					if away.selected = rows[0]; away.selected == away.focusRow() {
+						away.selected = rows[len(rows)-1]
+					}
+					check(t, away, func(m model) model { return press(m, "e") }, nil)
 				})
 			}
 		}
@@ -406,6 +417,88 @@ func TestAnArrowThatExplainsLeavesTheReasons(t *testing.T) {
 	}
 }
 
+// TestTheNamedWayOutIsNotTakenByTheView holds that a sequence the view names as
+// its way out leaves it, also where its later keys scroll the view when they
+// are pressed alone, and that these keys still scroll outside the sequence.
+func TestTheNamedWayOutIsNotTakenByTheView(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	press := func(m model, seq string) model {
+		for _, key := range splitSeq(seq) {
+			msg := keyPress(key)
+			switch key {
+			case "right":
+				msg = tea.KeyMsg{Type: tea.KeyRight}
+			case "ctrl+x":
+				msg = tea.KeyMsg{Type: tea.KeyCtrlX}
+			}
+			next, _ := m.Update(msg)
+			m = asModel(t, next)
+		}
+		return m
+	}
+	named := 0
+	for _, name := range KeyPresets() {
+		preset, err := PresetKeymap(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seqs := []string{"z", "z z", "z x", "ctrl+x z", "g z", "z g", "z right", "z enter"}
+		for _, used := range preset.keys[ctxViewer] {
+			for _, seq := range used {
+				seqs = append(seqs, "z "+splitSeq(seq)[0], splitSeq(seq)[0]+" z", "z x "+splitSeq(seq)[0])
+			}
+		}
+		slices.Sort(seqs)
+		for _, seq := range slices.Compact(seqs) {
+			for _, own := range []bool{true, false} {
+				keys := clonePreset(preset.keys)
+				keys[ctxList][actExplain] = []string{seq}
+				if !own { // nothing but this sequence leaves
+					keys[ctxViewer][actClearFilter], keys[ctxViewer][actBack] = nil, nil
+				}
+				m := resolverExplanationModel(t)
+				m.keys, m.width, m.height = newKeymap(keys), 40, 8
+				next, _ := m.explainWhy()
+				open := asModel(t, next)
+				exit, _ := open.overlayExit()
+				if free := !m.keys.takes(ctxViewer, splitSeq(seq)[0]); !own && (exit == displaySeq(seq)) != free {
+					t.Errorf("%s, %q: the way out is %q, the first key is free: %v", name, seq, exit, free)
+				}
+				if m.keys.takes(ctxViewer, splitSeq(seq)[0]) {
+					continue
+				}
+				named++
+				if back := press(open, seq); back.detailsViewing || back.View() != m.View() || len(back.pendingKeys) > 0 {
+					t.Errorf("%s, %q does not leave:\n%s", name, seq, ansi.Strip(back.View()))
+				}
+				small, _ := open.Update(tea.WindowSizeMsg{Width: 40, Height: 2})
+				if left := press(asModel(t, small), seq); left.detailsViewing {
+					t.Errorf("%s, %q does not leave a view that waits for room:\n%s", name, seq, ansi.Strip(left.View()))
+				}
+				if parts := splitSeq(seq); len(parts) > 1 && parts[0] != parts[1] {
+					if back := press(open, parts[0]+" "+seq); back.detailsViewing {
+						t.Errorf("%s, %q does not leave after its first key was pressed twice", name, seq)
+					}
+				}
+				u, _ := press(open, seq).Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				w, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+				if u.View() != w.View() {
+					t.Errorf("%s, %q leaves something behind after a resize", name, seq)
+				}
+				down := preset.keysFor(ctxViewer, actDown)[0]
+				if first := splitSeq(seq)[0]; !strings.HasPrefix(seq+" ", first+" "+down+" ") {
+					if got := press(open, first+" "+down); first != seq && !own && got.detailsVP.YOffset != open.detailsVP.YOffset+1 {
+						t.Errorf("%s, %q: %s does not scroll after a sequence that ended", name, seq, down)
+					}
+				}
+			}
+		}
+	}
+	if named < 40 {
+		t.Fatalf("only %d sequences were named", named)
+	}
+}
+
 // TestAWatchPassUnderTheReasons holds that new results change what the reasons
 // say and nothing about the way back: at every step of a pass, leaving shows
 // the screen of somebody who never opened them, and the title says Why only
@@ -442,6 +535,10 @@ func TestAWatchPassUnderTheReasons(t *testing.T) {
 					view := ansi.Strip(why.View())
 					if title := strings.HasPrefix(view, "Why: "); title != (why.whyRows() != nil) || !strings.Contains(view, "back") || strings.Count(view, "\n") >= size[1] {
 						t.Errorf("title over the wrong text, no way out, or too many lines:\n%s", view)
+					}
+					now := why
+					if now.refreshDetailsViewport(false); now.View() != why.View() {
+						t.Errorf("the text is from before the update:\n%s\nwant\n%s", view, ansi.Strip(now.View()))
 					}
 					for _, key := range []string{"esc", "e"} {
 						back := sendKey(t, why, key)

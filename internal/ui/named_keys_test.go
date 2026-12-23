@@ -1,11 +1,15 @@
 package ui
 
 import (
+	"fmt"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/sshverify"
@@ -159,6 +163,95 @@ func TestAMessageHidesNoLineOfAView(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestAViewShowsEveryLineItCounts: a view says which lines are on the screen,
+// "lines 4-9 of 60". The last of them has to be there, whatever the row of keys
+// was about before: an applied filter, a message, a started key.
+func TestAViewShowsEveryLineItCounts(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	counts := regexp.MustCompile(`lines (\d+)[–-](\d+) of (\d+)`)
+	owners := keyboardOwners(t)
+	job := checkAndJob(t)
+	job.width, job.height, job.cur.lines = 100, 40, nil
+	for i := range 60 {
+		job.cur.lines = append(job.cur.lines, fmt.Sprintf("match %02d", i+1))
+	}
+	open := typed(t, job, "enter")
+	few := job
+	few.cur.lines = job.cur.lines[:9]
+	filters := []string{"", "/", "/ m", "/ m enter", "/ m enter end", "/ m enter up", "/ m enter g", "/ m enter g g", "/ m enter ctrl+c", "/ 5 enter end"}
+	views := map[string]struct {
+		m    model
+		text func(*model) *textViewport
+		keys []string
+	}{
+		"output":     {open, func(m *model) *textViewport { return &m.vp }, filters},
+		"few lines":  {typed(t, few, "enter"), func(m *model) *textViewport { return &m.vp }, filters},
+		"details":    {owners["details"].m, func(m *model) *textViewport { return &m.detailsVP }, nil},
+		"incidents":  {owners["incidents"].m, func(m *model) *textViewport { return &m.incidentVP }, nil},
+		"comparison": {owners["comparison"].m, func(m *model) *textViewport { return &m.retestVP }, nil},
+	}
+	counted, scrolled := 0, 0
+	for name, view := range views {
+		for _, keys := range append([]string{"", "end", "end g", "g", "end up", "pgdown", "end ctrl+c", "ctrl+c end", "end ctrl+c over", "ctrl+c end over", "home end g"}, view.keys...) {
+			for _, height := range []int{5, 6, 7, 8, 10, 12, 16, 24, 40} {
+				for _, width := range []int{20, 25, 30, 40, 60, 80, 120} {
+					m := view.m
+					m.keys = newKeymap(vimPreset) // g starts a key of two
+					if m = updated(t, m, tea.WindowSizeMsg{Width: width, Height: height}); !m.overlayFits() {
+						continue
+					}
+					for _, key := range strings.Fields(keys) {
+						if key == "over" {
+							m = updated(t, m, noticeDoneMsg{deadline: m.noticeDeadline})
+						} else {
+							m = typed(t, m, key)
+						}
+					}
+					screen, text := ansi.Strip(m.View()), view.text(&m)
+					last := func(n int) string { return strings.TrimSpace(ansi.Strip(text.lineAt(n - 1))) }
+					if rows := lipgloss.Height(screen); rows > height {
+						t.Errorf("%s at %dx%d after %q: %d rows", name, width, height, keys, rows)
+					}
+					if at := counts.FindStringSubmatch(screen); at != nil {
+						counted++
+						from, _ := strconv.Atoi(at[1])
+						to, _ := strconv.Atoi(at[2])
+						if from > 1 {
+							scrolled++
+						}
+						if !strings.Contains(screen, last(to)) || !strings.Contains(screen, last(from)) {
+							t.Errorf("%s at %dx%d after %q does not show line %d %q or %d %q:\n%s", name, width, height, keys, from, last(from), to, last(to), screen)
+						}
+					}
+					// A page further on, no line was left out between the two.
+					if at := counts.FindStringSubmatch(screen); at != nil {
+						next := counts.FindStringSubmatch(ansi.Strip(typed(t, m, "esc", "pgdown").View()))
+						if name == "output" || name == "few lines" {
+							next = counts.FindStringSubmatch(ansi.Strip(typed(t, m, "pgdown").View()))
+						}
+						if to, _ := strconv.Atoi(at[2]); next != nil {
+							if from, _ := strconv.Atoi(next[1]); from > to+1 {
+								t.Errorf("%s at %dx%d after %q: a page after line %d begins with line %d", name, width, height, keys, to, from)
+							}
+						}
+					}
+					atEnd := strings.HasPrefix(keys, "end") && keys != "end up" || strings.HasSuffix(keys, "end") || strings.HasSuffix(keys, "enter") || keys == "/ m" || keys == "/ m enter ctrl+c" || keys == "/ m enter g"
+					if !m.follow && text.YOffset == 0 && atEnd {
+						m = typed(t, m, "end") // all of it was on screen: a row gives way and can be reached
+						screen, text = ansi.Strip(m.View()), view.text(&m)
+					}
+					if n := text.TotalLineCount(); atEnd && !strings.Contains(screen, last(n)) {
+						t.Errorf("%s at %dx%d after %q: the last of %d lines, %q, is not on the screen:\n%s", name, width, height, keys, n, last(n), screen)
+					}
+				}
+			}
+		}
+	}
+	if counted < 500 || scrolled < 200 {
+		t.Errorf("%d screens count their lines, %d of them scrolled", counted, scrolled)
 	}
 }
 

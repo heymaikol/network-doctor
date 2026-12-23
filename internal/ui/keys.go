@@ -604,6 +604,7 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, cmd
 	}
+	m.fitViewport(m.vpHeight()) // a page is what the reader sees
 	act, pending := m.resolveKey(ctxViewer, msg.String())
 	m.pendingKeys = pending
 	switch act {

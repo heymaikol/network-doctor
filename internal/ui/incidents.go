@@ -142,11 +142,11 @@ func (m *model) incidentFooter() string {
 }
 
 func (m *model) fitIncidentViewport() {
-	m.incidentVP.Height = 20
+	rows := 20
 	if m.height > 0 {
-		m.incidentVP.Height = m.viewRows(m.incidentChrome())
+		rows = m.viewRows(m.incidentChrome())
 	}
-	m.incidentVP.SetYOffset(m.incidentVP.YOffset)
+	m.incidentVP.fit(rows)
 }
 
 func (m model) incidentView() string {

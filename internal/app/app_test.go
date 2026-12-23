@@ -332,6 +332,33 @@ func TestInvalidTargetExplainsHowToCorrectItWithoutEchoingSecrets(t *testing.T) 
 	}
 }
 
+func TestShortHelpFitsOneScreen(t *testing.T) {
+	_, full, _ := runNetdoc(t, "--help")
+	for _, args := range [][]string{{"-h"}, {"--h"}, {"example.com", "-h"}, {"-json", "-h", "example.com"}} {
+		code, out, stderr := runNetdoc(t, args...)
+		if code != 0 || stderr != "" || out != shortUsage {
+			t.Errorf("%q: exit %d, stderr %q, output:\n%s", args, code, stderr, out)
+		}
+	}
+	lines := strings.Split(strings.TrimSuffix(shortUsage, "\n"), "\n")
+	if len(lines) > 22 { // 24 rows less the command and the next prompt
+		t.Errorf("short help has %d lines", len(lines))
+	}
+	for _, line := range lines {
+		if len(line) > 80 {
+			t.Errorf("wider than 80 columns: %q", line)
+		}
+		if name, ok := strings.CutPrefix(line, "  -"); ok {
+			if name, _, _ = strings.Cut(name, " "); !strings.Contains(full, "\n  -"+name) {
+				t.Errorf("short help names -%s, which netdoc does not accept", name)
+			}
+		}
+	}
+	if !strings.Contains(shortUsage, "netdoc --help") || !strings.Contains(full, "\nFlags:\n") {
+		t.Error("short help should lead to the full help")
+	}
+}
+
 // Pins the seams around the shared TargetForms const: the "Target forms:"
 // header, the blank line before "Flags:", and no trailing newline in the
 // const itself, without freezing stdlib flag formatting.

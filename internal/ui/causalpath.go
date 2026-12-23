@@ -186,25 +186,28 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 //
 // A run without a site has no way to draw. Its two questions, the internet and
 // names, are asked separately: the one in trouble follows this computer, and
-// the other one stands beside it.
+// the other one stands beside it. They keep their places until the run is over.
 func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID, beside diagnostic.ProbeID) {
 	internet, checked := m.results[diagnostic.ProbeInternet]
+	planned := func(id diagnostic.ProbeID) bool {
+		return slices.ContainsFunc(m.probes, func(p diagnostic.Probe) bool { return p.ID == id })
+	}
 	local := diagnostic.LocalTarget(m.target, m.results)
 	if internet.Portal != nil && !local {
 		// A sign-in page answers for everything behind it.
 		return append(chain[:0], diagnostic.ProbeIface, diagnostic.ProbeInternet), ""
 	}
 	if m.target == nil {
-		first, second := diagnostic.ProbeDNS, diagnostic.ProbeInternet
-		if _, names := m.results[first]; !names || pathImpaired(m.results, []diagnostic.ProbeID{second}) {
+		first, second := diagnostic.ProbeInternet, diagnostic.ProbeDNS
+		if !planned(first) || m.allDone() && pathImpaired(m.results, []diagnostic.ProbeID{second}) && !pathImpaired(m.results, []diagnostic.ProbeID{first}) {
 			first, second = second, first
 		}
 		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, first} {
-			if _, ok := m.results[id]; ok {
+			if planned(id) {
 				chain = append(chain, id)
 			}
 		}
-		if _, ok := m.results[second]; ok {
+		if planned(second) {
 			beside = second
 		}
 		return chain, beside
@@ -223,6 +226,36 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	return chain, beside
 }
 
+// drawnPath is the stops worth drawing, the one beside the way last, or nil
+// when there is nothing to say.
+func (m *model) drawnPath(dst []diagnostic.ProbeID) (path []diagnostic.ProbeID, beside diagnostic.ProbeID) {
+	if !m.allDone() {
+		return nil, "" // the picture explains the answer, and there is none yet
+	}
+	// A single node is a rung rather than a path, and an intact path is the
+	// verdict's line to deliver on its own.
+	path, beside = m.pathStops(servicePathInto(m.probes, dst))
+	if len(path) < 2 {
+		return nil, ""
+	}
+	if beside != "" {
+		path = append(path, beside)
+	}
+	if !pathImpaired(m.results, path) {
+		return nil, ""
+	}
+	return path, beside
+}
+
+// stopLabel is pathLabel, and says of the internet beside the way that it is a
+// check of its own.
+func (m *model) stopLabel(id, beside diagnostic.ProbeID) string {
+	if id == beside && id == diagnostic.ProbeInternet {
+		return "Internet check"
+	}
+	return m.pathLabel(id)
+}
+
 // pathView is the strip itself, unterminated and empty whenever there is
 // nothing truthful, useful or readable to draw: an unfinished run, one with no
 // target path, one whose path is intact, or a terminal too narrow to lay the
@@ -231,32 +264,18 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 // check beside the path has no arrow, and is left to the Checks list where it
 // would need a row of its own, unless it is what went wrong.
 func (m *model) pathView() string {
-	if !m.allDone() {
-		return "" // the strip explains the answer, and there is no answer yet
-	}
-	// A single node is a rung rather than a path, and an intact path is the
-	// verdict's line to deliver on its own.
 	var pathBuf [8]diagnostic.ProbeID
-	path, beside := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
-	if len(path) < 2 {
-		return ""
-	}
-	if beside != "" {
-		path = append(path, beside)
-	}
-	if !pathImpaired(m.results, path) {
+	path, beside := m.drawnPath(pathBuf[:0])
+	if path == nil {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
 	var b strings.Builder
 	rows, col := 1, 0
 	for i, id := range path {
-		label, link := m.pathLabel(id), "→ "
+		label, link := m.stopLabel(id, beside), "→ "
 		if id == beside {
 			link = "· "
-			if id == diagnostic.ProbeInternet {
-				label += " check"
-			}
 		}
 		w := 2 + textWidth(label) // the status glyph and its space
 		if id == root {
@@ -295,3 +314,190 @@ func (m *model) pathView() string {
 	}
 	return b.String()
 }
+
+// pathBox is one place in the boxed picture. note says what happened there.
+type pathBox struct {
+	label, note string
+	status      diagnostic.Status
+	root        bool
+	silent      bool // it failed, and no answer from it says where
+	apart       bool // it stands beside the way, and no line leads to it
+	waiting     bool // nothing is known yet, so not even the line to it
+	busy        bool // a check of it has not finished
+}
+
+// inner is the width between the edges.
+func (b pathBox) inner() int { return max(textWidth(b.label), textWidth(b.note)) + 2 }
+
+// joined reports whether something came back, so the line reaches the box.
+func (b pathBox) joined() bool {
+	return !b.apart && !b.waiting && !b.silent && b.status != diagnostic.StatusSkip
+}
+
+// pathNote words a failure as what came back. No words means nothing usable
+// did, so the picture must not claim to know where it was lost.
+func pathNote(r diagnostic.ProbeResult) string {
+	switch {
+	case r.Portal != nil:
+		return "sign-in page"
+	case r.DNSNotFound:
+		return "name not found"
+	case r.Cause == diagnostic.ConnectivityCauseUnexpectedResponse:
+		return "unexpected reply"
+	case r.Cause == diagnostic.ConnectionCauseRefused:
+		return "refused"
+	case r.Cause == diagnostic.ConnectionCauseReset, r.Cause == diagnostic.ConnectionCauseClosed:
+		return "cut off"
+	}
+	return ""
+}
+
+// pathBoxes is the same path with room to spare: a box for each place and a
+// line for what lies between them, with nothing wrapped: three rows, and a fourth
+// when a box has a note. Empty when the screen is too narrow, and pathView still
+// says it in one row.
+//
+//	━━━ something came back from the place it leads to
+//	╌?╌ nothing usable did, and where it was lost is not known
+//	╌╌╌ nothing tried it, or nothing has answered yet
+//
+// No line leads to the check beside the way, because it is no part of it.
+//
+// Security and the page itself are checks of the site, not places after it, so
+// the site's box carries the first of them that went wrong. A check that does
+// not apply, such as looking up an address that needs no lookup, has no box.
+//
+// The boxes are there from the start of a run and fill in as its checks finish,
+// and a run that went well keeps them: that is the good news in one look.
+func (m *model) pathBoxes() string {
+	if !m.chainRan() && !m.allDone() {
+		return ""
+	}
+	var pathBuf [8]diagnostic.ProbeID
+	path, beside := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
+	if beside != "" {
+		path = append(path, beside)
+	}
+	root := pathRoot(m.diagnosis(), m.results, path)
+	boxes := make([]pathBox, 0, len(path))
+	site := false
+	for _, id := range path {
+		r, done := m.results[id]
+		// An address needs no lookup, which is known before that check says so.
+		if r.Status == diagnostic.StatusNA || id == diagnostic.ProbeDNS && m.target != nil && m.target.IP != nil {
+			continue
+		}
+		if site && id != beside {
+			last := &boxes[len(boxes)-1]
+			last.busy = last.busy || !done
+			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn) {
+				last.status, last.root = r.Status, id == root
+				last.note = strings.ToLower(m.pathLabel(id)) + " problem"
+			}
+			continue
+		}
+		site = site || id == diagnostic.ProbeTargetTCP
+		b := pathBox{label: truncateText(m.stopLabel(id, beside), pathHostWidth, "…"), status: r.Status, root: id == root, apart: id == beside, waiting: !done, busy: !done}
+		if r.Status == diagnostic.StatusFail || r.Downgraded() {
+			b.note = pathNote(r)
+			if b.silent = b.note == ""; b.silent {
+				b.note = "no answer"
+			}
+			if id == diagnostic.ProbeIface {
+				b.note = "not connected"
+			}
+		}
+		boxes = append(boxes, b)
+	}
+	if len(boxes) < 2 {
+		return ""
+	}
+	width := 3 * (len(boxes) - 1)
+	for _, b := range boxes {
+		width += b.inner() + 2
+	}
+	if width > m.width {
+		return ""
+	}
+	var top, middle, bottom, notes strings.Builder
+	for _, row := range []*strings.Builder{&top, &middle, &bottom, &notes} {
+		row.Grow(4 * width)
+	}
+	gap := 0 // spaces owed to the notes row, written once a note follows
+	for i, b := range boxes {
+		if i > 0 {
+			link, st := "━━━", diagnostic.StatusSkip
+			switch {
+			case b.apart:
+				link = "   "
+			case b.silent:
+				link, st = "╌?╌", b.status
+			case !b.joined():
+				link = "╌╌╌"
+			}
+			top.WriteString("   ")
+			m.st.writeEdge(&middle, st, link)
+			bottom.WriteString("   ")
+			gap += 3
+		}
+		// Heavy lines mark the root cause without colour.
+		frame, rule := "╭╮│╰╯┥┝", pathRule
+		if b.root {
+			frame, rule = "┏┓┃┗┛┫┣", pathRuleHeavy
+		}
+		part := func(n int) string { return frame[3*n : 3*n+3] } // each is three bytes
+		in, out := part(2), part(2)
+		if i > 0 && b.joined() {
+			in = part(5)
+		}
+		if i < len(boxes)-1 && boxes[i+1].joined() {
+			out = part(6)
+		}
+		inner := b.inner()
+		m.st.writeEdge(&top, b.status, part(0), rule[:3*inner], part(1))
+
+		left := (inner - textWidth(b.label)) / 2
+		m.st.writeEdge(&middle, b.status, in)
+		middle.WriteString(padSpaces(left))
+		if b.waiting || b.status == diagnostic.StatusSkip {
+			m.st.writeEdge(&middle, b.status, b.label)
+		} else {
+			middle.WriteString(b.label)
+		}
+		middle.WriteString(padSpaces(inner - left - textWidth(b.label)))
+		m.st.writeEdge(&middle, b.status, out)
+
+		left = (inner - 3) / 2
+		m.st.writeEdge(&bottom, b.status, part(3), rule[:3*left], " ")
+		if b.busy && b.status != diagnostic.StatusFail {
+			bottom.WriteString(m.st.renderFaint("·"))
+		} else {
+			bottom.WriteString(m.st.renderStatusGlyph(b.status))
+		}
+		m.st.writeEdge(&bottom, b.status, " ", rule[:3*(inner-3-left)], part(4))
+
+		if b.note == "" {
+			gap += inner + 2
+			continue
+		}
+		left = (inner + 2 - textWidth(b.note)) / 2
+		notes.WriteString(padSpaces(gap + left))
+		m.st.writeEdge(&notes, b.status, b.note)
+		gap = inner + 2 - left - textWidth(b.note)
+	}
+	drawn := top.String() + "\n" + middle.String() + "\n" + bottom.String()
+	if notes.Len() > 0 {
+		drawn += "\n" + notes.String()
+	}
+	return drawn
+}
+
+// boxesBodyMin is how many rows stay below the boxes, so that the first lines
+// about the selected check are read without a key.
+const boxesBodyMin = 10
+
+// The rules reach across the widest box: pathHostWidth and its two spaces.
+const (
+	pathRule      = "──────────────────────────"
+	pathRuleHeavy = "━━━━━━━━━━━━━━━━━━━━━━━━━━"
+)

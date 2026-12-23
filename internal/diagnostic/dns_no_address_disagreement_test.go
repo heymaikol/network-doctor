@@ -32,7 +32,7 @@ func TestMissingSeparateAddressDoesNotBecomeADifferentAddress(t *testing.T) {
 	if len(d.Findings) != 1 || d.Findings[0].ID != DiagnosisDNSDisagreement || d.Verdict != VerdictDegraded || !ok || r.ID != RemedyConfirmSplitDNS {
 		t.Fatalf("changed diagnosis or remediation identity: %+v %+v", d, r)
 	}
-	if !strings.Contains(text.Meaning, "found none") || strings.Contains(d.Summary, "The target works") ||
+	if !strings.Contains(text.Headline, "separate name lookup found no address") || strings.Contains(d.Summary, "The target works") ||
 		!strings.Contains(r.Why, "does not establish that either lookup is wrong") || len(r.Command) != 0 || r.Action != "Keep required VPN and DNS settings" {
 		t.Fatalf("wrong explanation or action: %+v %+v %+v", d, text, r)
 	}
@@ -76,7 +76,7 @@ func TestOneSidedDNSComparisonKeepsItsMeaningOnReplay(t *testing.T) {
 	beforePlain := before.Explain(target, order, observations)
 	beforeRemedy, ok := Remediate(before, observations, "linux")
 	if !ok || len(before.Findings) == 0 || before.Findings[0].ID != DiagnosisDNSDisagreement ||
-		!strings.Contains(beforePlain.Meaning, "found none") ||
+		!strings.Contains(beforePlain.Headline, "separate name lookup found no address") ||
 		!strings.Contains(before.Summary, "That comparison does not show whether the service works.") {
 		t.Fatalf("invalid original fixture: %+v %+v", before, beforePlain)
 	}

@@ -141,14 +141,14 @@ func TestHelpOverlayParity(t *testing.T) {
 			}
 			u, _ := m.Update(keyMsg("?"))
 			hm := asModel(t, u)
-			if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+			if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 				t.Fatalf("warm helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
 			}
 			if hm.helpScrolls() {
 				u, _ = hm.Update(keyPress("pgdown"))
 				sm := asModel(t, u)
-				if got, want := sm.View(), referenceHelpOverlay(sm); got != want {
+				if got, want := sm.View(), ownColors(referenceHelpOverlay(sm)); got != want {
 					t.Fatalf("scrolled helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 						label, g[0], g[1], got, want)
 				}
@@ -271,7 +271,7 @@ func TestHelpOverlayCacheInvalidation(t *testing.T) {
 		if hm.helpCacheHit() {
 			t.Fatalf("%s: mutation failed to invalidate helpCache", label)
 		}
-		if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+		if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 			t.Fatalf("%s: View() after invalidation diverged from reference\ngot:\n%q\nwant:\n%q", label, got, want)
 		}
 	}

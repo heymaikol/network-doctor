@@ -26,7 +26,7 @@ func TestNothingOpensUnseen(t *testing.T) {
 		u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 		return asModel(t, u)
 	}
-	fixtures := map[string]model{"short DNS": shortDNSFixture(t), "watch": watchSwitchFixture(t, "Failing")}
+	fixtures := map[string]model{"short DNS": shortDNSFixture(t, "example.com:443"), "watch": watchSwitchFixture(t, "Failing")}
 	for _, sc := range answerScenarios(t) {
 		fixtures[sc.name] = sc.build(t)
 	}
@@ -114,7 +114,7 @@ func keyboardOwners(t *testing.T) map[string]keyboardOwner {
 	}
 	bad, menu := answerScenarios(t)[1].build(t), menuModel(t)
 	bad.width, bad.height, menu.width, menu.height = 100, 40, 100, 40
-	add("result: short DNS", shortDNSFixture(t), list, "")
+	add("result: short DNS", shortDNSFixture(t, "example.com:443"), list, "")
 	add("result: watch", watchSwitchFixture(t, "Failing"), list, "")
 	add("result: no checks", noChecksModel(t), list, "")
 	add("result: running", midRun(t), list, "")

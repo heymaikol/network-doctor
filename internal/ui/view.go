@@ -3437,7 +3437,6 @@ func (m *model) renderHelpView(deferred bool) string {
 		}
 		add(m.keys.label(ctxList, actActions), desc)
 	}
-	m.addResume(add)
 	switch {
 	case m.networkMap && m.svc.host != "":
 		// An opened device is two levels deep, so both ways out are named:
@@ -3506,24 +3505,6 @@ func (m *model) renderHelpView(deferred bool) string {
 	return help
 }
 
-// addResume puts the way out of a pause first in a key line. A paused screen
-// changes nothing on its own, so this is the key its reader needs.
-func (m *model) addResume(add func(label, desc string)) {
-	if m.paused {
-		add(m.keys.label(ctxList, actPause), "resume")
-	}
-}
-
-// resumeHint is the same way out for the lines that are plain text.
-func (m *model) resumeHint(sep string) (hint string) {
-	m.addResume(func(label, desc string) {
-		if label != "" {
-			hint = sep + label + " " + desc
-		}
-	})
-	return hint
-}
-
 // compactHelpView keeps only the controls needed to navigate the region on
 // screen and reach the Actions menu. It replaces the full help bar only under
 // height pressure, so convenience commands spend no rows that could carry
@@ -3535,7 +3516,6 @@ func (m *model) compactHelpView(deferred bool) string {
 			kv = append(kv, label, desc)
 		}
 	}
-	m.addResume(add)
 	switch {
 	case m.networkMap && m.svc.host != "":
 		add(m.keys.pairLabel(ctxList, actUp, actDown), "select service")
@@ -3648,7 +3628,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			back = m.keys.label(ctxList, actNetworkMap) + " back"
 		}
 		sep := " · "
-		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back+m.resumeHint(sep)
+		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back
 		// Measured with the hint it may lack, so that one device and two get
 		// their address at the same width.
 		short := m.width > 0 && textWidth(prefix+item+sep+state+sep+move+exit) > m.width
@@ -3685,7 +3665,6 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
-	m.addResume(add)
 	add(m.checkMoveKeys(), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")
@@ -3725,11 +3704,11 @@ func (m *model) narrowMapSelection(rows int) string {
 	}
 	// The fallback is useful only when both the complete provenance and
 	// selected row will be drawn. Otherwise retain the stock one-line cue.
-	const sep = " · "
-	cue := m.wrap(m.snapshotLine(true) + m.resumeHint(sep))
+	cue := m.wrap(m.snapshotLine(true))
 	if strings.Count(cue, "\n")+2 > rows {
 		return ""
 	}
+	const sep = " · "
 	ip := obs.IP.String()
 	evidence := "Unverified"
 	if obs.Evidence.Confirmed() {

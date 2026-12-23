@@ -29,6 +29,17 @@ type watchPause struct {
 	// viewer share one rule for both, through unobservedNote.
 	now   time.Time
 	spans []unobservedSpan
+	// resumeKey ends the pause, empty when no key is bound to it.
+	resumeKey string
+}
+
+// untilResumed says how long the pause lasts and names the key that ends it. It
+// stands under the answer, which even the smallest window keeps.
+func (w watchPause) untilResumed() string {
+	if w.resumeKey == "" {
+		return "until you resume"
+	}
+	return "until you press " + w.resumeKey
 }
 
 // watchZone joins the UTC label to its time with a non-breaking space, so a
@@ -73,6 +84,7 @@ func (m *model) watchPauseState() watchPause {
 		asOf:       m.observedNow(),
 		now:        m.incidentNow(),
 		spans:      m.unobservedSpans(),
+		resumeKey:  m.keys.label(ctxList, actPause),
 	}
 }
 
@@ -168,7 +180,7 @@ func watchVerdictNote(w watchPause) string {
 	if w.finishing {
 		return note + "; the pass still finishing is not part of it."
 	}
-	return "Paused. " + note + "; nothing is observed now."
+	return "Paused " + w.untilResumed() + ". " + note + "; nothing is observed now."
 }
 
 // watchPausedBanner is the banner line for a paused run whose verdict cannot be
@@ -180,10 +192,10 @@ func watchPausedBanner(w watchPause) string {
 	case !w.paused:
 		return ""
 	case w.lastPassAt.IsZero():
-		return "Paused before any pass was confirmed, so there is no verdict yet. No new pass starts until you resume."
+		return "Paused before any pass was confirmed, so there is no verdict yet. No new pass starts " + w.untilResumed() + "."
 	case w.finishing:
-		return "Paused. Finishing the current pass; no new pass starts until you resume."
+		return "Paused. Finishing the current pass; no new pass starts " + w.untilResumed() + "."
 	default:
-		return "Paused. No new pass starts until you resume."
+		return "Paused. No new pass starts " + w.untilResumed() + "."
 	}
 }

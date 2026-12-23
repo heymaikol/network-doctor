@@ -818,20 +818,24 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 	own := clonePreset(defaultPreset)
 	own[ctxList][actPause] = []string{"z"}
 	for _, keys := range []keyPreset{defaultPreset, own} {
-		for _, size := range [][2]int{{100, 30}, {80, 24}, {80, 14}, {40, 12}, {32, 20}} {
+		for _, size := range [][2]int{{100, 30}, {80, 24}, {80, 14}, {40, 12}, {32, 20}, {40, 8}, {24, 12}, {28, 6}} {
 			clock := newFakeWatchClock()
 			m := watchModelOn(t, clock)
 			m.keys, m.width, m.height = newKeymap(keys), size[0], size[1]
 			m = watchRun(t, m, nil)
 			clock.advance(2 * time.Minute)
 			key := m.keys.label(ctxList, actPause)
-			if view := ansi.Strip(m.View()); strings.Contains(view, key+" resume") {
+			if view := ansi.Strip(m.View()); strings.Contains(view, "Paused") {
 				t.Errorf("%v: a running Watch offers to resume:\n%s", size, view)
 			}
 			m = togglePause(t, m)
 			view := ansi.Strip(m.View())
 			flat := strings.Join(strings.Fields(view), " ")
-			for _, want := range []string{key + " resume", "This is the result from 12:00:00 UTC; nothing is observed now.", "PAUSED since 12:02:00 UTC"} {
+			wants := []string{"Paused until you press " + key + ".", "This is the result from 12:00:00 UTC; nothing is observed now.", "PAUSED since 12:02:00 UTC"}
+			if size[0] < 30 {
+				wants = wants[:1]
+			}
+			for _, want := range wants {
 				if strings.Count(flat, want) != 1 {
 					t.Errorf("%v: %q is there %d times:\n%s", size, want, strings.Count(flat, want), view)
 				}
@@ -847,7 +851,7 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
 			for name, m := range map[string]model{"result": m, "map": onMap, "device": onDevice} {
 				m, _ = sized(t, m, size[0], size[1])
-				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), key+" resume") != 1 {
+				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), "until you press "+key+".") != 1 {
 					t.Errorf("%v: the %s does not name %s once:\n%s", size, name, key, view)
 				}
 				if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {

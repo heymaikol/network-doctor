@@ -1610,6 +1610,35 @@ func TestRunSaveWritesSnapshot(t *testing.T) {
 	}
 }
 
+// A run that only writes a file says which one, on stderr, wherever the run
+// came from. The path is not quoted, so a Windows path can be copied.
+func TestSavingSaysWhichFileWasWritten(t *testing.T) {
+	fixedNow(t, "2026-03-04T05:06:07Z")
+	stubPassingRun(t)
+	stubRemote(t, remoteAnswer(true), nil)
+	for _, tt := range []struct {
+		flag string
+		args []string
+		want string
+	}{
+		{"--save", []string{"example.com"}, "Snapshot written to "},
+		{"--support", []string{"example.com"}, "Sanitized support snapshot written to "},
+		{"--save", []string{"--via", "server", "example.com"}, "Snapshot written to "},
+		{"--support", []string{"--via", "server", "example.com"}, "Sanitized support snapshot written to "},
+		{"--save", []string{"--profile", "ssh", "example.com"}, "Profile snapshot written to "},
+		{"--support", []string{"--profile", "ssh", "example.com"}, "Sanitized support profile snapshot written to "},
+	} {
+		path := filepath.Join(t.TempDir(), "run.ndoc")
+		var stdout, stderr bytes.Buffer
+		if got := run(append([]string{tt.flag, path}, tt.args...), &stdout, &stderr); got != 0 {
+			t.Fatalf("%s %q: exit = %d, want 0; stderr: %s", tt.flag, tt.args, got, stderr.String())
+		}
+		if stdout.Len() != 0 || !strings.HasSuffix("\n"+stderr.String(), "\n"+tt.want+path+"\n") {
+			t.Errorf("%s %q: stdout %q, stderr %q, want %q as the last line of stderr", tt.flag, tt.args, stdout.String(), stderr.String(), tt.want+path)
+		}
+	}
+}
+
 func TestRunSupportWritesSanitizedSnapshot(t *testing.T) {
 	stubPassingRun(t)
 	fixedNow(t, "2026-03-04T05:06:07Z")

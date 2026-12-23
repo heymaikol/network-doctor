@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -235,9 +236,7 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 				fmt.Fprintln(stderr, "netdoc:", flagName+":", textsafe.Clean(err.Error()))
 				return 2
 			}
-			if h.support {
-				fmt.Fprintf(stderr, "Sanitized support snapshot written to %q\n", textsafe.Clean(h.save))
-			}
+			announceSaved(stderr, h, "snapshot")
 		}
 		if !h.watch {
 			return code
@@ -248,6 +247,16 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 		case <-watchAfter(h.pause()):
 		}
 	}
+}
+
+// announceSaved says where the artifact went. It goes to stderr, because stdout
+// is empty or holds the report. The path is printed as it is and not quoted: a
+// quoted Windows path has every backslash twice and cannot be copied.
+func announceSaved(stderr io.Writer, h headless, what string) {
+	if h.support {
+		what = "sanitized support " + what
+	}
+	fmt.Fprintln(stderr, strings.ToUpper(what[:1])+what[1:], "written to", textsafe.Clean(h.save))
 }
 
 type diagnosisOutput struct {

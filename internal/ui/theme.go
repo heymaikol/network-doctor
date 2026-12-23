@@ -445,9 +445,8 @@ func newStyles(t Theme) styles {
 var defaultStyles = newStyles(defaultTheme)
 
 // The theme preference persists as one line beside the target history, under
-// the same config-directory policy. Everything here is best-effort: a missing
-// file, an unreadable one, or a failed write leaves the default in place and
-// never interrupts a diagnosis.
+// the same config-directory policy. A missing or unreadable preference
+// falls back to the default. A failed save never interrupts a diagnosis.
 func loadTheme(path string) Theme {
 	if path == "" {
 		return defaultTheme
@@ -460,9 +459,9 @@ func loadTheme(path string) Theme {
 	return resolveTheme(strings.TrimSpace(textsafe.Clean(string(b))))
 }
 
-func saveTheme(path, name string) {
+func saveTheme(path, name string) error {
 	if path == "" {
-		return
+		return nil
 	}
-	writeConfigFile(path, name+"\n")
+	return writeConfigFile(path, name+"\n")
 }

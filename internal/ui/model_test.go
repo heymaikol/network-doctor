@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -564,9 +565,9 @@ func TestRestartClosesNmapConfirmGate(t *testing.T) {
 
 // The restart prompt: prefilled with the current target, esc cancels, a bad
 // line errors and stays open, a good line swaps the target and restarts.
-// It is titled "Restart" and shows the target-forms cheatsheet: before any
-// WindowSizeMsg (height 0 = size unknown), on a roomy terminal, and alongside
-// a validation error.
+// It is titled like the action that opens it and says in a few plain rows what
+// to type: before any WindowSizeMsg (height 0 = size unknown), on a roomy
+// terminal, and alongside a validation error.
 func TestRestartPrompt(t *testing.T) {
 	m := newModel(mustTarget(t, "github.com"), false)
 	u, _ := m.Update(keyMsg("r"))
@@ -577,36 +578,27 @@ func TestRestartPrompt(t *testing.T) {
 	if nm.input.Value() != "github.com" {
 		t.Errorf("prefill = %q, want github.com", nm.input.Value())
 	}
-	if !strings.Contains(nm.View(), "netdoc") {
-		t.Error("prompt view must show the command line")
-	}
-	if !strings.Contains(nm.View(), "Restart") {
-		t.Error("prompt panel must be titled Restart")
-	}
-	// Width is 0 here, so the panel wraps hard; assert the five example
-	// targets (short tokens survive word wrap) rather than whole lines.
-	for _, form := range []string{"example.com", "example.com:8022", "ssh://example.com:8022", "192.0.2.1", "[2001:db8::1]:443", "(nothing)"} {
-		if !strings.Contains(nm.View(), form) {
-			t.Errorf("prompt before WindowSizeMsg must show target form %q", form)
-		}
+	if !strings.Contains(nm.View(), "example.com:8022") {
+		t.Error("prompt before WindowSizeMsg must show what to type")
 	}
 
-	// On a roomy terminal the panel is 88 wide and each form line renders
-	// unwrapped, annotation and all.
-	u, _ = nm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	u, _ = nm.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	nm = asModel(t, u)
-	formLines := []string{
-		"example.com            hostname (default port 443)",
-		"example.com:8022       hostname with port (protocol inferred from the port)",
-		"ssh://example.com:8022 URL (scheme sets protocol and default port; path ignored)",
-		"192.0.2.1, 2001:db8::1 IP literal",
-		"[2001:db8::1]:443      IP literal with port (IPv6 needs the brackets)",
-		"(nothing)              no target, runs the generic checks",
-	}
-	for _, line := range formLines {
+	action := actionDefs[slices.IndexFunc(actionDefs, func(d actionDef) bool { return d.act == actRestart })]
+	formLines := append(strings.Split(promptForms, "\n"), action.menu)
+	for _, line := range append(formLines, "Address: github.com") {
 		if !strings.Contains(nm.View(), line) {
-			t.Errorf("roomy prompt must show form line %q", line)
+			t.Errorf("the prompt must show %q on one row at 80 columns", line)
 		}
+	}
+	// What it says to type has to work, and not every form belongs here.
+	for _, target := range []string{"example.com", "192.0.2.1", "example.com:8022", "ssh://example.com"} {
+		if _, err := parseRunArgs(target); err != nil || !strings.Contains(promptForms, target) {
+			t.Errorf("the prompt suggests %q: shown %v, error %v", target, strings.Contains(promptForms, target), err)
+		}
+	}
+	if n := len(strings.Split(promptForms, "\n")); n > 3 {
+		t.Errorf("the prompt explains itself in %d rows, want at most 3", n)
 	}
 
 	// A validation error joins the forms; it must not displace them.
@@ -1400,10 +1392,10 @@ func TestPromptFormsDroppedWhenShort(t *testing.T) {
 	u, _ = nm.Update(keyMsg("r"))
 	nm = asModel(t, u)
 	v := nm.View()
-	if strings.Contains(v, "hostname (default port 443)") {
+	if strings.Contains(v, "Leave it empty") {
 		t.Error("80x12: forms cheatsheet must be dropped")
 	}
-	if !strings.Contains(v, "netdoc") || !strings.Contains(v, "Restart") {
+	if !strings.Contains(v, "Address: example.com:443") || !strings.Contains(v, "Check another address") {
 		t.Error("80x12: the input line must survive")
 	}
 }
@@ -1428,7 +1420,7 @@ func TestPromptFormsYieldToJobPane(t *testing.T) {
 	if !strings.Contains(v, "$ ping example.com") {
 		t.Error("100x30: the job pane must still render")
 	}
-	if strings.Contains(v, "hostname (default port 443)") {
+	if strings.Contains(v, "Leave it empty") {
 		t.Error("100x30: forms must yield to the job pane")
 	}
 }

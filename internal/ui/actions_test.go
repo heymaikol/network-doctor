@@ -136,9 +136,9 @@ func TestActionsMenuNavigatesAndRunsTheSelectedRow(t *testing.T) {
 	if run.actionsOpen || !run.theming {
 		t.Errorf("enter on Theme left open=%v theming=%v", run.actionsOpen, run.theming)
 	}
-	run = sendKey(t, selectMenu(t, m, "Restart"), "enter")
+	run = sendKey(t, selectMenu(t, m, "Check another address"), "enter")
 	if run.actionsOpen || !run.entering {
-		t.Errorf("enter on Restart left open=%v entering=%v", run.actionsOpen, run.entering)
+		t.Errorf("enter on Check another address left open=%v entering=%v", run.actionsOpen, run.entering)
 	}
 	run = sendKey(t, selectMenu(t, m, "Ping the host"), "enter")
 	if run.actionsOpen || run.cur.name != "ping the host" {
@@ -179,8 +179,8 @@ func TestActionsMenuOffersOnlyWhatTheStateCanDo(t *testing.T) {
 			t.Errorf("an unfinished run offers %q: %v", name, menuNames(running))
 		}
 	}
-	// Restart and quit are always there, or the menu could open on nothing.
-	for _, name := range []string{"Restart", "Theme", "Help", "Quit", "Network map"} {
+	// Checking another address and quit are always there, or the menu could open on nothing.
+	for _, name := range []string{"Check another address", "Theme", "Help", "Quit", "Network map"} {
 		if !slices.Contains(menuNames(running), name) {
 			t.Errorf("an unfinished run hides %q: %v", name, menuNames(running))
 		}
@@ -726,7 +726,7 @@ func TestActionsMenuRanksDiagnosisAboveHousekeeping(t *testing.T) {
 		return i
 	}
 	for _, next := range []string{"Explain why", "Expand checks", "Retest checks"} {
-		for _, chrome := range []string{"Copy report", "Save report", "Restart", "Theme", "Help", "Quit"} {
+		for _, chrome := range []string{"Copy report", "Save report", "Check another address", "Theme", "Help", "Quit"} {
 			if rank(next) > rank(chrome) {
 				t.Errorf("%q sorts below %q: %v", next, chrome, names)
 			}

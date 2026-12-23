@@ -2949,26 +2949,28 @@ func (m *model) confirmView() string {
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
-// promptView is the restart prompt panel, shown in place of the help bar.
-// withForms includes the target-grammar cheatsheet; View drops it when the
-// terminal is too short (the input and any job pane always outrank it).
+// promptView is the panel that asks for an address, shown in place of the help
+// bar and titled like the action that opens it. withForms adds what to type;
+// View drops that when the terminal is too short (the input and any job pane
+// always outrank it).
 func (m *model) promptView(withForms bool) string {
-	body := m.st.panelTitle.Render("Restart") + "\n" + m.input.View()
+	body := m.st.panelTitle.Render("Check another address") + "\n" + m.input.View()
 	if withForms {
-		// Dedent the shared const: the two-space indent reads right under
-		// "Target forms:" in --help but floats oddly inside the panel.
-		forms := strings.TrimPrefix(strings.ReplaceAll(diagnostic.TargetForms, "\n  ", "\n"), "  ")
-		body += "\n\n" + m.st.faint.Render(forms)
+		body += "\n\n" + m.st.faint.Render(promptForms)
 	}
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	// 88, not 76: the longest target-form line needs ~86 content cols to
-	// render unwrapped on wide terminals.
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 88)
+	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
 	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
 }
+
+// promptForms says what to type. It names the forms most people need; --help
+// lists the whole grammar, and a rejected line says what was wrong with it.
+const promptForms = `Type a website or device, such as example.com or 192.0.2.1.
+Leave it empty to check the connection in general.
+Other services: example.com:8022 or ssh://example.com.`
 
 // themeView is the theme picker. It is drawn where the help bar goes, like the
 // confirm gate, rather than as a full-screen overlay: the
@@ -3880,6 +3882,10 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 		}
 		if meaning != "" {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
+		}
+		// The general checks do not cover the one site a reader may have come for.
+		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
+			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
 		}
 		if plain.TryFirst != "" {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)

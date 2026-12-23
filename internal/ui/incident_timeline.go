@@ -19,14 +19,16 @@ type timelineEvent struct {
 }
 
 // incidentTimeline draws an incident as a line from top to bottom. Each mark is
-// one run, so it says when a run worked or failed, and never what happened
+// one run, so it says when a run passed or failed, and never what happened
 // between two of them.
 func (m *model) incidentTimeline(i incident.Incident, width int) string {
-	health := func(s ndoc.Snapshot, worked string) (string, string) {
+	// "Passed" and not "worked": a website that answers with an error page passes,
+	// and a recorded run does not say with which one it answered.
+	health := func(s ndoc.Snapshot, passed string) (string, string) {
 		if incident.Classify(s) == incident.Degraded {
-			return m.st.renderStatusGlyph(diagnostic.StatusWarn), worked + ", with a warning"
+			return m.st.renderStatusGlyph(diagnostic.StatusWarn), passed + ", with a warning"
 		}
-		return m.st.renderStatusGlyph(diagnostic.StatusPass), worked
+		return m.st.renderStatusGlyph(diagnostic.StatusPass), passed
 	}
 	failed := m.st.renderStatusGlyph(diagnostic.StatusFail)
 
@@ -63,7 +65,9 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 	}
 	events := []timelineEvent{{i.Started, failed, onset}}
 	if i.Before != nil {
-		glyph, text := health(i.Before.Snap, "Worked")
+		// A later run may have passed too, on the strength of this one: only a run
+		// that measured everything is kept.
+		glyph, text := health(i.Before.Snap, "The last full check passed")
 		events = append(events, timelineEvent{i.Before.At, glyph, []string{text}})
 	}
 	if i.During != nil {
@@ -72,7 +76,7 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		}
 	}
 	if i.Recovered != nil {
-		glyph, text := health(i.Recovered.Snap, "Worked again")
+		glyph, text := health(i.Recovered.Snap, "Passed again")
 		events = append(events, timelineEvent{i.Recovered.At, glyph, []string{text}})
 	}
 	events = append(events, pauses...)
@@ -86,7 +90,7 @@ func (m *model) incidentTimeline(i incident.Incident, width int) string {
 		events = slices.Insert(events, 0, timelineEvent{glyph: "·", text: []string{"Not watched before this"}})
 	}
 	if i.Recovered == nil {
-		events = append(events, timelineEvent{glyph: "·", text: []string{"No run has worked since"}})
+		events = append(events, timelineEvent{glyph: "·", text: []string{"No run has passed since"}})
 	}
 
 	// The times stand in a column of their own while the text keeps the larger

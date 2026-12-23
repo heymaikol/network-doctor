@@ -715,15 +715,15 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 		want  string
 	}{
 		{"recovered", recovered, 80, `
-✓ 12:03:41 UTC  Worked
+✓ 12:03:41 UTC  The last full check passed
 ✗ 12:03:46 UTC  example.com did not answer
 │               About 10s, 2 failed runs
 │               Connection: wlan0 → wg0. That need not be the cause.
 │
-✓ 12:03:56 UTC  Worked again`},
+✓ 12:03:56 UTC  Passed again`},
 		{"recovered, narrow", recovered, 30, `
 ✓ 12:03:41 UTC
-│ Worked
+│ The last full check passed
 ✗ 12:03:46 UTC
 │ example.com did not answer
 │ About 10s, 2 failed runs
@@ -731,20 +731,20 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 │ That need not be the cause.
 │
 ✓ 12:03:56 UTC
-  Worked again`},
+  Passed again`},
 		{"active, paused in between", paused, 80, `
-! 12:03:41 UTC  Worked, with a warning
+! 12:03:41 UTC  The last full check passed, with a warning
 ✗ 12:03:46 UTC  example.com did not answer
 │               About 1m5s with a pause, 2 failed runs
 │
 ┊ 12:03:46 UTC  Not watched for 1m0s (paused)
-·               No run has worked since`},
+·               No run has passed since`},
 		{"failing from the first run", first, 80, `
 ·               Not watched before this
 ✗ 12:03:41 UTC  example.com did not answer
 │               1 failed run
 │
-·               No run has worked since`},
+·               No run has passed since`},
 	} {
 		if got := draw(tc.m, tc.width); got != strings.TrimPrefix(tc.want, "\n") {
 			t.Errorf("%s:\n%s", tc.name, got)

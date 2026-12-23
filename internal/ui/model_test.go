@@ -1569,6 +1569,58 @@ func TestPromptViewNarrowNoOverflow(t *testing.T) {
 	}
 }
 
+func TestShortAddressFollowsEditingWithoutChangingHistory(t *testing.T) {
+	draft := "start." + strings.Repeat("a", 48) + ".middle." + strings.Repeat("b", 48) + ".end.example:8443"
+	m := answerScenarios(t)[0].build(t)
+	m.history = []string{draft}
+	m.width, m.height = 40, 10
+	p := sendKey(t, sendKey(t, m, "r"), "up")
+	for _, want := range []string{"Address: …", "end.example:8443", "enter run", "esc back"} {
+		if !strings.Contains(ansi.Strip(p.View()), want) {
+			t.Fatalf("missing %q in recalled address\n%s", want, p.View())
+		}
+	}
+	p = sendKey(t, p, "home")
+	if !strings.Contains(ansi.Strip(p.View()), "Address: start.") {
+		t.Fatal("Home did not reveal the start of the address", p.View())
+	}
+	pos := strings.Index(draft, "middle")
+	p.input.SetCursor(pos)
+	for _, w := range []int{60, 40, 80, 120, 40} {
+		p, _ = sized(t, p, w, 10)
+		assertViewFits(t, p)
+		if !strings.Contains(ansi.Strip(p.View()), "middle") || p.input.Value() != draft || p.input.Position() != pos {
+			t.Fatalf("resize to %d lost the edit position\n%s", w, p.View())
+		}
+	}
+	p = sendKey(t, p, "X")
+	if p.input.Value() != draft[:pos]+"X"+draft[pos:] || p.history[0] != draft {
+		t.Fatal("editing the visible section changed the hidden text or history")
+	}
+	p = sendKey(t, p, "down")
+	if p.input.Value() != m.target.Raw || sendKey(t, p, "esc").View() != m.View() {
+		t.Fatal("lost original address or result")
+	}
+	p, _ = sized(t, p, 40, 9)
+	empty := sendKey(t, p, "ctrl+u")
+	if !strings.Contains(ansi.Strip(empty.View()), "esc back") || !strings.Contains(ansi.Strip(empty.View()), "general check") {
+		t.Fatal("clearing the field pushed the controls off screen", empty.View())
+	}
+}
+
+func TestShortAddressKeepsWideCharacterUnderCursor(t *testing.T) {
+	p := sendKey(t, newModel(nil, false), "r")
+	p.input.SetValue("路路用" + strings.Repeat("路", 30))
+	p.input.SetCursor(2)
+	for _, width := range []int{18, 19, 20, 40} {
+		p.width = width
+		field := p.shortAddress(p.input.View())
+		if !strings.Contains(ansi.Strip(field), "用") || lipgloss.Width(field) > width-p.st.focusPanel.GetHorizontalFrameSize() {
+			t.Errorf("width %d lost the cursor or wrapped: %q", width, field)
+		}
+	}
+}
+
 // A job that takes over the selected slot is the thing the network map must not
 // read as its own outcome: the map draws from that slot, so the takeover has to
 // detach the map first. slotMapModel is a map open over the LAN scan.

@@ -201,6 +201,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		ti.Prompt = "Address: "
 		ti.Placeholder = "example.com, or empty for a general check"
 		ti.PromptStyle = m.st.key
+		ti.PlaceholderStyle = m.st.faint
 		if m.target != nil {
 			ti.SetValue(m.target.Raw)
 		}

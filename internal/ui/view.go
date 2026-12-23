@@ -3440,13 +3440,9 @@ func (m *model) renderHelpView(deferred bool) string {
 			addAction(actSwitchJob)
 		}
 	default:
-		addPair := func(a, b keyAction) {
-			help, ok := actionHelpFor(ctxList, a)
-			if ok {
-				add(m.keys.pairLabel(ctxList, a, b), help.bar)
-			}
+		if help, ok := actionHelpFor(ctxList, actUp); ok {
+			add(m.checkMoveKeys(), help.bar)
 		}
-		addPair(actUp, actDown)
 		// The only key that acts on the selected check. enter is not it: it
 		// opens the focused job's output, which is a different region and is
 		// there whether or not a check is selected, so without this chip the
@@ -3511,7 +3507,7 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
-		add(m.keys.pairLabel(ctxList, actUp, actDown), "select")
+		add(m.checkMoveKeys(), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
 		}
@@ -3537,6 +3533,32 @@ func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
 		}
 	}
 	return m.hiddenRegionHelp(deferred)
+}
+
+// shortMapLine is the folded map where the whole line does not fit. What stands
+// last gets cut, so the keys go first, and the rest is added by importance: the
+// row, its state, its name, how to move. A device's name is its row on the map,
+// which starts with the address. That stays out: part of one is no address.
+func (m *model) shortMapLine(exit, move, row, name, state string) string {
+	const sep = " · "
+	row = strings.TrimSuffix(row, ": ")
+	if m.svc.host == "" {
+		name = ""
+	} else if len(m.svc.scan.Open) == 0 {
+		_, name, _ = strings.Cut(name, " ")
+		name = strings.TrimSpace(name)
+	}
+	room := m.width - textWidth(exit+sep+row+sep+state)
+	if room < 0 {
+		return exit + sep + row
+	}
+	if name != "" && room >= min(textWidth(": "+name), 8) {
+		row += truncateText(": "+name, room, "…")
+	}
+	if textWidth(exit+sep+move+row+sep+state) > m.width {
+		move = ""
+	}
+	return exit + sep + move + row + sep + state
 }
 
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
@@ -3576,9 +3598,16 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			back = m.keys.label(ctxList, actNetworkMap) + " back"
 		}
 		sep := " · "
-		suffix := strings.Join([]string{state, m.keys.pairLabel(ctxList, actUp, actDown) + " move", back}, sep)
-		if m.width > 0 {
-			item = truncateText(item, max(m.width-textWidth(prefix)-textWidth(suffix)-2*textWidth(sep), 1), "…")
+		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back
+		// Measured with the hint it may lack, so that one device and two get
+		// their address at the same width.
+		short := m.width > 0 && textWidth(prefix+item+sep+state+sep+move+exit) > m.width
+		if _, n := m.mapCursor(); n < 2 {
+			move = ""
+		}
+		help := prefix + item + sep + state + sep + move + exit
+		if short {
+			help = m.shortMapLine(exit, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
 		// Each row is cut on its own: cut together, a message takes the keys with it.
 		cut := func(row string) string {
@@ -3587,7 +3616,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			}
 			return row
 		}
-		help := cut(prefix + item + sep + suffix)
+		help = cut(help)
 		if notice := m.noticeView(); notice != "" {
 			help = cut(notice) + "\n" + help
 		}
@@ -3606,7 +3635,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
-	add(m.keys.pairLabel(ctxList, actUp, actDown), "move")
+	add(m.checkMoveKeys(), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")
 	}
@@ -3785,6 +3814,9 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 	return false
 }
 
+// helpTextWidth is the room a column of the sheet needs beside its keys.
+const helpTextWidth = 24
+
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m *model) helpContent() string {
 	var labels [numContexts][numKeyActions]string
@@ -3803,14 +3835,24 @@ func (m *model) helpContent() string {
 	// back to wrapping the whole row.
 	indentLen := 2 + keyWidth + 2
 	indent := padSpaces(indentLen)
+	// With room for it the sheet is two columns: the keys of the run, and beside
+	// them the tools and the keys of a long output. All of it is then in view on
+	// most screens, where one column took two or three pages.
+	const gutter = "  "
+	width := m.width
+	col := (m.width - len(gutter)) / 2
+	two := col >= indentLen+helpTextWidth
+	if two {
+		width = col
+	}
 	writeRow := func(dst *strings.Builder, k, desc string) {
 		keyPad := padSpaces(max(keyWidth-textWidth(k), 0) + 2)
-		if m.width > 0 && m.width <= indentLen {
-			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), m.width))
+		if width > 0 && width <= indentLen {
+			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), width))
 			dst.WriteByte('\n')
 			return
 		}
-		wrapped := wrapText(desc, m.width-indentLen)
+		wrapped := wrapText(desc, width-indentLen)
 		dst.WriteString("  ")
 		m.st.writeSpan(dst, m.st.keySpan, k, &m.st.key)
 		dst.WriteString(keyPad)
@@ -3837,22 +3879,29 @@ func (m *model) helpContent() string {
 		}
 		return help, true
 	}
-	var b strings.Builder
+	var b, right strings.Builder
 	b.Grow(4096)
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Keys")))
-	b.WriteByte('\n')
+	beside := &b
+	if two {
+		beside = &right
+	}
+	title := m.wrap(m.st.renderPanelTitle("Keys")) + "\n"
 	// The list context is sectioned by the same groups the Actions menu is
 	// sorted into, so the sheet and the menu teach one hierarchy rather than
 	// two orders of the same keys. It is also what separates the drill-down
 	// tools from the built-in actions: as one flat list they read as more
 	// vocabulary to learn rather than as the installed binaries they are.
 	for group := range groupNames {
+		dst := &b
+		if actionGroup(group) == groupTools {
+			dst = beside
+		}
 		wroteHeader := false
 		writeGroupHeader := func() {
 			if !wroteHeader {
 				wroteHeader = true
-				b.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
-				b.WriteByte('\n')
+				dst.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
+				dst.WriteByte('\n')
 			}
 		}
 		for _, def := range actionDefs {
@@ -3861,7 +3910,7 @@ func (m *model) helpContent() string {
 				continue
 			}
 			writeGroupHeader()
-			writeRow(&b, labels[ctxList][def.act], help.details)
+			writeRow(dst, labels[ctxList][def.act], help.details)
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
@@ -3869,22 +3918,39 @@ func (m *model) helpContent() string {
 				// In Watch Mode a built-in key resolves before a tool hotkey, so
 				// the tool has no key there and only the Actions menu reaches it.
 				if _, builtIn := m.lookupSeq(ctxList, tool.Key); builtIn {
-					writeRow(&b, "", "run "+tool.Name+" (Actions menu only in Watch Mode)")
+					writeRow(dst, "", tool.Name+" (in Actions)")
 					continue
 				}
-				writeRow(&b, tool.Key, "run "+tool.Name)
+				writeRow(dst, tool.Key, tool.Name)
 			}
 		}
 	}
-	b.WriteByte('\n')
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
-	b.WriteByte('\n')
+	if beside.Len() > 0 {
+		beside.WriteByte('\n')
+	}
+	beside.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
+	beside.WriteByte('\n')
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			writeRow(&b, labels[ctxViewer][def.act], help.details)
+			writeRow(beside, labels[ctxViewer][def.act], help.details)
 		}
 	}
-	return b.String()
+	if !two {
+		return title + b.String()
+	}
+	var sheet strings.Builder
+	sheet.Grow(b.Len() + 2*right.Len() + 2048)
+	sheet.WriteString(title)
+	for l, r := b.String(), right.String(); l != "" || r != ""; {
+		var row, next string
+		row, l, _ = strings.Cut(l, "\n")
+		next, r, _ = strings.Cut(r, "\n")
+		sheet.WriteString(row)
+		sheet.WriteString(padSpaces(col - textWidth(row) + len(gutter)))
+		sheet.WriteString(next)
+		sheet.WriteByte('\n')
+	}
+	return sheet.String()
 }
 
 func (m *model) helpScrollFooter() string {
@@ -4169,10 +4235,10 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	w := m.watchPauseState()
 	if m.paused {
 		if w.lastPassAt.IsZero() {
-			return m.st.faint.Render(watchPausedBanner(w))
+			return m.pausedText(w, watchPausedBanner(w))
 		}
 		if !m.allDone() {
-			finishing := m.st.faint.Render(watchPausedBanner(w))
+			finishing := m.pausedText(w, watchPausedBanner(w))
 			if !m.confirmedPlan() {
 				return finishing
 			}
@@ -4245,7 +4311,7 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// The verdict is from the last completed pass while paused, so the note sits
 	// under the headline where it qualifies that verdict in every layout.
 	if note := watchVerdictNote(w); note != "" {
-		lines = append(lines, "  "+m.st.renderFaint(note))
+		lines = append(lines, "  "+m.pausedText(w, note))
 	}
 	step := plain.TryFirst != "" && (elaborate || account == accountClosed)
 	if step {
@@ -4628,6 +4694,20 @@ func (m *model) checkRows() []int {
 		}
 	}
 	return rows
+}
+
+// checkMoveKeys are the keys that select another check, or "" where there is no
+// other row to select: a hint for them would name keys that do nothing.
+func (m *model) checkMoveKeys() string {
+	rows := 0
+	for i := range m.probes {
+		if hasCheckRow(m.probes[i].ID) {
+			if rows++; rows == 2 {
+				return m.keys.pairLabel(ctxList, actUp, actDown)
+			}
+		}
+	}
+	return ""
 }
 
 // collapsedChecksRow is the one line the hidden rows are worth. It counts what

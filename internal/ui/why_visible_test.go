@@ -352,7 +352,7 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 	for _, sc := range answerScenarios(t) {
 		fixtures[sc.name] = sc.build(t)
 	}
-	opened, commands, tools := 0, 0, 0
+	opened, commands, tools, quoted := 0, 0, 0, 0
 	for name, m := range fixtures {
 		m.width, m.height = 40, 8
 		small := sendKey(t, m, "e")
@@ -372,6 +372,12 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 					t.Errorf("%s: the full screen lacks %q:\n%s", name, line, content)
 				}
 			}
+			// Once: the reasons may quote the same words.
+			if evidence, ok := strings.CutPrefix(line, "Evidence: "); ok {
+				if quoted++; strings.Count(content, evidence) != 1 {
+					t.Errorf("%s: the full screen has %q %d times:\n%s", name, evidence, strings.Count(content, evidence), content)
+				}
+			}
 			if strings.HasPrefix(line, "Run: ") {
 				commands++
 			}
@@ -389,8 +395,8 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 			}
 		}
 	}
-	if opened < 3 || commands == 0 || tools == 0 {
-		t.Fatalf("only %d results opened, %d with a command, %d with a tool", opened, commands, tools)
+	if opened < 3 || commands == 0 || tools == 0 || quoted == 0 {
+		t.Fatalf("only %d results opened, %d with a command, %d with a tool, %d with evidence", opened, commands, tools, quoted)
 	}
 }
 

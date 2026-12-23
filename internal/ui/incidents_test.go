@@ -705,6 +705,22 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 	paused.unobserved = []unobservedSpan{{from: at(5), to: at(65)}}
 	paused.now = func() time.Time { return at(70) }
 
+	moved := watched() // the same failure over another connection
+	recordWatchPass(&moved, at(0), false, "wlan0")
+	recordWatchPass(&moved, at(5), true, "wlan0")
+	recordWatchPass(&moved, at(65), true, "wg0")
+	moved.unobserved, moved.now = paused.unobserved, paused.now
+
+	worse := watched()
+	recordWatchPass(&worse, at(0), false, "wlan0")
+	recordWatchPass(&worse, at(5), true, "wlan0")
+	recordWatchPass(&worse, at(65), true, "wlan0", func(res map[diagnostic.ProbeID]diagnostic.ProbeResult) {
+		r := res[diagnostic.ProbeDNS]
+		r.Status = diagnostic.StatusFail
+		res[diagnostic.ProbeDNS] = r
+	})
+	worse.unobserved, worse.now = paused.unobserved, paused.now
+
 	back := watched()
 	recordWatchPass(&back, at(0), false, "wlan0")
 	recordWatchPass(&back, at(5), true, "wlan0")
@@ -751,6 +767,22 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 │
 ┊ 12:03:46 UTC  Not watched for 1m0s (paused)
 │ 12:04:46 UTC  Watched again
+·               No run has passed since`},
+		{"another connection after the pause", moved, 80, `
+✓ 12:03:41 UTC  The last full check passed
+✗ 12:03:46 UTC  example.com did not answer
+│               About 1m5s with a pause, 2 failed runs
+│
+┊ 12:03:46 UTC  Not watched for 1m0s (paused)
+│ 12:04:46 UTC  Watched again
+·               No run has passed since`},
+		{"another failure after the pause", worse, 80, `
+✓ 12:03:41 UTC  The last full check passed
+✗ 12:03:46 UTC  example.com did not answer
+│               About 1m5s with a pause, 2 failed runs
+│
+┊ 12:03:46 UTC  Not watched for 1m0s (paused)
+✗ 12:04:46 UTC  Website names are not being found
 ·               No run has passed since`},
 		{"paused until it had recovered, narrow", back, 30, `
 ✓ 12:03:41 UTC

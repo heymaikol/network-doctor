@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func asModel(t *testing.T, m tea.Model) model {
@@ -1547,6 +1548,21 @@ func TestShortAddressFollowsEditingWithoutChangingHistory(t *testing.T) {
 	empty := sendKey(t, p, "ctrl+u")
 	if !strings.Contains(ansi.Strip(empty.View()), "esc back") || !strings.Contains(ansi.Strip(empty.View()), "general check") {
 		t.Fatal("clearing the field pushed the controls off screen", empty.View())
+	}
+}
+
+func TestShortAddressDoesNotHighlightScrollMarker(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	p := sendKey(t, newModel(nil, false), "r")
+	p.width = 18 // Five cells remain, so the cursor touches the left marker.
+	p.input.SetValue("start.example")
+	p.input.SetCursor(1)
+	p.input.Cursor.Blink = false
+	field := p.shortAddress(p.input.View())
+	if !strings.Contains(ansi.Strip(field), "…t") || !strings.Contains(field, lipgloss.NewStyle().Reverse(true).Render("t")) {
+		t.Fatalf("want a plain marker followed by the highlighted t, got %q", field)
 	}
 }
 

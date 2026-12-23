@@ -108,6 +108,8 @@ Update: `scoop update network-doctor`
    ./FILENAME
    ```
 
+   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
+
 **macOS blocks it?** Keep the protection on. Use Homebrew, or follow [Apple’s guidance](https://support.apple.com/en-us/102445). The file is not notarized by Apple.
 
 </details>
@@ -217,6 +219,8 @@ If you may run downloaded software:
    ./FILENAME
    ```
 
+   It contacts public test services. Not allowed? [Check only this computer](#restricted-networks).
+
 If you may not, the [troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ) need no installation.
 
 </details>
@@ -244,8 +248,8 @@ On Debian, `dpkg-query -W network-doctor` shows the installed version. The forme
 
 Not sure that you may install software or run network diagnostics? Ask first.
 
-- **Online checks allowed:** `netdoc` contacts built-in test services and a public DNS resolver.
-- **Only local checks allowed:** this contacts neither. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
+- **Online checks allowed:** `netdoc` contacts built-in test services and a public DNS resolver. It asks `api.github.com` whether there is a newer version.
+- **Only local checks allowed:** this contacts none of them. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
 
   ```sh
   netdoc --no-reference-egress --public-dns=
@@ -256,6 +260,8 @@ Not sure that you may install software or run network diagnostics? Ask first.
   ```powershell
   .\netdoc.exe --no-reference-egress --public-dns=
   ```
+
+  A single downloaded file: write `./FILENAME` instead of `netdoc`.
 
 Do not add a site name. That can contact the site and use your configured DNS server.
 
@@ -282,7 +288,7 @@ A downloaded file needs its path: `.\netdoc.exe --version` on Windows, `./FILENA
 <details markdown="1">
 <summary><h3 id="verify-your-download">Verify a download</h3></summary>
 
-A signed attestation ties each release file to the workflow run that built it. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Replace `FILENAME`:
+A signed attestation ties each release file to the workflow run that built it. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Open the folder with the download, for example with `cd ~/Downloads`, and replace `FILENAME`:
 
 ```sh
 gh attestation verify "./FILENAME" \

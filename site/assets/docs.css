@@ -91,7 +91,7 @@
 .docs-page .prose :is(h2, h3) { scroll-margin-block-start: 1rem; }
 .docs-page .prose > h1 + p { font-size: 1.08em; line-height: 1.55; }
 .docs-page .prose a { text-underline-offset: 0.18em; }
-.docs-page .prose a:not([href], summary *) { color: inherit; }
+.docs-page .prose a:not([href]) { color: inherit; }
 
 .docs-page .prose pre {
   margin-block: 1rem 1.25rem;

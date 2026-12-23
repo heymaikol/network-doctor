@@ -403,6 +403,7 @@ func (m *model) pathBoxes() string {
 	for _, row := range []*strings.Builder{&top, &middle, &bottom, &notes} {
 		row.Grow(4 * width)
 	}
+	gap := 0 // spaces owed to the notes row, written once a note follows
 	for i, b := range boxes {
 		if i > 0 {
 			link, st := "━━━", diagnostic.StatusSkip
@@ -417,7 +418,7 @@ func (m *model) pathBoxes() string {
 			top.WriteString("   ")
 			m.st.writeEdge(&middle, st, link)
 			bottom.WriteString("   ")
-			notes.WriteString("   ")
+			gap += 3
 		}
 		// Heavy lines mark the root cause without colour.
 		frame, rule := "╭╮│╰╯┥┝", pathRule
@@ -451,12 +452,16 @@ func (m *model) pathBoxes() string {
 		bottom.WriteString(m.st.renderStatusGlyph(b.status))
 		m.st.writeEdge(&bottom, b.status, " ", rule[:3*(inner-3-left)], part(4))
 
+		if b.note == "" {
+			gap += inner + 2
+			continue
+		}
 		left = (inner + 2 - textWidth(b.note)) / 2
-		notes.WriteString(padSpaces(left))
+		notes.WriteString(padSpaces(gap + left))
 		m.st.writeEdge(&notes, b.status, b.note)
-		notes.WriteString(padSpaces(inner + 2 - left - textWidth(b.note)))
+		gap = inner + 2 - left - textWidth(b.note)
 	}
-	return top.String() + "\n" + middle.String() + "\n" + bottom.String() + "\n" + strings.TrimRight(notes.String(), " ")
+	return top.String() + "\n" + middle.String() + "\n" + bottom.String() + "\n" + notes.String()
 }
 
 // The rules reach across the widest box: pathHostWidth and its two spaces.

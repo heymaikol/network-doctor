@@ -272,12 +272,16 @@ func Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanatio
 	return Interpret(t, order, res).Explain(t, order, res)
 }
 
-// noWayOut reports whether nothing led off this network when the internet check
-// failed. A missing default alone does not show that: a VPN can cover the same
-// addresses with two halves, and the kernel then had a route for them.
+// noWayOut reports whether nothing led off this network: the kernel said of every
+// address the internet check tried that it had no route. A missing default alone
+// does not show that, since a VPN can cover the same addresses with two halves,
+// and neither does an address whose route is not known.
 func noWayOut(r ProbeResult) bool {
-	return r.Cause == RouteCauseNoDefaultRoute &&
-		!slices.ContainsFunc(r.Routes, func(d RouteDecision) bool { return !d.Unreachable })
+	return r.Cause == RouteCauseNoDefaultRoute && len(r.Attempts) > 0 &&
+		!slices.ContainsFunc(r.Attempts, func(a Attempt) bool {
+			d, known := routeFor(r.Routes, a.IP)
+			return !known || !d.Unreachable
+		})
 }
 
 // Explain retells this diagnosis without interpreting the same inputs again.

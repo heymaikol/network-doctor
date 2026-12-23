@@ -15,5 +15,19 @@
     const a = e.target.closest?.('a[href^="#"]');
     if (a && a.hash === location.hash) target();
   });
+  // Printing and searching need the whole text.
+  const parts = document.querySelectorAll(".prose details");
+  const all = (state) => { for (const d of parts) d.open = state; };
+  addEventListener("beforeprint", () => all(true));
+  const list = document.querySelector(".parts");
+  if (list) {
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "open-all", textContent: "Open all" });
+    button.onclick = () => {
+      const state = button.textContent === "Open all";
+      all(state);
+      button.textContent = state ? "Close all" : "Open all";
+    };
+    list.before(button);
+  }
   target();
 })();

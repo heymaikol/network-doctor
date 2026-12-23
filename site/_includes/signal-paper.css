@@ -473,14 +473,6 @@
 }
 .docs-page .reference-tasks a:hover, .docs-fieldwork .guide-sequence a:hover { background: var(--docs-panel, var(--surface)); }
 
-.docs-page .reference-tasks a.reference-primary {
-  border-radius: .24rem;
-  background: var(--docs-action);
-  color: var(--docs-on-action);
-  text-decoration: none;
-}
-.docs-page .reference-tasks a.reference-primary:hover { text-decoration: underline; }
-
 .docs-fieldwork .prose .table-wrap {
   border: 1px solid var(--docs-line);
   border-radius: .26rem;

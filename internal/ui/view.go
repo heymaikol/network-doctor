@@ -4684,6 +4684,11 @@ func (m *model) vpContext() string {
 	return s
 }
 
+// jobTitle is the command in the job pane.
+func (m *model) jobTitle() string {
+	return m.wrap(m.st.renderTitle("$ " + m.cur.display))
+}
+
 // jobView renders the job pane with an adaptive tail: avail is the screen
 // height left over for this pane; unknown height falls back to jobTailLines.
 func (m *model) jobView(avail int) string {
@@ -4693,7 +4698,7 @@ func (m *model) jobView(avail int) string {
 	if m.height > 0 && avail < 5 {
 		return "" // not even rule+title+status+note fit, so drop the pane
 	}
-	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
+	title := m.jobTitle()
 	status := m.wrap(m.jobStrip())
 	tailN := jobTailLines
 	if m.height > 0 {

@@ -298,22 +298,29 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		}
 	})
 	t.Run("a tool says that it runs", func(t *testing.T) {
-		m := small()
-		m.tools = []Tool{{Key: "z", Name: "slow tool", Bin: os.Args[0], Available: true,
-			Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) {
-				return []string{"-test.run=TestHelperProcess"},
-					append(os.Environ(), "GO_HELPER=1", "GO_HELPER_MODE=lines", "GO_HELPER_N=1"), "slow"
-			}}}
-		got := sendKey(t, m, "z")
-		if got.cur.active == nil {
-			t.Fatal("the tool did not start")
-		}
-		defer func() {
+		run := func(m model) (view string) {
+			m.tools = []Tool{{Key: "z", Name: "slow tool", Bin: os.Args[0], Available: true,
+				Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) {
+					return []string{"-test.run=TestHelperProcess"},
+						append(os.Environ(), "GO_HELPER=1", "GO_HELPER_MODE=lines", "GO_HELPER_N=1"), "slow"
+				}}}
+			got := sendKey(t, m, "z")
+			if got.cur.active == nil {
+				t.Fatal("the tool did not start")
+			}
+			view = ansi.Strip(got.View())
 			got.cur.active.cancel()
 			_, _ = drain(t, got.cur.active.ch)
-		}()
-		if view := ansi.Strip(got.View()); !strings.Contains(view, "running slow tool") {
-			t.Errorf("nothing says that it runs:\n%s", view)
+			return view
+		}
+		for _, sc := range answerScenarios(t) {
+			for _, size := range [][2]int{{20, 6}, {24, 12}, {30, 14}, {40, 8}, {40, 13}, {40, 20}, {60, 8}, {60, 16}, {80, 12}, {80, 24}, {120, 40}} {
+				m := sc.build(t)
+				m.width, m.height = size[0], size[1]
+				if view := run(m); !strings.Contains(view, "running slow tool") && !strings.Contains(view, "$ slow") {
+					t.Errorf("%s at %dx%d: nothing says that it runs:\n%s", sc.name, size[0], size[1], view)
+				}
+			}
 		}
 	})
 	t.Run("an old message is no answer to the next key", func(t *testing.T) {

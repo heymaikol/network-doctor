@@ -159,11 +159,18 @@ func (m model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.closeActions() // a menu that closed is no answer to what was chosen in it
 	// A message of an earlier key is no answer to this one.
 	said := next.notice != "" && !next.noticeDeadline.Equal(m.noticeDeadline)
-	if what != "" || said || next.View() != m.View() {
+	if what != "" || said {
 		return next, cmd
 	}
+	view := next.View()
 	if next.cur.active != nil && next.cur.active != m.cur.active {
-		return next, tea.Batch(cmd, next.setNotice("running "+next.cur.name, true))
+		// Other hints under the result do not say that something runs.
+		if pane, _, _ := strings.Cut(next.jobTitle(), "\n"); !strings.Contains(view, pane) {
+			return next, tea.Batch(cmd, next.setNotice("running "+next.cur.name, true))
+		}
+	}
+	if view != m.View() {
+		return next, cmd
 	}
 	// Without a size nothing is cut. What differs there and not here would be a
 	// change nobody sees until the window grows. What already does something

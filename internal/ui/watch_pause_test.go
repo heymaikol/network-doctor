@@ -2,6 +2,7 @@ package ui
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -454,7 +455,7 @@ func TestWatchPauseHeldUnconfirmedPasses(t *testing.T) {
 
 		banner := ansi.Strip(m.banner())
 		if !strings.HasPrefix(banner, "Paused. Finishing the current pass") || !strings.Contains(banner, headline) ||
-			!strings.Contains(banner, "Verdict from the pass at "+watchClock(m.lastPassAt)) || strings.Contains(banner, "Checking your connection") {
+			!strings.Contains(banner, "This is the result from "+watchClock(m.lastPassAt)) || strings.Contains(banner, "Checking your connection") {
 			t.Fatalf("finishing paused banner unexpected:\n%s", banner)
 		}
 		if header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " "); !strings.Contains(header, "finishing the current pass") {
@@ -758,12 +759,12 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 		clock.advance(2 * time.Minute)
 		m = press(t, m, "p")
 		header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
-		for _, want := range []string{"PAUSED since 12:02:00 UTC", "last pass 12:00:00 UTC", "paused, not observed from 12:00:00 UTC", "incident active at last pass 12:00:00 UTC"} {
+		for _, want := range []string{"PAUSED since 12:02:00 UTC", "not observed since 12:00:00 UTC", "incident active at last pass 12:00:00 UTC"} {
 			if !strings.Contains(header, want) {
 				t.Errorf("paused header missing %q:\n%s", want, header)
 			}
 		}
-		if view := ansi.Strip(m.View()); !strings.Contains(view, "Verdict from the pass at 12:00:00\u00a0UTC") {
+		if view := ansi.Strip(m.View()); !strings.Contains(view, "This is the result from 12:00:00\u00a0UTC") {
 			t.Errorf("paused view missing verdict qualification:\n%s", view)
 		}
 
@@ -800,8 +801,42 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 			}
 		}
 		session, record, optional := watchHeaderChips(watchPause{paused: true, pausedAt: clock.Now(), lastPassAt: clock.Now()}, 5*time.Second, incident.Incident{Started: clock.Now().Add(-time.Minute), Ended: clock.Now()}, true, 2)
-		if len(session) < 2 || len(record) < 2 || len(optional) < 2 {
+		if len(session) < 2 || !slices.Equal(record, []string{"not observed since " + watchClock(clock.Now())}) || len(optional) < 2 {
 			t.Fatalf("unexpected chip grouping: session=%v record=%v optional=%v", session, record, optional)
 		}
 	})
+}
+
+// TestPausedWatchNamesTheWayBack: a paused screen says once what it shows and names
+// the key that ends the pause, in every layout and with the reader's own key.
+func TestPausedWatchNamesTheWayBack(t *testing.T) {
+	own := clonePreset(defaultPreset)
+	own[ctxList][actPause] = []string{"z"}
+	for _, keys := range []keyPreset{defaultPreset, own} {
+		for _, size := range [][2]int{{100, 30}, {80, 24}, {80, 14}, {40, 12}, {32, 20}} {
+			clock := newFakeWatchClock()
+			m := watchModelOn(t, clock)
+			m.keys, m.width, m.height = newKeymap(keys), size[0], size[1]
+			m = watchRun(t, m, nil)
+			clock.advance(2 * time.Minute)
+			key := m.keys.label(ctxList, actPause)
+			if view := ansi.Strip(m.View()); strings.Contains(view, key+" resume") {
+				t.Errorf("%v: a running Watch offers to resume:\n%s", size, view)
+			}
+			m = togglePause(t, m)
+			view := ansi.Strip(m.View())
+			flat := strings.Join(strings.Fields(view), " ")
+			for _, want := range []string{key + " resume", "This is the result from 12:00:00 UTC; nothing is observed now.", "PAUSED since 12:02:00 UTC"} {
+				if strings.Count(flat, want) != 1 {
+					t.Errorf("%v: %q is there %d times:\n%s", size, want, strings.Count(flat, want), view)
+				}
+			}
+			if rows := strings.Count(view, "\n") + 1; rows > size[1] {
+				t.Errorf("%v: %d rows", size, rows)
+			}
+			if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {
+				t.Errorf("%v: %s did not resume", size, key)
+			}
+		}
+	}
 }

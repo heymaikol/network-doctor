@@ -3288,6 +3288,7 @@ func (m *model) renderHelpView(deferred bool) string {
 				add(m.keys.pairLabel(ctxList, a, b), help.bar)
 			}
 		}
+		m.addResume(add)
 		addPair(actUp, actDown)
 		// The only key that acts on the selected check. enter is not it: it
 		// opens the focused job's output, which is a different region and is
@@ -3319,6 +3320,14 @@ func (m *model) renderHelpView(deferred bool) string {
 		return notice + "\n" + help
 	}
 	return help
+}
+
+// addResume puts the way out of a pause first in a key line. A paused screen
+// changes nothing on its own, so this is the key its reader needs.
+func (m *model) addResume(add func(label, desc string)) {
+	if m.paused {
+		add(m.keys.label(ctxList, actPause), "resume")
+	}
 }
 
 // compactHelpView keeps only the controls needed to navigate the region on
@@ -3353,6 +3362,7 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
+		m.addResume(add)
 		add(m.keys.pairLabel(ctxList, actUp, actDown), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
@@ -3445,6 +3455,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
+	m.addResume(add)
 	add(m.keys.pairLabel(ctxList, actUp, actDown), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")

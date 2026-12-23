@@ -450,7 +450,7 @@ func (m *model) answerWrap(block string) string {
 // Keep the full answer when the reader cannot expand it or inspect the evidence.
 func (m *model) briefRefusal() bool {
 	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
-		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.actionsOpen ||
+		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.reasons || m.actionsOpen ||
 		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
 		return false
 	}
@@ -467,8 +467,9 @@ func (m *model) briefRefusal() bool {
 // elaborate adds the plain-language lines a reader without networking
 // vocabulary needs: what the finding means, what to try first, and how to
 // hand the evidence to someone else. View drops them only when keeping them
-// would push the results block off the screen, and the headline and the
-// technical lines stay either way.
+// would push the results block off the screen. The headline stays either way,
+// with the first step under it while the technical account is closed, and with
+// the technical account otherwise.
 func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
 func (m *model) answerBlockFor(elaborate bool) string {
@@ -482,11 +483,17 @@ func (m *model) answerBlockFor(elaborate bool) string {
 			"\n  This test can't tell which device refused the connection." +
 			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
 	}
-	block := m.bannerFor(elaborate)
+	keys, account := "", m.account()
+	if elaborate || account == accountClosed {
+		keys = m.stepKeys(account)
+	}
+	block := m.bannerWith(elaborate, keys, account)
 	// The plain first step has the keys for asking again and for help next to
 	// it. Neither is offered a second time below.
-	keys := m.stepKeys()
-	stepped := elaborate && keys != "" && strings.Contains(block, "\n  "+keys+"\n")
+	stepped := keys != "" && strings.Contains(block, "\n  "+keys)
+	if stepped && account == accountClosed {
+		return m.answerWrap(block)
+	}
 	if rem := m.answerRemediation(!stepped); len(rem) > 0 {
 		block += "\n" + strings.Join(rem, "\n")
 	}
@@ -508,21 +515,53 @@ func (m *model) reportHelps() bool {
 }
 
 // stepKeys is the line under the plain first step: how to ask again once it is
-// done, and whom to turn to when it did not help. Empty when neither has a key
-// that works now: a paused run refuses a retest.
-func (m *model) stepKeys() string {
-	line := ""
-	if m.keys.bound(ctxList, actRetest) && !m.paused {
-		line = m.st.renderFaint("Press ") + m.st.renderSel(m.keys.label(ctxList, actRetest)) + m.st.renderFaint(" to retest")
+// done, what the answer rests on, and whom to turn to when it did not help.
+// Empty when none has a key that works now: a paused run refuses a retest.
+func (m *model) stepKeys(account techAccount) string {
+	line, before := "", "Press "
+	add := func(act keyAction, does string) {
+		line += m.st.renderFaint(before) + m.st.renderSel(m.keys.label(ctxList, act)) + m.st.renderFaint(does)
+		before = ", "
 	}
-	if m.reportHelps() {
-		or := ", or "
-		if line == "" {
-			or = "Press "
+	report := m.reportHelps()
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
+		add(actRetest, " to retest")
+	}
+	if line != "" && !report {
+		before = ", or "
+	}
+	switch account {
+	case accountOpen:
+		add(actExplain, " to hide why")
+	case accountClosed:
+		add(actExplain, " to see why")
+	}
+	if report {
+		if line != "" {
+			before = ", or "
 		}
-		line += m.st.renderFaint(or) + m.st.renderSel(m.keys.label(ctxList, actSave)) + m.st.renderFaint(" to save a report for someone technical")
+		add(actSave, " to save a report for someone technical")
 	}
 	return line
+}
+
+// techAccount says how the technical account stands to the plain first step.
+type techAccount int
+
+const (
+	accountBeside techAccount = iota // shown: the run is expanded, or no key opens it
+	accountClosed
+	accountOpen // in place of the plain meaning
+)
+
+func (m *model) account() techAccount {
+	switch {
+	case m.expanded || !m.keys.bound(ctxList, actExplain) || !m.actionAvailable(actExplain):
+		return accountBeside
+	case m.reasons:
+		return accountOpen
+	}
+	return accountClosed
 }
 
 func (m *model) glyph(id diagnostic.ProbeID) string {
@@ -570,8 +609,13 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
-	return ownColors(m.screen())
+	if view := m.kept(); view != "" {
+		return view
+	}
+	return m.draw()
 }
+
+func (m *model) draw() string { return ownColors(m.screen()) }
 
 // ownColors makes every line set its own colors. Bubble Tea repaints only the
 // lines that changed, so a line whose color is set in the line above it would
@@ -623,10 +667,13 @@ func ownColors(s string) string {
 	return b.String()
 }
 
-func (m model) screen() string {
+func (m *model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()
+	}
+	if m.overlay() != "" && !m.overlayFits() {
+		return m.smallView()
 	}
 	if m.helping {
 		return m.helpOverlay()
@@ -645,9 +692,6 @@ func (m model) screen() string {
 	}
 	if m.actionsOpen {
 		if screen, restricted := m.compactActionsScreen(); restricted {
-			if m.height == 1 {
-				return screen // make the only available exit visible
-			}
 			verdict, _, _ := strings.Cut(m.wrap(m.banner()), "\n")
 			return verdict + "\n" + clipLines(screen, m.height-1)
 		}
@@ -663,7 +707,7 @@ func (m model) screen() string {
 	// The plain-language elaboration yields to the Actions menu while it is
 	// open, to the inline summary of a completed retest, and to the Checks
 	// section when keeping both would push that section off the screen: the
-	// headline and the technical answer under it stay either way. The summary
+	// headline and the short answer under it stay either way. The summary
 	// yields to nothing but the answer, so the elaboration never decides whether
 	// it shows.
 	elaborate := !m.actionsOpen && !m.summaryOnScreen()
@@ -730,7 +774,7 @@ func (m *model) shortDNSContent() (shortDNSFields, bool) {
 }
 
 func (m *model) shortDNSActions() (string, bool) {
-	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining ||
+	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining && !m.reasons ||
 		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
 		m.confirmTool != nil || len(m.pendingKeys) != 0 {
 		return "", false
@@ -1060,15 +1104,41 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	}
 	b.WriteString(job)
 	b.WriteString(tail)
-	out := b.String()
-	if m.height > 0 {
-		// Last resort: a terminal too short for the banner, the header and the
-		// help bar together. Clip from the bottom: losing the help bar beats
-		// the renderer eating the top of the screen, which is where the
-		// verdict and the guidance under it live.
-		out = clipLines(out, m.height)
+	return m.clipLayout(b.String(), tail), bodyKept
+}
+
+// clipLayout cuts a layout that ends in tail to the window.
+func (m *model) clipLayout(out, tail string) string {
+	if m.height <= 0 {
+		return out
 	}
-	return out, bodyKept
+	// Last resort: a terminal too short for the banner, the header and the
+	// help bar together. The top stays, which is where the verdict and the
+	// guidance under it live. What was just opened, or what the last key
+	// answered, takes the rows it needs under them, because a prompt or a
+	// question nobody can see still owns the keyboard. Only the ordinary
+	// help bar goes.
+	answer := ""
+	switch {
+	case m.actionsOpen:
+	case len(m.pendingKeys) > 0:
+		answer = m.chordHint(truncateText("press the next key", max(m.width, 1), "…"))
+	case m.notice != "":
+		answer = m.noticeView()
+	}
+	opened := m.entering || m.confirmTool != nil || m.theming || m.verifying || m.actionsOpen
+	if strings.Count(out, "\n") >= m.height && m.height > 1 && (opened || answer != "") {
+		foot := clipLines(strings.TrimSuffix(tail, "\n"), m.height-1)
+		if !opened {
+			foot = clipLines(answer, max(m.height/4, 1))
+		}
+		out = clipLines(strings.TrimSuffix(out, tail), m.height-lipgloss.Height(foot)) + "\n" + foot
+	}
+	out = clipLines(out, m.height)
+	if m.height == 1 && answer != "" {
+		out = clipLines(answer, 1) // for as long as it stands
+	}
+	return out
 }
 
 // bodyMinRows is the shortest useful results block: the Checks heading with
@@ -1670,6 +1740,18 @@ func sectionHeadInPlace(st *styles, rows []string, width int) []string {
 	return rows
 }
 
+// whyRows are the reasons for the result while they stand in for the details
+// of the check it names, or nil.
+func (m *model) whyRows() []string {
+	if !m.explaining || m.selected < 0 || m.selected != m.answerRow() {
+		return nil
+	}
+	if why := m.whyLines(); len(why) > 1 {
+		return why[1:]
+	}
+	return nil
+}
+
 // detailRows is the Details section: its title row followed by the evidence for
 // the cursor row, or nil when there is no evidence to show. A heading with
 // nothing under it is left out rather than drawn empty, and it comes back the
@@ -1687,12 +1769,8 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		return nil
 	}
 	probe := m.probes[m.selected]
-	if m.explaining && m.selected == m.answerRow() {
-		why := m.whyLines()
-		if len(why) > 1 {
-			rows := append([]string{m.st.renderPanelTitle("Why: " + probe.Name)}, why[1:]...)
-			return sectionBody(rows)
-		}
+	if why := m.whyRows(); why != nil {
+		return sectionBody(append([]string{m.st.renderPanelTitle("Why: " + probe.Name)}, why...))
 	}
 	rows := make([]string, 0, 12)
 	rows = append(rows, m.st.renderPanelTitle("Details: "+probe.Name))
@@ -3080,15 +3158,17 @@ func renderHelpKeysFast(st *styles, width int, kv []string) (string, bool) {
 // confirmView replaces the help bar with the pending advanced tool's exact
 // command and a run/cancel gate, so the scan is always shown before it runs.
 func (m *model) confirmView() string {
+	return m.focusView(m.confirmText(), 0, min(fitPanelWidth(m.st.focusPanel, m.width), 76), askKeys...)
+}
+
+func (m *model) confirmText() string {
 	_, _, display := m.confirmTool.Build(m.target, m.selectedIP())
 	if m.confirmTool.Bin != "" {
 		display = "$ " + display
 	}
-	body := m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
+	return m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
 		m.st.faint.Render("Actively probes the shown scope, and may trip intrusion detection.") + "\n" +
 		display
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
 // promptView is the panel that asks for an address, shown in place of the help
@@ -3103,9 +3183,7 @@ func (m *model) promptView(withForms bool) string {
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
+	return m.focusView(body, 1, min(fitPanelWidth(m.st.focusPanel, m.width), 76), promptKeys...)
 }
 
 // promptForms says what to type. It names the forms most people need; --help
@@ -3133,9 +3211,7 @@ func (m *model) themeView() string {
 		pad := strings.Repeat(" ", names-lipgloss.Width(t.Name)+2)
 		b.WriteString(marker + name + pad + m.st.faint.Render(t.About) + "\n")
 	}
-	w := fitPanelWidth(m.st.focusPanel, m.width)
-	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
-		m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel"))
+	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width), themeKeys...)
 }
 
 // menuHeadings is how many group labels the window items[first:first+n) draws:
@@ -3165,7 +3241,7 @@ func (m *model) actionsView(avail int) string {
 	for _, item := range items {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
+	footer := m.quitNoticeAbove(m.chordHint(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close")))
 	// At a group boundary, use following rows of that group when they
 	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {
@@ -3445,11 +3521,10 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help
 		}
-		help = m.chordHint(help)
 		if m.width > 0 {
 			help = truncateText(help, m.width, "…")
 		}
-		return help
+		return m.chordHint(help)
 	}
 
 	var context string
@@ -3539,7 +3614,12 @@ func (m *model) chordHint(help string) string {
 	if len(m.pendingKeys) == 0 {
 		return help
 	}
-	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
+	began := m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " ")) + "…")
+	first, _, _ := strings.Cut(help, "\n")
+	if m.width > 0 && textWidth(began)+5+textWidth(first) > m.width {
+		return truncateText(began, m.width, "…") + "\n" + help // never at the cost of a key
+	}
+	return began + m.st.renderFaint("  ·  ") + help
 }
 
 type helpCacheKey struct {
@@ -3791,7 +3871,11 @@ func (m *model) refreshHelpViewport(reset bool) {
 	offset := m.helpVP.YOffset
 	foot := m.helpScrollFooter()
 	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.Height = m.height - 1 - lipgloss.Height(foot)
+	if m.helpVP.Height < viewMinRows-2 {
+		foot = truncateText(renderHelpKeys(&m.st, m.width, "other key", "close"), max(m.width, 1), "…")
+		m.helpVP.Height = max(m.height-1, 1)
+	}
 	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
@@ -3819,16 +3903,22 @@ func (m model) helpOverlay() string {
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
+	// The first key of two that waits may take a row of the sheet.
+	foot := m.chordHint(m.help.scrollFoot)
+	rows := m.height - lipgloss.Height(foot)
+	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
+		return clipLines(m.helpVP.View(), rows) + "\n" + foot
+	}
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
+	return clipLines(m.helpVP.View(), rows-1) + "\n" + m.st.renderFaint(context) + "\n" + foot
 }
 
 func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
-		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+		return m.st.panelTitle.Render("Bluetooth adapters · local snapshot")
 	}
 	rows := m.checkRows()
 	name, at, total := "selected check", 0, len(rows)
@@ -3836,7 +3926,11 @@ func (m *model) detailsHeader() string {
 		name = m.probes[m.selected].Name
 		at = slices.Index(rows, m.selected) + 1
 	}
-	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
+	title := detailsTitle
+	if m.why != nil && m.whyRows() != nil {
+		title = "Why"
+	}
+	return m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", title, name, at, total))
 }
 
 func (m *model) detailsContent() string {
@@ -3846,6 +3940,20 @@ func (m *model) detailsContent() string {
 	rows := m.detailRows(m.toolbox && !m.chainRan(), max(m.width, 1))
 	if len(rows) > 0 {
 		rows = rows[1:]
+	}
+	if m.why != nil && m.whyRows() != nil {
+		// No room for the technical account beside the result, so what it says
+		// and advises stands here with the reasons.
+		_, summary, _ := m.verdictWords(m.watchPauseState())
+		account := []string{m.st.renderFaint("Technical: " + summary)}
+		if _, advised := m.remediation(); advised {
+			for _, line := range m.answerRemediation(false) {
+				account = append(account, strings.TrimPrefix(line, "  "))
+			}
+		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
+			account = append(account, m.st.renderFaint("Fix: "+fix))
+		}
+		rows = append(account, rows...)
 	}
 	// Use the same reading as the inline section, including any rows the
 	// compact result deferred to this viewer.
@@ -3865,18 +3973,16 @@ func (m *model) detailsFooter() string {
 	addPair(actUp, actDown, "scroll")
 	addPair(actPageUp, actPageDown, "page")
 	addPair(actTop, actBottom, "top/bottom")
-	addPair(actClearFilter, actBack, "back")
+	if exit, does := m.overlayExit(); exit != "" {
+		kv = append(kv, exit, does)
+	}
 	return m.chordHint(renderHelpKeys(&m.st, m.width, kv...))
 }
 
 func (m *model) refreshDetailsViewport(reset bool) {
 	offset := m.detailsVP.YOffset
 	m.detailsVP.Width = max(m.width, 1)
-	height := 20
-	if m.height > 0 {
-		height = max(m.height-lipgloss.Height(m.detailsHeader())-1-lipgloss.Height(m.detailsFooter()), 1)
-	}
-	m.detailsVP.Height = height
+	m.fitDetailsViewport()
 	m.detailsVP.SetContent(m.detailsContent())
 	if reset {
 		m.detailsVP.GotoTop()
@@ -3885,7 +3991,22 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	}
 }
 
+func (m *model) detailsChrome() (string, string, bool) {
+	return m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeAbove(m.detailsFooter()), m.detailsHeader())
+}
+
+// fitDetailsViewport gives the text the rows that the title, the keys and a
+// message leave.
+func (m *model) fitDetailsViewport() {
+	rows := 20
+	if m.height > 0 {
+		rows = m.viewRows(m.detailsChrome())
+	}
+	m.detailsVP.fit(rows)
+}
+
 func (m *model) detailsView() string {
+	m.fitDetailsViewport() // a started key can take a row as well
 	total := m.detailsVP.TotalLineCount()
 	top := min(m.detailsVP.YOffset+1, total)
 	bottom := min(m.detailsVP.YOffset+m.detailsVP.Height, total)
@@ -3900,8 +4021,8 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
+	header, footer, full := m.detailsChrome()
+	return m.viewFrame(header, m.detailsVP.View(), context, footer, full)
 }
 
 func (m *model) noticeView() string {
@@ -3920,11 +4041,18 @@ func (m *model) noticeView() string {
 	return m.st.fail.Render("✗ " + m.notice)
 }
 
-// quitNoticeFooter swaps a panel's own footer for the armed-quit notice. The
-// overlays draw their footer where the help bar goes, and that footer must not
-// be the reason an armed Ctrl+C goes unseen: the next one quits the whole
-// program. Only the Ctrl+C notice takes the slot, so an overlay's keys are
-// still on screen for every other notice, and they come back as it clears.
+// quitNoticeAbove puts the armed-quit notice over the keys of what has the
+// keyboard. They still work, so they stay on screen.
+func (m *model) quitNoticeAbove(footer string) string {
+	if m.notice == ctrlCNotice {
+		return m.wrap(m.noticeView()) + "\n" + footer
+	}
+	return footer
+}
+
+// quitNoticeFooter shows the armed-quit notice in place of the keys, where the
+// rows are counted and there is none to spare: the next Ctrl+C quits the whole
+// program, and that must not go unseen. The keys come back as it clears.
 func (m *model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
 		return m.wrap(m.noticeView())
@@ -3938,6 +4066,11 @@ func (m *model) quitNoticeFooter(footer string) string {
 func (m model) banner() string { return m.bannerFor(true) }
 
 func (m *model) bannerFor(elaborate bool) string {
+	account := m.account()
+	return m.bannerWith(elaborate, m.stepKeys(account), account)
+}
+
+func (m *model) bannerWith(elaborate bool, keys string, account techAccount) string {
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
@@ -3962,24 +4095,21 @@ func (m *model) bannerFor(elaborate bool) string {
 			done.results = m.published
 			done.analysisReady = false
 			done.refreshAnalysis()
-			return finishing + "\n" + done.verdictBanner(elaborate, w, m.stepKeys())
+			return finishing + "\n" + done.verdictBanner(elaborate, w, keys, account)
 		}
 	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
-	return m.verdictBanner(elaborate, w, m.stepKeys())
+	return m.verdictBanner(elaborate, w, keys, account)
 }
 
-// verdictBanner is the banner for a run whose verdict is shown: the answer, the
-// note that qualifies it while paused, and the guidance under it. w is the pause
-// state the note is drawn from. keys are the live run's, whose checks can still
-// be running when the verdict is the last pass's.
-func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string {
+// verdictWords is what the answer says before any of it is laid out: the plain
+// words, the diagnosis's own sentence, and whether a sign-in page is the cause.
+func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summary string, portal bool) {
 	a := m.currentAnalysis()
-	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
-	st, plain := verdictStatus(verdict), a.explanation
-	portal := false
+	verdict := a.diagnosis.Verdict
+	plain, summary = a.explanation, a.diagnosis.Summary
 	if verdict == diagnostic.VerdictNetwork {
 		portal = len(a.diagnosis.Findings) > 0 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisCaptivePortal
 		if portal {
@@ -4005,6 +4135,17 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string 
 			plain.TryFirst = ""
 		}
 	}
+	return plain, summary, portal
+}
+
+// verdictBanner is the banner for a run whose verdict is shown: the answer, the
+// note that qualifies it while paused, and the guidance under it. w is the pause
+// state the note is drawn from. keys and account are the live run's, whose checks
+// can still be running when the verdict is the last pass's.
+func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account techAccount) string {
+	verdict := m.currentAnalysis().diagnosis.Verdict
+	st := verdictStatus(verdict)
+	plain, summary, portal := m.verdictWords(w)
 	// Bold as well as coloured: the panel titles under this sentence are bold,
 	// and the answer must not be the lighter of the two. A terminal that
 	// renders no attributes at all drops both together, which is why the
@@ -4023,6 +4164,9 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string 
 	}
 	if elaborate {
 		meaning := plain.Meaning
+		if account == accountOpen && plain.TryFirst != "" {
+			meaning = ""
+		}
 		switch n := plain.Unexplained; {
 		case n == 1:
 			meaning += " 1 other failed check, marked ✗ below, is not explained by this."
@@ -4036,13 +4180,17 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string 
 		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
 			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
 		}
-		if plain.TryFirst != "" {
-			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
-			// The keys that go on from the step stand next to it, and a gap
-			// parts what a beginner acts on from the technical account.
-			if keys != "" {
-				lines = append(lines, "  "+keys, "")
+	}
+	if plain.TryFirst != "" && (elaborate || account == accountClosed) {
+		lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
+		// The keys that go on from the step stand next to it, and a gap
+		// parts what a beginner acts on from the technical account.
+		if keys != "" {
+			lines = append(lines, "  "+keys)
+			if account == accountClosed {
+				return strings.Join(lines, "\n")
 			}
+			lines = append(lines, "")
 		}
 	}
 	// The endpoint is already on the short context row. Retain the limit of a
@@ -4574,26 +4722,29 @@ func (m *model) viewerHeader() string {
 
 // outputView is the full-screen scrollable output viewer (Enter).
 func (m *model) outputView() string {
-	var b strings.Builder
-	b.WriteString(m.viewerHeader() + "\n")
-	b.WriteString(m.vp.View() + "\n")
+	header, footer, full := m.outputChrome()
+	if m.height > 0 {
+		m.fitViewport(m.viewRows(header, footer, full))
+	}
 	// The context line is budgeted at exactly one row, so trim it rather than
 	// wrap it, since a long filter is the usual way it outgrows the terminal.
 	ctx := m.vpContext()
 	if m.width > 0 {
 		ctx = truncateText(ctx, m.width, "")
 	}
-	b.WriteString(m.st.renderFaint(ctx) + "\n")
-	b.WriteString(m.viewerFooter())
-	return b.String()
+	return m.viewFrame(header, m.vp.View(), m.st.renderFaint(ctx), footer, full)
+}
+
+func (m *model) outputChrome() (string, string, bool) {
+	return m.viewChrome(m.viewerHeader(), m.viewerFooter(), m.st.renderTitle("$ "+m.cur.display))
 }
 
 func (m *model) viewerFooter() string {
 	if m.filtering {
-		return m.filterInput.View() + "\n" + m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
+		return m.filterInput.View() + "\n" + m.quitNoticeAbove(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
 	}
-	if notice := m.noticeView(); notice != "" {
-		return notice
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	var kv []string
 	add := func(label, desc string) {
@@ -4664,6 +4815,11 @@ func (m *model) vpContext() string {
 	return s
 }
 
+// jobTitle is the command in the job pane.
+func (m *model) jobTitle() string {
+	return m.wrap(m.st.renderTitle("$ " + m.cur.display))
+}
+
 // jobView renders the job pane with an adaptive tail: avail is the screen
 // height left over for this pane; unknown height falls back to jobTailLines.
 func (m *model) jobView(avail int) string {
@@ -4673,7 +4829,7 @@ func (m *model) jobView(avail int) string {
 	if m.height > 0 && avail < 5 {
 		return "" // not even rule+title+status+note fit, so drop the pane
 	}
-	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
+	title := m.jobTitle()
 	status := m.wrap(m.jobStrip())
 	tailN := jobTailLines
 	if m.height > 0 {

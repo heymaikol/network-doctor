@@ -6,6 +6,7 @@ package ui
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -122,7 +123,7 @@ var actionDefs = []actionDef{
 	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
 	// The menu keeps this order, so what most readers want next comes before
 	// the rows about single checks: why, the retest, another address.
-	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
+	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show or hide the technical account of the result and the checks it rests on"}}},
 	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
 	{actRestart, "restart", "Check another address", groupRun, map[keyContext]actionHelp{ctxList: {"another address", "check another website or address, or run the general checks"}}},
 	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},
@@ -357,12 +358,25 @@ func (k Keymap) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	return act, ok
 }
 
+// takes says whether a key alone does something in ctx or starts a sequence.
+func (k Keymap) takes(ctx keyContext, key string) bool {
+	_, bound := k.lookupSeq(ctx, key)
+	return bound || k.isPrefix(ctx, []string{key})
+}
+
 func (k Keymap) isPrefix(ctx keyContext, seq []string) bool {
 	return k.resolved().prefix[ctx][strings.Join(seq, " ")]
 }
 
 func (k Keymap) keysFor(ctx keyContext, act keyAction) []string {
 	return k.resolved().keys[ctx][act]
+}
+
+// startsSeq reports whether keys begin a longer sequence for the action.
+func (k Keymap) startsSeq(ctx keyContext, act keyAction, keys []string) bool {
+	return len(keys) > 0 && slices.ContainsFunc(k.keysFor(ctx, act), func(seq string) bool {
+		return strings.HasPrefix(seq, strings.Join(keys, " ")+" ")
+	})
 }
 
 func (k Keymap) bound(ctx keyContext, act keyAction) bool {

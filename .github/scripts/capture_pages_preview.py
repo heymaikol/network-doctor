@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 root = Path("_site")
 rows = []
-for label, name in (("HOME","index.html"),("PAID","personal-network-diagnosis/index.html"),("CSS","assets/style.css")):
+for label, name in (("HOME","index.html"),("PAID","personal-network-diagnosis/index.html"),("CSS","assets/style.css"),("INSTALL","docs/installation/index.html")):
     path = root / name
     if (any(p.is_symlink() for p in (path, *path.parents))
             or not path.is_file()

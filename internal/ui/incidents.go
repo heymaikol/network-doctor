@@ -112,7 +112,7 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	width := max(m.width, 1)
 	offset := m.incidentVP.YOffset
 	m.incidentVP.Width = width
-	m.fitIncidentViewport(m.incidentFooter())
+	m.fitIncidentViewport()
 	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
 		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
 	m.incidentVP.SetContent(wrapText(report, width))
@@ -123,20 +123,30 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	}
 }
 
+func (m *model) incidentChrome() (string, string, bool) {
+	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, len(m.incidents.Incidents())))
+	if dropped := m.incidents.Dropped(); dropped > 0 {
+		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
+	}
+	if m.width > 0 {
+		header = truncateText(header, m.width, "")
+	}
+	return m.viewChrome(header, m.incidentFooter(), header)
+}
+
 func (m *model) incidentFooter() string {
-	if notice := m.noticeView(); notice != "" {
-		return m.wrap(notice)
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	return renderHelpKeys(&m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
 }
 
-func (m *model) fitIncidentViewport(footer string) {
-	m.incidentVP.Height = 20
+func (m *model) fitIncidentViewport() {
+	rows := 20
 	if m.height > 0 {
-		// The header and line counter take one row each, plus the wrapped footer.
-		m.incidentVP.Height = max(m.height-3-strings.Count(footer, "\n"), 1)
+		rows = m.viewRows(m.incidentChrome())
 	}
-	m.incidentVP.SetYOffset(m.incidentVP.YOffset)
+	m.incidentVP.fit(rows)
 }
 
 func (m model) incidentView() string {
@@ -148,16 +158,7 @@ func (m model) incidentView() string {
 	if selected, ok := m.selectedIncident(); ok && selected.Active() {
 		m.refreshIncidentViewport(false)
 	}
-	footer := m.incidentFooter()
-	m.fitIncidentViewport(footer)
-	total := len(m.incidents.Incidents())
-	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
-	if dropped := m.incidents.Dropped(); dropped > 0 {
-		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
-	}
-	if m.width > 0 {
-		header = truncateText(header, m.width, "")
-	}
+	m.fitIncidentViewport()
 	top, bottom, lines := m.incidentVP.YOffset+1, m.incidentVP.YOffset+m.incidentVP.Height, m.incidentVP.TotalLineCount()
 	if bottom > lines {
 		bottom = lines
@@ -169,11 +170,12 @@ func (m model) incidentView() string {
 	if m.width > 0 {
 		context = truncateText(context, m.width, "")
 	}
-	return header + "\n" + m.incidentVP.View() + "\n" + context + "\n" + footer
+	header, footer, full := m.incidentChrome()
+	return m.viewFrame(header, m.incidentVP.View(), context, footer, full)
 }
 
 func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	m.fitIncidentViewport(m.incidentFooter())
+	m.fitIncidentViewport()
 	switch msg.String() {
 	case "esc", "q", "i":
 		m.incidentViewing = false

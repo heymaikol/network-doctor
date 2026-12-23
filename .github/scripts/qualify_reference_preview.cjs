@@ -38,6 +38,7 @@ function split(raw) {
 }
 
 async function serve(raw, assets) {
+  const finished = new Map();
   const server = http.createServer((req, res) => {
     const asset = assets.get(req.url);
     if (req.method !== 'GET' || (req.url !== page && !asset)) {
@@ -47,11 +48,12 @@ async function serve(raw, assets) {
     // Defense in depth; trusted inline page code unchanged. No external navigation is exercised.
     res.writeHead(200, {'Content-Type':type, 'Content-Security-Policy':
       "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"});
+    res.once('finish',()=>finished.set(req.url,(finished.get(req.url)||0)+1));
     res.end(data);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return [server, 'http://127.0.0.1:' + server.address().port];
+  return [server, 'http://127.0.0.1:' + server.address().port, finished];
 }
 
 async function cdp(url) {
@@ -150,9 +152,10 @@ async function main() {
   const servers = [], photos = [], lanes = [];
   let browser, client, bytes=0;
   try {
-    const origins = {};
+    const origins = {}, finishedByArm = {};
     for (const [arm,raw] of Object.entries({stock,candidate:cand})) {
-      const [server,origin] = await serve(raw,assets); servers.push(server); origins[arm]=origin;
+      const [server,origin,finished] = await serve(raw,assets);
+      servers.push(server); origins[arm]=origin; finishedByArm[arm]=finished;
     }
     browser = spawn(chrome, ['--headless','--no-first-run','--no-default-browser-check',
       '--disable-background-networking','--disable-extensions','--disable-sync','--disable-component-update',
@@ -221,6 +224,7 @@ async function main() {
         {name:'prefers-color-scheme',value:scheme},{name:'forced-colors',value:forced?'active':'none'},
         {name:'prefers-reduced-motion',value:forced?'reduce':'no-preference'}]});
       allowed=origins[arm]; seen.clear(); status200.clear();
+      const tallies=finishedByArm[arm], prior=new Map(tallies);
       const url=allowed+page+'#local-devices', nav=await send('Page.navigate',{url});
       a(!nav.errorText,'navigation failed');
       let state;
@@ -234,8 +238,32 @@ async function main() {
         await pause(50);
       }
       a(state && state.styles===2 && state.y>=-2 && state.y<=100,'missing anchored styled frame');
-      for(const p of [page,'/assets/style.css','/assets/docs.css','/assets/table-scroll.js','/assets/network-doctor-logo-128.png']){
-        a(seen.has(p) && status200.has(p),'missing allowed HTTP 200: '+p);
+      // Document readiness/styleSheets and CDP notification delivery are
+      // separate observations. Do not assume their callbacks have drained.
+      const logoPath='/assets/network-doctor-logo-128.png';
+      const required=[page,'/assets/style.css','/assets/docs.css','/assets/table-scroll.js',logoPath];
+      const evidence=()=>required.map(p=>[p,seen.has(p),status200.has(p),(tallies.get(p)||0)-(prior.get(p)||0)]);
+      const readLogo=()=>ev(`(() => {
+        const imgs=[...document.images].filter(e=>e.getAttribute('src')===${JSON.stringify(logoPath)});
+        const im=imgs[0];
+        return {count:imgs.length,complete:!!im?.complete,naturalWidth:im?.naturalWidth||0,
+          currentSrc:im?.currentSrc||'',loading:im?.getAttribute('loading')||'',display:im?getComputedStyle(im).display:''};
+      })()`);
+      let logo, net, validLogo=false;
+      for(let i=0;i<35;i++){
+        if(interceptError)throw interceptError;
+        a.equal(unexpected.length,0,'unexpected page request in '+id);
+        logo=await readLogo(); net=evidence();
+        validLogo=logo.count===1 && logo.complete && logo.naturalWidth>0 && logo.currentSrc===allowed+logoPath;
+        if(validLogo && net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0))break;
+        await pause(80);
+      }
+      // Never log raw external URLs or whole HTML. The returned currentSrc
+      // becomes a label: only URL identity equality is useful to this gate.
+      const {currentSrc,...logoSafe}=logo;
+      const assetsProof={net,logo:{...logoSafe,source:currentSrc===allowed+logoPath?'expected-local':currentSrc?'other':'empty'}};
+      if(!validLogo || !net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0)){
+        throw Error('required asset evidence '+id+' '+JSON.stringify(assetsProof));
       }
       const dimensions = x=>{
         a.deepEqual([x.w,x.h,x.dpr,x.scheme,x.forced,x.reduced],[w,h,1,scheme,forced,forced]);
@@ -266,7 +294,7 @@ async function main() {
       }
       if(interceptError)throw interceptError;
       a.deepEqual(unexpected,[],'unexpected page request');
-      lanes.push({id,entry:state,tabs,focused,opened,closed});
+      lanes.push({id,entry:state,assetsProof,tabs,focused,opened,closed});
     }
     a.equal(lanes.length,18);a.equal(photos.length,22);
     const receipt={chromeVersion,cdpBrowserProduct:version.product,launcherRealpath,launcherSHA256,node:process.version,imageOS:process.env.ImageOS||null,imageVersion:process.env.ImageVersion||null,

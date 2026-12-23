@@ -611,12 +611,16 @@ func (m *model) shortDNSContent() (shortDNSFields, bool) {
 	}
 	details := m.keys.label(ctxList, actCheckDetails)
 	actions := m.keys.label(ctxList, actActions)
-	if !casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) ||
+	subject := m.targetHP()
+	if !casePilotSafeSubject(subject, m.width) ||
 		strings.ContainsRune(details, '\n') || strings.ContainsRune(actions, '\n') ||
 		textWidth(details)+textWidth(actions)+len(" details    actions")+1 > m.width {
 		return shortDNSFields{}, false
 	}
-	return shortDNSFields{subject: m.target.Raw, details: details, actions: actions}, true
+	if len("Target: ")+len(subject) <= m.width {
+		subject = "Target: " + subject
+	}
+	return shortDNSFields{subject: subject, details: details, actions: actions}, true
 }
 
 func (m *model) shortDNSActions() (string, bool) {
@@ -643,7 +647,7 @@ func (m *model) shortDNSActions() (string, bool) {
 	}
 	lines := []string{
 		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" Couldn't look up this site's name"),
-		"Target: " + f.subject,
+		f.subject,
 		m.st.renderPanelTitle("Next step:") + " Check the site name.",
 		"Keep required VPN and DNS settings.",
 		"",

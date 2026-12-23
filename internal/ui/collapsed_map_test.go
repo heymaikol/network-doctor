@@ -125,7 +125,7 @@ func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
 func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 	m := slotMapModel(t)
 	device := m
-	device.svc.host, device.svc.name = "192.168.12.50", "a printer with a long name.lan"
+	device.svc.host, device.svc.name = "192.168.12.50", "192.168.12.50  a printer with a long name.lan"
 	service := device
 	service.svc.scan.Open = []diagnostic.LocalService{{Port: 443, Name: "https"}, {Port: 8443, Name: "https-alt"}}
 	for name, tc := range map[string]struct {
@@ -138,6 +138,16 @@ func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 				line := ansi.Strip(tc.m.hiddenRegionHelp(false))
 				if textWidth(line) > width || !strings.Contains(line, tc.back) || strings.Contains(line, "p resume") != paused {
 					t.Errorf("%s, paused %v, %d columns: %q", name, paused, width, line)
+				}
+				// What fits is shown, and moving only where there is something to move to.
+				spare := width - textWidth(line)
+				if !strings.Contains(line, " · Cached") && spare >= textWidth(" · Cached") ||
+					!strings.Contains(line, "↑/↓ move") && spare >= textWidth("↑/↓ move · ") && name != "device" ||
+					strings.Contains(line, "↑/↓ move") && name == "device" {
+					t.Errorf("%s, paused %v, %d columns: wrong hints: %q", name, paused, width, line)
+				}
+				if strings.Contains(line, "192.") && !strings.Contains(line, "192.168.12.") {
+					t.Errorf("%s, paused %v, %d columns: part of an address: %q", name, paused, width, line)
 				}
 			}
 		}

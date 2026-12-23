@@ -18,13 +18,17 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const mime = {
   'style.css': 'text/css', 'docs.css': 'text/css', 'table-scroll.js': 'text/javascript',
   'network-doctor-logo-128.png': 'image/png', 'network-doctor-logo-32.png': 'image/png',
-  'favicon.ico': 'image/x-icon',
+  'favicon.ico': 'image/x-icon', 'network-doctor-header.webp': 'image/webp', 'signal-serif.woff2': 'font/woff2',
 };
 const pinned = {
   'style.css': '99ebecb26b807a102ee06b8e8af6a35422a1f8f0089c7a685907447f8d7f9c8a',
   'docs.css': 'da9f42832e6566190bade2f90f2eb62953d3f4a043fbe2a9aefc8cd9e184d7dc',
   'table-scroll.js': '1ee12b6eb503039b5346132b8565b8f04d3c39a9b3b478d2ef5beda45a27d91f',
   'network-doctor-logo-128.png': '1fde55ab7e065eb8ed1c49bf3c75db6e854bd1820cdaa8dfd80b848c534a667f',
+  'network-doctor-header.webp': '8c08d08fa26a6838c09e6a64dc1904840341e190052ff26dc64a140457964f4c',
+  'signal-serif.woff2': 'ce4b8463dd05870cc9bb082dc26200da6666377d3923f6d5c36965a3ad63fe51',
+  'network-doctor-logo-32.png': 'a11cac057b62ed312e5e7c9c3556401cb6797065d04b070712537ca5b515181d',
+  'favicon.ico': '8fbea40c41992e896efb086ffec88911665562754fba930a6dcc02e730972636',
 };
 const read = (p, cap) => {
   const st = fs.lstatSync(p);
@@ -183,15 +187,35 @@ async function main() {
     await send('Network.setCacheDisabled',{cacheDisabled:true});
     let allowed, interceptError;
     const unexpected = [], seen = new Set(), status200 = new Set();
+    let denied=0;
+    function rejectIfDenied(id){
+      if(denied)throw Error('blocked page requests '+id+' '+JSON.stringify({denied,samples:unexpected}));
+    }
     listeners.set('Network.responseReceived',({response})=>{
       const u=new URL(response.url);
       if (u.origin===allowed && response.status===200) status200.add(u.pathname);
     });
-    listeners.set('Fetch.requestPaused',({request,requestId})=>{
-      const u = new URL(request.url);
-      const ok = u.origin===allowed && request.method==='GET' && !u.search &&
+    listeners.set('Fetch.requestPaused',({request,requestId,resourceType})=>{
+      let u; try {u=new URL(request.url);} catch {}
+      const ok = !!u && u.origin===allowed && !u.username && !u.password && request.method==='GET' && !u.search &&
         (u.pathname===page || assets.has(u.pathname));
-      if(ok)seen.add(u.pathname); else unexpected.push(u.origin+u.pathname);
+      if(ok)seen.add(u.pathname);
+      else {
+        denied++;
+        if(unexpected.length<8){
+          const httpURL=u && ['http:','https:'].includes(u.protocol);
+          const origin=httpURL && u.origin.length<=120 ? u.origin : httpURL ? '[redacted-origin]' : '[non-http-or-invalid]';
+          // Only source-like ASCII paths; omit opaque/credential-bearing URLs,
+          // queries, fragments, headers, body data and other arbitrary tokens.
+          const p=httpURL && !u.username && !u.password && (
+            u.pathname==='/' || u.pathname===page ||
+            /^\/(?:assets\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,70}\.(?:ico|png|webp|svg|woff2|css|js|html|txt)$/.test(u.pathname)
+          ) ? u.pathname : '[redacted-path]';
+          unexpected.push({origin,path:p,query:!!u?.search,
+            method:/^[A-Z]{1,12}$/.test(request.method)?request.method:'[other]',
+            type:/^[A-Za-z]{1,30}$/.test(resourceType||'')?resourceType:'[other]'});
+        }
+      }
       void send(ok?'Fetch.continueRequest':'Fetch.failRequest',ok?{requestId}:{requestId,errorReason:'BlockedByClient'})
         .catch(e=>{interceptError=e;});
     });
@@ -237,34 +261,43 @@ async function main() {
         }
         await pause(50);
       }
-      a(state && state.styles===2 && state.y>=-2 && state.y<=100,'missing anchored styled frame');
-      // Document readiness/styleSheets and CDP notification delivery are
-      // separate observations. Do not assume their callbacks have drained.
-      const logoPath='/assets/network-doctor-logo-128.png';
-      const required=[page,'/assets/style.css','/assets/docs.css','/assets/table-scroll.js',logoPath];
-      const evidence=()=>required.map(p=>[p,seen.has(p),status200.has(p),(tallies.get(p)||0)-(prior.get(p)||0)]);
-      const readLogo=()=>ev(`(() => {
-        const imgs=[...document.images].filter(e=>e.getAttribute('src')===${JSON.stringify(logoPath)});
-        const im=imgs[0];
+      rejectIfDenied(id);
+      a(state && state.styles===2,'missing styled frame '+id);
+      // The img's src is the fallback; picture selects one actual currentSrc.
+      const fallbackLogo='/assets/network-doctor-logo-128.png';
+      const webpLogo='/assets/network-doctor-header.webp';
+      const font='/assets/signal-serif.woff2';
+      const required=[page,'/assets/style.css','/assets/docs.css','/assets/table-scroll.js',font];
+      const evidence=paths=>paths.map(p=>[p,seen.has(p),status200.has(p),(tallies.get(p)||0)-(prior.get(p)||0)]);
+      const readVisualAssets=()=>ev(`(() => {
+        const imgs=[...document.images].filter(e=>e.getAttribute('src')===${JSON.stringify(fallbackLogo)});
+        const im=imgs[0], pic=im?.closest('picture');
+        const source=pic?.querySelector('source[type="image/webp"]');
         return {count:imgs.length,complete:!!im?.complete,naturalWidth:im?.naturalWidth||0,
-          currentSrc:im?.currentSrc||'',loading:im?.getAttribute('loading')||'',display:im?getComputedStyle(im).display:''};
+          currentSrc:im?.currentSrc||'',loading:im?.getAttribute('loading')||'',display:im?getComputedStyle(im).display:'',
+          decorative:im?.getAttribute('alt')==='',webpDecl:source?.getAttribute('srcset')===${JSON.stringify(webpLogo)},
+          fontLoaded:[...document.fonts].some(f=>f.family.replace(/['"]/g,'')==='Signal Serif' && f.status==='loaded')};
       })()`);
-      let logo, net, validLogo=false;
+      let logo, net, validLogo=false, selected;
       for(let i=0;i<35;i++){
         if(interceptError)throw interceptError;
-        a.equal(unexpected.length,0,'unexpected page request in '+id);
-        logo=await readLogo(); net=evidence();
-        validLogo=logo.count===1 && logo.complete && logo.naturalWidth>0 && logo.currentSrc===allowed+logoPath;
-        if(validLogo && net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0))break;
+        rejectIfDenied(id);
+        logo=await readVisualAssets();
+        selected=[webpLogo,fallbackLogo].find(p=>logo.currentSrc===allowed+p);
+        net=evidence(selected?[...required,selected]:[...required,webpLogo,fallbackLogo]);
+        validLogo=logo.count===1 && logo.complete && logo.naturalWidth>0 && !!selected && logo.decorative && logo.webpDecl;
+        if(validLogo && logo.fontLoaded && net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0))break;
         await pause(80);
       }
-      // Never log raw external URLs or whole HTML. The returned currentSrc
-      // becomes a label: only URL identity equality is useful to this gate.
-      const {currentSrc,...logoSafe}=logo;
-      const assetsProof={net,logo:{...logoSafe,source:currentSrc===allowed+logoPath?'expected-local':currentSrc?'other':'empty'}};
-      if(!validLogo || !net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0)){
+      rejectIfDenied(id);
+      const {currentSrc,fontLoaded,...logoSafe}=logo;
+      const assetsProof={net,fontLoaded,logo:{...logoSafe,source:selected || (currentSrc?'[other]':'[empty]')}};
+      if(!validLogo || !fontLoaded || !net.every(([,fetch,cdp200,server200])=>fetch&&cdp200&&server200>0)){
         throw Error('required asset evidence '+id+' '+JSON.stringify(assetsProof));
       }
+      state=await probe();
+      a(state && state.styles===2 && state.y>=-2 && state.y<=100,'missing anchored styled frame '+id);
+      if(arm==='candidate')a.equal(assetsProof.logo.source,lanes.at(-1).assetsProof.logo.source,'matched logo selection');
       const dimensions = x=>{
         a.deepEqual([x.w,x.h,x.dpr,x.scheme,x.forced,x.reduced],[w,h,1,scheme,forced,forced]);
         a(x.root<=w+1,'document horizontal overflow');
@@ -293,7 +326,7 @@ async function main() {
         a(closed.active && !closed.open && !closed.renderedContent,'Space did not close while preserving focus');
       }
       if(interceptError)throw interceptError;
-      a.deepEqual(unexpected,[],'unexpected page request');
+      rejectIfDenied(id);
       lanes.push({id,entry:state,assetsProof,tabs,focused,opened,closed});
     }
     a.equal(lanes.length,18);a.equal(photos.length,22);

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Network Doctor shows which place on the way fails. Here this computer and the internet work, and the name lookup does not.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<circle class="g" cx="44" cy="40" r="16"/><path class="g" d="M44 58v28"/><circle class="g" cx="44" cy="104" r="16"/><path class="g" stroke-dasharray="3 8" d="M44 124v26"/><circle class="g" style="stroke:#f8c1a7" cx="44" cy="170" r="16"/>
+<text class="a" x="44" y="46" text-anchor="middle">✓</text><text class="b" x="76" y="46">This computer</text>
+<text class="a" x="44" y="110" text-anchor="middle">✓</text><text class="b" x="76" y="110">Internet</text>
+<text class="x" x="44" y="176" text-anchor="middle">✗</text><text class="b" x="76" y="176">Name lookup</text>
+<text class="x" x="370" y="176" text-anchor="end">It breaks here</text>
+</svg>

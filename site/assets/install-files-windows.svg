@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Intel or AMD PC: the file ending in windows_amd64.zip. ARM PC: windows_arm64.zip. Skip sbom.json and source code.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<rect class="g" x="16" y="18" width="368" height="46" rx="8"/><text x="30" y="47"><tspan class="m a">…_windows_amd64.zip</tspan></text><text class="b" x="370" y="47" text-anchor="end">Intel, AMD</text>
+<rect class="g" x="16" y="74" width="368" height="46" rx="8"/><text x="30" y="103"><tspan class="m a">…_windows_arm64.zip</tspan></text><text class="b" x="370" y="103" text-anchor="end">ARM</text>
+<text class="d m" x="30" y="152">….sbom.json</text><text class="d" x="370" y="152" text-anchor="end">skip</text>
+<text class="d m" x="30" y="182">Source code</text><text class="d" x="370" y="182" text-anchor="end">skip</text>
+</svg>

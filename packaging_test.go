@@ -258,18 +258,18 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, fedora, ok := strings.Cut(string(data), "\n### Fedora (stable and Rawhide): prebuilt release RPM\n")
+	_, fedora, ok := strings.Cut(string(data), `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
 	if !ok {
 		t.Fatal("installation guide has no Fedora section")
 	}
-	fedora, _, ok = strings.Cut(fedora, "\n### ")
+	fedora, _, ok = strings.Cut(fedora, "\n</details>")
 	if !ok {
 		t.Fatal("installation guide's Fedora section never ends")
 	}
 	if !strings.Contains(fedora, "dnf install ./network-doctor_") {
 		t.Error("Fedora installation guide must document the prebuilt release RPM")
 	}
-	if strings.Contains(fedora, "dnf copr enable") {
+	if strings.Contains(string(data), "dnf copr enable") {
 		t.Error("Fedora installation guide must not recommend the retired COPR channel")
 	}
 }

@@ -170,7 +170,7 @@ On Debian, `dpkg-query -W network-doctor` shows the installed version. The forme
 Not sure that you may install software or run network diagnostics? Ask first.
 
 - **Online checks allowed:** `netdoc` contacts built-in test services and a public DNS resolver. It asks `api.github.com` whether there is a newer version.
-- **Only local checks allowed:** this contacts none of them. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
+- **Only local checks allowed:** do not add a site name. That can contact the site and use your configured DNS server. Without one, this contacts none of them. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
 
   ```sh
   netdoc --no-reference-egress --public-dns=
@@ -183,8 +183,6 @@ Not sure that you may install software or run network diagnostics? Ask first.
   ```
 
   A single file: [make it a program](#run-the-standalone-linux-binary) first, then write `./FILENAME` instead of `netdoc`.
-
-Do not add a site name. That can contact the site and use your configured DNS server.
 
 </details>
 

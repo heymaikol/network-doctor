@@ -130,6 +130,9 @@ func keyboardOwners(t *testing.T) map[string]keyboardOwner {
 	add("details: a key of two", typed(t, two, "D"), []string{"x", "up", "esc"}, "back")
 	add("details: vim, half a chord", typed(t, vim, "D", "g"), []string{"g", "j", "G", "esc"}, "back")
 	job := checkAndJob(t)
+	for i := range 60 {
+		job.cur.lines = append(job.cur.lines, fmt.Sprintf("64 bytes from example.com: icmp_seq=%d time=11 ms", i+2))
+	}
 	job.width, job.height = 100, 40
 	add("result: with output", job, list, "")
 	add("output", typed(t, job, "enter"), view, "back")

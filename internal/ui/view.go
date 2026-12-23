@@ -3979,15 +3979,11 @@ func (m *model) detailsChrome() (string, string, bool) {
 // fitDetailsViewport gives the text the rows that the title, the keys and a
 // message leave.
 func (m *model) fitDetailsViewport() {
-	end := m.detailsVP.YOffset > 0 && m.detailsVP.AtBottom()
-	m.detailsVP.Height = 20
+	rows := 20
 	if m.height > 0 {
-		m.detailsVP.Height = m.viewRows(m.detailsChrome())
+		rows = m.viewRows(m.detailsChrome())
 	}
-	m.detailsVP.SetYOffset(m.detailsVP.YOffset)
-	if end {
-		m.detailsVP.GotoBottom() // the last line stays while a row comes and goes
-	}
+	m.detailsVP.fit(rows)
 }
 
 func (m *model) detailsView() string {
@@ -4707,13 +4703,16 @@ func (m *model) viewerHeader() string {
 
 // outputView is the full-screen scrollable output viewer (Enter).
 func (m *model) outputView() string {
+	header, footer, full := m.outputChrome()
+	if m.height > 0 {
+		m.fitViewport(m.viewRows(header, footer, full))
+	}
 	// The context line is budgeted at exactly one row, so trim it rather than
 	// wrap it, since a long filter is the usual way it outgrows the terminal.
 	ctx := m.vpContext()
 	if m.width > 0 {
 		ctx = truncateText(ctx, m.width, "")
 	}
-	header, footer, full := m.outputChrome()
 	return m.viewFrame(header, m.vp.View(), m.st.renderFaint(ctx), footer, full)
 }
 

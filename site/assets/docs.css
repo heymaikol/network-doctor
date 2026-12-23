@@ -247,7 +247,7 @@
 .docs-page .prose:has(summary :is(h2, h3)) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .docs-page .prose:has(summary :is(h2, h3)) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
 .docs-page .prose:has(summary :is(h2, h3)) summary h3 { font-size: 1em; }
-.docs-page .prose:has(summary :is(h2, h3)) summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
+.docs-page .prose .install-os > summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details { margin-block: .25rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details details { border-block-start: 1px solid var(--rule); }
 .docs-page .prose .install-os {
@@ -314,3 +314,15 @@
 }
 .docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
 @media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+
+/* Pictures to choose from. The chosen one takes the whole width. */
+.docs-page .prose .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.docs-page .prose .result { margin: 0; padding: .6rem; border: 2px solid var(--rule); border-radius: .6rem; }
+.docs-page .prose .result:is([open], :hover) { border-color: var(--doc-accent); }
+.docs-page .prose .result[open] { grid-column: 1 / -1; padding-inline: clamp(.6rem, 2.5vw, 1.35rem); }
+.docs-page .prose .result > summary { display: block; padding: 0; }
+.docs-page .prose .result > summary::-webkit-details-marker { display: none; }
+.docs-page .prose .result img { display: block; inline-size: 100%; max-inline-size: 23rem; block-size: auto; margin-block-end: .5rem; }
+.docs-page .prose .result h2 { font-size: 1.15rem; }
+.docs-page .prose .result h2::before { content: "▸ " / ""; }
+.docs-page .prose .result[open] h2::before { content: "▾ " / ""; }

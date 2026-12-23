@@ -348,11 +348,15 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		}
 	}
 	// Plain HTTP failing beside working HTTPS is the old address alone.
-	if f.ID == DiagnosisHTTPNoResponse && res[ProbeHTTPS].Status == StatusPass {
-		e = Explanation{
-			Headline: "{host} works, but not its http:// address",
-			Meaning:  "Secure connections work. Only the older, unencrypted address did not reply.",
-			TryFirst: "Use the https:// address.",
+	// That check always asks port 80, whatever port the reader named.
+	if https, ran := res[ProbeHTTPS]; f.Focus == ProbeHTTP && ran && https.Status == StatusPass {
+		switch f.ID {
+		case DiagnosisHTTPNoResponse, DiagnosisHTTPConnectionClosed, DiagnosisInvalidHTTPResponse:
+			e = Explanation{
+				Headline: "{host} works, but not its http:// address",
+				Meaning:  "Secure connections work. Only the older, unencrypted address gave no web response.",
+				TryFirst: "Use the https:// address.",
+			}
 		}
 	}
 	// Without a target the name is Network Doctor's own test name, which the

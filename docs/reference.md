@@ -1745,7 +1745,9 @@ The TUI leads a finished run with the same diagnosis retold for a reader with no
 
 It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
 
-It is interactive text only. The JSON report, saved reports, snapshots, comparisons and exit codes do not carry it and are unchanged by it. On a terminal too short for both the plain lines and the checks, the plain lines yield first and the headline and the technical answer stay.
+If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
+
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
 
 ## Diagnostic snapshots
 

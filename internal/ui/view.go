@@ -447,6 +447,18 @@ func (m *model) answerWrap(block string) string {
 	return b.String()
 }
 
+// Keep the full answer when the reader cannot expand it or inspect the evidence.
+func (m *model) briefRefusal() bool {
+	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
+		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.actionsOpen ||
+		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
+		return false
+	}
+	a := m.currentAnalysis()
+	return len(a.diagnosis.Findings) == 1 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisTCPConnectionRefused &&
+		a.explanation.Unexplained == 0 && m.keys.bound(ctxList, actCheckDetails) && m.actionAvailable(actExpand)
+}
+
 // answerBlock is the whole primary block: the verdict, the remedy under it and
 // the diagnosis's next action, wrapped so every one of those lines keeps its
 // indent. It is the answer to "what is wrong" and "what do I do", and the
@@ -460,6 +472,16 @@ func (m *model) answerWrap(block string) string {
 func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
 func (m *model) answerBlockFor(elaborate bool) string {
+	if m.briefRefusal() {
+		keys := []string{"[" + m.keys.label(ctxList, actExpand) + "]", "checks and advice"}
+		if retest := m.keys.label(ctxList, actRetest); retest != "" {
+			keys = append(keys, "["+retest+"]", "retest")
+		}
+		return m.answerWrap(m.st.renderStatusBold(diagnostic.StatusFail, "✗ Connection refused") +
+			"\n  " + m.st.renderPanelTitle("Next step:") + " Check the address and port number (" + strconv.Itoa(m.target.Port) + ")." +
+			"\n  This test can't tell which device refused the connection." +
+			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
+	}
 	block := m.bannerFor(elaborate)
 	if rem := m.answerRemediation(); len(rem) > 0 {
 		block += "\n" + strings.Join(rem, "\n")
@@ -1579,6 +1601,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
 		appendRow(m.outcomeLine(r))
+		if probe.ID == diagnostic.ProbeTargetTCP && m.briefRefusal() {
+			// The inline outcome is enough here. D opens the full observations and advice.
+			return rows
+		}
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -3705,10 +3731,8 @@ func (m *model) detailsContent() string {
 	if len(rows) > 0 {
 		rows = rows[1:]
 	}
-	// Nothing is assembled here: the viewer is the same rows the inline
-	// section draws, minus the heading the header row already carries. One
-	// renderer, so a reader who opens D cannot be shown a different reading of
-	// the same check from the one they were just looking at.
+	// Use the same reading as the inline section, including any rows the
+	// compact result deferred to this viewer.
 	if len(rows) == 0 {
 		rows = []string{m.st.faint.Render("Nothing to show yet.")}
 	}

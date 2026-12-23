@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -239,6 +240,65 @@ func blackHoleFocused(t *testing.T) model {
 	return m
 }
 
+func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
+	for _, preset := range KeyPresets() {
+		t.Run(preset, func(t *testing.T) {
+			scenario := answerScenarios(t)[6]
+			r := scenario.over[diagnostic.ProbeTargetTCP]
+			r.Attempts = []diagnostic.Attempt{{IP: net.ParseIP("192.0.2.17"), Cause: diagnostic.ConnectionCauseRefused}}
+			scenario.over[diagnostic.ProbeTargetTCP] = r
+			m := scenario.build(t)
+			m.setTheme(resolveTheme("monochrome"))
+			m.keys, _ = PresetKeymap(preset)
+			for _, size := range [][2]int{{40, 10}, {60, 12}, {80, 24}, {120, 40}} {
+				m, lines := sized(t, m, size[0], size[1])
+				assertViewFits(t, m)
+				base := m.View()
+				if lineWith(lines, "refused") != 0 || lineWith(lines, "Next step:") != 1 ||
+					!strings.Contains(reflowed(ansi.Strip(base)), "which device refused") ||
+					lineWith(lines, "example.com:443") < 0 || lineWith(lines, "[a] checks and advice") < 0 ||
+					lineWith(lines, "Technical:") >= 0 || lineWith(lines, "Next: press") >= 0 {
+					t.Fatal(base)
+				}
+				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9) {
+					t.Fatal("checks displaced by repeated advice", lines)
+				}
+				details := openCheckDetails(t, m)
+				rem, _ := m.remediation()
+				content := reflowed(ansi.Strip(details.detailsContent()))
+				if strings.Contains(ansi.Strip(base), "Fix:") || !strings.Contains(content, rem.Why) || !strings.Contains(content, "192.0.2.17") ||
+					!strings.Contains(content, m.results[diagnostic.ProbeTargetTCP].Fix) {
+					t.Fatal("advice must be available in Details", content)
+				}
+				if closed, cmd := details.Update(tea.KeyMsg{Type: tea.KeyEsc}); cmd != nil || closed.View() != base {
+					t.Fatal("closing Details lost the overview")
+				}
+				full, cmd := m.Update(keyPress("a"))
+				if cmd != nil || !strings.Contains(ansi.Strip(full.View()), "Technical:") {
+					t.Fatal("expanded result lost the technical answer", full.View())
+				}
+				back, cmd := full.Update(keyPress("a"))
+				if cmd != nil || back.View() != base {
+					t.Fatal("collapse did not restore the exact overview")
+				}
+			}
+		})
+	}
+}
+
+func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
+	m := answerScenarios(t)[6].build(t)
+	m.width, m.height = 80, 24
+	for _, act := range []keyAction{actExpand, actCheckDetails} {
+		keys := clonePreset(defaultPreset)
+		delete(keys[ctxList], act)
+		m.keys = newKeymap(keys)
+		if text := ansi.Strip(m.View()); !strings.Contains(text, "Technical:") || strings.Contains(text, "checks and advice") {
+			t.Fatal(text)
+		}
+	}
+}
+
 func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {
@@ -253,7 +313,14 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 			if panel < 0 {
 				t.Fatalf("no Checks section on screen:\n%s", v)
 			}
-			// Every banner line reaches the screen in order above Checks; row 0 leads with verdict glyph.
+			// Refusals put the full technical answer behind Expand.
+			full := v
+			if s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
+				full = press(t, nm, "a").View()
+				lines = viewLines(full)
+				panel = firstBodyLine(lines)
+			}
+			// Every full banner line reaches the screen in order above Checks.
 			banner := ansi.Strip(m.banner())
 			prev := -1
 			for _, bl := range strings.Split(banner, "\n") {
@@ -295,7 +362,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				}
 				if r.Fix != "" {
 					inAns := strings.Count(reflowed(ansi.Strip(m.answerBlock())), reflowed(r.Fix))
-					inDet := strings.Count(reflowed(strings.Join(detailsRows(v), " ")), reflowed(r.Fix))
+					inDet := strings.Count(reflowed(strings.Join(detailsRows(full), " ")), reflowed(r.Fix))
 					if inAns+inDet != 1 {
 						t.Errorf("remedy for %s appeared %d in answer + %d in Details, want 1", s.blamed, inAns, inDet)
 					}

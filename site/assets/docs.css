@@ -242,6 +242,7 @@
   cursor: pointer;
 }
 .docs-page .prose .part .part { margin-inline-start: 1.1rem; }
+.docs-page .prose .heard { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Installation: one row per system, and inside it numbered steps with a picture. */
 .docs-page .prose:has(summary :is(h2, h3)) summary { min-block-size: 2.75rem; padding-block: .55rem; cursor: pointer; }

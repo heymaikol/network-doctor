@@ -806,9 +806,10 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// The causal strip sits between the context and the body sections: it is about
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
-	path := ""
+	path, strip := "", ""
 	if p := m.pathView(); p != "" {
 		path = p + "\n"
+		strip = path
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -848,6 +849,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// The answer and the header outrank the menu, so it is given the rows
 		// they leave rather than pushing them off the top of the screen.
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
+	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if path != "" && ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+		if boxes := m.pathBoxes(); boxes != "" {
+			path = "\n" + boxes + "\n"
+		}
 	}
 	tail := help + "\n"
 	bodyExtra := 2
@@ -936,7 +943,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// before the selected evidence; and the final height clamp can only cut from
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
-		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+		if path != strip && overflows() {
+			// The boxes say what the strip says, so they cost no other row.
+			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
+			path = strip
+			tryFull()
+		}
 		if ordinaryHelp && overflows() {
 			tail = m.compactHelpView(deferred) + "\n"
 			tailLines = strings.Count(tail, "\n")

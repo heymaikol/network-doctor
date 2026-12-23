@@ -1749,6 +1749,18 @@ If you see **Connection refused**, check the address and port number first. The 
 
 The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
 
+### The path picture
+
+A finished run that did not go well draws the way from this computer to the target. Without a target it draws the internet and name lookup, the one in trouble first. A screen with room for it gets one box for each place:
+
+| Line | Meaning |
+| --- | --- |
+| `━━━` | something came back from the place it leads to, even if it was a refusal |
+| `╌?╌` | nothing usable came back, and the picture does not claim to know where it was lost |
+| `╌╌╌` | no check tried it |
+
+Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
+
 ## Diagnostic snapshots
 
 `--save file` runs the checks headless and writes a **diagnostic snapshot** of the finished run, conventionally with a `.ndoc` extension:

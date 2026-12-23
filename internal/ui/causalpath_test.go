@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 // planFor is the probe DAG a run really gets for this target and selection:
@@ -577,7 +578,7 @@ func TestPathStripSitsUnderTheAnswer(t *testing.T) {
 	})
 	m, v := renderAt(t, m)
 	lines := viewLines(v)
-	strip := lineWith(lines, "✓ This computer")
+	strip := lineWith(lines, "│ This computer")
 	if strip < 0 {
 		t.Fatalf("the strip never reached the screen:\n%s", v)
 	}
@@ -641,5 +642,145 @@ func TestPMTUSelectionSurvivesTargetChanges(t *testing.T) {
 			m = asModel(t, must(m.restartWithTarget(target, true)))
 			check(target != nil && (target.Proto != diagnostic.ProtoNone || explicit))
 		}
+	}
+}
+
+// TestPathBoxesDrawTheRun: the links say only what is known. A line reaches the
+// place an answer came from, silence does not claim where it was lost, and the
+// check beside the way has no line at all.
+func TestPathBoxesDrawTheRun(t *testing.T) {
+	fail := func(cause string) *diagnostic.ProbeResult {
+		return &diagnostic.ProbeResult{Status: diagnostic.StatusFail, Cause: cause}
+	}
+	for name, tc := range map[string]struct {
+		spec   string
+		failed map[diagnostic.ProbeID]*diagnostic.ProbeResult
+		want   string
+	}{
+		"no answer": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeTargetTCP: fail(diagnostic.ConnectionCauseTimeout)}, `
+╭───────────────╮   ╭─────────────╮   ┏━━━━━━━━━━━━━┓   ╭────────────────╮
+│ This computer ┝━━━┥ Name lookup │╌?╌┃ example.com ┃   │ Internet check │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ┗━━━━━ ✗ ━━━━━┛   ╰────── ✓ ───────╯
+                                         no answer`,
+		},
+		"refused": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeTargetTCP: fail(diagnostic.ConnectionCauseRefused)}, `
+╭───────────────╮   ╭─────────────╮   ┏━━━━━━━━━━━━━┓   ╭────────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┫ example.com ┃   │ Internet check │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ┗━━━━━ ✗ ━━━━━┛   ╰────── ✓ ───────╯
+                                          refused`,
+		},
+		"the site answers and its certificate does not hold": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeTLS: fail(diagnostic.TLSCauseCertificateExpired)}, `
+╭───────────────╮   ╭─────────────╮   ┏━━━━━━━━━━━━━━━━━━┓
+│ This computer ┝━━━┥ Name lookup ┝━━━┫   example.com    ┃
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ┗━━━━━━━ ✗ ━━━━━━━━┛
+                                        security problem`,
+		},
+		"the name does not exist": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusFail, DNSNotFound: true}}, `
+╭───────────────╮   ┏━━━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
+│ This computer ┝━━━┫  Name lookup   ┃╌╌╌│ example.com │   │ Internet check │
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+                      name not found`,
+		},
+		"the internet check is what went wrong": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{
+				diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout), diagnostic.ProbeProxy: fail(""), diagnostic.ProbeTargetTCP: fail(diagnostic.ConnectionCauseTimeout),
+			}, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮   ┏━━━━━━━━━━━━━━━━┓
+│ This computer ┝━━━┥ Name lookup │╌?╌│ example.com │   ┃ Internet check ┃
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── ✗ ─────╯   ┗━━━━━━ ✗ ━━━━━━━┛
+                                         no answer          no answer`,
+		},
+		"offline, and no site was named": {
+			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{
+				diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout), diagnostic.ProbeProxy: fail(""), diagnostic.ProbeDNS: fail(""),
+			}, `
+╭───────────────╮   ┏━━━━━━━━━━━┓   ╭─────────────╮
+│ This computer │╌?╌┃ Internet  ┃   │ Name lookup │
+╰────── ✓ ──────╯   ┗━━━━ ✗ ━━━━┛   ╰───── ✗ ─────╯
+                      no answer        no answer`,
+		},
+		"a sign-in page": {
+			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}}, `
+╭───────────────╮   ┏━━━━━━━━━━━━━━┓
+│ This computer ┝━━━┫   Internet   ┃
+╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛
+                      sign-in page`,
+		},
+	} {
+		status := map[diagnostic.ProbeID]diagnostic.Status{}
+		for id := range tc.failed {
+			status[id] = diagnostic.StatusFail
+		}
+		m := newModel(nil, false)
+		if finishedRun(&m, status); tc.spec != "" {
+			m = pathRun(t, tc.spec, status)
+		}
+		m.width = 100
+		for id, r := range tc.failed {
+			r.ID = id
+			m.results[id] = *r
+		}
+		m.refreshAnalysis()
+		if got := ansi.Strip(m.pathBoxes()); got != tc.want[1:] {
+			t.Errorf("%s:\n%s\nwant:\n%s", name, got, tc.want[1:])
+		}
+		m.width = 34
+		if got := m.pathBoxes(); got != "" {
+			t.Errorf("%s: 34 columns cannot hold the boxes:\n%s", name, got)
+		}
+		m.width = 200
+		m.probes[len(m.probes)-1].ID = "a_check_whose_name_is_longer_than_any_box_can_be"
+		if m.target != nil {
+			m.target.Host = strings.Repeat("long", 40)
+		}
+		_ = m.pathBoxes() // must not outgrow its rules
+	}
+}
+
+// TestPathBoxesCostNoOtherRow: the boxes say what the strip says, so a screen
+// has them only where everything else is as complete as on an endless one.
+func TestPathBoxesCostNoOtherRow(t *testing.T) {
+	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+	for _, width := range []int{80, 120} {
+		m.width, m.height = width, 200
+		whole := m.View()
+		if lineWith(viewLines(whole), "│ This computer") < 0 {
+			t.Fatalf("%d columns and 200 rows have no boxes:\n%s", width, whole)
+		}
+		strips := 0
+		for h := 60; h >= 16; h-- {
+			m.height = h
+			v := m.View()
+			if lineWith(viewLines(v), "│ This computer") < 0 {
+				strips++
+			} else if v != whole || strips > 0 {
+				t.Errorf("%dx%d has boxes and lost something else:\n%s", width, h, v)
+			}
+		}
+		if strips == 0 || strips == 45 {
+			t.Errorf("%d columns: %d of 45 heights have no boxes, want some of both", width, strips)
+		}
+	}
+}
+
+// TestPathBoxesColorOnlyWhatWentWrong: a box that did what it should is faint.
+// In the default theme the skip colour is the warning colour.
+func TestPathBoxesColorOnlyWhatWentWrong(t *testing.T) {
+	r := lipgloss.DefaultRenderer()
+	prof := r.ColorProfile()
+	r.SetColorProfile(termenv.ANSI)
+	defer r.SetColorProfile(prof)
+	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+	boxes := m.pathBoxes()
+	warn, fail := m.st.warn.Render("┏"), m.st.status[diagnostic.StatusFail].Bold(true).Render("┃")
+	if color := strings.TrimSuffix(warn, "┏\x1b[0m"); color == warn || strings.Contains(boxes, color) {
+		t.Errorf("a run without a warning has the warning colour %q in its boxes:\n%q", color, boxes)
+	}
+	if !strings.Contains(boxes, fail) || !strings.Contains(boxes, m.st.faint.Render("┝")) {
+		t.Errorf("want the failed box in the failure colour and the others faint:\n%q", boxes)
 	}
 }

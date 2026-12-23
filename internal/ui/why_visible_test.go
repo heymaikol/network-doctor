@@ -331,6 +331,51 @@ func TestDetailsOpenOnlyWhereTheyCanBeReadAndLeft(t *testing.T) {
 	}
 }
 
+// TestTheFullScreenReasonsKeepTheWholeAccount holds that a small screen does not
+// cost the reader anything: what the large one says, advises and rests on is
+// also in the reasons that open full screen.
+func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	words := func(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }
+	fixtures := map[string]model{"short DNS": shortDNSFixture(t)}
+	for _, sc := range answerScenarios(t) {
+		fixtures[sc.name] = sc.build(t)
+	}
+	opened, commands := 0, 0
+	for name, m := range fixtures {
+		m.width, m.height = 40, 8
+		small := sendKey(t, m, "e")
+		if !small.detailsViewing {
+			continue
+		}
+		opened++
+		m.width, m.height = 0, 0
+		large, content := sendKey(t, m, "e"), words(small.detailsContent())
+		if large.detailsViewing || !strings.Contains(large.View(), "Technical: ") {
+			t.Fatalf("%s: not open in place without a limit", name)
+		}
+		for _, line := range strings.Split(ansi.Strip(large.answerBlockFor(true)), "\n") {
+			line = words(line)
+			for _, label := range []string{"Technical: ", "Do: ", "Run: ", "Fix: "} {
+				if strings.HasPrefix(line, label) && !strings.Contains(content, line) {
+					t.Errorf("%s: the full screen lacks %q:\n%s", name, line, content)
+				}
+			}
+			if strings.HasPrefix(line, "Run: ") {
+				commands++
+			}
+		}
+		for _, line := range large.whyRows() {
+			if !strings.Contains(content, words(line)) {
+				t.Errorf("%s: the full screen lacks %q", name, line)
+			}
+		}
+	}
+	if opened < 3 || commands == 0 {
+		t.Fatalf("only %d results opened, %d with a command", opened, commands)
+	}
+}
+
 // TestAWatchPassUnderTheReasons holds that new results change what the reasons
 // say and nothing about the way back: at every step of a pass, leaving shows
 // the screen of somebody who never opened them, and the title says Why only

@@ -3823,6 +3823,20 @@ func (m *model) detailsContent() string {
 	if len(rows) > 0 {
 		rows = rows[1:]
 	}
+	if m.why != nil && m.whyRows() != nil {
+		// No room for the technical account beside the result, so what it says
+		// and advises stands here with the reasons.
+		_, summary, _ := m.verdictWords(m.watchPauseState())
+		account := []string{m.st.renderFaint("Technical: " + summary)}
+		if _, advised := m.remediation(); advised {
+			for _, line := range m.answerRemediation(false) {
+				account = append(account, strings.TrimPrefix(line, "  "))
+			}
+		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
+			account = append(account, m.st.renderFaint("Fix: "+fix))
+		}
+		rows = append(account, rows...)
+	}
 	// Use the same reading as the inline section, including any rows the
 	// compact result deferred to this viewer.
 	if len(rows) == 0 {
@@ -4049,15 +4063,12 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	return m.verdictBanner(elaborate, w, keys, account)
 }
 
-// verdictBanner is the banner for a run whose verdict is shown: the answer, the
-// note that qualifies it while paused, and the guidance under it. w is the pause
-// state the note is drawn from. keys and account are the live run's, whose checks
-// can still be running when the verdict is the last pass's.
-func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account techAccount) string {
+// verdictWords is what the answer says before any of it is laid out: the plain
+// words, the diagnosis's own sentence, and whether a sign-in page is the cause.
+func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summary string, portal bool) {
 	a := m.currentAnalysis()
-	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
-	st, plain := verdictStatus(verdict), a.explanation
-	portal := false
+	verdict := a.diagnosis.Verdict
+	plain, summary = a.explanation, a.diagnosis.Summary
 	if verdict == diagnostic.VerdictNetwork {
 		portal = len(a.diagnosis.Findings) > 0 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisCaptivePortal
 		if portal {
@@ -4083,6 +4094,17 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 			plain.TryFirst = ""
 		}
 	}
+	return plain, summary, portal
+}
+
+// verdictBanner is the banner for a run whose verdict is shown: the answer, the
+// note that qualifies it while paused, and the guidance under it. w is the pause
+// state the note is drawn from. keys and account are the live run's, whose checks
+// can still be running when the verdict is the last pass's.
+func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account techAccount) string {
+	verdict := m.currentAnalysis().diagnosis.Verdict
+	st := verdictStatus(verdict)
+	plain, summary, portal := m.verdictWords(w)
 	// Bold as well as coloured: the panel titles under this sentence are bold,
 	// and the answer must not be the lighter of the two. A terminal that
 	// renders no attributes at all drops both together, which is why the

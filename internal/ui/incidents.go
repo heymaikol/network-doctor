@@ -146,13 +146,22 @@ func (m model) incidentView() string {
 	// the clock each frame, does not. Rebuilding it here keeps the two in
 	// step. m is View's copy, so the stored scroll offset and selection are
 	// untouched; a recovered incident's report is fixed and stays cached.
-	if selected, ok := m.selectedIncident(); ok && selected.Active() {
+	selected, ok := m.selectedIncident()
+	if ok && selected.Active() {
 		m.refreshIncidentViewport(false)
 	}
 	footer := m.incidentFooter()
 	m.fitIncidentViewport(footer)
 	total := len(m.incidents.Incidents())
-	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
+	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
+	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
+		// Up here, because a short window scrolls the pause itself out of sight.
+		title += " · with a pause"
+		if m.width > 0 && textWidth(title) > m.width {
+			title = strings.TrimPrefix(title, "Watch incidents  ")
+		}
+	}
+	header := m.st.renderTitle(title)
 	if dropped := m.incidents.Dropped(); dropped > 0 {
 		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
 	}

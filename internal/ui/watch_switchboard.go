@@ -41,7 +41,7 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 	}
 	focus := "Selected check: none"
 	var hints []string
-	if keys := m.keys.pairLabel(ctxList, actUp, actDown); keys != "" && len(m.probes) > 1 {
+	if keys := m.checkMoveKeys(); keys != "" {
 		hints = append(hints, keys, "select")
 	}
 	if m.selected >= 0 && m.selected < len(m.probes) {

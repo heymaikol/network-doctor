@@ -21,9 +21,10 @@ type Explanation struct {
 	// Meaning is what the headline means for the reader, one or two
 	// sentences. It says so when the run could not establish a cause.
 	Meaning string
-	// TryFirst is the lowest-risk first step the evidence supports, and empty
-	// where none is warranted: a working connection, or a fault on someone
-	// else's side that the reader cannot act on.
+	// TryFirst is the lowest-risk first step the evidence supports. Where the
+	// connection works it says that nothing has to change, because the
+	// technical remedy below it would otherwise be the only instruction. It is
+	// empty where Meaning already says so, or where no step is warranted.
 	TryFirst string
 	// Unexplained counts failed checks this conclusion does not account for,
 	// so a reader is not told about one problem when the run saw several.
@@ -64,6 +65,8 @@ const (
 	plainTryOffline = "Check whether other devices on this network can get online. If they cannot either, restarting the router or modem is a reasonable first step."
 	plainDNSMeaning = "This computer's name lookup service (DNS), which turns names like example.com into the addresses computers connect to, could not find an address for {host}."
 	plainTryDNSName = "Check that the name is spelled correctly. Try opening another site that normally works on this network. Keep any required VPN and DNS settings in place."
+	plainTryWorks   = "If {host} works well for you, you do not need to change anything."
+	plainTryFine    = "If websites and apps work well for you, you do not need to change anything."
 	plainTryDNS     = "Try opening a site that normally works on this network. Keep any required VPN and DNS settings in place."
 )
 
@@ -146,9 +149,9 @@ var plainTexts = map[DiagnosisID]plainText{
 		"Run the check again to see whether it keeps happening.",
 	},
 	DiagnosisQUICUnavailable: {
-		"A faster connection method is blocked",
-		"Normal connections work. A newer method that some browsers and apps prefer (QUIC) is blocked, so they fall back to the older one, which may feel a little slower.",
-		"",
+		"A faster connection method did not work",
+		"Normal connections work. A newer method that some browsers and apps prefer (QUIC) did not work during this check. They fall back to the older one, which may feel a little slower.",
+		plainTryFine,
 	},
 	DiagnosisProxyFailure: {
 		"The proxy this computer is set to use is not working",
@@ -177,19 +180,19 @@ var plainTexts = map[DiagnosisID]plainText{
 		"Check the route and the network or VPN this target needs. If you retry, keep your current lookup and connection restrictions.",
 	},
 	DiagnosisIPv4TargetUnreachable: {
-		"{host} works one way but not the other",
+		"{host} can be reached, but one kind of connection to it fails",
 		"Computers connect using two kinds of internet address, the older IPv4 and the newer IPv6. {host} answered over IPv6 but not over IPv4. Most apps switch to the working kind on their own, though some may connect slowly.",
-		"",
+		plainTryWorks,
 	},
 	DiagnosisIPv6TargetUnreachable: {
-		"{host} works one way but not the other",
+		"{host} can be reached, but one kind of connection to it fails",
 		"Computers connect using two kinds of internet address, the older IPv4 and the newer IPv6. {host} answered over IPv4 but not over IPv6. Most apps switch to the working kind on their own, though some may connect slowly.",
-		"",
+		plainTryWorks,
 	},
 	DiagnosisPartialReachability: {
 		"{host} only partly answered",
 		"Some of the addresses behind this name answered and others did not. Apps usually try another address, but connections may be slow or fail now and then.",
-		"",
+		"If {host} keeps failing now and then, tell whoever runs it that some of its addresses did not answer.",
 	},
 	DiagnosisFamilyReachabilityUnlocalized: {
 		"{host} did not answer",
@@ -199,7 +202,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisUncorroboratedEndpointFailure: {
 		"The addresses this computer was given did not answer",
 		"This computer's name lookup service gave addresses that did not answer, while a public lookup service gave different ones that this run did not try.",
-		"",
+		"Try {host} from a different network, such as a phone hotspot, to see whether the problem follows the site or this network.",
 	},
 
 	DiagnosisTLSCertificateExpired: {
@@ -301,12 +304,22 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			TryFirst: "Keep required VPN and DNS settings. For a work site, check which lookup your IT team expects.",
 		}
 	}
+	// Every link was listed and none was up. The same finding about a selected
+	// interface says nothing about the others.
+	if f.ID == DiagnosisNoUsableInterface && res[ProbeIface].Cause == ifaceNoUsableLink {
+		e = Explanation{
+			Headline: "This computer is not connected to a network",
+			Meaning:  "No Wi-Fi, cable, or other network connection is active, so this computer cannot reach the internet or other devices.",
+			TryFirst: "Turn Wi-Fi on and join your network, or check that the network cable is plugged in at both ends.",
+		}
+	}
 	// Uncorroborated findings about the QUIC row are about a sibling path,
 	// not the target, and the connection itself works.
 	if f.ID == DiagnosisUncorroboratedEndpointFailure && f.Focus == ProbeQUIC {
 		e = Explanation{
 			Headline: "A faster connection method may be blocked",
 			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but only against addresses this computer's name lookup service gave, not the different ones a public lookup service gave.",
+			TryFirst: plainTryFine,
 		}
 	}
 	// The same finding on the QUIC row is about a sibling path, not the target,
@@ -315,6 +328,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		e = Explanation{
 			Headline: "A faster connection method could not be tested fairly",
 			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but Network Doctor could try it over only one of the two kinds of internet address (IPv4 and IPv6), and its own test connections of that kind did not get through from this network either. The problem may be that kind of address here and not QUIC.",
+			TryFirst: plainTryFine,
 		}
 	}
 	// These findings share an ID with plain HTTP, but HTTPS can fail on

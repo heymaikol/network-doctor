@@ -223,7 +223,7 @@ func TestRetestConfigurationAndDiscoverability(t *testing.T) {
 	if strings.Contains(ansi.Strip(generic.helpView(false)), "retest") || strings.Contains(ansi.Strip(newModel(nil, false).helpView(false)), "retest") {
 		t.Error("footer advertised retest")
 	}
-	if !slices.Contains(menuNames(generic), "Retest checks") || !strings.Contains(ansi.Strip(generic.helpOverlay()), "rerun the same checks on the same target") {
+	if !slices.Contains(menuNames(generic), "Retest checks") || !strings.Contains(ansi.Strip(generic.helpOverlay()), "retest, compare in Actions") {
 		t.Error("Actions menu or cheatsheet missing retest")
 	}
 }

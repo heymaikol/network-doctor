@@ -26,6 +26,7 @@ url: https://networkdoctor.dev
 baseurl: ""
 lang: en
 image: /assets/social-preview.png
+social_preview_alt: "Network Doctor: Find where your connection breaks. A magnifier highlights a broken link in a network diagram."
 
 # jekyll-seo-tag writes the title, description, canonical link, and Open Graph
 # tags from each page's front matter; jekyll-sitemap writes sitemap.xml. Both

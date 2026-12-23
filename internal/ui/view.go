@@ -570,8 +570,13 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
-	return ownColors(m.screen())
+	if view := m.kept(); view != "" {
+		return view
+	}
+	return m.draw()
 }
+
+func (m *model) draw() string { return ownColors(m.screen()) }
 
 // ownColors makes every line set its own colors. Bubble Tea repaints only the
 // lines that changed, so a line whose color is set in the line above it would
@@ -623,7 +628,7 @@ func ownColors(s string) string {
 	return b.String()
 }
 
-func (m model) screen() string {
+func (m *model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()

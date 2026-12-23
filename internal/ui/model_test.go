@@ -1578,6 +1578,7 @@ func TestNetworkMapDetachesOnRepeatedTakeover(t *testing.T) {
 	m := slotMapModel(t)
 	for i := range 3 {
 		m = takeSlot(m, true)
+		m.frame = nil // no message did that
 		if m.networkMap {
 			t.Fatalf("attempt %d left the map open over %q", i+1, m.cur.name)
 		}

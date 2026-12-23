@@ -88,9 +88,7 @@ func TestRenderAllocBudgets(t *testing.T) {
 		var tm tea.Model = pinBudgetTools(renderBenchModel(t))
 		down, up := tea.KeyMsg{Type: tea.KeyDown}, tea.KeyMsg{Type: tea.KeyUp}
 		step := 0
-		// Three frames: the one drawn, and the two compared before it, so that a
-		// key whose effect the window has no room for can say so.
-		measureAllocsAndBytes(t, "ChecksCursorStep/120x40", 50, 400, func() {
+		measureAllocsAndBytes(t, "ChecksCursorStep/120x40", 50, 140, func() {
 			key := down
 			if step%2 == 1 {
 				key = up

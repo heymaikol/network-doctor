@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/sshverify"
 	"github.com/muesli/termenv"
 )
@@ -211,5 +212,83 @@ func TestAPickerThatIsUsedAgainIsSeen(t *testing.T) {
 				t.Errorf("%s at 60x%d: the arrows move in a list that is not marked or not shown:\n%s", method, height, view)
 			}
 		}
+	}
+}
+
+// TestARemappedWayOutWorksAtEverySize: a view opened in a large window leaves on
+// the key that it names after the window changed, also with both presses in one
+// read, and with room again the screen is the one it was opened from.
+func TestARemappedWayOutWorksAtEverySize(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	owners := keyboardOwners(t)
+	left := 0
+	for _, way := range []string{"x", "x x", "x y", "ctrl+f x"} {
+		preset := clonePreset(defaultPreset)
+		preset[ctxViewer][actBack], preset[ctxViewer][actClearFilter] = []string{way}, nil
+		for _, name := range []string{"details", "output", "comparison"} {
+			m := owners[name].m
+			m.keys, m.frame = newKeymap(preset), nil
+			keys := strings.Fields(way)
+			caller := typed(t, m, keys...)
+			if caller.overlay() != "" {
+				t.Fatalf("%s: %q does not leave", name, way)
+			}
+			for _, w := range []int{20, 21, 24, 40, 80, 120} {
+				for _, h := range []int{1, 2, 3, 4, 5, 6, 8, 12, 24} {
+					small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+					if view := ansi.Strip(small.View()); !strings.Contains(view, displaySeq(way)) {
+						t.Errorf("%s at %dx%d does not name %q:\n%s", name, w, h, way, view)
+					}
+					outs := []model{typed(t, small, keys...)}
+					if keys[0] == "x" && len(keys) == 2 {
+						outs = append(outs, updated(t, small, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(strings.Join(keys, ""))}))
+					}
+					for _, out := range outs {
+						left++
+						if out.overlay() != "" {
+							t.Errorf("%s at %dx%d: %q does not leave", name, w, h, way)
+						}
+						if back := updated(t, out, tea.WindowSizeMsg{Width: 100, Height: 40}); back.View() != caller.View() {
+							t.Errorf("%s left at %dx%d with %q: not the screen it was opened from:\n%s", name, w, h, way, ansi.Strip(back.View()))
+						}
+					}
+				}
+			}
+		}
+	}
+	if left < 900 {
+		t.Errorf("only %d ways out tried", left)
+	}
+}
+
+// TestAKeptFrameIsNoOldFrame: the frame of the last key serves as the one before
+// the next key. A line of a running tool replaces it, and a move at the end of
+// the list can still close the reasons.
+func TestAKeptFrameIsNoOldFrame(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	run := checkAndJob(t)
+	run.cur.status, run.cur.active = JobRunning, &job{id: "1"}
+	run = typed(t, updated(t, run, tea.WindowSizeMsg{Width: 100, Height: 40}), "down")
+	if run.kept() == "" {
+		t.Fatal("the frame of a key is not kept")
+	}
+	run = updated(t, run, ToolOutputMsg{JobID: "1", Generation: run.generation, Line: "a line that just came"})
+	if view := ansi.Strip(run.View()); !strings.Contains(view, "a line that just came") {
+		t.Errorf("the screen is the one of the last key:\n%s", view)
+	}
+	last := midRun(t)
+	for _, probe := range last.probes {
+		last.started[probe.ID] = true
+		last.results[probe.ID] = diagnostic.ProbeResult{ID: probe.ID, Status: diagnostic.StatusPass}
+	}
+	end := last.probes[len(last.probes)-1].ID
+	last.results[end] = diagnostic.ProbeResult{ID: end, Status: diagnostic.StatusFail, Detail: "timeout"}
+	last.refreshAnalysis()
+	why := typed(t, updated(t, last, tea.WindowSizeMsg{Width: 120, Height: 50}), "e")
+	if rows := why.checkRows(); !why.explaining || why.selected != rows[len(rows)-1] {
+		t.Fatal("the reasons are not open on the last check")
+	}
+	if got := typed(t, why, "down"); got.explaining || got.selected != why.selected || got.View() == why.View() {
+		t.Error("the reasons are closed and still on screen")
 	}
 }

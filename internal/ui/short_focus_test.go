@@ -213,6 +213,13 @@ func TestNoKeyActsUnseen(t *testing.T) {
 					for _, key := range owner.keys {
 						got := typed(t, m, key)
 						view := got.View()
+						fresh := got
+						if fresh.frame = nil; !got.spinnerActive() && fresh.View() != view {
+							t.Errorf("%dx%d: the frame kept after %q is not the screen:\n%s", w, h, key, ansi.Strip(view))
+						}
+						if more, again := typed(t, got, key), typed(t, fresh, key); !got.spinnerActive() && (more.notice != again.notice || more.selected != again.selected || more.View() != again.View()) {
+							t.Errorf("%dx%d: a second %q does something else after a kept frame", w, h, key)
+						}
 						if got.notice != "" {
 							if first, _, _ := strings.Cut(got.notice, " "); !strings.Contains(ansi.Strip(view), first) {
 								t.Errorf("%dx%d: %q answers %q unseen:\n%s", w, h, key, got.notice, ansi.Strip(view))

@@ -296,6 +296,11 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	}
 	f := d.Findings[0]
 	text := plainTexts[f.ID]
+	// Without a way out of this network the router is not the first suspect.
+	noRoute := res[ProbeInternet].Cause == RouteCauseNoDefaultRoute
+	if noRoute && f.ID == DiagnosisOffline {
+		text = plainTexts[DiagnosisLocalEgressFailure]
+	}
 	e := Explanation{Headline: text.headline, Meaning: text.meaning, TryFirst: text.try}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		e = Explanation{
@@ -374,6 +379,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning += " Network Doctor's test connections to the internet failed too, so the connection itself may be down."
 			if f.ID != DiagnosisSystemDNSFailure {
 				e.TryFirst = plainTryOffline
+				if noRoute {
+					e.TryFirst = plainTexts[DiagnosisLocalEgressFailure].try
+				}
 			}
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and

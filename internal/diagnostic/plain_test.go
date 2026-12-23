@@ -245,6 +245,28 @@ func TestSpecificExplanations(t *testing.T) {
 	}
 }
 
+// TestAMissingRouteIsNotBlamedOnTheRouter: a computer without a way out of its
+// network is told to renew its own connection. A router that is known and does
+// not answer, or a cause nobody saw, keeps the router as the suspect.
+func TestAMissingRouteIsNotBlamedOnTheRouter(t *testing.T) {
+	for _, name := range []string{"generic offline", "targeted DNS failure"} {
+		for cause, want := range map[string]string{
+			RouteCauseNoDefaultRoute:     plainTexts[DiagnosisLocalEgressFailure].try,
+			RouteCauseGatewayUnreachable: plainTryOffline,
+			RouteCauseSelectedPathFailed: plainTryOffline,
+			"":                           plainTryOffline,
+		} {
+			c := matrixCaseNamed(t, name)
+			r := c.res[ProbeInternet]
+			r.Cause = cause
+			c.res[ProbeInternet] = r
+			if e := Explain(c.target, c.order, c.res); e.TryFirst != want {
+				t.Errorf("%s, cause %q: first step %q, want %q", name, cause, e.TryFirst, want)
+			}
+		}
+	}
+}
+
 // TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected keeps a selected
 // interface that is down from being told as the whole computer being offline.
 func TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected(t *testing.T) {

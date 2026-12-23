@@ -881,6 +881,17 @@ func TestPathBoxesFillInDuringTheRun(t *testing.T) {
 │ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
 ╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── ✓ ─────╯`},
 		},
+		// An address is not looked up, so no frame has a box for it.
+		"192.0.2.1:443": {
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer │╌╌╌│ 192.0.2.1 │
+╰────── · ──────╯   ╰──── · ────╯`},
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer ┝━━━┥ 192.0.2.1 │
+╰────── ✓ ──────╯   ╰──── ✓ ────╯`},
+		},
 		"": {
 			{nil, `
 ╭───────────────╮   ╭──────────╮   ╭─────────────╮
@@ -916,12 +927,38 @@ func TestPathBoxesFillInDuringTheRun(t *testing.T) {
 				t.Errorf("%q, step %d:\n%s\nwant:\n%s", spec, i, got, step.want[1:])
 			}
 		}
-		if spec == "" {
+		if spec != "example.com:443" {
 			continue
 		}
 		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusNA}
 		if got := ansi.Strip(m.pathBoxes()); strings.Contains(got, "Name lookup") || !strings.Contains(got, "This computer ┝━━━┥ example.com") {
 			t.Errorf("a lookup that did not apply has a box:\n%s", got)
 		}
+	}
+}
+
+// TestPathBoxesOfOnlyANameLookupAreJoined: with no internet check in the plan
+// the lookup is the way itself, not a check beside it.
+func TestPathBoxesOfOnlyANameLookupAreJoined(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	m := newModel(nil, false)
+	m.probes = slices.DeleteFunc(m.probes, func(p diagnostic.Probe) bool {
+		return p.ID != diagnostic.ProbeIface && p.ID != diagnostic.ProbeDNS
+	})
+	m.width, m.begun = 80, true
+	const waiting = `
+╭───────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │
+╰────── · ──────╯   ╰───── · ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != waiting[1:] {
+		t.Errorf("first frame:\n%s", got)
+	}
+	finishedRun(&m, nil)
+	const good = `
+╭───────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != good[1:] {
+		t.Errorf("finished:\n%s", got)
 	}
 }

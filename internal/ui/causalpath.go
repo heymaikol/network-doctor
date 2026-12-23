@@ -199,7 +199,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	}
 	if m.target == nil {
 		first, second := diagnostic.ProbeInternet, diagnostic.ProbeDNS
-		if m.allDone() && pathImpaired(m.results, []diagnostic.ProbeID{second}) && !pathImpaired(m.results, []diagnostic.ProbeID{first}) {
+		if !planned(first) || m.allDone() && pathImpaired(m.results, []diagnostic.ProbeID{second}) && !pathImpaired(m.results, []diagnostic.ProbeID{first}) {
 			first, second = second, first
 		}
 		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, first} {
@@ -383,7 +383,8 @@ func (m *model) pathBoxes() string {
 	site := false
 	for _, id := range path {
 		r, done := m.results[id]
-		if r.Status == diagnostic.StatusNA {
+		// An address needs no lookup, which is known before that check says so.
+		if r.Status == diagnostic.StatusNA || id == diagnostic.ProbeDNS && m.target != nil && m.target.IP != nil {
 			continue
 		}
 		if site && id != beside {

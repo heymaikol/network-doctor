@@ -281,7 +281,7 @@ For the binary package, use `network-doctor-bin` in the first two lines. More in
 apk add --allow-untrusted ./network-doctor_X.Y.Z_linux_ARCH.apk
 ```
 
-**Then run it.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+**Then leave the root shell and run it as yourself.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
 ```sh
 netdoc

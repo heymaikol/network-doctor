@@ -1,0 +1,4 @@
+3 x key h
+key Shift_L+Tab
+key Return
+until 'macOS' 60 x key Down

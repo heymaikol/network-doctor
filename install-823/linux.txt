@@ -1,0 +1,4 @@
+5 x key h
+key Shift_L+Tab
+key Return
+until 'Next: read' 70 x key Down

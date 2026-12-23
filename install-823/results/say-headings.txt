@@ -1,0 +1,15 @@
+key Down                           | banner · Network Doctor · link · Install · link · (Current page) · Docs · link · GitHub · link
+key h                              | h · leaving banner. · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Install Network Doctor · heading 1
+key h                              | h · collapsed ·  Windows · heading 2
+key h                              | h · collapsed ·  macOS · heading 2
+key h                              | h · collapsed ·  Linux · heading 2
+key h                              | h · More · heading 2
+key h                              | h · collapsed · Single file for macOS or Linux · heading 3
+key h                              | h · collapsed · Scoop, Arch Linux, Alpine · heading 3
+key h                              | h · collapsed · It doesn’t start · heading 3
+key h                              | h · collapsed · Verify a download · heading 3
+key h                              | h · collapsed · Build from source · heading 3
+key h                              | h · collapsed · Challenge Mode ( · heading 3
+key h                              | h · collapsed · What is inside a release (SBOM) · heading 3
+key h                              | h · Wrapping to top. · leaving article. · leaving main content. · navigation · Documentation · DOCUMENTATION · heading 2

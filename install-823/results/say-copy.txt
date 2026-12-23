@@ -1,0 +1,8 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Install Network Doctor · heading 1
+key b                              | b · Windows · collapsed button
+key Return                         | return · expanded
+key b                              | b · List with 4 items · Copy.\netdoc.exe · button
+key Return                         | return · ✓ Copied
+wait 1                             | (nothing)
+key Down                           | status bar · ✓ Copied

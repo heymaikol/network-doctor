@@ -1,0 +1,7 @@
+zoom 200 percent, page is 640x450 wide, was 1280x900
+closed, Tab: 26 of 26 reached, jumps out of order: 0 []
+closed, Shift+Tab: 26 of 26 reached, jumps out of order: 0 []
+open, Tab: 106 of 106 reached, jumps out of order: 0 []
+open, Shift+Tab: 106 of 106 reached, jumps out of order: 0 []
+nothing wrong
+exit 0

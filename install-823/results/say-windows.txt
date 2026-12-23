@@ -1,0 +1,39 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Install Network Doctor · heading 1
+key h                              | h · collapsed ·  Windows · heading 2
+key Shift_L+Tab                    | left shift · Windows · collapsed button
+key Return                         | return · expanded
+key Down                           | Use Scoop?  · Two commands · link · .
+key Down                           | List with 4 items · 1 · Download the ZIP
+key Down                           | Look at  · Settings → System → About → 
+key Down                           | System type · :
+key Down                           | table with 4 rows 2 columns · It says · column header · Pick · column header · column 2
+key Down                           | It says column header 32-bit
+key Down                           | operating 
+key Down                           | system
+key Down                           | Pick column header Stop. ·  Not supported, whatever 
+key Down                           | the processor.
+key Down                           | It says column header 64-bit, x64-
+key Down                           | based
+key Down                           | Pick column header …_windows_amd64.zip
+key Down                           | It says column header 64-bit, ARM-
+key Down                           | based
+key Down                           | Pick column header …_windows_arm64.zip
+key Down                           | leaving table. · Open the download page · link
+key Down                           | 2 · Extract it ·  ( · verify it first · link · , if you like)
+key Down                           | Right-click the ZIP →  · Extract All · .
+key Down                           | Right-click the ZIP and choose Extract All. The new folder holds netdoc.exe. · image
+key Down                           | 3 · Open PowerShell in that folder
+key Down                           | Click the address bar, type  · powershell · , press 
+key Down                           | Enter.
+key Down                           | Click the address bar at the top of the folder, not the search box. Type powershell and press Enter. · image
+key Down                           | 4 · Run it
+key Down                           | This goes online: to public test services, a public 
+key Down                           | DNS server, and GitHub to look for a newer 
+key Down                           | version. Not allowed?  · Check only this computer · link · .
+key Down                           | code · .\netdoc.exe · Copy.\netdoc.exe · button
+key Down                           | status bar · blank
+key Down                           | An example. Yours can look different:
+key Down                           | Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked. · image
+key Down                           | leaving list. · PowerShell can’t find netdoc.exe · collapsed button
+key Down                           | macOS · collapsed button

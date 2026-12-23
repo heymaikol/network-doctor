@@ -1,0 +1,10 @@
+zoom 200 percent, page is 640x450 wide, was 1280x900
+closed, Tab: 26 of 26 reached, jumps out of order: 3 ['Repository -> Skip to content', 'Apache License 2.0 -> Repository', 'Repository -> Skip to content']
+closed, Shift+Tab: 26 of 26 reached, jumps out of order: 3 ['Skip to content -> Repository', 'Repository -> Apache License 2.0', 'Skip to content -> Repository']
+open, Tab: 106 of 106 reached, jumps out of order: 4 ['Repository -> Skip to content', 'Open the download page -> Two commands', 'Apache License 2.0 -> Repository']
+open, Shift+Tab: 106 of 106 reached, jumps out of order: 4 ['Skip to content -> Repository', 'Repository -> Apache License 2.0', 'Two commands -> Open the download page']
+closed, Tab: wrong
+closed, Shift+Tab: wrong
+open, Tab: wrong
+open, Shift+Tab: wrong
+exit 1

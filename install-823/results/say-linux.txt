@@ -1,0 +1,42 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Install Network Doctor · heading 1
+key h                              | h · collapsed ·  Windows · heading 2
+key h                              | h · collapsed ·  macOS · heading 2
+key h                              | h · collapsed ·  Linux · heading 2
+key Shift_L+Tab                    | left shift · Linux · collapsed button
+key Return                         | return · expanded
+key Down                           | Arch or Alpine?  · Go here · link · . Can’t install packages?  · Use the single file · link · .
+key Down                           | List with 4 items · 1 · Download the package
+key Down                           | table with 3 rows 2 columns · Debian, Ubuntu, Mint · column header · Pick · column header · column 2
+key Down                           | Debian, Ubuntu, Mint column header x86_64 ·  (Intel, AMD) · Pick column header …_amd64.deb
+key Down                           | Debian, Ubuntu, Mint column header aarch64 ·  (ARM) · Pick column header …_arm64.deb
+key Down                           | leaving table. · table with 3 rows 2 columns · Fedora, RHEL, Rocky, Alma · column header · Pick · column header · column 2
+key Down                           | Fedora, RHEL, Rocky, Alma column header x86_64 ·  (Intel, AMD) · Pick column header …_amd64.rpm
+key Down                           | Fedora, RHEL, Rocky, Alma column header aarch64 ·  (ARM) · Pick column header …_arm64.rpm
+key Down                           | leaving table. · Not sure?  · uname -m ·  in a terminal prints it. 
+key Down                           | Anything else:  · stop · , not supported. The name 
+key Down                           | starts with  · network-doctor_ · .
+key Down                           | Open the download page · link
+key Down                           | 2 · Open a terminal in that folder
+key Down                           | Right-click an empty place →  · Open in Terminal · . 
+key Down                           | Not there? Open a terminal and use  · cd ·  to get to 
+key Down                           | the folder.
+key Down                           | Right-click an empty place in the folder with the package and choose Open in Terminal. · image
+key Down                           | 3 · Install it ·  ( · verify it first · link · , if you like)
+key Down                           | Write the full name of your file.
+key Down                           | Debian, Ubuntu, Mint:
+key Down                           | code · sudo apt install./network-
+key Down                           | doctor_X.Y.Z_linux_ARCH.deb
+key Down                           | leaving code. · Fedora, RHEL, Rocky, Alma:
+key Down                           | code · sudo dnf install./network-
+key Down                           | doctor_X.Y.Z_linux_ARCH.rpm
+key Down                           | leaving code. · 4 · Run it
+key Down                           | This goes online: to public test services, a public 
+key Down                           | DNS server, and GitHub to look for a newer 
+key Down                           | version. Not allowed?  · Check only this computer · link · .
+key Down                           | code · netdoc · Copy netdoc · button
+key Down                           | status bar · blank
+key Down                           | An example. Yours can look different:
+key Down                           | Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked. · image
+key Down                           | leaving list. · Update · collapsed button
+key Down                           | Next: read your first result → · link

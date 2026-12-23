@@ -1,0 +1,24 @@
+key h                              | h · navigation · Documentation · DOCUMENTATION · heading 2
+key h                              | h · leaving navigation. · main content · article · Install Network Doctor · heading 1
+key h                              | h · collapsed ·  Windows · heading 2
+key h                              | h · collapsed ·  macOS · heading 2
+key Shift_L+Tab                    | left shift · macOS · collapsed button
+key Return                         | return · expanded
+key Down                           | List with 3 items · 1 · Open Terminal
+key Down                           | Press Command and Space, type  · Terminal · , 
+key Down                           | press Return.
+key Down                           | Press Command and Space, type Terminal and press Return. · image
+key Down                           | 2 · Install with  · Homebrew · link
+key Down                           | No Homebrew on this Mac?  · Use the single file · link · .
+key Down                           | code · brew install network-doctor · Copy brew install network-doctor · button
+key Down                           | status bar · blank
+key Down                           | 3 · Run it
+key Down                           | This goes online: to public test services, a public 
+key Down                           | DNS server, and GitHub to look for a newer 
+key Down                           | version. Not allowed?  · Check only this computer · link · .
+key Down                           | code · netdoc · Copy netdoc · button
+key Down                           | status bar · blank
+key Down                           | An example. Yours can look different:
+key Down                           | Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked. · image
+key Down                           | leaving list. · Update · collapsed button
+key Down                           | Linux · collapsed button

@@ -1,0 +1,7 @@
+2 x key h
+key b
+key Return
+until 'Copy' 8 x key b
+key Return
+wait 1
+key Down

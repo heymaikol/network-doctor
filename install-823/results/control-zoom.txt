@@ -1,0 +1,7 @@
+zoom 200 percent, page is 640x450 wide, was 1280x900
+7 stops with Tab, 1 parts opened with Enter; after stop 7: back at stop 6 'Browse docs: Installation'
+19 of 20 old addresses are on the screen
+no visible focus: SUMMARY 'Browse docs: Installation'
+never reached with Tab: 99, first 'Understand a result'
+old address missing: linux
+exit 1

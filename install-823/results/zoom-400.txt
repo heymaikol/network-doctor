@@ -1,0 +1,5 @@
+zoom 400 percent, page is 320x225 wide, was 1280x900
+110 stops with Tab, 21 parts opened with Enter; after stop 110: BODY focus=false; after stop 110: BODY focus=false; after stop 110: BODY focus=false
+20 of 20 old addresses are on the screen
+nothing wrong
+exit 0

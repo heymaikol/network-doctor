@@ -120,15 +120,17 @@ var actionDefs = []actionDef{
 	{actNetworkMap, "network-map", "Network map", groupNetwork, map[keyContext]actionHelp{ctxList: {"network map", "show the latest LAN snapshot, or discover the local network when none exists"}}},
 	{actBluetooth, "bluetooth", "Bluetooth adapters", groupNetwork, map[keyContext]actionHelp{ctxList: {"Bluetooth", "read local Bluetooth power and radio blocks without scanning"}}},
 	{actRescanNetwork, "rescan-network", "Rescan network", groupNetwork, map[keyContext]actionHelp{ctxList: {"", "run fresh LAN discovery from the Actions menu"}}},
-	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show the collapsed passing checks"}}},
+	// The menu keeps this order, so what most readers want next comes before
+	// the rows about single checks: why, the retest, another address.
 	{actExplain, "explain", "Explain why", groupRun, map[keyContext]actionHelp{ctxList: {"why", "show why the selected diagnosis follows from the observed checks"}}},
+	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
+	{actRestart, "restart", "Check another address", groupRun, map[keyContext]actionHelp{ctxList: {"another address", "check another website or address, or run the general checks"}}},
 	{actCheckDetails, "check-details", "Check details", groupRun, map[keyContext]actionHelp{ctxList: {"details", "open the selected check's complete evidence"}}},
+	{actExpand, "expand", "Expand checks", groupRun, map[keyContext]actionHelp{ctxList: {"expand", "show the collapsed passing checks"}}},
 	{actIncidents, "incidents", "Incidents", groupRun, map[keyContext]actionHelp{ctxList: {"incidents", "inspect failures recorded during this watch session"}}},
 	{actCompareRetest, "compare-retest", "Compare with last retest", groupRun, map[keyContext]actionHelp{ctxList: {"", "open the full before and after comparison of the last retest"}}},
-	{actRestart, "restart", "Check another address", groupSession, map[keyContext]actionHelp{ctxList: {"another address", "check another website or address, or run the general checks"}}},
 	// Watch Mode only: keys.go's lookupKey hides it elsewhere, so p stays ping.
 	{actPause, "pause", "Pause watch", groupSession, map[keyContext]actionHelp{ctxList: {"pause", "in Watch Mode, stop scheduling passes; press again to resume with a fresh pass"}}},
-	{actRetest, "retest", "Retest checks", groupRun, map[keyContext]actionHelp{ctxList: {"retest", "rerun the same checks on the same target. In Actions, choose Compare with last retest if listed."}}},
 	{actClearFilter, "clear-filter", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"clear filter", "clear the filter, or back when none is set"}}},
 	{actBack, "back", "", groupMove, map[keyContext]actionHelp{ctxViewer: {"back", "back"}}},
 	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "list what the run can do right now, and run one without knowing its key"}}},

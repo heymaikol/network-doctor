@@ -278,6 +278,7 @@ type model struct {
 	// answer pinned while this viewport is the explicit route to evidence that
 	// cannot share a short terminal with it.
 	detailsViewing bool
+	why            *whyReturn // set while it shows the reasons for want of room
 	bluetooth      *bluetoothView
 	detailsVP      textViewport
 

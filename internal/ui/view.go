@@ -3790,7 +3790,11 @@ func (m *model) detailsHeader() string {
 		name = m.probes[m.selected].Name
 		at = slices.Index(rows, m.selected) + 1
 	}
-	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
+	title := detailsTitle
+	if m.why != nil && m.explaining {
+		title = "Why"
+	}
+	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", title, name, at, total)))
 }
 
 func (m *model) detailsContent() string {

@@ -182,24 +182,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			}
 			return m, m.setNotice("there is no explanation for this result", false)
 		}
-		// The explanation of one row closes when the cursor moves on, and the
-		// account stays. The line beside the first step then still offers to
-		// hide it, so that is what the key does.
-		//
-		// Expanded checks always show the account. There the key is only about
-		// the row, and what the reader chose for the account waits.
-		if account := m.account(); account == accountBeside {
-			m.explaining = !m.explaining
-		} else {
-			m.reasons = account == accountClosed
-			m.explaining = m.reasons
-		}
-		if m.explaining {
-			if i := m.focusRow(); i >= 0 {
-				m.selected = i
-			}
-		}
-		return m, nil
+		return m.explainWhy()
 	case actBluetooth:
 		ctx, cancel := context.WithCancel(context.Background())
 		view := &bluetoothView{cancel: cancel, text: "Reading local Bluetooth state..."}
@@ -658,12 +641,19 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	act, pending := m.resolveKey(ctxViewer, msg.String())
+	if m.why != nil && act == actNone && len(pending) == 0 {
+		// The key that opened the reasons closes them, unless the viewer uses it.
+		act, pending = m.resolveKey(ctxList, msg.String())
+		if act != actExplain && !m.keys.startsSeq(ctxList, actExplain, pending) {
+			act, pending = actNone, nil
+		}
+	}
 	m.pendingKeys = pending
 	if len(pending) > 0 {
 		return m, nil
 	}
 	switch act {
-	case actClearFilter, actBack:
+	case actClearFilter, actBack, actExplain:
 		m.closeDetailsViewer()
 	case actUp:
 		m.detailsVP.ScrollUp(1)
@@ -685,7 +675,60 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// whyReturn is the result that Check details covers while it shows the reasons
+// for want of room beside the answer.
+type whyReturn struct {
+	selected   int
+	explaining bool
+}
+
+// explainWhy opens or closes the reasons for the result, and never without the
+// reader seeing it. They open in place where the whole answer fits with the key
+// that closes them. Any smaller screen gets them in Check details, and leaving
+// it brings the result back as it was, at that size and at any other.
+func (m model) explainWhy() (tea.Model, tea.Cmd) {
+	next, flipped := m, m
+	flipped.reasons = !m.reasons
+	// Where the account shows in any case, the key is only about the row, and
+	// what the reader chose for the account waits. Otherwise it does what the
+	// line beside the first step offers, also after the cursor moved on.
+	if m.account() == accountBeside || flipped.answerBlockFor(true) == m.answerBlockFor(true) {
+		next.explaining = !m.explaining
+	} else {
+		next.reasons = !m.reasons
+		next.explaining = next.reasons
+	}
+	row := m.focusRow()
+	if next.explaining && row >= 0 {
+		next.selected = row
+	}
+	view, shown := next.View(), false
+	if next.reasons && !m.reasons {
+		shown = strings.HasPrefix(view, next.answerBlockFor(true)+"\n")
+	} else {
+		// A cursor that only moved to the row is not an answer to the key.
+		still := m
+		still.selected = next.selected
+		shown = view != still.View()
+	}
+	if shown {
+		return next, nil
+	}
+	if row < 0 {
+		return m, m.setNotice("make the window taller to see why", false)
+	}
+	m.why = &whyReturn{m.selected, m.explaining}
+	m.selected, m.explaining = row, true
+	m.openDetailsViewer()
+	return m, nil
+}
+
 func (m *model) closeDetailsViewer() {
+	// Browsing to another check ends the reasons, and the cursor stays there.
+	if m.why != nil && m.explaining {
+		m.selected, m.explaining = m.why.selected, m.why.explaining
+	}
+	m.why = nil
 	if m.bluetooth != nil {
 		m.bluetooth.cancel()
 		m.bluetooth = nil

@@ -1024,7 +1024,9 @@ fields are unchanged.
 Press `e` after a completed diagnosis to open its technical account and to replace
 the focused Details panel with its causal explanation. The panel opens with the [confidence](#diagnosis-confidence) in
 the answer, then separates observations supporting it, observations that rule
-out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details. The full key
+out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details.
+On a screen without room for the whole answer and the key that closes it, `e` opens the same explanation full screen
+instead. `Esc` or `e` closes it and brings back the screen as it was. The full key
 cheatsheet behind `?` is generated from the same binding, so custom key presets
 cannot make dispatch and help disagree.
 

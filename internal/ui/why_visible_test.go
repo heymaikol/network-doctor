@@ -352,7 +352,7 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 	for _, sc := range answerScenarios(t) {
 		fixtures[sc.name] = sc.build(t)
 	}
-	opened, commands, tools := 0, 0, 0
+	opened, commands, tools, quoted := 0, 0, 0, 0
 	for name, m := range fixtures {
 		m.width, m.height = 40, 8
 		small := sendKey(t, m, "e")
@@ -372,6 +372,12 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 					t.Errorf("%s: the full screen lacks %q:\n%s", name, line, content)
 				}
 			}
+			// Once: the reasons may quote the same words.
+			if evidence, ok := strings.CutPrefix(line, "Evidence: "); ok {
+				if quoted++; strings.Count(content, evidence) != 1 {
+					t.Errorf("%s: the full screen has %q %d times:\n%s", name, evidence, strings.Count(content, evidence), content)
+				}
+			}
 			if strings.HasPrefix(line, "Run: ") {
 				commands++
 			}
@@ -389,8 +395,8 @@ func TestTheFullScreenReasonsKeepTheWholeAccount(t *testing.T) {
 			}
 		}
 	}
-	if opened < 3 || commands == 0 || tools == 0 {
-		t.Fatalf("only %d results opened, %d with a command, %d with a tool", opened, commands, tools)
+	if opened < 3 || commands == 0 || tools == 0 || quoted == 0 {
+		t.Fatalf("only %d results opened, %d with a command, %d with a tool, %d with evidence", opened, commands, tools, quoted)
 	}
 }
 
@@ -420,6 +426,30 @@ func TestAnArrowThatExplainsLeavesTheReasons(t *testing.T) {
 		}
 		if back := explain(open); back.detailsViewing || back.View() != m.View() {
 			t.Errorf("%s: the key did not leave:\n%s", seq, back.View())
+		}
+	}
+}
+
+// TestTheSecondKeyThatLeavesTheReasonsIsNamed: the key that opened the reasons
+// also closes them, so in a window of one row its second press is named too.
+func TestTheSecondKeyThatLeavesTheReasonsIsNamed(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	keys := clonePreset(defaultPreset)
+	keys[ctxList][actExplain], keys[ctxViewer][actClearFilter], keys[ctxViewer][actBack] = []string{"z j"}, nil, nil
+	m := resolverExplanationModel(t)
+	m.keys, m.width, m.height = newKeymap(keys), 40, 8
+	next, _ := m.explainWhy()
+	for _, w := range []int{19, 20, 40, 80} {
+		row := updated(t, asModel(t, next), tea.WindowSizeMsg{Width: w, Height: 1})
+		if view := ansi.Strip(row.View()); !strings.Contains(view, displaySeq("z j")+" back") {
+			t.Errorf("%d columns: the way out is not named: %q", w, view)
+		}
+		first := typed(t, row, "z")
+		if view := ansi.Strip(first.View()); !strings.HasPrefix(view, "z… ") || !strings.HasSuffix(view, " j back") {
+			t.Errorf("%d columns, after the first key: %q", w, view)
+		}
+		if out := typed(t, first, "j"); out.overlay() != "" {
+			t.Errorf("%d columns: the two keys do not leave %s", w, out.overlay())
 		}
 	}
 }

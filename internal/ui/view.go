@@ -3979,6 +3979,9 @@ func (m *model) detailsContent() string {
 				account = append(account, "Next: "+exit+", then "+next) // the key does nothing in here
 			}
 		}
+		if detail := m.results[m.probes[m.selected].ID].Detail; !strings.Contains(ansi.Strip(strings.Join(m.whyRows(), "\n")), detail) {
+			account = append(account, m.st.renderFaint("Evidence: "+detail)) // whole, because this view scrolls
+		}
 		rows = append(account, rows...)
 	}
 	// Use the same reading as the inline section, including any rows the

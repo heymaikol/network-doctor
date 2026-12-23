@@ -184,7 +184,7 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 //
 // The internet check is a connection of its own, not a step toward the site. It
 // is drawn where it says something about the way there: not for an address on
-// this network, and not as failed in front of a site that was reached.
+// this network, and in front of a site that was reached only when it passed.
 func (m *model) pathStops(chain []diagnostic.ProbeID) []diagnostic.ProbeID {
 	internet, checked := m.results[diagnostic.ProbeInternet]
 	local := diagnostic.LocalTarget(m.target, m.results)
@@ -209,7 +209,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) []diagnostic.ProbeID {
 	}
 	connect := m.results[diagnostic.ProbeTargetTCP].Status
 	reached := connect != diagnostic.StatusFail && connect != diagnostic.StatusSkip
-	if !checked || local || reached && internet.Status == diagnostic.StatusFail || chain[0] != diagnostic.ProbeIface {
+	if !checked || local || reached && internet.Status != diagnostic.StatusPass || chain[0] != diagnostic.ProbeIface {
 		return chain
 	}
 	return slices.Insert(chain, 1, diagnostic.ProbeInternet)

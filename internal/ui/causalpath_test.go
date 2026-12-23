@@ -5,6 +5,7 @@ package ui
 
 import (
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -281,6 +282,28 @@ func TestPathStripMarksTheDiagnosisFocusNotTheFirstFailure(t *testing.T) {
 	}
 	if line := pathLine(m); !strings.Contains(line, "✗ 192.168.1.9") {
 		t.Errorf("the failed stop must still be drawn as failed:\n%s", line)
+	}
+}
+
+// TestPathStripTrustsAReachedSiteOverTheInternetCheck: an answer from a public
+// address turns a failed internet check into a warning, and a place in doubt in
+// front of a site that answered would still contradict it.
+func TestPathStripTrustsAReachedSiteOverTheInternetCheck(t *testing.T) {
+	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
+		"": nil,
+		"✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security]": {diagnostic.ProbeTLS: diagnostic.StatusFail},
+	} {
+		m := pathRun(t, "example.com:443", status)
+		m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail}
+		m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, SelectedIP: net.IPv4(93, 184, 216, 34)}
+		diagnostic.Finalize(m.results)
+		m.refreshAnalysis()
+		if got := m.results[diagnostic.ProbeInternet].Status; got != diagnostic.StatusWarn {
+			t.Fatalf("the internet check is %v after a public site answered, want a warning", got)
+		}
+		if got := pathLine(m); got != want {
+			t.Errorf("strip = %q, want %q", got, want)
+		}
 	}
 }
 

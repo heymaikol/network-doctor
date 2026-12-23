@@ -911,9 +911,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.viewing {
 			m.refreshViewport()
 		}
-		if m.detailsViewing {
-			m.refreshDetailsViewport(false)
-		}
 		return m, cmd
 
 	case probeDoneMsg:
@@ -984,9 +981,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// After the record: a pass may open the incident that now keeps a span.
 				m.pruneUnobservedSpans()
 			}
-			if !m.selMoved && !m.viewing && !m.detailsViewing && m.retestView == nil {
+			if !m.selMoved && !m.viewing && m.retestView == nil {
 				if i := m.focusTarget(); i >= 0 {
-					m.selected = i
+					switch {
+					case !m.detailsViewing:
+						m.selected = i
+					case m.why != nil && m.explaining:
+						// The result behind the reasons moves on, and the
+						// reasons on the screen stay where they are.
+						m.why = &whyReturn{i, m.why.explaining}
+					}
 				}
 			}
 		}

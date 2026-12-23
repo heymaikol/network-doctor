@@ -10,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/muesli/termenv"
 )
 
@@ -326,6 +327,73 @@ func TestDetailsOpenOnlyWhereTheyCanBeReadAndLeft(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// TestAWatchPassUnderTheReasons holds that new results change what the reasons
+// say and nothing about the way back: at every step of a pass, leaving shows
+// the screen of somebody who never opened them, and the title says Why only
+// over reasons.
+func TestAWatchPassUnderTheReasons(t *testing.T) {
+	failing, recovered := watchSwitchFixture(t, "Failing").results, watchSwitchFixture(t, "Recovered").results
+	other := maps.Clone(recovered)
+	other[diagnostic.ProbeTLS] = diagnostic.ProbeResult{ID: diagnostic.ProbeTLS, Status: diagnostic.StatusFail, Dur: 1e6, Detail: "certificate has expired"}
+	at := func(m model, size [2]int) model {
+		u, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		return asModel(t, u)
+	}
+	for name, passes := range map[string][]map[diagnostic.ProbeID]diagnostic.ProbeResult{
+		"the same failure": {failing}, "recovered": {recovered}, "another failure": {other}, "and back": {recovered, failing, other},
+		"the cursor moves": {other, recovered},
+	} {
+		for _, size := range [][2]int{{40, 8}, {60, 8}, {30, 6}, {24, 5}} {
+			t.Run(fmt.Sprintf("%s/%dx%d", name, size[0], size[1]), func(t *testing.T) {
+				control := at(watchSwitchFixture(t, "Failing"), size)
+				why := at(watchSwitchFixture(t, "Failing"), size)
+				if control.View() != why.View() {
+					t.Fatal("the fixture is not the same twice")
+				}
+				start := control.selected
+				if why = sendKey(t, why, "e"); !why.detailsViewing {
+					t.Fatalf("the reasons did not open:\n%s", why.View())
+				}
+				step := func(msg func(model) tea.Msg) {
+					t.Helper()
+					u, _ := control.Update(msg(control))
+					control = asModel(t, u)
+					u, _ = why.Update(msg(why))
+					why = asModel(t, u)
+					view := ansi.Strip(why.View())
+					if title := strings.HasPrefix(view, "Why: "); title != (why.whyRows() != nil) || !strings.Contains(view, "back") || strings.Count(view, "\n") >= size[1] {
+						t.Errorf("title over the wrong text, no way out, or too many lines:\n%s", view)
+					}
+					for _, key := range []string{"esc", "e"} {
+						back := sendKey(t, why, key)
+						if back.View() != control.View() || back.selected != control.selected || back.reasons != control.reasons || back.explaining != control.explaining {
+							t.Fatalf("%s after an update: cursor %d, want %d\n%s\nwant\n%s", key, back.selected, control.selected, back.View(), control.View())
+						}
+						if large := [2]int{80, 24}; at(back, large).View() != at(control, large).View() {
+							t.Errorf("%s after an update and a resize differs", key)
+						}
+					}
+				}
+				for _, results := range passes {
+					step(func(m model) tea.Msg { return watchMsg{gen: m.generation, seq: m.tickSeq} })
+					step(func(m model) tea.Msg { return scheduleMsg{gen: m.generation} })
+					for _, p := range control.probes {
+						if _, done := control.results[p.ID]; !done {
+							step(func(m model) tea.Msg { return probeDoneMsg{gen: m.generation, id: p.ID, res: results[p.ID]} })
+						}
+					}
+					if !control.allDone() || !why.allDone() {
+						t.Fatal("the pass did not finish")
+					}
+				}
+				if name == "the cursor moves" && control.selected == start {
+					t.Error("the cursor did not move, so nothing was tested")
+				}
+			})
 		}
 	}
 }

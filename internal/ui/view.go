@@ -1634,6 +1634,18 @@ func sectionHeadInPlace(st *styles, rows []string, width int) []string {
 	return rows
 }
 
+// whyRows are the reasons for the result while they stand in for the details
+// of the check it names, or nil.
+func (m *model) whyRows() []string {
+	if !m.explaining || m.selected < 0 || m.selected != m.answerRow() {
+		return nil
+	}
+	if why := m.whyLines(); len(why) > 1 {
+		return why[1:]
+	}
+	return nil
+}
+
 // detailRows is the Details section: its title row followed by the evidence for
 // the cursor row, or nil when there is no evidence to show. A heading with
 // nothing under it is left out rather than drawn empty, and it comes back the
@@ -1651,12 +1663,8 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		return nil
 	}
 	probe := m.probes[m.selected]
-	if m.explaining && m.selected == m.answerRow() {
-		why := m.whyLines()
-		if len(why) > 1 {
-			rows := append([]string{m.st.renderPanelTitle("Why: " + probe.Name)}, why[1:]...)
-			return sectionBody(rows)
-		}
+	if why := m.whyRows(); why != nil {
+		return sectionBody(append([]string{m.st.renderPanelTitle("Why: " + probe.Name)}, why...))
 	}
 	rows := make([]string, 0, 12)
 	rows = append(rows, m.st.renderPanelTitle("Details: "+probe.Name))
@@ -3801,7 +3809,7 @@ func (m *model) detailsHeader() string {
 		at = slices.Index(rows, m.selected) + 1
 	}
 	title := detailsTitle
-	if m.why != nil && m.explaining {
+	if m.why != nil && m.whyRows() != nil {
 		title = "Why"
 	}
 	return m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", title, name, at, total))

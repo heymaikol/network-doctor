@@ -1014,6 +1014,9 @@ func (m *model) restartRun() tea.Cmd {
 	for job := range m.jobs {
 		job.lanPending = nil
 	}
+	if m.detailsViewing {
+		m.refreshDetailsViewport(false)
+	}
 	gen := m.generation
 	cmds := []tea.Cmd{func() tea.Msg { return scheduleMsg{gen: gen} }}
 	if !wasTicking {

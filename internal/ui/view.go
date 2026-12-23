@@ -450,7 +450,7 @@ func (m *model) answerWrap(block string) string {
 // Keep the full answer when the reader cannot expand it or inspect the evidence.
 func (m *model) briefRefusal() bool {
 	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
-		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.actionsOpen ||
+		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.reasons || m.actionsOpen ||
 		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
 		return false
 	}

@@ -92,8 +92,36 @@ func TestTheExplainKeySwapsPlainForTechnical(t *testing.T) {
 	check("after moving the cursor", true)
 	m.resetPresentation()
 	check("after another run", true)
-	m = pressed(t, pressed(t, m, keyPress("e")), keyPress("e"))
+	m = pressed(t, m, keyPress("e"))
 	check("after closing it", false)
+
+	// A refusal has an answer of its own, which must not close the account.
+	refused := pressed(t, answerScenarios(t)[6].build(t), keyPress("e"))
+	for _, when := range []string{"after e", "after moving the cursor", "after another run"} {
+		switch when {
+		case "after moving the cursor":
+			refused = pressed(t, refused, keyPress("j"))
+		case "after another run":
+			refused.resetPresentation()
+		}
+		_, v := renderAt(t, refused)
+		if v = ansi.Strip(v); !strings.Contains(v, "Technical: ") || !strings.Contains(v, "e to hide why") {
+			t.Errorf("refusal %s: the account closed on its own:\n%s", when, v)
+		}
+	}
+	_, v := renderAt(t, pressed(t, refused, keyPress("e")))
+	if v = ansi.Strip(v); strings.Contains(v, "Technical: ") {
+		t.Errorf("one press did not close the account of a refusal:\n%s", v)
+	}
+
+	// Expanded checks always show the account, so the key only opens and closes
+	// the explanation of the row.
+	wide := pressed(t, answerScenarios(t)[1].build(t), keyPress("a"))
+	for _, open := range []bool{true, false} {
+		if wide = pressed(t, wide, keyPress("e")); wide.explaining != open {
+			t.Errorf("expanded: explaining = %v, want %v", wide.explaining, open)
+		}
+	}
 
 	healthy := answerScenarios(t)[0].build(t)
 	healthy.reasons = true

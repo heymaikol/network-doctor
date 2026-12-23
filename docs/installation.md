@@ -141,13 +141,17 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 1. <strong id="other-linux-distributions">Download the package</strong>
 
-   | Your computer | Debian, Ubuntu, Mint | Fedora, RHEL, Rocky, Alma |
-   | --- | --- | --- |
-   | 64-bit Intel, AMD (`x86_64`) | `…_amd64.deb` | `…_amd64.rpm` |
-   | 64-bit ARM (`aarch64`) | `…_arm64.deb` | `…_arm64.rpm` |
-   | Anything else | **Stop.** Not supported. | **Stop.** Not supported. |
+   | Debian, Ubuntu, Mint | Pick |
+   | --- | --- |
+   | `x86_64` (Intel, AMD) | `…_amd64.deb` |
+   | `aarch64` (ARM) | `…_arm64.deb` |
 
-   Not sure? `uname -m` in a terminal prints it. The name starts with `network-doctor_`.
+   | Fedora, RHEL, Rocky, Alma | Pick |
+   | --- | --- |
+   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |
+   | `aarch64` (ARM) | `…_arm64.rpm` |
+
+   Not sure? `uname -m` in a terminal prints it. Anything else: **stop**, not supported. The name starts with `network-doctor_`.
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 

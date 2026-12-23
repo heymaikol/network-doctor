@@ -206,6 +206,7 @@ Only if you may run downloaded software. If not, the [troubleshooting guides](ht
    | --- | --- |
    | `x86_64` | <code>netdoc_…_<wbr>linux_amd64</code> |
    | `aarch64` | <code>netdoc_…_<wbr>linux_arm64</code> |
+   | anything else | **Stop.** Not supported |
 
    Not `netdoc-sim_`, not `.sbom.json`, not the source code.
 
@@ -213,10 +214,11 @@ Only if you may run downloaded software. If not, the [troubleshooting guides](ht
 
 2. **[Verify it](#verify-the-standalone-mac-file)**
 
-3. **Make it a program.** Open a terminal and write the full name of your file:
+3. **Make it a program**
+
+   Open a terminal in the folder where you saved the file. If that is Downloads: `cd ~/Downloads`. Write the full name of your file:
 
    ```sh
-   cd ~/Downloads
    chmod +x ./FILENAME
    ```
 

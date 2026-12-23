@@ -100,7 +100,7 @@ func TestTheExplainKeyNeverActsUnseen(t *testing.T) {
 				if !strings.Contains(opened.View(), "Why: ") || !strings.Contains(frame, "Technical: ") {
 					t.Errorf("the reasons are not on the screen:\n%s", opened.View())
 				}
-			} else if !opened.reasons || !strings.HasPrefix(opened.View(), opened.answerBlockFor(true)+"\n") {
+			} else if !opened.reasons || !strings.HasPrefix(opened.View(), ownColors(opened.answerBlockFor(true)+"\n")) {
 				t.Errorf("the account is not on the screen with its key:\n%s", opened.View())
 			}
 			if len(again) > 0 {
@@ -567,5 +567,40 @@ func TestAWatchPassUnderTheReasons(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestTheReasonsOpenTheSameWayInColor holds that color decides nothing: the
+// reasons open in place, full screen or not at all at the same sizes with it
+// and without. A colored line that wraps is written differently on the screen
+// than in the text it is compared with.
+func TestTheReasonsOpenTheSameWayInColor(t *testing.T) {
+	where := func(prof termenv.Profile) map[string]string {
+		withTestRenderer(t, prof, true)
+		models := map[string]model{"short DNS": shortDNSFixture(t, "example.com:443")}
+		for _, sc := range answerScenarios(t) {
+			models[sc.name] = sc.build(t)
+		}
+		got := map[string]string{}
+		for name, m := range models {
+			for _, size := range [][2]int{{120, 40}, {100, 30}, {80, 30}, {80, 24}, {60, 20}, {40, 12}, {40, 8}, {24, 5}, {20, 4}} {
+				sized, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				after := sendKey(t, asModel(t, sized), "e")
+				got[fmt.Sprintf("%s at %dx%d", name, size[0], size[1])] = fmt.Sprintf("in place %v, full screen %v\n%s", after.reasons, after.detailsViewing, ansi.Strip(after.View()))
+			}
+		}
+		return got
+	}
+	plain, color, inPlace := where(termenv.Ascii), where(termenv.TrueColor), 0
+	for at, want := range plain {
+		if got := color[at]; got != want {
+			t.Errorf("%s, with color:\n%s\nwithout:\n%s", at, got, want)
+		}
+		if strings.HasPrefix(want, "in place true, full screen false") {
+			inPlace++
+		}
+	}
+	if inPlace < 10 {
+		t.Errorf("the reasons opened in place only %d times", inPlace)
 	}
 }

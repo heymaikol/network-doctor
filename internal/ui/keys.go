@@ -779,14 +779,14 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	if next.explaining && row >= 0 {
 		next.selected = row
 	}
-	view, shown := next.View(), false
+	shown := false
 	if next.reasons && !m.reasons {
-		shown = strings.HasPrefix(view, next.answerBlockFor(true)+"\n")
+		shown = strings.HasPrefix(next.screen(), next.answerBlockFor(true)+"\n")
 	} else {
 		// A cursor that only moved to the row is not an answer to the key.
 		still := m
 		still.selected = next.selected
-		shown = view != still.View()
+		shown = next.View() != still.View()
 	}
 	if shown {
 		return next, nil

@@ -20,7 +20,7 @@ permalink: /
       </div>
       <p class="home-platforms">Free, open-source terminal app for Linux, macOS, and Windows.</p>
       <div class="hero-secondary">
-        <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Get help without installing</a>
+        <a id="common-symptoms" href="#what-are-you-seeing">{% include icon.html name="activity" %} Get help without installing</a>
         <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a>
       </div>
     </div>
@@ -43,6 +43,17 @@ permalink: /
       <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
     </video>
   </figure>
+</section>
+
+<section class="home-symptoms" aria-labelledby="what-are-you-seeing">
+  <h2 id="what-are-you-seeing">What are you seeing?</h2>
+  <ul>
+    <li><a href="{{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}"><img src="{{ '/assets/symptom-drops.svg' | relative_url }}" alt="" width="240" height="120"> It keeps disconnecting</a></li>
+    <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}"><img src="{{ '/assets/symptom-nothing-loads.svg' | relative_url }}" alt="" width="240" height="120"> Wi-Fi is on, but nothing loads</a></li>
+    <li><a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}"><img src="{{ '/assets/symptom-no-address.svg' | relative_url }}" alt="" width="240" height="120"> The address can’t be found</a></li>
+    <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}"><img src="{{ '/assets/symptom-some-sites.svg' | relative_url }}" alt="" width="240" height="120"> Only some sites won’t load</a></li>
+  </ul>
+  <p><a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">Something else</a></p>
 </section>
 
 <section class="home-options signal-v2-options" aria-labelledby="start-here">

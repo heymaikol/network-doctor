@@ -202,17 +202,23 @@
 #content.home .recording-observations span { font-family: ui-monospace, monospace; color: var(--bay-accent); }
 #content.home .recording-observations div + div span { color: var(--bay-warning); }
 #content.home .recording-context { color: var(--bay-muted); font-size: .88em; }
-#content.home .signal-v2-options {
-  display: block;
-  margin-block-start: clamp(1.8rem, 4vw, 3.25rem);
-  padding-block-start: clamp(1rem, 2vw, 1.45rem);
-}
-#content.home .signal-v2-options > h2 {
+#content.home .home-symptoms { margin-block-start: clamp(1.8rem, 4vw, 3.25rem); }
+#content.home :is(.home-symptoms, .signal-v2-options) > h2 {
   font: 700 clamp(1.55rem, 3vw, 2.35rem)/1.14 "Signal Serif", Georgia, serif;
   letter-spacing: -.025em;
   margin: 0 0 .75rem;
   padding: 0;
   border: 0;
+}
+#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+#content.home .home-symptoms li { margin: 0; max-width: none; }
+#content.home .home-symptoms img { display: block; inline-size: 100%; block-size: auto; margin-block-end: .5rem; border-radius: .45rem; }
+#content.home .home-symptoms li a { display: block; block-size: 100%; }
+#content.home .home-symptoms p { margin: .75rem 0 0; }
+#content.home .signal-v2-options {
+  display: block;
+  margin-block-start: clamp(1.8rem, 4vw, 3.25rem);
+  padding-block-start: clamp(1rem, 2vw, 1.45rem);
 }
 #content.home .signal-next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-block: 1px solid var(--rule); }
 #content.home .signal-lane { min-width: 0; padding: .9rem 1.4rem .9rem 0; }

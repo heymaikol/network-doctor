@@ -317,6 +317,7 @@
 
 /* Pictures to choose from. The chosen one takes the whole width. */
 .docs-page .prose .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.docs-page .prose .results:has(> :nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .docs-page .prose .result { margin: 0; padding: .6rem; border: 2px solid var(--rule); border-radius: .6rem; }
 .docs-page .prose .result:is([open], :hover) { border-color: var(--doc-accent); }
 .docs-page .prose .result[open] { grid-column: 1 / -1; padding-inline: clamp(.6rem, 2.5vw, 1.35rem); }

@@ -10,6 +10,7 @@ package diagnostic
 import (
 	"go/ast"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -246,29 +247,36 @@ func TestSpecificExplanations(t *testing.T) {
 }
 
 // TestAMissingRouteIsNotBlamedOnTheRouter: a computer without a way out of its
-// network is told to renew its own connection. A router that is known and does
-// not answer, another route the kernel would have used, or a cause nobody saw
-// keeps the router as the suspect.
+// network is told to renew its own connection. Any other route the kernel had,
+// any address whose route is not known, and any other cause keep the router as
+// the suspect.
 func TestAMissingRouteIsNotBlamedOnTheRouter(t *testing.T) {
 	reconnect := plainTexts[DiagnosisLocalEgressFailure].try
+	v4, v6 := net.ParseIP("1.1.1.1"), net.ParseIP("2606:4700:4700::1111")
+	tried := []Attempt{{IP: v4}, {IP: v6}}
+	none4, none6 := RouteDecision{Destination: v4, Unreachable: true}, RouteDecision{Destination: v6, Unreachable: true}
+	both := []RouteDecision{none4, none6}
 	for _, name := range []string{"generic offline", "targeted DNS failure"} {
 		for _, tc := range []struct {
-			cause, want string
-			routes      []RouteDecision
+			name, cause, want string
+			tried             []Attempt
+			routes            []RouteDecision
 		}{
-			{RouteCauseNoDefaultRoute, reconnect, nil},
-			{RouteCauseNoDefaultRoute, reconnect, []RouteDecision{{Unreachable: true}}},
-			{RouteCauseNoDefaultRoute, plainTryOffline, []RouteDecision{{Unreachable: true}, {Iface: "tun0"}}},
-			{RouteCauseGatewayUnreachable, plainTryOffline, nil},
-			{RouteCauseSelectedPathFailed, plainTryOffline, nil},
-			{"", plainTryOffline, nil},
+			{"no route to any address", RouteCauseNoDefaultRoute, reconnect, tried, both},
+			{"two half routes instead of a default", RouteCauseNoDefaultRoute, plainTryOffline, tried, []RouteDecision{{Destination: v4, Iface: "tun0"}, none6}},
+			{"one route not known", RouteCauseNoDefaultRoute, plainTryOffline, tried, []RouteDecision{none6}},
+			{"no route known", RouteCauseNoDefaultRoute, plainTryOffline, tried, nil},
+			{"nothing tried", RouteCauseNoDefaultRoute, plainTryOffline, nil, both},
+			{"the router does not answer", RouteCauseGatewayUnreachable, plainTryOffline, tried, nil},
+			{"another cause", RouteCauseSelectedPathFailed, plainTryOffline, tried, both},
+			{"no cause seen", "", plainTryOffline, tried, both},
 		} {
 			c := matrixCaseNamed(t, name)
 			r := c.res[ProbeInternet]
-			r.Cause, r.Routes = tc.cause, tc.routes
+			r.Cause, r.Attempts, r.Routes = tc.cause, tc.tried, tc.routes
 			c.res[ProbeInternet] = r
 			if e := Explain(c.target, c.order, c.res); e.TryFirst != tc.want {
-				t.Errorf("%s, cause %q, routes %+v: first step %q, want %q", name, tc.cause, tc.routes, e.TryFirst, tc.want)
+				t.Errorf("%s, %s: first step %q, want %q", name, tc.name, e.TryFirst, tc.want)
 			}
 		}
 	}

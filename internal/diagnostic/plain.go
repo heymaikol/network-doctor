@@ -343,8 +343,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning = "Something answered the secure web check, but the reply could not be read as a web response. This run does not identify the responder or the cause."
 		}
 	}
-	// Plain HTTP failing beside working HTTPS is the old address alone.
-	if f.ID == DiagnosisHTTPNoResponse && res[ProbeHTTPS].Status == StatusPass {
+	// Plain HTTP failing beside working HTTPS is the old address alone. A run
+	// for an http:// address has no HTTPS check and knows nothing about HTTPS.
+	if https, ran := res[ProbeHTTPS]; f.ID == DiagnosisHTTPNoResponse && ran && https.Status == StatusPass {
 		e = Explanation{
 			Headline: "{host} works, but its unencrypted web address does not reply",
 			Meaning:  "Secure (https://) connections to {host} work. Only the older, unencrypted http:// address did not reply, which matters only for links or apps that still use it.",

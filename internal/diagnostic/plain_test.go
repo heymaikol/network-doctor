@@ -218,6 +218,7 @@ func TestSpecificExplanations(t *testing.T) {
 		{"TLS untrusted issuer", "does not trust", "Do not click past"},
 		{"path MTU black hole", "Larger transfers", "VPN"},
 		{"no plain HTTP response beside working HTTPS", "unencrypted web address", "https://"},
+		{"no HTTP response", "connected but did not reply", "Try again"}, // no HTTPS check ran
 		{"target refuses the connection", "was refused", "check its listener"},
 		{"targeted name has no records", "does not exist", "spelling"},
 		{"generic QUIC blocked", "faster connection method did not work", "do not need to change anything"},

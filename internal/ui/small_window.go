@@ -351,30 +351,31 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 			foot = both
 		}
 	}
-	if first, below, two := strings.Cut(foot, "\n"); two {
+	title = truncateText(title, width, "…")
+	switch first, below, two := strings.Cut(foot, "\n"); {
+	case m.notice == ctrlCNotice:
+		title = m.wrap(m.noticeView()) // the next one quits, so all of it
+	case two:
 		title, foot = first, below // the first key of two, where it has no room beside the way out
-	}
-	if m.notice != "" {
-		title = m.noticeView() // what the last key was told, not at the cost of the way out
+	case m.notice != "":
+		title = truncateText(m.noticeView(), width, "…") // what an earlier key was told
 	}
 	if typing {
 		input := m.filterInput
 		input.Width = max(width-textWidth(input.Prompt)-1, 1)
 		foot = input.View() + "\n" + foot
 	}
-	if m.notice == ctrlCNotice {
-		return m.wrap(title), foot, false // the next one quits, so all of it
-	}
-	return truncateText(title, width, "…"), foot, false
+	return title, foot, false
 }
 
-// noticeAndExit is a message in place of the keys of a view. The way out stays.
+// noticeAndExit is a message in place of the keys of a view. The way out stays,
+// and so does the first key of two that waits.
 func (m *model) noticeAndExit() string {
 	exit, does := m.overlayExit()
 	if exit == "" {
-		return m.wrap(m.noticeView())
+		return m.chordHint(m.wrap(m.noticeView()))
 	}
-	return m.wrap(m.noticeView()) + "\n" + renderHelpKeys(&m.st, m.width, exit, does)
+	return m.wrap(m.noticeView()) + "\n" + m.chordHint(renderHelpKeys(&m.st, m.width, exit, does))
 }
 
 // viewRows is what the title and the keys leave for the view itself.

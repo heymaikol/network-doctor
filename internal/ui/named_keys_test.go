@@ -60,10 +60,15 @@ func TestADialogNamesTheKeyThatActs(t *testing.T) {
 }
 
 // TestAStartedKeyHidesNothing: the first key of two is on screen while it
-// waits, in every view and size that takes it, and pushes no way out away.
+// waits, in every view and size that takes it, and pushes no way out away. A
+// message that was there first does not take its place.
 func TestAStartedKeyHidesNothing(t *testing.T) {
 	withTestRenderer(t, termenv.Ascii, true)
-	for _, first := range []string{"z", "ctrl+f", "ctrl+f z ctrl+f z ctrl+f"} {
+	for _, tc := range []struct{ first, notice string }{
+		{"z", ""}, {"ctrl+f", ""}, {"ctrl+f z ctrl+f z ctrl+f", ""},
+		{"ctrl+f", "saved"}, {"ctrl+f z ctrl+f", strings.Repeat("a long message ", 12)},
+	} {
+		first := tc.first
 		preset := clonePreset(defaultPreset)
 		preset[ctxList][actDown], preset[ctxViewer][actDown] = []string{first + " x"}, []string{first + " x"}
 		waited := 0
@@ -77,6 +82,9 @@ func TestAStartedKeyHidesNothing(t *testing.T) {
 					if strings.HasPrefix(name, "result: vim") || name == "details: vim, half a chord" {
 						continue // their own keys
 					}
+					if tc.notice != "" {
+						m.setNotice(tc.notice, false)
+					}
 					before := ansi.Strip(m.View())
 					for _, press := range strings.Fields(first) {
 						next, _ := m.handleKeyMsg(keyPress(press))
@@ -89,7 +97,7 @@ func TestAStartedKeyHidesNothing(t *testing.T) {
 					view := ansi.Strip(m.View())
 					lines := strings.Split(view, "\n")
 					if len(lines) > height {
-						t.Errorf("%s at %dx%d, %q: %d rows", name, width, height, first, len(lines))
+						t.Errorf("%s at %dx%d, %q over %q: %d rows", name, width, height, first, tc.notice, len(lines))
 					}
 					began := truncateText(displaySeq(first)+"…", width, "…")
 					for _, line := range lines {
@@ -98,10 +106,10 @@ func TestAStartedKeyHidesNothing(t *testing.T) {
 						}
 					}
 					if !strings.Contains(view, began) {
-						t.Errorf("%s at %dx%d waits after %q without a word:\n%s", name, width, height, first, view)
+						t.Errorf("%s at %dx%d waits after %q over %q without a word:\n%s", name, width, height, first, tc.notice, view)
 					}
 					if owner.out != "" && strings.Contains(before, owner.out) && !strings.Contains(view, owner.out) {
-						t.Errorf("%s at %dx%d: %q hides the way out:\n%s", name, width, height, first, view)
+						t.Errorf("%s at %dx%d: %q over %q hides the way out:\n%s", name, width, height, first, tc.notice, view)
 					}
 				}
 			}

@@ -3487,11 +3487,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if m.width > 0 {
 		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
 	}
-	help := joinChips(m.width, sep, []string{m.st.renderFaint(context), nav})
+	help := m.chordHint(joinChips(m.width, sep, []string{m.st.renderFaint(context), nav}))
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
-	return m.chordHint(help)
+	return help
 }
 
 // narrowMapSelection offers an alternate orientation row when the smallest

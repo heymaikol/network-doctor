@@ -85,9 +85,9 @@ func TestHelpOverlayScrolls(t *testing.T) {
 		return asModel(t, u)
 	}
 
-	for _, height := range []int{32, 30, 24, 20, 16, 10} {
-		t.Run(fmt.Sprintf("100x%d", height), func(t *testing.T) {
-			m := open(100, height)
+	for _, size := range [][2]int{{70, 32}, {70, 30}, {70, 24}, {70, 20}, {70, 16}, {70, 10}, {100, 24}, {100, 20}, {100, 16}, {100, 10}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := open(size[0], size[1])
 			top := ansi.Strip(m.View())
 			if !strings.Contains(top, "lines 1-") || !strings.Contains(top, "scroll") {
 				t.Fatalf("short help has no continuation indication:\n%s", top)
@@ -102,7 +102,11 @@ func TestHelpOverlayScrolls(t *testing.T) {
 			}
 			m = press(m, keyPress("end"))
 			bottom := ansi.Strip(m.View())
-			if !m.helping || !strings.Contains(bottom, "clear the filter, or back when none is set") ||
+			last := bottom
+			if size[0] == 100 {
+				last = seen // the second column ends above the first
+			}
+			if !m.helping || !strings.Contains(last, "clear filter or go back") || !strings.Contains(bottom, "quit") && size[0] == 100 ||
 				!strings.Contains(bottom, "close") {
 				t.Fatalf("bottom of help is not reachable:\n%s", bottom)
 			}
@@ -158,6 +162,27 @@ func TestHelpOverlayResize(t *testing.T) {
 	}
 }
 
+// oneColumn undoes the two columns of a wide sheet: all of the left one, then all
+// of the right one, then what stands below both.
+func oneColumn(sheet string) string {
+	body, foot, _ := strings.Cut(sheet, "\n\n")
+	lines, at := strings.Split(body, "\n"), 0
+	for _, line := range lines {
+		if before, _, ok := strings.Cut(line, "Output viewer"); ok {
+			at = lipgloss.Width(before)
+		}
+	}
+	if at == 0 {
+		return sheet
+	}
+	var left, right strings.Builder
+	for _, line := range lines {
+		left.WriteString(strings.TrimRight(ansi.Cut(line, 0, at), " ") + "\n")
+		right.WriteString(ansi.Cut(line, at, 1000) + "\n")
+	}
+	return left.String() + right.String() + "\n" + foot
+}
+
 // TestHelpOverlayFitsNarrowTerminal renders the cheatsheet at the widths the
 // rest of the TUI supports, for every preset. No row may be wider than the
 // terminal: the terminal would hard-wrap it into display rows MaxHeight never
@@ -189,11 +214,23 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 				}
 			}
 			bottom := ansi.Strip(v)
+			last := bottom
 			if !strings.Contains(bottom, "any key close") {
+				for page := m; w == 100 && !strings.Contains(last, "  back"); { // the second column ends above the first
+					next := asModel(t, must(page.Update(keyPress("pgdown"))))
+					if next.helpVP.YOffset == page.helpVP.YOffset {
+						break
+					}
+					page = next
+					last = ansi.Strip(page.View())
+				}
 				u, _ = m.Update(keyPress("end"))
 				bottom = ansi.Strip(asModel(t, u).View())
+				if w != 100 {
+					last = bottom
+				}
 			}
-			if !regexp.MustCompile(`(?m)^  q +back *$`).MatchString(bottom) || !strings.Contains(bottom, "close") {
+			if !regexp.MustCompile(`(?m)(^|  )  q +back *$`).MatchString(last) || !strings.Contains(bottom, "close") {
 				t.Errorf("%s %dx%d: final help is not reachable:\n%s", preset, w, h, bottom)
 			}
 			m.height = 0 // unclipped: every entry must survive wrapping
@@ -203,6 +240,7 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 					t.Errorf("%s width %d: line is %d wide: %q", preset, w, got, line)
 				}
 			}
+			sheet = oneColumn(sheet)
 			if !strings.HasPrefix(sheet, "Keys\n") || !strings.Contains(sheet, "\nOutput viewer\n") || !strings.HasSuffix(sheet, "\nany key close") {
 				t.Errorf("%s width %d: headings or close hint lost:\n%s", preset, w, sheet)
 			}
@@ -224,7 +262,7 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 				}
 			}
 			for _, tool := range m.tools {
-				expect(tool.Key, "run "+tool.Name)
+				expect(tool.Key, tool.Name)
 			}
 		}
 	}

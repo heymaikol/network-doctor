@@ -3619,6 +3619,9 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 	return false
 }
 
+// helpTextWidth is the room a column of the sheet needs beside its keys.
+const helpTextWidth = 24
+
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m *model) helpContent() string {
 	var labels [numContexts][numKeyActions]string
@@ -3637,14 +3640,24 @@ func (m *model) helpContent() string {
 	// back to wrapping the whole row.
 	indentLen := 2 + keyWidth + 2
 	indent := padSpaces(indentLen)
+	// With room for it the sheet is two columns: the keys of the run, and beside
+	// them the tools and the keys of a long output. All of it is then in view on
+	// most screens, where one column took two or three pages.
+	const gutter = "  "
+	width := m.width
+	col := (m.width - len(gutter)) / 2
+	two := col >= indentLen+helpTextWidth
+	if two {
+		width = col
+	}
 	writeRow := func(dst *strings.Builder, k, desc string) {
 		keyPad := padSpaces(max(keyWidth-textWidth(k), 0) + 2)
-		if m.width > 0 && m.width <= indentLen {
-			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), m.width))
+		if width > 0 && width <= indentLen {
+			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), width))
 			dst.WriteByte('\n')
 			return
 		}
-		wrapped := wrapText(desc, m.width-indentLen)
+		wrapped := wrapText(desc, width-indentLen)
 		dst.WriteString("  ")
 		m.st.writeSpan(dst, m.st.keySpan, k, &m.st.key)
 		dst.WriteString(keyPad)
@@ -3671,22 +3684,29 @@ func (m *model) helpContent() string {
 		}
 		return help, true
 	}
-	var b strings.Builder
+	var b, right strings.Builder
 	b.Grow(4096)
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Keys")))
-	b.WriteByte('\n')
+	beside := &b
+	if two {
+		beside = &right
+	}
+	title := m.wrap(m.st.renderPanelTitle("Keys")) + "\n"
 	// The list context is sectioned by the same groups the Actions menu is
 	// sorted into, so the sheet and the menu teach one hierarchy rather than
 	// two orders of the same keys. It is also what separates the drill-down
 	// tools from the built-in actions: as one flat list they read as more
 	// vocabulary to learn rather than as the installed binaries they are.
 	for group := range groupNames {
+		dst := &b
+		if actionGroup(group) == groupTools {
+			dst = beside
+		}
 		wroteHeader := false
 		writeGroupHeader := func() {
 			if !wroteHeader {
 				wroteHeader = true
-				b.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
-				b.WriteByte('\n')
+				dst.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
+				dst.WriteByte('\n')
 			}
 		}
 		for _, def := range actionDefs {
@@ -3695,7 +3715,7 @@ func (m *model) helpContent() string {
 				continue
 			}
 			writeGroupHeader()
-			writeRow(&b, labels[ctxList][def.act], help.details)
+			writeRow(dst, labels[ctxList][def.act], help.details)
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
@@ -3703,22 +3723,39 @@ func (m *model) helpContent() string {
 				// In Watch Mode a built-in key resolves before a tool hotkey, so
 				// the tool has no key there and only the Actions menu reaches it.
 				if _, builtIn := m.lookupSeq(ctxList, tool.Key); builtIn {
-					writeRow(&b, "", "run "+tool.Name+" (Actions menu only in Watch Mode)")
+					writeRow(dst, "", tool.Name+" (in Actions)")
 					continue
 				}
-				writeRow(&b, tool.Key, "run "+tool.Name)
+				writeRow(dst, tool.Key, tool.Name)
 			}
 		}
 	}
-	b.WriteByte('\n')
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
-	b.WriteByte('\n')
+	if beside.Len() > 0 {
+		beside.WriteByte('\n')
+	}
+	beside.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
+	beside.WriteByte('\n')
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			writeRow(&b, labels[ctxViewer][def.act], help.details)
+			writeRow(beside, labels[ctxViewer][def.act], help.details)
 		}
 	}
-	return b.String()
+	if !two {
+		return title + b.String()
+	}
+	var sheet strings.Builder
+	sheet.Grow(b.Len() + 2*right.Len() + 2048)
+	sheet.WriteString(title)
+	for l, r := b.String(), right.String(); l != "" || r != ""; {
+		var row, next string
+		row, l, _ = strings.Cut(l, "\n")
+		next, r, _ = strings.Cut(r, "\n")
+		sheet.WriteString(row)
+		sheet.WriteString(padSpaces(col - textWidth(row) + len(gutter)))
+		sheet.WriteString(next)
+		sheet.WriteByte('\n')
+	}
+	return sheet.String()
 }
 
 func (m *model) helpScrollFooter() string {

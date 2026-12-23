@@ -730,10 +730,10 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 
 		// Help sheet and next-step hint steer away from p in Watch Mode, keep p in one-shot.
 		wm.width, om.width = 200, 200
-		if sheet := ansi.Strip(wm.helpContent()); !strings.Contains(sheet, "in Watch Mode, stop scheduling passes") || !strings.Contains(sheet, "Actions menu only in Watch Mode") {
+		if sheet := ansi.Strip(wm.helpContent()); !strings.Contains(sheet, "pause or resume watching") || !strings.Contains(sheet, "(in Actions)") {
 			t.Errorf("watch cheatsheet missing pause/ping notes:\n%s", sheet)
 		}
-		if sheet := ansi.Strip(om.helpContent()); strings.Contains(sheet, "stop scheduling passes") || strings.Contains(sheet, "Actions menu only") {
+		if sheet := ansi.Strip(om.helpContent()); strings.Contains(sheet, "pause or resume watching") || strings.Contains(sheet, "(in Actions)") {
 			t.Errorf("one-shot cheatsheet leaked watch notes:\n%s", sheet)
 		}
 

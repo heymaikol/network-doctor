@@ -257,14 +257,16 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return next, nil
 	}
 	view := next.draw()
-	if next.cur.active != nil && next.cur.active != m.cur.active {
-		// Without room under the result the output opens by itself. The map is
-		// the output of its scan.
+	if next.jobSeq != m.jobSeq && !next.networkMap && !next.showsOutput() {
+		// Without room under the result the output opens by itself, and so does
+		// the reason a tool did not start. The map is the output of its scan.
 		full := next
 		full.openOutput()
-		if !next.networkMap && !next.showsOutput() && full.overlayFits() {
+		if full.overlayFits() {
 			return full, cmd
 		}
+	}
+	if next.cur.active != nil && next.cur.active != m.cur.active {
 		// Other hints under the result do not say that something runs.
 		if pane, _, _ := strings.Cut(next.jobTitle(), "\n"); !strings.Contains(view, pane) {
 			return next, tea.Batch(cmd, next.setNotice("running "+next.cur.name, true))

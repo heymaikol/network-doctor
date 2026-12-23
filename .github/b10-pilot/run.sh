@@ -44,7 +44,7 @@ test "$GITHUB_EVENT_NAME" = workflow_dispatch
 test "$GITHUB_REPOSITORY" = heymaikol/network-doctor
 test "$GITHUB_REF" = refs/heads/qa/b10-pty-fda91f29
 A=fda91f29267f5e3cf0ad7091efd5d5d2a35be444
-B=2f76fb3c214cc8e8994488318126dd02186172ef
+B=5ceb60080af8b1ec5a18f1c551430728cf005c24
 url=https://github.com/heymaikol/network-doctor.git
 git -c credential.helper= fetch --no-tags --depth=1 "$url" "$A" "$B"
 test "$(git rev-parse "$A^{commit}")" = "$A"
@@ -61,7 +61,7 @@ while read -r file left right; do
 done <<'PINS'
 internal/ui/view.go 479367b561834ba4f2a56478be6728b4ba1b3997 7609efe31f15dd8846ab77723e6fea6aa3f9f26b
 internal/ui/watch_switchboard.go ac37cad31f1ad1953237116ec19c0ebc07f238c2 a7e0b1dc8b5c45709ef5721860111075389f3db1
-internal/ui/watch_switchboard_test.go 9b12931e7c7ed6686633680dca9487147c75b265 a762d9b353afbd020a6e9534b969afedbd32bdc7
+internal/ui/watch_switchboard_test.go 9b12931e7c7ed6686633680dca9487147c75b265 f6af405fdd8ff81fba741f670edcd735c90c3425
 PINS
 test "$(git hash-object "$root/A/go.mod")" = 299433d8d575b2d296062b795691fc423965b8cc
 test "$(git hash-object "$root/A/go.sum")" = d824ba2a9426da73732089de4198a38f92a572f8

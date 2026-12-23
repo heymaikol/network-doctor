@@ -14,6 +14,11 @@ for name,pin in {
     b=(src/name).read_bytes()
     assert h(b)==pin, name
     s=b.decode()
+    if name == 'b10-wrapper.go':
+        s=replace(s, '\ttea "github.com/charmbracelet/bubbletea"\n', '\ttea "github.com/charmbracelet/bubbletea"\n\t"github.com/charmbracelet/lipgloss"\n\t"github.com/charmbracelet/x/term"\n')
+        s=replace(s, '\tCue                     string\n', '\tCue                     string\n\tTTY                     bool\n\tColorProfile            int\n')
+        s=replace(s, '\t\tCue: w.m.keys.pairLabel(ctxList, actUp, actDown) + " select", View: w.m.View(),\n', '\t\tCue: w.m.keys.pairLabel(ctxList, actUp, actDown) + " select", View: w.m.View(),\n\t\tTTY: term.IsTerminal(os.Stdout.Fd()), ColorProfile: int(lipgloss.ColorProfile()),\n')
+        s=replace(s, '\tm.setTheme(resolveTheme("Harbor"))\n', '\tm.setTheme(resolveTheme("harbor"))\n\tif m.theme.Name != "harbor" {\n\t\tt.Fatal("B10 harness did not resolve Harbor palette")\n\t}\n')
     if name != 'b10-wrapper.go':
         s=replace(s,'fbc1bb284c3db5374a27463adc95292633592c5e',stock)
         s=replace(s,'f16faa5bd88fc26659876a5287b125e197496c10',watch)
@@ -27,6 +32,8 @@ for name,pin in {
         s,n=re.subn(r'(?ms)^ const expectedLanes=\[.*?\](?=\.flatMap)', ' const expectedLanes=[[80,8,"default","rgb"]]',s)
         assert n==1
         s=replace(s,'a.equal(p.size,16);','a.equal(p.size,2);')
+        color='  if(lane.color==="rgb") a(anyRGB,lane.lane+" lacks actual RGB cells");'
+        s=replace(s,color,"  if(lane.color===\"rgb\" && !anyRGB) {\n   const ack=acks[0];\n   const counts={rgb:0,indexed:0,ansi:0};\n   const sgr=original.subarray(0,prev.length).toString(\"utf8\").matchAll(/\\x1b\\[([0-9;]*)m/g);\n   for(const m of sgr) {\n    const values=m[1].split(\";\").map(Number);\n    for(let i=0;i<values.length;i++) {\n     const n=values[i];\n     if(n===38||n===48) {\n      const mode=values[++i];\n      if(mode===2){counts.rgb++;i+=3;} else if(mode===5){counts.indexed++;i++;}\n     } else if(n>=30&&n<=37||n>=40&&n<=47||n>=90&&n<=97||n>=100&&n<=107) counts.ansi++;\n    }\n   }\n   const observed=Number.isInteger(ack.ColorProfile)&&ack.ColorProfile>=0&&ack.ColorProfile<=3 ? ack.ColorProfile : null;\n   console.error(\"ND_B10_RGB_DIAGNOSTIC \"+JSON.stringify({lane:lane.lane,tty:ack.TTY===true,profile:observed,counts}));\n  }\n"+color)
     b=s.encode()
     print(name,h(b))
     if str(dst)!='-':

@@ -50,13 +50,13 @@ for row in m['lanes']:
 assert {x.name for x in (root/'capture').iterdir()}=={*lanes,'manifest.json'}
 assert sum(map(len,doc.values()))<=8*1024*1024
 meta={'qa_checkout':qa,'public_stock':'fda91f29267f5e3cf0ad7091efd5d5d2a35be444',
- 'public_candidate_donor':'2f76fb3c214cc8e8994488318126dd02186172ef','go':'go1.27.5',
+ 'public_candidate_donor':'5ceb60080af8b1ec5a18f1c551430728cf005c24','go':'go1.27.5',
  'watch_blobs':['ac37cad31f1ad1953237116ec19c0ebc07f238c2','a7e0b1dc8b5c45709ef5721860111075389f3db1'],
  'view_blobs':['479367b561834ba4f2a56478be6728b4ba1b3997','7609efe31f15dd8846ab77723e6fea6aa3f9f26b'],
- 'test_blobs':['9b12931e7c7ed6686633680dca9487147c75b265','a762d9b353afbd020a6e9534b969afedbd32bdc7'],
- 'fixtures_sha256':['d0f4aad1e24c5e4ead412681ce7d0b58e3bd50df3b0b9d28531fb899101879a5',
+ 'test_blobs':['9b12931e7c7ed6686633680dca9487147c75b265','f6af405fdd8ff81fba741f670edcd735c90c3425'],
+ 'fixtures_sha256':['155c88386e300e2dbe089e6a71260d67abd660aaef14d314c37bce091ffc26b3',
  '6ad0fde82c1959061d56283bf47755a7bb40cd92b510c8e6339772b0faffc115',
- '1d7e3d8570502e21237adf6db37ca8bc1e5d884d45f84ba408a55fef2de2858a'],
+ '6ddbb0eb7dd60ce332d0a446f35249bc61cdb3ec699191afd1ea0b657549d317'],
  'xterm_js_sha256':'17a90b650cf6b77cce2b98c4063884d43545e4ce177a54b76ccfc906f1aacaed',
  'lanes':4,'prefixes':28,'files_sha256':{k:sha(b) for k,b in doc.items()}}
 doc['source.json']=json.dumps(meta,sort_keys=True).encode()

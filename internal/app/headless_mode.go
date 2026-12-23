@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -251,12 +252,18 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 
 // announceSaved says where the artifact went. It goes to stderr, because stdout
 // is empty or holds the report. The path is printed as it is and not quoted: a
-// quoted Windows path has every backslash twice and cannot be copied.
+// quoted Windows path has every backslash twice and cannot be copied. Only a
+// path the terminal cannot show as it is gets quoted, so that it still names the
+// file that was written.
 func announceSaved(stderr io.Writer, h headless, what string) {
 	if h.support {
 		what = "sanitized support " + what
 	}
-	fmt.Fprintln(stderr, strings.ToUpper(what[:1])+what[1:], "written to", textsafe.Clean(h.save))
+	path := textsafe.Clean(h.save)
+	if path != h.save {
+		path = strconv.Quote(h.save)
+	}
+	fmt.Fprintln(stderr, strings.ToUpper(what[:1])+what[1:], "written to", path)
 }
 
 type diagnosisOutput struct {

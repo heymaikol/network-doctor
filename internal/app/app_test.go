@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1635,6 +1636,14 @@ func TestSavingSaysWhichFileWasWritten(t *testing.T) {
 		}
 		if stdout.Len() != 0 || !strings.HasSuffix("\n"+stderr.String(), "\n"+tt.want+path+"\n") {
 			t.Errorf("%s %q: stdout %q, stderr %q, want %q as the last line of stderr", tt.flag, tt.args, stdout.String(), stderr.String(), tt.want+path)
+		}
+	}
+	// A character the terminal cannot show must not turn into the name of another file.
+	for _, path := range []string{"a\tb.ndoc", "a\u200db.ndoc"} {
+		var stderr bytes.Buffer
+		announceSaved(&stderr, headless{save: path}, "snapshot")
+		if want := "Snapshot written to " + strconv.Quote(path) + "\n"; stderr.String() != want {
+			t.Errorf("%q: %q, want %q", path, stderr.String(), want)
 		}
 	}
 }

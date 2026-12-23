@@ -274,7 +274,12 @@ incident each time. The first later working or degraded pass closes it as a
 recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
-latest incident, left/right to select another retained incident, and `w` there
+latest incident. A timeline comes first: the last full check that passed, what failed
+and for how long, a move to another network interface seen in the same run, stretches
+in which Watch was paused, and the first run that passed again. Passed does not
+mean that a website is healthy: one that answers with an error page has answered. Press `e` for
+the technical record with every recorded change.
+Press left/right to select another retained incident, and `w` there
 to save the selected incident as `.ndoc`. Press `Esc` to return to the results
 without stopping Watch Mode. With the default keys, press `q` on the results
 screen to stop Watch Mode. A target restart clears the incident
@@ -327,7 +332,7 @@ The TUI's default key bindings:
 | `a` | expand the checks a finished run collapsed, and collapse them again |
 | `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
 | `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
-| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
+| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
 | `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |
@@ -1747,7 +1752,7 @@ It is a view of the finding, not a second diagnosis. It is chosen from the findi
 
 If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
 
-The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
 
 ## Diagnostic snapshots
 

@@ -23,7 +23,7 @@ At work or school, [ask first](#restricted-networks).
 
 4. **Run it**
 
-   <img src="../site/assets/install-result.svg" width="400" height="210" alt="Network Doctor shows which place on the way fails.">
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
 
    ```powershell
    .\netdoc.exe
@@ -80,7 +80,7 @@ Update: `scoop update network-doctor`
 
 3. **Run it**
 
-   <img src="../site/assets/install-result.svg" width="400" height="210" alt="Network Doctor shows which place on the way fails.">
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
 
    ```sh
    netdoc
@@ -152,7 +152,7 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 
 3. **Run it**
 
-   <img src="../site/assets/install-result.svg" width="400" height="210" alt="Network Doctor shows which place on the way fails.">
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Four checks, each with a result of its own: this computer, internet, name lookup, website. Here the name lookup fails.">
 
    ```sh
    netdoc

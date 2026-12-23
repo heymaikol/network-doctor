@@ -175,7 +175,7 @@ func (m *model) incidentFooter() string {
 	}
 	// A short window keeps its rows for the incident. These hints go, in this
 	// order, until the keys take no more than a third of it and leave three rows.
-	spare := []string{"pgup/pgdn", "w", "y", "←/→", "↑/↓"}
+	spare := []string{"pgup/pgdn", "w", "y", "←/→", "↑/↓", "e"}
 	for n := 0; ; n++ {
 		footer := render(append([]string{"↑/↓", "pgup/pgdn"}, spare[:n]...)...)
 		if m.incidentVP.TotalLineCount() > m.incidentRows(footer) {

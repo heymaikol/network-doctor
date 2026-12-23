@@ -999,7 +999,7 @@ func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
 					sized, _ := sized(t, m, width, height)
 					view := ansi.Strip(sized.View())
 					flat := strings.Join(strings.Fields(view), " ")
-					if rows := strings.Count(view, "\n") + 1; rows > height || sized.incidentVP.Height < height/3 {
+					if rows := strings.Count(view, "\n") + 1; rows > height || sized.incidentVP.Height < max(height/3, 3) {
 						t.Errorf("%d incidents, record %v, %dx%d: %d rows, %d for the incident", incidents, open, width, height, rows, sized.incidentVP.Height)
 					}
 					if !strings.Contains(flat, "esc/q back") && !strings.Contains(flat, "esc back") || !strings.Contains(flat, "record") && (height > 6 || width >= 40) {

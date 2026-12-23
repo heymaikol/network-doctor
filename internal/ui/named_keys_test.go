@@ -540,3 +540,30 @@ func TestAKeptFrameIsNoOldFrame(t *testing.T) {
 		t.Error("the reasons are closed and still on screen")
 	}
 }
+
+// TestAKeyThatOnlyClearsAFilterIsNoWayOut: with Back on a key of its own, the
+// other action takes the filter away and stays, so no window calls it "back".
+func TestAKeyThatOnlyClearsAFilterIsNoWayOut(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	preset := clonePreset(defaultPreset)
+	preset[ctxViewer][actBack], preset[ctxViewer][actClearFilter] = []string{"q"}, []string{"ctrl+f x"}
+	m := keyboardOwners(t)["output, filtered"].m
+	m.keys, m.frame = newKeymap(preset), nil
+	for _, w := range []int{19, 20, 24, 40, 80} {
+		small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: 1})
+		first := typed(t, small, "ctrl+f")
+		if view := ansi.Strip(first.View()); strings.Contains(view, "x back") || !strings.Contains(view, "q back") {
+			t.Errorf("%d columns, after the first key: %q", w, view)
+		}
+		if both := typed(t, first, "x"); both.filter != m.filter || both.overlay() == "" {
+			t.Errorf("%d columns: the two keys took the filter or the output away unseen", w)
+		}
+		if out := typed(t, first, "q"); out.overlay() != "" {
+			t.Errorf("%d columns: the named key does not leave %s", w, out.overlay())
+		}
+	}
+	// With room for the output the same two keys clear the filter and stay.
+	if large := typed(t, updated(t, m, tea.WindowSizeMsg{Width: 80, Height: 24}), "ctrl+f", "x"); large.filter != "" || large.overlay() == "" {
+		t.Errorf("filter %q, %q open", large.filter, large.overlay())
+	}
+}

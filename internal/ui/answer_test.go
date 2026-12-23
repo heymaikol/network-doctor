@@ -384,16 +384,27 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				}
 			}
 
-			// Findings/skips stay visible while routine PASS/N/A collapse; 'a' expands all rows.
+			// Findings stay visible while routine PASS/N/A collapse. So does a check that
+			// another failure stopped, which the failure's own row explains and the
+			// summary counts. 'a' expands all rows.
+			stopped := 0
 			for _, p := range rowProbes(nm) {
 				st := nm.results[p.ID].Status
 				shown := hasRow(v, p.Name)
 				if (st == diagnostic.StatusPass || st == diagnostic.StatusNA) && shown && nm.probes[nm.selected].ID != p.ID {
 					t.Errorf("routine %s row not collapsed", p.ID)
 				}
-				if st != diagnostic.StatusPass && st != diagnostic.StatusNA && !shown {
+				needs := slices.IndexFunc(p.Deps, func(id diagnostic.ProbeID) bool {
+					return nm.results[id].Status == diagnostic.StatusFail || nm.results[id].Status == diagnostic.StatusSkip
+				})
+				if st == diagnostic.StatusSkip && needs >= 0 && !shown {
+					stopped++
+				} else if st != diagnostic.StatusPass && st != diagnostic.StatusNA && !shown {
 					t.Errorf("finding %s (%s) hidden", p.ID, st)
 				}
+			}
+			if stopped > 0 && !strings.Contains(collapsedRow(v), fmt.Sprintf("· %d skipped", stopped)) && !strings.Contains(collapsedRow(v), fmt.Sprintf("· %d other checks skipped", stopped)) {
+				t.Errorf("%d checks could not run, and the summary does not say so: %q", stopped, collapsedRow(v))
 			}
 			_, expView := renderAt(t, press(t, nm, "a"))
 			for _, p := range rowProbes(nm) {

@@ -365,6 +365,31 @@ func TestCompactViewKeepsRowsThatDidNotPass(t *testing.T) {
 	}
 }
 
+// TestCompactViewFoldsWhatAFailureStopped: one failed check stops the checks
+// that need it. They are counted in the summary, and the failure keeps its row.
+func TestCompactViewFoldsWhatAFailureStopped(t *testing.T) {
+	for _, tc := range []struct {
+		failed diagnostic.ProbeID
+		want   string
+	}{
+		{diagnostic.ProbeDNS, "· 5 skipped, 5 passed (a expand)"},
+		{diagnostic.ProbeTargetTCP, "· 3 skipped, 7 passed (a expand)"},
+		{diagnostic.ProbeTLS, "· 1 skipped, 9 passed (a expand)"},
+	} {
+		m, v := renderAt(t, pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{tc.failed: diagnostic.StatusFail}))
+		if got := strings.TrimSpace(collapsedRow(v)); got != tc.want || !hasRow(v, probeName(t, m, tc.failed)) {
+			t.Errorf("%s failed: summary %q, want %q, and a row for the failure:\n%s", tc.failed, got, tc.want, v)
+		}
+		_, open := renderAt(t, press(t, m, "a"))
+		for _, i := range m.checkRows() {
+			name := m.probes[i].Name
+			if m.results[m.probes[i].ID].Status == diagnostic.StatusSkip && (hasRow(v, name) || !hasRow(open, name)) {
+				t.Errorf("%s failed: %q is one of the folded rows, and `a` has to show it:\n%s\n%s", tc.failed, name, v, open)
+			}
+		}
+	}
+}
+
 // TestNoCollapsedRowWhenNothingIsHidden: a run with nothing to collapse says
 // nothing, rather than reporting that it collapsed zero checks.
 func TestNoCollapsedRowWhenNothingIsHidden(t *testing.T) {
@@ -630,10 +655,10 @@ func TestCollapsedRowCountsPassedAndNAApart(t *testing.T) {
 // TestCollapsedRowFitsThePanel: the summary sits in a 36-column panel, and a
 // row that wraps costs the block a second display row no row count saw coming.
 func TestCollapsedRowFitsThePanel(t *testing.T) {
-	for _, tc := range []struct{ pass, na int }{{13, 0}, {0, 13}, {13, 13}, {1, 1}} {
-		row := ansi.Strip(healthyModel(t).collapsedChecksRow(tc.pass, tc.na))
+	for _, tc := range []struct{ pass, na, skip int }{{13, 0, 0}, {0, 13, 0}, {13, 13, 0}, {1, 1, 0}, {0, 0, 13}, {13, 0, 9}, {0, 13, 9}, {9, 9, 9}, {10, 2, 2}} {
+		row := ansi.Strip(healthyModel(t).collapsedChecksRow(hiddenRows{pass: tc.pass, na: tc.na, skip: tc.skip}))
 		if w := lipgloss.Width(row); w > 36 {
-			t.Errorf("collapsedChecksRow(%d, %d) = %q, %d columns wide, want at most 36", tc.pass, tc.na, row, w)
+			t.Errorf("collapsedChecksRow(%+v) = %q, %d columns wide, want at most 36", tc, row, w)
 		}
 	}
 }

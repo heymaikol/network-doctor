@@ -1059,7 +1059,7 @@ func (m *model) clipLayout(out, tail string) string {
 	switch {
 	case m.actionsOpen:
 	case len(m.pendingKeys) > 0:
-		answer = truncateText(m.chordHint("press the next key"), max(m.width, 1), "…")
+		answer = m.chordHint(truncateText("press the next key", max(m.width, 1), "…"))
 	case m.notice != "":
 		answer = m.noticeView()
 	}
@@ -3087,7 +3087,7 @@ func renderHelpKeysFast(st *styles, width int, kv []string) (string, bool) {
 // confirmView replaces the help bar with the pending advanced tool's exact
 // command and a run/cancel gate, so the scan is always shown before it runs.
 func (m *model) confirmView() string {
-	return m.focusView(m.confirmText(), 0, min(fitPanelWidth(m.st.focusPanel, m.width), 76), "y", "run", "esc", "cancel")
+	return m.focusView(m.confirmText(), 0, min(fitPanelWidth(m.st.focusPanel, m.width), 76), askKeys...)
 }
 
 func (m *model) confirmText() string {
@@ -3112,7 +3112,7 @@ func (m *model) promptView(withForms bool) string {
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	return m.focusView(body, 1, min(fitPanelWidth(m.st.focusPanel, m.width), 76), "↑/↓", "history", "enter", "run", "esc", "back")
+	return m.focusView(body, 1, min(fitPanelWidth(m.st.focusPanel, m.width), 76), promptKeys...)
 }
 
 // promptForms says what to type. It names the forms most people need; --help
@@ -3140,8 +3140,7 @@ func (m *model) themeView() string {
 		pad := strings.Repeat(" ", names-lipgloss.Width(t.Name)+2)
 		b.WriteString(marker + name + pad + m.st.faint.Render(t.About) + "\n")
 	}
-	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width),
-		"\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel")
+	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width), themeKeys...)
 }
 
 // menuHeadings is how many group labels the window items[first:first+n) draws:
@@ -3451,11 +3450,10 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help
 		}
-		help = m.chordHint(help)
 		if m.width > 0 {
 			help = truncateText(help, m.width, "…")
 		}
-		return help
+		return m.chordHint(help)
 	}
 
 	var context string
@@ -3545,7 +3543,12 @@ func (m *model) chordHint(help string) string {
 	if len(m.pendingKeys) == 0 {
 		return help
 	}
-	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
+	began := m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " ")) + "…")
+	first, _, _ := strings.Cut(help, "\n")
+	if m.width > 0 && textWidth(began)+5+textWidth(first) > m.width {
+		return truncateText(began, m.width, "…") + "\n" + help // never at the cost of a key
+	}
+	return began + m.st.renderFaint("  ·  ") + help
 }
 
 type helpCacheKey struct {
@@ -3829,14 +3832,17 @@ func (m model) helpOverlay() string {
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
+	// The first key of two that waits may take a row of the sheet.
+	foot := m.chordHint(m.help.scrollFoot)
+	rows := m.height - lipgloss.Height(foot)
 	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
-		return m.helpVP.View() + "\n" + m.help.scrollFoot
+		return clipLines(m.helpVP.View(), rows) + "\n" + foot
 	}
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
+	return clipLines(m.helpVP.View(), rows-1) + "\n" + m.st.renderFaint(context) + "\n" + foot
 }
 
 func (m *model) detailsHeader() string {

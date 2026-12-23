@@ -61,9 +61,44 @@ func (m *model) overlayFits() bool {
 	case m.verifying:
 		cols, rows = 40, 10
 	}
+	if keys := m.dialogKeys(); keys != nil && lipgloss.Width(m.shortKeys(keys)) > m.width {
+		return false
+	}
 	exit, _ := m.overlayExit()
 	return exit != "" && m.width >= cols && m.height >= rows
 }
+
+var (
+	promptKeys = []string{"↑/↓", "history", "enter", "run", "esc", "back"}
+	themeKeys  = []string{"↑/↓", "preview", "enter", "keep", "esc", "cancel"}
+	askKeys    = []string{"y", "run", "esc", "cancel"}
+)
+
+// dialogKeys is what a dialog names below itself. The key that acts and the one
+// that leaves come last, and where they do not fit together neither is asked.
+func (m *model) dialogKeys() []string {
+	switch m.overlay() {
+	case "the question":
+		return askKeys
+	case "the themes":
+		return themeKeys
+	case "an address":
+		return promptKeys
+	}
+	return nil
+}
+
+// shortKeys are those two in the rows there are, closer together in one row.
+func (m *model) shortKeys(keys []string) string {
+	keys = keys[len(keys)-4:]
+	if row := renderHelpKeys(&m.st, m.width, keys...); lipgloss.Height(row) <= m.keyRows() {
+		return row
+	}
+	return renderHelpKeys(&m.st, 0, keys[:2]...) + "  " + renderHelpKeys(&m.st, 0, keys[2:]...)
+}
+
+// keyRows is how many rows of a short window go to the keys of a dialog.
+func (m *model) keyRows() int { return max(m.height/6, 1) }
 
 // overlayExit is a key that leaves it, with what the key does, as far as the
 // two fit the width. The key is "" where none is set or none fits.
@@ -192,16 +227,15 @@ func (m *model) smallView() string {
 		wide.width = 0
 		exit, _ = wide.overlayExit()
 	}
-	rows := []string{m.st.fail.Render("✗ window too small"), m.chordHint(renderHelpKeys(&m.st, 0, exit, does))}
+	title := m.st.fail.Render("✗ window too small")
 	armed := m.notice == ctrlCNotice
 	if armed {
-		rows[0] = m.noticeView()
+		title = m.noticeView()
 	}
-	if m.height == 1 {
-		rows = rows[1:]
-		if armed {
-			rows[0] = renderHelpKeys(&m.st, 0, exit, does, "ctrl+c", "quit")
-		}
+	rows := append([]string{title}, strings.Split(m.chordHint(renderHelpKeys(&m.st, 0, exit, does)), "\n")...)
+	rows = rows[max(len(rows)-max(m.height, 1), 0):] // the way out is the last to go
+	if m.height == 1 && armed {
+		rows[0] = renderHelpKeys(&m.st, 0, exit, does, "ctrl+c", "quit")
 	}
 	for i := range rows {
 		rows[i] = truncateText(rows[i], max(m.width, 1), "…")
@@ -218,18 +252,25 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 	}
 	width := max(m.width, 1)
 	exit, does := m.overlayExit()
-	foot := m.chordHint(renderHelpKeys(&m.st, width, exit, does))
+	exits := truncateText(renderHelpKeys(&m.st, 0, exit, does), width, "…")
+	foot := m.chordHint(exits)
 	scroll := "↑/↓"
 	if !m.incidentViewing {
 		scroll = m.keys.pairLabel(ctxViewer, actUp, actDown)
 	}
 	typing := m.filtering && m.viewing && !m.detailsViewing && m.retestView == nil
-	if scroll != "" && !typing {
-		if both := m.chordHint(renderHelpKeys(&m.st, 0, scroll, "scroll", exit, does)); textWidth(both) <= width {
+	label := "scroll"
+	if typing {
+		scroll, label = "enter", "apply"
+	}
+	if scroll != "" {
+		if both := m.chordHint(renderHelpKeys(&m.st, 0, scroll, label, exit, does)); !strings.Contains(both, "\n") && textWidth(both) <= width {
 			foot = both
 		}
 	}
-	foot = truncateText(foot, width, "…")
+	if first, below, two := strings.Cut(foot, "\n"); two {
+		title, foot = first, below // the first key of two, where it has no room beside the way out
+	}
 	if m.notice != "" {
 		title = m.noticeView() // what the last key was told, not at the cost of the way out
 	}
@@ -284,8 +325,11 @@ func (m *model) focusView(body string, line, width int, keys ...string) string {
 	if m.height <= 0 || lipgloss.Height(framed)+3 <= m.height {
 		return framed
 	}
-	for from := 2; lipgloss.Height(footer) > max(m.height/6, 1) && from < len(keys); from += 2 {
+	for from := 2; lipgloss.Height(footer) > m.keyRows() && from < len(keys)-4; from += 2 {
 		footer = renderHelpKeys(&m.st, m.width, keys[from:]...)
+	}
+	if lipgloss.Height(footer) > m.keyRows() {
+		footer = m.shortKeys(keys)
 	}
 	footer = m.quitNoticeAbove(footer)
 	var lines []string

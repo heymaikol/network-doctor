@@ -493,6 +493,22 @@ func TestTheSecondKeyOfAWayOutIsNotCut(t *testing.T) {
 	for _, name := range []string{"details", "output", "comparison"} {
 		m := owners[name].m
 		m.keys, m.frame = newKeymap(preset), nil
+		// Down to the width of the second key alone it is whole, and the word
+		// "back" is what goes.
+		for w := textWidth("ctrl+b"); w < 19; w++ {
+			small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: 1})
+			if view := ansi.Strip(small.View()); w >= textWidth(displaySeq("ctrl+f ctrl+b")) && !strings.Contains(view, displaySeq("ctrl+f ctrl+b")) {
+				t.Errorf("%s, %d columns: the way out is cut: %q", name, w, view)
+			}
+			first := typed(t, small, "ctrl+f")
+			view := ansi.Strip(first.View())
+			if len(first.pendingKeys) == 0 || view == ansi.Strip(small.View()) || !strings.Contains(view, "ctrl+b") || textWidth(view) > w {
+				t.Errorf("%s, %d columns, after the first key: %q", name, w, view)
+			}
+			if out := typed(t, first, "ctrl+b"); out.overlay() != "" {
+				t.Errorf("%s, %d columns: the two keys do not leave %s", name, w, out.overlay())
+			}
+		}
 		for _, w := range []int{19, 20, 24, 40, 80} {
 			small := updated(t, m, tea.WindowSizeMsg{Width: w, Height: 1})
 			if view := ansi.Strip(small.View()); !strings.Contains(view, displaySeq("ctrl+f ctrl+b")) {

@@ -345,9 +345,9 @@ func (m *model) smallView() string {
 	if armed {
 		title = m.noticeView()
 	}
-	rows := append([]string{title}, strings.Split(m.chordHint(renderHelpKeys(&m.st, 0, exit, does)), "\n")...)
-	if m.height == 1 {
-		rows = []string{strings.Join(rows[1:], " ")} // the first key of two that waits, then the way out
+	rows := append([]string{title}, strings.Split(m.chordHint(m.wayOut("", exit, does)), "\n")...)
+	if m.height == 1 && len(rows) > 2 {
+		rows = []string{m.wayOut(rows[1]+" ", exit, does)} // the first key of two that waits, then the way out
 	}
 	rows = rows[max(len(rows)-max(m.height, 1), 0):] // the way out is the last to go
 	if m.height == 1 && armed {
@@ -359,6 +359,19 @@ func (m *model) smallView() string {
 	return strings.Join(rows, "\n")
 }
 
+// wayOut names a key that leaves, behind what else its row holds. A narrow window
+// loses the word for it first, then the rest of the row, and the key last.
+func (m *model) wayOut(before, exit, does string) string {
+	key := m.st.renderKey(exit)
+	named := renderHelpKeys(&m.st, 0, exit, does)
+	for _, row := range []string{before + named, before + key, named} {
+		if m.width <= 0 || textWidth(row) <= m.width {
+			return row
+		}
+	}
+	return key
+}
+
 // viewChrome is the title and the keys around a scrolling view, and whether the
 // line count has a row too. Where all of it would leave the view less than
 // three lines, one line of title and the way out remain.
@@ -368,7 +381,7 @@ func (m *model) viewChrome(header, footer, title string) (string, string, bool) 
 	}
 	width := max(m.width, 1)
 	exit, does := m.overlayExit()
-	exits := truncateText(renderHelpKeys(&m.st, 0, exit, does), width, "…")
+	exits := truncateText(m.wayOut("", exit, does), width, "…")
 	foot := m.chordHint(exits)
 	scroll := "↑/↓"
 	if !m.incidentViewing {

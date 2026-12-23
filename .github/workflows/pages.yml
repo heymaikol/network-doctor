@@ -105,6 +105,21 @@ jobs:
           printf 'ND_REFERENCE_MANIFEST %s\n' "$manifest"
           printf 'source commit: '; git rev-parse HEAD
           printf 'wiki commit: '; git -C wiki rev-parse HEAD
+      - name: Qualify exact Reference preview in Chromium
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
+        timeout-minutes: 4
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          timeout --kill-after=5s 150s node .github/scripts/qualify_reference_preview.cjs .github/scripts/reference_stock_fragment.html 974c104a58c2fe75b4f16c4e9cc73cf7ea59ee2c86c4181b4ff36d8570793d3f
+      - name: Preserve bounded Reference visual evidence
+        if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-preview-proof
+          path: ${{ runner.temp }}/nd801-proof-*/*
+          retention-days: 1
+          if-no-files-found: error
       - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preview_only != true
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

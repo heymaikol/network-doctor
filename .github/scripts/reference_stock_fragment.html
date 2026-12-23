@@ -1,0 +1,77 @@
+<h3 id="local-devices">Local devices</h3>
+
+<div class="map-run-scope">
+  <p><strong>Run or reopen.</strong> Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
+  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, within both its subnet and the source’s <code>/24</code> (shown on the map). After changing networks, use Retest. If <code>--iface</code> selected an address that changed, relaunch with the current interface or address using <code>--iface</code> instead. When checks finish, open Network map and confirm.</p>
+</div>
+
+<dl class="map-evidence-legend">
+  <div>
+    <dt><span aria-hidden="true">●</span> Reachable in this scan</dt>
+    <dd>A check got a reply or refusal for this address.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">○</span> Cached neighbor</dt>
+    <dd>The operating system has a record for the address. That does not prove a fresh reply or reachability.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">?</span> No response</dt>
+    <dd>Reachability is unknown. Silence does not prove it is offline. This is not a map badge.</dd>
+  </div>
+</dl>
+
+<p><strong>The map records addresses, not a complete list of devices.</strong> Another device or intermediary can answer for an address.</p>
+
+<details class="map-evidence-details">
+  <summary>What counts as evidence?</summary>
+  <p>A fresh ICMP echo reply, a successful TCP connect, or a TCP refusal on port 80 or 443 marks the address reachable at the time of the scan. TCP uses ordinary connect calls.</p>
+  <p>A valid link-layer mapping in the local table marks the address as a cached neighbor even if the mapping appears during the scan. Repeated observations update the same row, and the job output records their sources.</p>
+</details>
+
+<p>The active methods run in parallel, with up to 32 requests per method and a 750 ms budget per request. The job retains its 60-second overall limit. The scanner uses the Windows IP Helper echo API and neighbor table, macOS datagram ICMP and routing information base, and Linux datagram ICMP and <code class="language-plaintext highlighter-rouge">/proc/net/arp</code>. Linux ICMP depends on the kernel’s <a href="https://docs.kernel.org/networking/ip-sysctl.html">ping group policy</a>. An older or restricted Linux kernel can deny <a href="https://github.com/torvalds/linux/commit/c427bfec18f2190b8f4718785ee8ed2db4f84ee6">unprivileged binding to an interface</a>. The targeted <code class="language-plaintext highlighter-rouge">n</code> port scan still requires Nmap.</p>
+
+<p>Before each Windows echo, discovery checks that the selected IPv4 interface is still connected with the same interface identifier, owns a unique usable source address, and has an on-link route to the destination. Any IPv4 interface with weak-host send or receive enabled disables echo. A failed check stops further echo attempts, and other discovery methods can still report evidence. The <a href="https://learn.microsoft.com/en-us/windows/win32/api/icmpapi/nf-icmpapi-icmpsendecho2ex">echo API</a> takes a source address only. A <a href="https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getbestroute2">route lookup</a> cannot pin the send. Interface or routing changes between validation and dispatch can still change the path. Use Windows LAN discovery only when that brief race is acceptable.</p>
+
+<p>Ordinary IP traffic can prompt the kernel to resolve a neighbor. A cache read carries no proof that this scan caused a fresh ARP reply. Direct layer-2 probing would require raw packet or capture access on Linux and macOS. Windows <a href="https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-sendarp"><code class="language-plaintext highlighter-rouge">SendARP</code></a> may satisfy a request from cache. <a href="https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-resolveipnetentry2"><code class="language-plaintext highlighter-rouge">ResolveIpNetEntry2</code></a> flushes an existing entry and exposes no request deadline. This scan leaves neighbor cache management to the OS.</p>
+
+<p>The panel says <code class="language-plaintext highlighter-rouge">Live scan</code> while a sweep runs. <code class="language-plaintext highlighter-rouge">Cached snapshot</code> shows the capture time and outcome afterward. Failed, canceled, and timed-out sweeps retain their own partial results. Earlier runs keep their own labels in the bounded job ring until eviction. While the map is open, Tab opens another LAN snapshot when that job is next in the ring. This machine is listed separately, and completed scans can label observed addresses through DNS-SD, reverse DNS, or an <code class="language-plaintext highlighter-rouge">ssh_config</code> alias. The map marks configured labels as <code class="language-plaintext highlighter-rouge">SSH alias</code>. Reachability and services require their own probe evidence.</p>
+
+<p><code class="language-plaintext highlighter-rouge">enter</code> on a device opens it and asks what it answers on: one round of ordinary TCP connects, run in parallel inside a single probe timeout, against a fixed list of fifteen ports (21, 22, 23, 53, 80, 443, 445, 515, 631, 2049, 3389, 5900, 8080, 8443, 9100). These connections bind to the snapshot’s interface and source address, including for scans with automatic source selection. A missing or changed binding produces an error and requires a fresh scan. This is a chooser, not a scan: the list is fixed rather than a range, and nothing is sent after the connect, so the name beside a port (“IPP”, “JetDirect”) is that port’s registered service name and not a claim about what the device is.</p>
+
+<p><code class="language-plaintext highlighter-rouge">enter</code> on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes <code class="language-plaintext highlighter-rouge">192.168.1.23:631</code> instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (<code class="language-plaintext highlighter-rouge">http</code>, <code class="language-plaintext highlighter-rouge">https</code>, <code class="language-plaintext highlighter-rouge">ssh</code>); the rest stop at the TCP rung, which is all a connect can honestly report. <code class="language-plaintext highlighter-rouge">esc</code> returns to the device list, and <code class="language-plaintext highlighter-rouge">r</code> still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot’s source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run’s configured sources. DNS and Internet checks keep their existing source settings.</p>
+
+<p>When no connection completes, the panel distinguishes an explicit refusal from silence. A refusal does not establish that the device is reachable or that a listener is absent: the device or something in between may have rejected the connection. Silence leaves an unavailable device, lost replies, and dropped traffic open. A target on this machine’s own network is also diagnosed as one: a failed connect to it is never explained by the state of internet egress, which it does not use.</p>
+
+<h4 id="optional-infrastructure-discovery-proposal">Optional infrastructure discovery proposal</h4>
+
+<p>A future provider could accept an explicitly selected management endpoint, read-only credentials, an interface or routing context, and a cancellation deadline. The provider would return bounded records with the reporting device, table, collection time, interface and VLAN or routing context when known, address or MAC, and reported state or age when available. The map would label these records <strong>infrastructure reported</strong>. The provider could add evidence to an address within the selected scope, and a MAC-only record would stay MAC-only. A fresh local response would still be required for <strong>reachable</strong>.</p>
+
+<div class="table-wrap" tabindex="0" role="group" aria-label="Scrollable table"><table>
+  <thead>
+    <tr>
+      <th>Standard</th>
+      <th>What it can report</th>
+      <th>Compatibility constraints</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><a href="https://datatracker.ietf.org/doc/html/rfc3414">SNMPv3 USM</a> with <a href="https://datatracker.ietf.org/doc/html/rfc4293">IP-MIB <code class="language-plaintext highlighter-rouge">ipNetToPhysicalTable</code></a></td>
+      <td>IP-to-link-layer mappings visible to a router or switch, keyed by interface and address, with state and a device uptime-relative update time where supplied</td>
+      <td>Requires SNMPv3 with authentication and privacy, a read-only view for the relevant OIDs, and support for the table in the selected context. SHA-2 authentication and AES privacy depend on agent support.</td>
+    </tr>
+    <tr>
+      <td><a href="https://datatracker.ietf.org/doc/html/rfc4188">BRIDGE-MIB <code class="language-plaintext highlighter-rouge">dot1dTpFdbTable</code></a> and <a href="https://datatracker.ietf.org/doc/html/rfc4363">Q-BRIDGE-MIB</a></td>
+      <td>Learned MAC addresses and bridge ports. Q-BRIDGE-MIB adds forwarding database and VLAN context where the agent exposes it.</td>
+      <td>A forwarding row identifies a learned L2 path. Mapping a bridge port to an interface requires <code class="language-plaintext highlighter-rouge">dot1dBasePortIfIndex</code>, and mapping a MAC to an IP requires separate, context-matched evidence. Aging, trunks, and shared forwarding databases limit interpretation.</td>
+    </tr>
+    <tr>
+      <td><a href="https://datatracker.ietf.org/doc/html/rfc6241">NETCONF</a> or <a href="https://datatracker.ietf.org/doc/html/rfc8040">RESTCONF</a> with <a href="https://datatracker.ietf.org/doc/html/rfc8344"><code class="language-plaintext highlighter-rouge">ietf-ip</code></a></td>
+      <td>Operational IPv4 ARP and IPv6 neighbor state when the device supports this YANG model</td>
+      <td>Requires a configured endpoint, server identity verification, and authorization to read the operational datastore. Model support, enabled features, and coverage vary by firmware.</td>
+    </tr>
+  </tbody>
+</table></div>
+
+<p>An implementation should require a separate user action for any management request, use bounded read operations limited to the requested context, and report inaccessible or truncated tables as partial. The local scan does not contact management endpoints or attempt authentication. Table views are observed state and can be stale or incomplete.</p>
+

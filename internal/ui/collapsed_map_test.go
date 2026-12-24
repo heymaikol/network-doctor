@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -139,6 +140,56 @@ func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 			}
 			if at := addresses.FindString(line); at != "" && !slices.Contains([]string{"192.168.12.1", "192.168.12.50"}, at) {
 				t.Errorf("%s, %d columns: part of an address: %q", name, width, line)
+			}
+		}
+	}
+}
+
+// A key sequence begun and not finished says so, and leaves the way out on the
+// line, also when the window shrinks meanwhile.
+func TestABegunKeySequenceKeepsTheWayBack(t *testing.T) {
+	own := clonePreset(defaultPreset)
+	own[ctxList][actNetworkMap] = []string{"ctrl+x ctrl+b ctrl+p ctrl+z", "z"}
+	own[ctxList][actCancelJob] = []string{"ctrl+x ctrl+b ctrl+p ctrl+y", "x"}
+	for _, width := range []int{24, 28, 32, 40, 60, 100} {
+		for _, paused := range []bool{false, true} {
+			for _, host := range []string{"", "192.0.2.50"} {
+				clock := newFakeWatchClock()
+				m := watchModelOn(t, clock)
+				m.keys, m.width, m.height = newKeymap(own), width, 6
+				m = watchRun(t, m, nil)
+				clock.advance(2 * time.Minute)
+				if paused {
+					m = togglePause(t, m)
+				}
+				m.networkMap, m.cur.networkCIDR = true, "192.0.2.0/24"
+				m.cur.name, m.cur.status = lanDiscoveryName, JobDone
+				setLANHosts(&m, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
+				key := "z"
+				if m.svc.host = host; host != "" {
+					m.svc.name, key = "printer.lan", "x"
+				}
+				m, _ = sized(t, m, width, 6)
+				for _, k := range []tea.KeyType{tea.KeyCtrlX, tea.KeyCtrlB, tea.KeyCtrlP} {
+					next, _ := m.Update(tea.KeyMsg{Type: k})
+					m = next.(model)
+				}
+				if len(m.pendingKeys) != 3 {
+					t.Fatalf("%d keys are waiting, want 3", len(m.pendingKeys))
+				}
+				begun := m
+				wide, _ := sized(t, m, 40, 8)
+				shrunk, _ := sized(t, wide, width, 6)
+				for name, m := range map[string]model{"begun": begun, "wider": wide, "shrunk": shrunk} {
+					view := ansi.Strip(m.View())
+					if !regexp.MustCompile(`(^|[ /])`+key+` (back|checks|devices)\b`).MatchString(strings.Join(strings.Fields(view), " ")) || !strings.Contains(view, "ctrl+x") {
+						t.Errorf("%d columns, paused %v, device %q, %s: %s or the begun sequence is missing:\n%s", width, paused, host, name, key, view)
+					}
+					assertViewFits(t, m)
+					if after := sendKey(t, m, key); after.networkMap && after.svc.host != "" || host == "" && after.networkMap {
+						t.Errorf("%d columns, paused %v, device %q, %s: %s does not lead back", width, paused, host, name, key)
+					}
+				}
 			}
 		}
 	}

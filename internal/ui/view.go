@@ -3484,10 +3484,15 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if short {
 			help = m.shortMapLine(back, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
+		if chord := m.chordHint(""); m.width > 0 && textWidth(chord+help) > m.width && chord != "" {
+			// A half-typed chord does not push the way out off the line.
+			help = m.shortLabel(back, m.width-textWidth(" back"+chord)) + " back" + sep + strings.TrimSuffix(chord, m.st.renderFaint("  ·  "))
+		} else {
+			help = chord + help
+		}
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help
 		}
-		help = m.chordHint(help)
 		if m.width > 0 {
 			help = truncateText(help, m.width, "…")
 		}

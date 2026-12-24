@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func asModel(t *testing.T, m tea.Model) model {
@@ -1205,6 +1206,61 @@ func TestCompletionKeepsMovedSelection(t *testing.T) {
 	}
 }
 
+// A key at the end of the list moves nothing the reader can see, so the run
+// ends as if it had never been pressed: on what it found. A cursor that moved
+// and came back was moved.
+func TestAKeyThatMovesNothingLeavesNothingBehind(t *testing.T) {
+	for _, tt := range []struct {
+		preset string
+		keys   []string
+		moved  bool
+	}{
+		{"default", []string{"up"}, false},
+		{"default", []string{"up", "up", "up"}, false},
+		{"vim", []string{"k"}, false},
+		{"vim", []string{"g", "g"}, false},
+		{"default", []string{"down", "up"}, true},
+		{"default", []string{"down", "up", "up"}, true},
+		{"vim", []string{"G", "g", "g"}, true},
+	} {
+		t.Run(tt.preset+" "+strings.Join(tt.keys, " "), func(t *testing.T) {
+			run := func(keys []string) model {
+				m := midRun(t)
+				m.keys, _ = PresetKeymap(tt.preset)
+				u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+				m = asModel(t, u)
+				before := m.View()
+				for _, key := range keys {
+					m = sendKey(t, m, key)
+				}
+				if got := m.View(); got != before {
+					t.Fatalf("the keys changed the screen:\n%s\nbefore:\n%s", got, before)
+				}
+				for _, p := range m.probes {
+					if _, done := m.results[p.ID]; !done {
+						u, _ := m.Update(probeDoneMsg{id: p.ID, gen: m.generation, res: diagnostic.ProbeResult{Status: diagnostic.StatusFail}})
+						m = asModel(t, u)
+					}
+				}
+				return m
+			}
+			got, untouched := run(tt.keys), run(nil)
+			if !got.allDone() || untouched.selected == 0 {
+				t.Fatalf("done %v, the run ends on row %d", got.allDone(), untouched.selected)
+			}
+			if tt.moved {
+				if got.selected != 0 {
+					t.Errorf("the run took the cursor from the reader to row %d", got.selected)
+				}
+				return
+			}
+			if got.selected != untouched.selected || got.View() != untouched.View() {
+				t.Errorf("the run ends on row %d, without the key on row %d:\n%s", got.selected, untouched.selected, got.View())
+			}
+		})
+	}
+}
+
 // A finished run parks the cursor on the row the verdict blames, which is not
 // always the first failure: a path MTU black hole fails TLS, HTTP, and HTTPS,
 // but the evidence and the remediation are on the Path MTU row, so leaving the
@@ -1548,6 +1604,73 @@ func TestPromptViewNarrowNoOverflow(t *testing.T) {
 	for _, line := range strings.Split(nm.promptView(true), "\n") {
 		if w := lipgloss.Width(line); w > 40 {
 			t.Errorf("prompt line %d cols wide, terminal is 40: %q", w, line)
+		}
+	}
+}
+
+func TestShortAddressFollowsEditingWithoutChangingHistory(t *testing.T) {
+	draft := "start." + strings.Repeat("a", 48) + ".middle." + strings.Repeat("b", 48) + ".end.example:8443"
+	m := answerScenarios(t)[0].build(t)
+	m.history = []string{draft}
+	m.width, m.height = 40, 10
+	p := sendKey(t, sendKey(t, m, "r"), "up")
+	for _, want := range []string{"Address: …", "end.example:8443", "enter run", "esc back"} {
+		if !strings.Contains(ansi.Strip(p.View()), want) {
+			t.Fatalf("missing %q in recalled address\n%s", want, p.View())
+		}
+	}
+	p = sendKey(t, p, "home")
+	if !strings.Contains(ansi.Strip(p.View()), "Address: start.") {
+		t.Fatal("Home did not reveal the start of the address", p.View())
+	}
+	pos := strings.Index(draft, "middle")
+	p.input.SetCursor(pos)
+	for _, w := range []int{60, 40, 80, 120, 40} {
+		p, _ = sized(t, p, w, 10)
+		assertViewFits(t, p)
+		if !strings.Contains(ansi.Strip(p.View()), "middle") || p.input.Value() != draft || p.input.Position() != pos {
+			t.Fatalf("resize to %d lost the edit position\n%s", w, p.View())
+		}
+	}
+	p = sendKey(t, p, "X")
+	if p.input.Value() != draft[:pos]+"X"+draft[pos:] || p.history[0] != draft {
+		t.Fatal("editing the visible section changed the hidden text or history")
+	}
+	p = sendKey(t, p, "down")
+	if p.input.Value() != m.target.Raw || sendKey(t, p, "esc").View() != m.View() {
+		t.Fatal("lost original address or result")
+	}
+	p, _ = sized(t, p, 40, 9)
+	empty := sendKey(t, p, "ctrl+u")
+	if !strings.Contains(ansi.Strip(empty.View()), "esc back") || !strings.Contains(ansi.Strip(empty.View()), "general check") {
+		t.Fatal("clearing the field pushed the controls off screen", empty.View())
+	}
+}
+
+func TestShortAddressDoesNotHighlightScrollMarker(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	p := sendKey(t, newModel(nil, false), "r")
+	p.width = 18 // Five cells remain, so the cursor touches the left marker.
+	p.input.SetValue("start.example")
+	p.input.SetCursor(1)
+	p.input.Cursor.Blink = false
+	field := p.shortAddress(p.input.View())
+	if !strings.Contains(ansi.Strip(field), "…t") || !strings.Contains(field, lipgloss.NewStyle().Reverse(true).Render("t")) {
+		t.Fatalf("want a plain marker followed by the highlighted t, got %q", field)
+	}
+}
+
+func TestShortAddressKeepsWideCharacterUnderCursor(t *testing.T) {
+	p := sendKey(t, newModel(nil, false), "r")
+	p.input.SetValue("路路用" + strings.Repeat("路", 30))
+	p.input.SetCursor(2)
+	for _, width := range []int{18, 19, 20, 40} {
+		p.width = width
+		field := p.shortAddress(p.input.View())
+		if !strings.Contains(ansi.Strip(field), "用") || lipgloss.Width(field) > width-p.st.focusPanel.GetHorizontalFrameSize() {
+			t.Errorf("width %d lost the cursor or wrapped: %q", width, field)
 		}
 	}
 }

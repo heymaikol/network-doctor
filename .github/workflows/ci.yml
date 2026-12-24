@@ -174,7 +174,7 @@ jobs:
           for script in packaging/completions/*.bash; do bash -n "$script"; done
           for script in packaging/completions/*.zsh; do zsh -n "$script"; done
           for script in packaging/completions/*.fish; do fish -n "$script"; done
-  
+
   manpage-syntax:
     runs-on: ubuntu-latest
     timeout-minutes: 30

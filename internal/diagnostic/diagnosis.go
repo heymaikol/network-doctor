@@ -1058,17 +1058,24 @@ func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 }
 
 // leavesNetwork reports whether the recorded route to the address that answered
-// leads off the attached network: through a next hop, or by the interface that
-// carries general traffic without one, which is a tunnel or a point-to-point
-// link. A server next door is reached with neither, public address or not. Where
-// the run recorded no route, or no name for the interface, an answer is only that
-// answer and shows nothing about the internet. The next hop is read rather than
-// Reason, which can name a host route instead and which a replay drops.
+// leads off the attached network: through a next hop, or without one through a
+// tunnel that carries general traffic as well. A server next door is reached with
+// neither, public address or not, and an Ethernet link can have a route for all
+// addresses and no next hop.
+//
+// An answer is only that answer, and shows nothing about the internet, where the
+// evidence has a gap or does not agree: no route or an unreachable one, no name
+// for the interface, no address the connection came from, or another one than the
+// route has. The next hop is read rather than Reason, which can name a host route
+// instead and which a replay drops.
 func leavesNetwork(res map[ProbeID]ProbeResult, r ProbeResult) bool {
 	path, ok := routeFor(r.Routes, r.SelectedIP)
-	return ok && (path.Gateway != nil || path.Iface != "" && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
-		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway == nil
-	}))
+	if !ok || path.Unreachable || path.Iface == "" || r.Source == nil || path.Source != nil && !path.Source.Equal(r.Source) {
+		return false
+	}
+	return path.Gateway != nil || path.Tunnel == TunnelKnown && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
+		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway == nil && !general.Unreachable
+	})
 }
 
 // familyWithoutReference names the one address family every attempt on a

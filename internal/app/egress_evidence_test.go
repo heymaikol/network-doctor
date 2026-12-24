@@ -59,6 +59,7 @@ func TestRunJSONEgressFailureNeedsOffNetworkEvidence(t *testing.T) {
 					case diagnostic.ProbeTargetTCP:
 						r.SelectedIP = selected
 						if tt.gateway != nil {
+							r.Source = net.ParseIP("192.168.1.2")
 							r.Routes = []diagnostic.RouteDecision{{Destination: selected, Family: "ipv4", Iface: "eth0", Gateway: tt.gateway}}
 						}
 					}

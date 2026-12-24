@@ -1876,10 +1876,10 @@ func TestDowngradeEgress(t *testing.T) {
 			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusFail},
 		}, StatusFail},
 		{"target tcp works", map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public, Routes: outThroughGateway(public)},
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public, Source: homeIP, Routes: outThroughGateway(public)},
 		}, StatusWarn},
 		{"target tcp works with warnings", map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusWarn, SelectedIP: public, Routes: outThroughGateway(public)},
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusWarn, SelectedIP: public, Source: homeIP, Routes: outThroughGateway(public)},
 		}, StatusWarn},
 		// The two destinations that answer without leaving the network. Both
 		// are ordinary targets, and neither says anything about egress.

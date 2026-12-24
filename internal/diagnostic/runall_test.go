@@ -101,7 +101,7 @@ func TestRunAllDowngradesEgress(t *testing.T) {
 	}
 	reached := Probe{ID: ProbeTargetTCP, Deps: []ProbeID{ProbeIface}, Run: func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
 		ip := net.ParseIP("93.184.216.34")
-		return ProbeResult{Status: StatusPass, SelectedIP: ip, Routes: outThroughGateway(ip)}
+		return ProbeResult{Status: StatusPass, SelectedIP: ip, Source: homeIP, Routes: outThroughGateway(ip)}
 	}}
 	res := RunAll(context.Background(), append(append([]Probe(nil), base...), reached), DefaultProbeTimeout)
 	if res[ProbeInternet].Status != StatusWarn {

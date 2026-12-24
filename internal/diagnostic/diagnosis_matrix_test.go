@@ -52,7 +52,7 @@ func ok(s Status) ProbeResult { return ProbeResult{Status: s} }
 // reached is a successful endpoint connect, carrying the address that answered
 // and the way to it the way the probe records them.
 func reached(ip string) ProbeResult {
-	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip), Routes: outThroughGateway(net.ParseIP(ip))}
+	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip), Source: homeIP, Routes: outThroughGateway(net.ParseIP(ip))}
 }
 
 // disagreed is the independent DNS row as reconcileDNS leaves it when the two

@@ -10,34 +10,50 @@ set -eu
 repo=${GITHUB_REPOSITORY:-heymaikol/network-doctor}
 attempts=5
 
-# Only revisions someone still waits for: open pull requests and main.
-heads=$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[].head.sha'
-	gh api "repos/$repo/commits/main" --jq .sha)
+# Only what someone still waits for, as "revision branch": open pull requests and
+# main. An answer that fails ends the script: it repeats nothing it is not sure of.
+wanted() {
+	gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[].head | "\(.sha) \(.ref)"' &&
+		gh api "repos/$repo/commits/main" --jq '"\(.sha) main"'
+}
+heads=$(wanted)
 runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?per_page=100" \
 	--jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.status) \(.conclusion) \(.run_attempt) \(.head_branch)"')
 
 seen=
 printf '%s\n' "$runs" | while read -r run sha status conclusion attempt branch; do
-	case $heads in *"$sha"*) ;; *) continue ;; esac
+	printf '%s\n' "$heads" | grep -qxF "$sha $branch" || continue
 	# Runs come newest first. An older one of the same revision is history.
-	case $seen in *"$sha"*) continue ;; esac
-	seen="$seen $sha"
-	[ "$status" = completed ] && [ "$conclusion" != success ] && [ "$attempt" -lt "$attempts" ] || continue
+	case "$seen " in *" $sha/$branch "*) continue ;; esac
+	seen="$seen $sha/$branch"
+	case "$status $conclusion" in "completed failure" | "completed cancelled") ;; *) continue ;; esac
+	[ "$attempt" -lt "$attempts" ] || continue
 
 	bad=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" \
 		--jq '.jobs[] | select(.conclusion | IN("success", "skipped") | not) | "\(.id) \(.runner_id) \(.name)"')
 	dropped=yes
 	while read -r job runner name; do
-		if [ "$runner" != 0 ] || ! gh api "repos/$repo/check-runs/$job/annotations" --jq '.[].message' |
-			grep -q 'was not acquired by Runner'; then
+		said=
+		[ "$runner" != 0 ] || said=$(gh api "repos/$repo/check-runs/$job/annotations" --jq '.[].message') || said=
+		case $said in
+		*'was not acquired by Runner'*) ;;
+		*)
 			dropped="no, see $name"
 			break
-		fi
+			;;
+		esac
 	done <<EOF
 $bad
 EOF
 	if [ "$dropped" != yes ]; then
 		echo "$branch: run $run is not repeated ($dropped)"
+		continue
+	fi
+	# Looking took a while. Someone may have pushed or repeated the run since.
+	now=$(gh api "repos/$repo/actions/runs/$run" --jq '"\(.status) \(.conclusion) \(.run_attempt)"')
+	heads=$(wanted)
+	if [ "$now" != "$status $conclusion $attempt" ] || ! printf '%s\n' "$heads" | grep -qxF "$sha $branch"; then
+		echo "$branch: run $run is not repeated (it changed meanwhile)"
 		continue
 	fi
 	echo "$branch: run $run got no machine, asking again (attempt $((attempt + 1)) of $attempts)"

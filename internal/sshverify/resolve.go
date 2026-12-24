@@ -100,6 +100,10 @@ var clientVersion = func(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return versionLine(ctx, program)
+}
+
+func versionLine(ctx context.Context, program string) (string, error) {
 	// #nosec G204 -- a fixed argument list, run on the client sshExecutable resolved
 	out, err := exec.CommandContext(ctx, program, "-V").CombinedOutput()
 	if err != nil {
@@ -258,6 +262,14 @@ func ensureCanary(ctx context.Context, program string) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	err := runCanary(cctx, program)
+	if err != nil {
+		// The probe's name helps a maintainer. An old client is the reason a person can
+		// act on, so it comes first when there is one.
+		line, _ := versionLine(cctx, program)
+		if release := openSSHRelease.FindString(line); release != "" && !atLeastRevocationFloor(line) {
+			err = fmt.Errorf("this needs OpenSSH 10.0p2 or newer, and the installed client is %s: %w", strings.Replace(release, "_", " ", 1), err)
+		}
+	}
 	// Kept only when the probes ran to the end. A run cut short by its own budget or by
 	// the caller says nothing about the client, so the next read runs the probes again.
 	completed := cctx.Err() == nil

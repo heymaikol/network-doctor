@@ -39,14 +39,16 @@ var (
 	// another word joined to it.
 	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
 	joinedKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])+` + shortKey + `)` + keyEnd)
+	// keyBlockRE is v2.6.0's, looseKeyBlockRE reads lines spelled otherwise as well.
+	keyBlockRE = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	// A flag takes its value from the next word.
-	flagRE         = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
-	authValueRE    = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
-	privateKeyRE   = regexp.MustCompile(`(?is)-{4,5}\s*BEGIN\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}.*?(?:-{4,5}\s*END\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}|$)`)
-	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
-	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5,}\b`)
-	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
-	hostTextRE     = regexp.MustCompile(`(?i)[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
+	flagRE          = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
+	authValueRE     = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
+	looseKeyBlockRE = regexp.MustCompile(`(?is)-{4,5}\s*BEGIN\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}.*?(?:-{4,5}\s*END\s[^-]*PRIVATE\s+KEY(?:\s+BLOCK)?\s*-{4,5}|$)`)
+	bareUserinfoRE  = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
+	macRE           = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5,}\b`)
+	accountRE       = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
+	hostTextRE      = regexp.MustCompile(`(?i)[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
 	// A host with no dot in it is told by what Network Doctor and Go write
 	// before one, by the account before it, or by the port and path after it.
 	hostPlaceRE = regexp.MustCompile(`\b(?:proxy ([^\s:,/"\[]+):\d|lookup ([^\s:,/"\[]+)(?::| on ))|` +
@@ -1613,8 +1615,12 @@ func secretSpans(value string) []span {
 	}
 	// A key block cut off before its END line is redacted to the end.
 	if strings.Contains(value, "----") {
-		for _, loc := range privateKeyRE.FindAllStringIndex(value, -1) {
-			secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
+		// Each form on its own, as the line that closes a block in one can be
+		// broken, or open the next block, in the other.
+		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
+			for _, loc := range block.FindAllStringIndex(value, -1) {
+				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
+			}
 		}
 	}
 	// A header name still counts in quotes: "Cookie": in JSON, or \"Cookie\":

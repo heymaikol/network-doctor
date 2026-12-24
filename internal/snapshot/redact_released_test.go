@@ -11,6 +11,10 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 	for _, text := range []string{
 		"\"cookie\"\tauthorization\n:zqab",
 		"Cookie\tx Proxy-Authorization\n: zqab",
+		"-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY----zqab",
+		"-----BEGIN PRIVATE KEY-----x-----END PRIVATE\nKEY----- zqab",
+		"-----BEGIN RSA PRIVATE KEY-----\nx ---- END PRIVATE KEY ----\nzqab\n-----END RSA PRIVATE KEY-----",
+		"----BEGIN PRIVATE KEY----x----END PRIVATE KEY-----BEGIN PRIVATE KEY-----zqab",
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail = text

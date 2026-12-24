@@ -37,7 +37,9 @@ var (
 	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
 	// These are words of a sentence as well, so only "=" makes one a key, or
 	// another word joined to it.
-	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
+	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
+	// These three are, before a separator, no words of a sentence.
+	codeKeyRE   = regexp.MustCompile(`(?i)\b((?:pw|pin|otp)\d*)` + keyEnd)
 	joinedKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])+` + shortKey + `)` + keyEnd)
 	// keyBlockRE is v2.6.0's, looseKeyBlockRE reads lines spelled otherwise as well.
 	keyBlockRE = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
@@ -1687,7 +1689,7 @@ func secretSpans(value string) []span {
 		}
 		at = scheme
 	}
-	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, joinedKeyRE, flagRE} {
+	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, codeKeyRE, joinedKeyRE, flagRE} {
 		for _, loc := range key.FindAllStringSubmatchIndex(value, -1) {
 			n := t.valueEnd(loc[1])
 			// The quotes that are not a value's in any code or shell, but are

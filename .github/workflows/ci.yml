@@ -368,9 +368,12 @@ jobs:
         run: ./scripts/check.sh
 
       # The collector behind the published performance numbers. A skipped test
-      # fails too: without strace or /proc its evidence was not checked.
+      # fails too: without strace or /proc its evidence was not checked. The
+      # collector refuses a folder below one that everybody can write to, as /tmp.
       - if: matrix.shard == 'check'
         name: Test the performance evidence collector
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
           command -v strace || { sudo apt-get update && sudo apt-get install --no-install-recommends -y strace; }

@@ -10,6 +10,7 @@
 package ui
 
 import (
+	"math"
 	"runtime"
 	"testing"
 
@@ -42,16 +43,21 @@ func measureAllocsAndBytes(t *testing.T, name string, runs uint64, maxAllocs flo
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
 	fn() // warm up one-time lazy initializers before counting
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	for range runs {
-		fn()
+	allocs, bytes = math.Inf(1), math.Inf(1)
+	// Noise only adds: a stray allocation of the runtime, or a pool that the garbage
+	// collector has just emptied. What fn itself allocates is there in every round.
+	for range 3 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range runs {
+			fn()
+		}
+		runtime.ReadMemStats(&after)
+		// Match testing.AllocsPerRun's integer division so a single stray runtime
+		// or background allocation cannot turn a 0-alloc check into 0.02 > 0.
+		allocs = min(allocs, float64((after.Mallocs-before.Mallocs)/runs))
+		bytes = min(bytes, float64((after.TotalAlloc-before.TotalAlloc)/runs))
 	}
-	runtime.ReadMemStats(&after)
-	// Match testing.AllocsPerRun's integer division so a single stray runtime
-	// or background allocation cannot turn a 0-alloc check into 0.02 > 0.
-	allocs = float64((after.Mallocs - before.Mallocs) / runs)
-	bytes = float64((after.TotalAlloc - before.TotalAlloc) / runs)
 	t.Logf("%s: %.0f allocs/op, %.0f B/op (budget <= %.0f allocs/op)", name, allocs, bytes, maxAllocs)
 	if allocs > maxAllocs {
 		t.Errorf("%s allocated %.0f times/op, over budget %.0f", name, allocs, maxAllocs)

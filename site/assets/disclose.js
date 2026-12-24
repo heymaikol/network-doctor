@@ -15,5 +15,11 @@
     const a = e.target.closest?.('a[href^="#"]');
     if (a && a.hash === location.hash) target();
   });
+  const parts = [...document.querySelectorAll(".prose details")];
+  const all = (state) => { for (const d of parts) d.open = state; };
+  // Paper needs the whole text. What was closed closes again, printed or not.
+  const opened = [];
+  addEventListener("beforeprint", () => { opened.push(...parts.filter((d) => !d.open)); all(true); });
+  addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });
   target();
 })();

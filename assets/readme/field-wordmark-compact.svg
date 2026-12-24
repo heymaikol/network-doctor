@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="105" viewBox="0 0 640 105" role="img" aria-labelledby="title">
-<title id="title">Network Doctor</title>
-<rect x="1" y="1" width="638" height="103" rx="13" fill="#132333" stroke="#456577"/>
-<path d="M13 80h36l16-12m-52 18h52m496-17 24 11h42m-46 6h46" fill="none" stroke="#668799" stroke-opacity=".56"/>
-<circle cx="76" cy="50" r="25" fill="#163346" stroke="#83f1ea" stroke-width="2"/>
-<path d="m94 68 14 14M54 51h11l6-10 8 18 7-11h14" stroke="#83f1ea" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="128" y="66" fill="#f1fbfd" font-size="47" font-weight="760" font-family="system-ui,sans-serif">Network Doctor</text>
-<path d="M592 21v14h25m0 46h-25v-12" fill="none" stroke="#658b9e"/>
-<circle cx="592" cy="53" r="4" fill="#ffc481"/></svg>

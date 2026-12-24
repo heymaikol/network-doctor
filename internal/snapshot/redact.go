@@ -1188,6 +1188,9 @@ func (r *redactor) recognized(value string) []span {
 		}
 		for _, s := range r.read(plain) {
 			s.from, s.start, s.end = at[s.from], at[s.start], at[s.end]
+			if s.word > 0 {
+				s.word = at[s.word]
+			}
 			spans = append(spans, s)
 		}
 		value, written = plain, at
@@ -1269,6 +1272,8 @@ type span struct {
 	// identity is its key, scheme word or header name. That stays; [start,
 	// end) is what is replaced.
 	from, start, end int
+	// word is where the word written onto the end of a key block begins.
+	word int
 	// text is what is replaced, as the reading that found it reads it.
 	text string
 	// lead and marker are written for a secret, lead first, and lead before
@@ -1355,6 +1360,10 @@ func (r *redactor) write(value string, spans []span) string {
 	for i := 0; i < len(spans); {
 		first, start, end := i, spans[i].start, spans[i].end
 		secretEnd, nameEnd, from, keyed := -1, -1, start, false
+		// What is written onto a key block in a key's value can open a quote,
+		// as in "password: <key block>'a b'", and is read as that value is: read
+		// is where the first such word begins, and wordEnd where the last ends.
+		read, wordEnd := len(value), 0
 		// join takes in the spans that overlap [start, end). Secrets that only
 		// touch are one as well, so a value read on past its key's, as in
 		// "wg-secret: api_key = x", is one marker.
@@ -1371,6 +1380,10 @@ func (r *redactor) write(value string, spans []span) string {
 					// scheme's credential is one word, and what follows it
 					// is the text's.
 					keyed = keyed || spans[i].lead == "="
+					if word := spans[i].word; keyed && word > 0 {
+						read = min(read, word)
+						wordEnd = max(wordEnd, word+values().valueEnd(word))
+					}
 				}
 			}
 		}
@@ -1411,8 +1424,8 @@ func (r *redactor) write(value string, spans []span) string {
 		// separator after either, as in "passphrase: Home Lab = x" or
 		// "passphrase: Bearer x: y", gives it a value of its own, which is
 		// read as the key's value is and redacted with it.
-		for read := secretEnd; keyed; {
-			at := end
+		for read = min(read, secretEnd); keyed; {
+			at := max(end, wordEnd)
 			for ; read < end; read++ {
 				if values().opensQuote(read) {
 					at = max(at, values().runs[read])
@@ -1739,6 +1752,7 @@ func secretSpans(value string, names []span) []span {
 					nameEnd = max(nameEnd, end)
 				}
 				secret(loc[0], loc[0], end, "", "<private-key-redacted>")
+				spans[len(spans)-1].word = loc[1]
 			}
 		}
 	}

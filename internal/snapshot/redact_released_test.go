@@ -21,6 +21,8 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"cert is for -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----\\\"zqab",
 		"host: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----)-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----)zqab",
 		"fe80::1%'-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----,zqab",
+		"password=-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'x zqab' refused",
+		"token: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'x zqab",
 		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
 		"l:\\-----BEGIN PRIVATE KEY----------end PRIVATE KEY-----]zqab",
 		"D:\\'-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]zqab",
@@ -46,12 +48,13 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 
 // TestSupportKeepsWhatFollowsAKeyBlock: a header name inside a block has no
 // value outside it, and only a name or a path that began before the block goes on
-// after.
+// after, or a quote it opens in a key's value.
 func TestSupportKeepsWhatFollowsAKeyBlock(t *testing.T) {
 	for text, want := range map[string]string{
 		"-----BEGIN PRIVATE KEY-----\ncookie: a\n-----END PRIVATE KEY----- was refused":        "<private-key-redacted> was refused",
 		"[ -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]refused in /srv/x and /srv/y": "[ <private-key-redacted>]refused in path-1 and path-2",
 		"user: a, -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----)refused":               "user=user-2, <private-key-redacted>)refused",
+		"see -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'s owner, who isn't here":    "see <private-key-redacted> owner, who isn't here",
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail = text

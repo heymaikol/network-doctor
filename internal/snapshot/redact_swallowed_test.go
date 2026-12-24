@@ -16,6 +16,7 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqpass", "password was red user=zqpass, tried zqpass"},
 		{"db.zqcorp.example", "password is https://db.zqcorp.example/ then tried db.zqcorp.example"},
 		{"zqpass", "cert is for /MACHINE:zqpass zqpass"},
+		{"zqpass", "host=zqpass@nas refused, zqpass is unknown"},
 		{"zqpass", "4@zqpass..al then zqpass"},
 		{"zqpass", "host=//zqpass: refused, zqpass is down"},
 		{"zqpass", "\"I-key\":SSID=zqpass=\tzqpass2\tzqpass@h"},

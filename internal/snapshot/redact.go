@@ -1135,10 +1135,16 @@ func (r *redactor) text(value string) string {
 	// A name inside a secret is one wherever else it stands. The marker would
 	// hide it here, and nothing is kept of what is written.
 	r.write(value, slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret }))
-	// So is a host read inside a longer one, as "nas" is in "4@nas..x".
+	// So is a name read inside a longer one, as "nas" is in "4@nas..x" and "alice"
+	// in "host=alice@nas". The account in a URL is dropped with its "@", and
+	// can be a word like "proxy". write has put the spans in order.
+	urlEnd := 0
 	for _, s := range spans {
-		if s.kind == spanHost {
-			r.host(s.text)
+		switch {
+		case s.kind == spanURL:
+			urlEnd = max(urlEnd, s.end)
+		case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
+			r.replacement(s)
 		}
 	}
 	return value
@@ -1265,7 +1271,7 @@ func (r *redactor) replacement(s span) string {
 	case spanAddress:
 		return r.address(s.text) + s.tail
 	case spanHost:
-		return r.alias("host", s.text) + s.tail
+		return r.host(s.text) + s.tail
 	case spanPath:
 		return r.alias("path", s.text)
 	}

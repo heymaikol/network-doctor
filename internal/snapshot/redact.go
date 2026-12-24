@@ -1142,10 +1142,13 @@ func (r *redactor) text(value string) string {
 	r.write(value, slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret }))
 	// So is a name read inside a longer one, as "nas" is in "4@nas..x" and "alice"
 	// in "host=alice@nas". The account in a URL is dropped with its "@", and
-	// can be a word like "proxy". write has put the spans in order.
+	// can be a word like "proxy". write has put the spans in order. No real name
+	// is as long as maxName, and in "host=host=host=..." each one holds all the
+	// rest, which is too much to keep.
 	urlEnd := 0
 	for _, s := range spans {
 		switch {
+		case s.kind != spanURL && s.end-s.start > maxName:
 		case s.kind == spanURL:
 			urlEnd = max(urlEnd, s.end)
 		case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
@@ -1525,6 +1528,9 @@ var urlSchemes = map[string]bool{
 
 // maxQuoting is how many times quoted text is read for quoted text in it.
 const maxQuoting = 3
+
+// maxName is the longest name read inside another one, in bytes as written.
+const maxName = 1 << 10
 
 // maxDirectory is how far a directory's name is read for the separator that
 // ends it. A regexp takes time in all the text it is given, matched or not.

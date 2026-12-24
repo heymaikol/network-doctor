@@ -53,3 +53,19 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 		}
 	}
 }
+
+// TestSupportLearnsNoEndlessNames holds that what is learned grows with the
+// text. In "machine=machine=..." each name holds all that follow it, and
+// learning every one took 24 seconds for 128 KB.
+func TestSupportLearnsNoEndlessNames(t *testing.T) {
+	r, text := newRedactor(), strings.Repeat("machine=", 4<<10)
+	r.text(text)
+	r.finishCollection()
+	learned := 0
+	for name := range r.aliases["host"] {
+		learned += len(name)
+	}
+	if learned > 16*len(text) {
+		t.Errorf("learned %d bytes of names from a text of %d", learned, len(text))
+	}
+}

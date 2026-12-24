@@ -45,6 +45,9 @@ var (
 	keyBlockRE = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
 	// gluedWordRE reads a word written onto the end of a key block.
 	gluedWordRE = regexp.MustCompile(`^[^\s"\\,;)}\]<]*[\p{L}\p{M}\p{N}]`)
+	// gluedPathRE reads the rest of a word that began before the key block in
+	// it, as a path does in "C:\-----BEGIN".
+	gluedPathRE = regexp.MustCompile(`^[^\s,;)]*[\p{L}\p{M}\p{N}]`)
 	// A flag takes its value from the next word.
 	flagRE          = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
 	authValueRE     = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
@@ -1642,7 +1645,11 @@ func secretSpans(value string) []span {
 		// broken, or open the next block, in the other.
 		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
 			for _, loc := range block.FindAllStringIndex(value, -1) {
-				loc[1] += len(gluedWordRE.FindString(value[loc[1]:]))
+				glued := gluedWordRE
+				if loc[0] > 0 && strings.IndexByte(" \t\r\n\"'", value[loc[0]-1]) < 0 {
+					glued = gluedPathRE
+				}
+				loc[1] += len(glued.FindString(value[loc[1]:]))
 				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
 				blocks = append(blocks, loc)
 			}

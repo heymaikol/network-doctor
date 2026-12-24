@@ -4002,7 +4002,7 @@ func (m *model) toolboxKeyLabel(want keyAction) string {
 				continue
 			}
 			start := 0
-			for _, key := range splitSeq(seq) {
+			for key := range strings.FieldsSeq(seq) {
 				end := start + len(key)
 				if key == "ctrl+c" || end > len(seq) || seq[start:end] != key {
 					reachable = false

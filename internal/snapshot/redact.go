@@ -1264,8 +1264,16 @@ func (r *redactor) replacement(s span) string {
 		}
 		if r.collecting {
 			// "host=//nas: refused" is about "nas", which can stand alone as well.
+			// So can "nas" in "host=nas:22" and "alice" in "user=CORP\alice".
 			r.alias(s.identity, s.text)
-			r.alias(s.identity, strings.TrimRight(strings.TrimLeft(s.text, `/\`), ":="))
+			name := strings.TrimRight(strings.TrimLeft(s.text, `/\`), ":=")
+			r.alias(s.identity, name)
+			if host, _, err := net.SplitHostPort(name); err == nil && s.identity == "host" {
+				r.host(host)
+			}
+			if s.identity == "user" {
+				r.alias("user", name[strings.LastIndexByte(name, '\\')+1:])
+			}
 		}
 		return s.lead + r.alias(s.identity, s.text)
 	case spanAddress:

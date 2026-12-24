@@ -483,7 +483,7 @@ Both treat a status moving between PASS, WARN and FAIL as having a direction, an
 | `--import-frr-bgp`: every capture valid; this is not a health result, and an Active or Idle peer is reported as observed | `0` |
 | `--import-frr-bgp`: an invalid manifest, a capture or transcript that cannot be used, a manifest that names another command, FRR version, VRF, or `source_node`, a flag that cannot be combined with it, a `--withdraw-bgp` selector that is malformed or that the node's route table does not describe, a `--fail-bgp-session` selector that is malformed or that names a peer neither capture of the node names, or output that cannot be written | `2` |
 | Quit before the chain finished | `1` |
-| Bad arguments, pairing-input reject, validation reject, or no terminal for `--watch` or `--toolbox` | `2` |
+| Bad arguments, pairing-input reject, validation reject, or no terminal for `--toolbox` or for `--watch` without `--json` | `2` |
 | `--via`: SSH failed, no usable `netdoc` on the SSH host, a remote protocol mismatch, or an acquisition that outlasted its overall bound | `2` |
 
 The per-situation table for `--via` is [below, in the remote section](#exit-codes-1).

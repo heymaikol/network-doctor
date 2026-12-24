@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,41 +89,67 @@ func pingAnswers(lines []string) string {
 	return fmt.Sprintf("%d of %d pings answered", got, sent)
 }
 
-var stepTime = regexp.MustCompile(`\d ?ms\b`)
+// The rows a trace is known to print for a step, each as a whole: silence, on
+// Windows with words in the system's language; an address with its time, on
+// Windows with three; and a router or target that lets nothing through, with "!H"
+// and the like behind the time or on Windows a sentence. A lone "!" is none of
+// those: the answer came back with nothing to spare.
+const (
+	stepAddress = `([\da-fA-F:.]+(?:%[\w.-]+)?)`
+	stepHost    = `(?:\S+\s+\(` + stepAddress + `\)|\S+\s+\[` + stepAddress + `\]|` + stepAddress + `)`
+	stepTime    = `\d+(?:\.\d+)? ?ms`
+	stepTry     = `(?:<?\d+ ms|\*)\s+`
+	stepText    = `[\p{L}\p{M}\s'’-]+[.。]?`
+)
 
-// traceAnswer says how far a trace got. Every system numbers the steps and
-// names the address it is after before the first of them, in its own words. A
-// trace that ends early proves no fault: routers and firewalls often keep silent.
-// A step can also answer that it lets nothing through, even the target itself:
-// "!H" and the like behind the time, or on Windows words where no time stands.
-// A step with an address and neither of these is in a form nobody here knows.
+var (
+	stepSilent  = regexp.MustCompile(`^\d+\s+\*(?:\s+\*\s+\*\s+` + stepText + `)?$`)
+	stepTimed   = regexp.MustCompile(`^\d+\s+(?:` + stepHost + `\s+` + stepTime + `(?: !)?|` + stepTry + stepTry + stepTry + stepHost + `)$`)
+	stepRefused = regexp.MustCompile(`^\d+\s+` + stepHost + `\s+(?:` + stepTime + ` !(?:[HNPSFXVCUWIAZQT]|F-\d+|\d+|<\d+>)|reports: Destination \w+ unreachable\.)$`)
+	traceEnd    = regexp.MustCompile(`^` + stepText + `$`)
+)
+
+// traceAnswer says how far a trace got. Every system names the address it is
+// after before the first step, in its own words. A trace that ends early proves
+// no fault: routers and firewalls often keep silent. One row in a form nobody
+// here knows, and nothing is said at all.
 func traceAnswer(lines []string) string {
 	var target, last netip.Addr
 	steps, answered, refused := 0, 0, false
 	for _, line := range lines {
+		line = strings.TrimSpace(line)
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
 		}
-		var from netip.Addr
-		var after []string
-		for i, field := range fields {
-			if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
-				from, after = ip, fields[i+1:]
+		n, err := strconv.Atoi(fields[0])
+		switch {
+		case err != nil && steps == 0:
+			for _, field := range fields {
+				if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
+					target = ip
+				}
 			}
+			continue
+		case err != nil && traceEnd.MatchString(line):
+			continue
+		case err == nil && stepSilent.MatchString(line):
+			steps = n
+			continue
 		}
-		if n, err := strconv.Atoi(fields[0]); err != nil {
-			if steps == 0 && from.IsValid() {
-				target = from
-			}
-		} else if steps = n; from.IsValid() {
-			last, answered = from, n
-			refused = len(after) > 0 && !strings.ContainsAny(strings.Join(after, ""), "0123456789") ||
-				slices.ContainsFunc(after, func(f string) bool { return len(f) > 1 && f[0] == '!' })
-			if !refused && !stepTime.MatchString(line) {
-				return ""
-			}
+		step := stepRefused.FindStringSubmatch(line)
+		refused = step != nil
+		if step == nil {
+			step = stepTimed.FindStringSubmatch(line)
 		}
+		if step == nil || strings.HasPrefix(strings.Join(fields[1:], ""), "***") {
+			return ""
+		}
+		// Only one of the places for an address is taken.
+		if last, err = netip.ParseAddr(strings.Join(step[1:], "")); err != nil {
+			return ""
+		}
+		steps, answered = n, n
 	}
 	switch {
 	case steps == 0 || !target.IsValid():

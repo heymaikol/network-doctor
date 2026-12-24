@@ -1049,7 +1049,7 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 
 A finished `p` says in its status line how many pings were answered, for example "3 of 4 pings answered". The number is ping's own closing count. No answer is no fault by itself, because many devices ignore pings. On Windows the line stays away where a router's "unreachable" was counted as an answer.
 
-A finished `t` says there whether it reached the address and in how many steps, or which step answered last. A trace that ends early does not show where a fault is: many routers and firewalls stay silent on purpose.
+A finished `t` says there whether it reached the address and in how many steps, or which step answered last. A trace that ends early does not show where a fault is: many routers and firewalls stay silent on purpose. Nothing is added when one row has a form Network Doctor does not know.
 
 A finished `d` with `dig` says there how many addresses the DNS server gave, that it knows no such name, or that it gave an error or no answer. `nslookup` on Windows answers in the system's language, so nothing is added to it.
 

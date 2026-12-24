@@ -102,7 +102,7 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"host with no dot before a path", nil, "see SYNTH:8443/reset/SYNTH1 or localhost/SYNTH2 ok", "see host-2.invalid:8443/path or host-3.invalid/path ok"},
 		{"host before a query", nil, "see h.example?sig=SYNTH ok", "see host-2.invalid/path ok"},
 		{"failed lookup", nil, "the reference proxy lookup failed: timeout", "the reference proxy lookup failed: timeout"},
-		{"cause after a failed lookup", nil, "lookup SYNTH on 10.77.0.1:53: no such host: socket closed", "lookup host-2.invalid on 10.0.0.1:53: no such host: socket closed"},
+		{"host that does not exist", nil, "nc: no such host: SYNTH", "nc: no such host=host-2.invalid"},
 		{"host outside ASCII", nil, "lookup m\u00fcSYNTH.h.example on 10.0.0.5:53: no such host", "lookup host-2.invalid on 10.0.0.1:53: no such host"},
 		{"userinfo with no URL", nil, "proxy svc:SYNTH!#1@h.example set", "proxy host-2.invalid set"},
 		{"end of a web page", nil, "read up to </html> only", "read up to </html> only"},

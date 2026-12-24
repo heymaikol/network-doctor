@@ -2057,9 +2057,8 @@ func identitySpans(value string) []span {
 				end = loc[1] + n
 			}
 		}
-		// Network Doctor's own hint spells a proxy URL "user:pass@host", and
-		// Go's failed lookup ends in "no such host", with its cause after it.
-		if end > loc[1] && value[loc[2]:end] != "user:pass@host" && !strings.HasSuffix(value[:loc[2]], "no such ") {
+		// Network Doctor's own hint spells a proxy URL "user:pass@host".
+		if end > loc[1] && value[loc[2]:end] != "user:pass@host" {
 			spans = append(spans, span{kind: spanIdentity, from: loc[2], start: loc[3], end: end,
 				text: strings.Trim(value[loc[1]:end], "'"), lead: "=", identity: identityKind(value[loc[2]:loc[3]])})
 		}

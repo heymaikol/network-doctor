@@ -253,24 +253,67 @@ func TestReleaseWorkflowDoesNotBuildCOPRAutomatically(t *testing.T) {
 	}
 }
 
+// fedoraInstallProblems names what a Fedora user would do wrong with this page. It
+// looks at the step a person follows, so the same words elsewhere do not count.
+func fedoraInstallProblems(page string) (problems []string) {
+	_, linux, _ := strings.Cut(page, `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
+	linux, _, _ = strings.Cut(linux, "\n</details>")
+	step := func(from, to string) string {
+		_, text, _ := strings.Cut(linux, "\n"+from)
+		text, _, _ = strings.Cut(text, "\n"+to)
+		return text
+	}
+	download, install := step("1. **Download the package**", "2. "), step("3. **Install it**", "4. ")
+	for _, want := range []struct{ step, text, problem string }{
+		{download, "\n   | Fedora, RHEL, Rocky, Alma | Pick |\n   | --- | --- |\n   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |\n   | `aarch64` (ARM) | `…_arm64.rpm` |\n\n", "each processor needs its own .rpm"},
+		{download, "Anything else: **stop**, not supported.", "another processor has to stop here"},
+		{download, "does not end in `.sbom.json`", "the .sbom.json beside the package is not the package"},
+		{install, "Write the full name of your file and keep the `./`.", "the command needs the full name of the file"},
+		{install, "you need to be an administrator", "the command needs an administrator"},
+		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n", "the install step needs the command for the downloaded .rpm"},
+	} {
+		if !strings.Contains(want.step, want.text) {
+			problems = append(problems, want.problem)
+		}
+	}
+	if strings.Contains(page, "copr enable") {
+		problems = append(problems, "the COPR repository is retired")
+	}
+	return problems
+}
+
 func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	data, err := os.ReadFile("docs/installation.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, fedora, ok := strings.Cut(string(data), `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
-	if !ok {
-		t.Fatal("installation guide has no Fedora section")
+	page := strings.ReplaceAll(string(data), "\r\n", "\n")
+	for _, problem := range fedoraInstallProblems(page) {
+		t.Error("docs/installation.md: " + problem)
 	}
-	fedora, _, ok = strings.Cut(fedora, "\n</details>")
-	if !ok {
-		t.Fatal("installation guide's Fedora section never ends")
-	}
-	if !strings.Contains(fedora, "dnf install ./network-doctor_") {
-		t.Error("Fedora installation guide must document the prebuilt release RPM")
-	}
-	if strings.Contains(string(data), "dnf copr enable") {
-		t.Error("Fedora installation guide must not recommend the retired COPR channel")
+	command := "   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n"
+	for name, edit := range map[string][]string{
+		"swapped processors":          {"`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`", "`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`"},
+		"a .deb for Fedora":           {"`…_arm64.rpm`", "`…_arm64.deb`"},
+		"a wildcard":                  {"_linux_ARCH.rpm", "_*.rpm"},
+		"no word on the file name":    {"Write the full name of your file and keep the `./`. ", ""},
+		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
+		"no sudo":                     {"sudo dnf install", "dnf install"},
+		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
+		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
+		"no word on an administrator": {" `sudo` asks for your password: you need to be an administrator.", ""},
+		"COPR":                        {"The former Fedora COPR", "sudo dnf copr enable x/y. The former Fedora COPR"},
+	} {
+		broken := page
+		for i := 0; i < len(edit); i += 2 {
+			if !strings.Contains(broken, edit[i]) {
+				t.Errorf("%s: the page no longer has %q to change", name, edit[i])
+			}
+			broken = strings.ReplaceAll(broken, edit[i], edit[i+1])
+		}
+		if len(fedoraInstallProblems(broken)) == 0 {
+			t.Errorf("%s: a page broken like this passes", name)
+		}
 	}
 }
 

@@ -38,7 +38,8 @@ func TestDeferredWatchPauseGuidance(t *testing.T) {
 				t.Fatalf("%s %dx%d: neutral notice = %q", preset, size[0], size[1], got.noticeView())
 			}
 			view := ansi.Strip(got.View())
-			if !strings.Contains(view, guidance) || !strings.Contains(view, restart+" check connection") {
+			want := keys.label(ctxList, actActions) + " browse tools · " + restart + " start checks"
+			if !strings.Contains(view, guidance) || !strings.Contains(view, want) {
 				t.Fatalf("%s %dx%d: missing complete guidance or resolved restart shortcut:\n%s", preset, size[0], size[1], view)
 			}
 		}

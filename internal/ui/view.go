@@ -865,11 +865,14 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// The causal strip sits between the context and the body sections: it is about
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
-	path, strip := "", ""
-	if p := m.pathView(); p != "" {
+	path := ""
+	pathLater := m.height > 0 && m.target == nil
+	if pathLater {
+		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
+	} else if p := m.pathView(); p != "" {
 		path = p + "\n"
-		strip = path
 	}
+	strip := path
 	help := m.renderHelpView(deferred)
 	if m.entering {
 		help = m.promptView(true)
@@ -1035,6 +1038,9 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			topLines -= strings.Count(path, "\n")
 			path = ""
 			tryFull()
+		}
+		if pathLater && path != "" && path == strip {
+			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if
@@ -4228,7 +4234,7 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
-		return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
+		return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started

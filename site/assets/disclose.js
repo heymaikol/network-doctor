@@ -10,8 +10,17 @@
     title.setAttribute("role", "presentation");
   }
   const target = () => {
-    const el = document.getElementById(location.hash.slice(1));
+    let el = document.getElementById(location.hash.slice(1));
     if (!el) return;
+    // An old address stands empty in front of its title, so in the part before it.
+    if (!el.textContent.trim() && !el.closest("summary")) {
+      const title = [...document.querySelectorAll(".prose summary")].find((s) => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const between = document.createRange();
+      between.setStartAfter(el);
+      const heard = title?.parentElement.previousElementSibling;
+      if (title) between.setEndBefore(heard?.matches(".heard") ? heard : title);
+      if (title && !/\S/.test(between) && !between.cloneContents().querySelector("img, table, video, input, button")) el = title;
+    }
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     // The next Tab continues from here, not from the top of the page.
     if (!el.closest("summary, a[href], button")) el.tabIndex = -1;

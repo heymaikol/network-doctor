@@ -52,6 +52,12 @@ var (
 	// it, as a path does in "C:\-----BEGIN". What a quote after it holds has
 	// rules of its own.
 	gluedPathRE = regexp.MustCompile(`^[^\s",;)]*[\p{L}\p{M}\p{N}]`)
+	// gluedNameRE reads the rest of a name that has the key block in it, as a
+	// user can.
+	gluedNameRE = regexp.MustCompile(`^[^\s,;]*[\p{L}\p{M}\p{N}]`)
+	// gluedZoneRE reads the rest of an address's zone, which can have any of
+	// that in it.
+	gluedZoneRE = regexp.MustCompile(`^\S*[\p{L}\p{M}\p{N}]`)
 	// openPathRE reads a path a key block can begin in, after a quote as well.
 	openPathRE = regexp.MustCompile(`(?i)(?:^|[\s("'=])(?:/|[A-Z]:\\)[^\s,;)]*`)
 	// A flag takes its value from the next word.
@@ -1193,9 +1199,10 @@ func (r *redactor) recognized(value string) []span {
 func (r *redactor) read(value string) []span {
 	shapes, ok := r.shapes[value]
 	if !ok {
-		shapes = slices.Concat(secretSpans(value), identitySpans(value),
+		names := slices.Concat(identitySpans(value),
 			wordSpans(spanURL, value, urlReads(value)), wordSpans(spanCertificate, value, certificateReads(value)),
 			wordSpans(spanPath, value, pathReads(value)), addressSpans(value), hostSpans(value))
+		shapes = slices.Concat(secretSpans(value, names), names)
 		r.shapes[value] = shapes
 	}
 	spans := slices.Concat(r.knownSpans(value), shapes)
@@ -1690,8 +1697,9 @@ func plainText(value string, quoted bool) (plain string, at []int, ok bool) {
 var terminalRE = regexp.MustCompile(`^\x1b(?:\[[0-?]*[ -/]*[@-~])?`)
 
 // secretSpans returns the credentials in value, each as the span output
-// replaces with its lead and marker.
-func secretSpans(value string) []span {
+// replaces with its lead and marker. names are the spans of what else is in
+// value, which a key block can begin in.
+func secretSpans(value string, names []span) []span {
 	t := newValueText(value)
 	var spans []span
 	secret := func(from, start, end int, lead, marker string) {
@@ -1702,19 +1710,35 @@ func secretSpans(value string) []span {
 		// Each form on its own, as the line that closes a block in one can be
 		// broken, or open the next block, in the other.
 		paths := openPathRE.FindAllStringIndex(value, -1)
+		names = slices.SortedFunc(slices.Values(names), func(a, b span) int { return cmp.Compare(a.start, b.start) })
 		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
-			next := 0
+			nextPath, nextName, nameEnd, inZone := 0, 0, 0, false
 			for _, loc := range block.FindAllStringIndex(value, -1) {
-				glued := gluedWordRE
-				for next < len(paths) && paths[next][1] <= loc[0] {
-					next++
+				for nextPath < len(paths) && paths[nextPath][1] <= loc[0] {
+					nextPath++
 				}
-				if loc[0] > 0 && strings.IndexByte(" \t\r\n\"'", value[loc[0]-1]) < 0 ||
-					next < len(paths) && paths[next][0] < loc[0] {
+				for ; nextName < len(names) && names[nextName].start < loc[0]; nextName++ {
+					if s := names[nextName]; s.end > nameEnd {
+						nameEnd, inZone = s.end, s.kind == spanAddress
+					}
+				}
+				// A block is one word of the name it begins in, which can go on
+				// to the next block.
+				inName := loc[0] < nameEnd
+				glued := gluedWordRE
+				if inName && inZone {
+					glued = gluedZoneRE
+				} else if inName {
+					glued = gluedNameRE
+				} else if loc[0] > 0 && strings.IndexByte(" \t\r\n\"'", value[loc[0]-1]) < 0 ||
+					nextPath < len(paths) && paths[nextPath][0] < loc[0] {
 					glued = gluedPathRE
 				}
-				loc[1] += len(glued.FindString(value[loc[1]:]))
-				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
+				end := loc[1] + len(glued.FindString(value[loc[1]:]))
+				if inName {
+					nameEnd = max(nameEnd, end)
+				}
+				secret(loc[0], loc[0], end, "", "<private-key-redacted>")
 			}
 		}
 	}

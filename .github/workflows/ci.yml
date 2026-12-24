@@ -378,7 +378,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v strace || { sudo apt-get update && sudo apt-get install --no-install-recommends -y strace; }
-          cp -a "$(go env GOROOT)" "$RUNNER_TEMP/go"
+          cp -r "$(go env GOROOT)" "$RUNNER_TEMP/go"  # not -a, which would keep the open permissions
           export PATH="$RUNNER_TEMP/go/bin:$PATH"
           python3 -B -I -m unittest discover -s docs/performance -p 'test_bench_evidence.py' 2>&1 | tee "$RUNNER_TEMP/evidence.txt"
           grep -qx OK "$RUNNER_TEMP/evidence.txt"

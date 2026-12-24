@@ -266,6 +266,24 @@
 /* Which file to take: the same boxes as in the pictures, but as text. */
 .docs-page .prose:has(.install-os) td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
 .docs-page .prose:has(.install-os) :is(th, td) { padding-inline: .55rem; }
+/* The copy button sits on the command. */
+.docs-page .prose div.highlight:has(> .copy) { position: relative; }
+.docs-page .prose .copy {
+  position: absolute;
+  inset-block-start: .3rem;
+  inset-inline-end: .3rem;
+  min-block-size: 2.2rem;
+  padding-inline: .8rem;
+  border: 1px solid var(--doc-command-border);
+  border-radius: .3rem;
+  background: var(--doc-command-ink);
+  color: var(--doc-command-bg);
+  font: 600 .85rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.docs-page .prose .copy:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.docs-page .prose pre:has(+ .copy) { padding-inline-end: 5.5rem; }
+.docs-page .prose .copy-status { margin: 0; font-weight: 600; }
 /* The one thing to click in a step. */
 .docs-page .prose .install-os ol a[href$="/releases/latest"] {
   display: inline-block;

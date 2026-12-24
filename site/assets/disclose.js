@@ -21,5 +21,16 @@
   const opened = [];
   addEventListener("beforeprint", () => { opened.push(...parts.filter((d) => !d.open)); all(true); });
   addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });
+  const list = document.querySelector(".parts");
+  if (list) {
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "open-all" });
+    const closed = () => parts.some((d) => !d.open);
+    const label = () => { button.textContent = closed() ? "Open all" : "Close all"; };
+    button.onclick = () => { all(closed()); label(); };
+    // By hand, by a link, by a search in the page: the button names what it will do.
+    addEventListener("toggle", label, true);
+    label();
+    list.before(button);
+  }
   target();
 })();

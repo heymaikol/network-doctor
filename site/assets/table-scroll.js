@@ -7,7 +7,7 @@ for (const table of tables) {
     continue;
   }
   let heading = table.previousElementSibling;
-  while (heading && !heading.matches("h2, h3, h4, h5, h6")) {
+  while (heading && !heading.matches("summary, h2, h3, h4, h5, h6")) {
     heading = heading.previousElementSibling;
   }
   const section = heading?.textContent.trim();

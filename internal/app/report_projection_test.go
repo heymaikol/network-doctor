@@ -95,6 +95,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.Probe.link": {category: transient, why: "the handoff slot the TCP, TLS and HTTPS rows of one target " +
 		"share during a run. It holds a live socket, which a report cannot carry, and every run releases it before the " +
 		"report is built."},
+	"diagnostic.Probe.anyway": {category: transient, why: "whether a failed prerequisite skips this row. The row's " +
+		"own status says whether it ran"},
 	"diagnostic.Probe.fresh": {category: transient, why: "whether Watch must execute this row before publishing " +
 		"evidence. The report contains the result and its reuse provenance."},
 	"diagnostic.Probe.watchIdx": {category: transient, why: "position of this row inside its WatchPass during a run; " +

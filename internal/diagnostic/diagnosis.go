@@ -338,7 +338,14 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		case ifaceBoundLinkDown:
 			id, summary = DiagnosisNoUsableInterface, "The selected interface was not reported both up and running."
 		}
-		return withEvidence(id, ProbeIface, summary, VerdictNetwork, evidence)
+		// A target on this computer was checked anyway. If it failed, that is
+		// what the person asked about, and the cases below explain it.
+		if t == nil || !onThisComputer(t) || !tested(ProbeTargetTCP) {
+			return withEvidence(id, ProbeIface, summary, VerdictNetwork, evidence)
+		}
+		if endpoint := targetRows(t); !slices.ContainsFunc(endpoint, func(id ProbeID) bool { return !functional(res[id].Status) }) {
+			return withEvidence(id, ProbeIface, "The target works on this computer. "+summary, VerdictDegraded, addEvidence(evidence, supportRows(endpoint...)...))
+		}
 	}
 
 	prx := proxyCarries(res)

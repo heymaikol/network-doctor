@@ -807,8 +807,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	if p := m.pathView(); p != "" {
-		path = p + "\n"
+	pathLater, known := false, false
+	if m.height > 0 {
+		pathLater, known = m.pathOwnRow()
+	}
+	if pathLater {
+		path = "\n" // its row, drawn below once the row is known to stay
+	} else if !known {
+		if p := m.pathView(); p != "" {
+			path = p + "\n"
+		}
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -959,6 +967,9 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			topLines -= strings.Count(path, "\n")
 			path = ""
 			tryFull()
+		}
+		if pathLater && path != "" {
+			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if

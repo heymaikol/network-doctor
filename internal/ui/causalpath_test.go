@@ -526,6 +526,33 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 	}
 }
 
+// TestPathWithoutASiteTakesOneRow: a layout plans with one row before the strip
+// is drawn, so whatever the checks found, that is what it has to take.
+func TestPathWithoutASiteTakesOneRow(t *testing.T) {
+	states := []diagnostic.Status{diagnostic.StatusPass, diagnostic.StatusWarn, diagnostic.StatusFail, diagnostic.StatusSkip}
+	drawn := 0
+	for _, iface := range states {
+		for _, internet := range states {
+			for _, dns := range states {
+				m := newModel(nil, false)
+				finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: iface, diagnostic.ProbeInternet: internet, diagnostic.ProbeDNS: dns})
+				for _, m.width = range []int{pathWithoutSiteWidth, 80, 120} {
+					line := pathLine(m)
+					if takes, known := m.pathOwnRow(); !known || takes != (line != "") || strings.Contains(line, "\n") {
+						t.Errorf("width %d, computer %v, internet %v, names %v: planned %v, drawn %q", m.width, iface, internet, dns, takes, line)
+					}
+					if line != "" {
+						drawn++
+					}
+				}
+			}
+		}
+	}
+	if drawn == 0 {
+		t.Error("the strip was never drawn")
+	}
+}
+
 // TestPathStripDegradesOnANarrowTerminal: it wraps between rungs and never
 // inside one, and a terminal too narrow for that gets no strip at all rather
 // than a clipped or shredded one.

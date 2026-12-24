@@ -11,9 +11,12 @@ package ui
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/muesli/termenv"
 )
 
@@ -98,6 +101,26 @@ func TestRenderAllocBudgets(t *testing.T) {
 			allocBudgetSink = tm.View()
 		})
 	})
+
+	// Without a site the path strip gives way on a short screen. Then it must
+	// not have been drawn either: that took 8 and 13 allocations here.
+	for name, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
+		"InternetFails": {diagnostic.ProbeInternet: diagnostic.StatusFail},
+		"NamesFail":     {diagnostic.ProbeDNS: diagnostic.StatusFail},
+	} {
+		t.Run("PathThatDoesNotFit/"+name, func(t *testing.T) {
+			m := pinBudgetTools(newModel(nil, false))
+			finishedRun(&m, status)
+			m.width, m.height = 80, 24
+			if v := ansi.Strip(m.View()); strings.Contains(v, " → ") {
+				t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
+			}
+			drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
+			with := testing.AllocsPerRun(50, func() { allocBudgetSink = m.View() })
+			t.Logf("view %.0f, strip alone %.0f", with, drawn)
+			measureAllocsAndBytes(t, "PathThatDoesNotFit/"+name, 50, 113, func() { allocBudgetSink = m.View() })
+		})
+	}
 
 	t.Run("NetworkMapVisibleScaling", func(t *testing.T) {
 		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.

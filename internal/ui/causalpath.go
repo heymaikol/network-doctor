@@ -223,6 +223,43 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	return chain, beside
 }
 
+// pathRungs is what the strip has to draw, from left to right, or nil when it
+// stays away.
+func (m *model) pathRungs(buf []diagnostic.ProbeID) (path []diagnostic.ProbeID, beside diagnostic.ProbeID) {
+	if !m.allDone() {
+		return nil, "" // the strip explains the answer, and there is no answer yet
+	}
+	// A single node is a rung rather than a path, and an intact path is the
+	// verdict's line to deliver on its own.
+	path, beside = m.pathStops(servicePathInto(m.probes, buf))
+	if len(path) < 2 {
+		return nil, ""
+	}
+	if beside != "" {
+		path = append(path, beside)
+	}
+	if !pathImpaired(m.results, path) {
+		return nil, ""
+	}
+	return path, beside
+}
+
+// pathWithoutSiteWidth is where the strip of a run without a site always fits
+// one row: "✓ This computer → [✗ Name lookup] · ? Internet check".
+const pathWithoutSiteWidth = 52
+
+// pathOwnRow reports whether the strip takes a row, so that a layout can plan
+// with the row before it draws the strip. It is not known where the strip may
+// take more than one.
+func (m *model) pathOwnRow() (takes, known bool) {
+	if m.target != nil || m.width < pathWithoutSiteWidth {
+		return false, false
+	}
+	var pathBuf [8]diagnostic.ProbeID
+	path, _ := m.pathRungs(pathBuf[:0])
+	return path != nil, true
+}
+
 // pathView is the strip itself, unterminated and empty whenever there is
 // nothing truthful, useful or readable to draw: an unfinished run, one with no
 // target path, one whose path is intact, or a terminal too narrow to lay the
@@ -231,20 +268,9 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 // check beside the path has no arrow, and is left to the Checks list where it
 // would need a row of its own, unless it is what went wrong.
 func (m *model) pathView() string {
-	if !m.allDone() {
-		return "" // the strip explains the answer, and there is no answer yet
-	}
-	// A single node is a rung rather than a path, and an intact path is the
-	// verdict's line to deliver on its own.
 	var pathBuf [8]diagnostic.ProbeID
-	path, beside := m.pathStops(servicePathInto(m.probes, pathBuf[:0]))
-	if len(path) < 2 {
-		return ""
-	}
-	if beside != "" {
-		path = append(path, beside)
-	}
-	if !pathImpaired(m.results, path) {
+	path, beside := m.pathRungs(pathBuf[:0])
+	if path == nil {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)

@@ -72,12 +72,15 @@ class Browser:
     """The few commands needed of Marionette, the remote control inside Firefox."""
 
     def __init__(self, profile):
+        self.profile, self.process = profile, None
+
+    def __enter__(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        Path(profile, "user.js").write_text(PREFS + f'user_pref("marionette.port", {port});\n')
+        Path(self.profile, "user.js").write_text(PREFS + f'user_pref("marionette.port", {port});\n')
         self.process = subprocess.Popen(
-            ["firefox", "--headless", "--no-remote", "--profile", profile, "--marionette"],
+            ["firefox", "--headless", "--no-remote", "--profile", self.profile, "--marionette"],
             env=os.environ | {"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},  # for the zoom, which is no part of a page
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(120):
@@ -87,15 +90,24 @@ class Browser:
             except OSError:
                 time.sleep(0.25)
         else:
+            self.process.kill()
             raise SystemExit("Firefox did not start")
         self.answers, self.number = self.socket.makefile("rb"), 0
         self._read()
         self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+        return self
+
+    def __exit__(self, *_):
+        self.process.kill()
+        self.process.wait()
 
     def _read(self):
         size = b""
         while not size.endswith(b":"):
-            size += self.answers.read(1)
+            byte = self.answers.read(1)
+            if not byte:
+                raise SystemExit("Firefox ended before it answered")
+            size += byte
         return json.loads(self.answers.read(int(size[:-1])))
 
     def call(self, command, **arguments):
@@ -181,8 +193,7 @@ def main(site, pages):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failed = 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        browser = Browser(profile)
-        try:
+        with Browser(profile) as browser:
             print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
             for page in pages:
                 for width, height in SIZES:
@@ -195,9 +206,6 @@ def main(site, pages):
                         print(f"{'FAIL' if wrong else 'ok'}  {page}  {size}  {'Shift+Tab' if back else 'Tab'}, {stops} stops", flush=True)
                         for line in wrong:
                             print("      " + line)
-        finally:
-            browser.process.terminate()
-            browser.process.wait(20)
     print(f"{failed} of {len(pages) * len(SIZES) * 2} walks failed")
     return 1 if failed else 0
 

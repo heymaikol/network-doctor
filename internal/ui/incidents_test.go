@@ -565,29 +565,41 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 }
 
 // In a narrow window the duration of a running incident wraps to one row more
-// between two passes. Every key that leads to the end still reaches the last row.
+// between two passes. Every key that leads to the end still reaches the last row,
+// with the record closed and open, and esc leads back from there.
 func TestIncidentViewerReachesTheEndOfARunningIncident(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
-	m := newModel(mustTarget(t, "example.com:443"), false)
-	m.watch, m.width, m.height = true, 20, 10
-	recordWatchPass(&m, start, false, "wlan0")
-	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
-	m.openIncidentViewer()
-	before := m.incidentVP.TotalLineCount()
-	m.now = func() time.Time { return start.Add(9 * time.Second) }
-	for _, key := range []string{"end", "pgdown", "down"} {
-		moved := m
-		for range 200 {
-			u, _ := moved.handleIncidentKey(keyPress(key))
-			moved = asModel(t, u)
+	for _, open := range []bool{false, true} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 20, 10
+		recordWatchPass(&m, start, false, "wlan0")
+		recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+		m.openIncidentViewer()
+		if open {
+			m = sendKey(t, m, "e")
 		}
-		drawn := moved
-		drawn.refreshIncidentViewport(false)
-		if drawn.incidentVP.TotalLineCount() <= before {
-			t.Fatal("the running duration takes no row more, so this test shows nothing")
+		if m.incidentRecord != open {
+			t.Fatalf("the record is open: %v, want %v", m.incidentRecord, open)
 		}
-		if !drawn.incidentVP.AtBottom() {
-			t.Errorf("%s: row %d of %d is the last one shown", key, drawn.incidentVP.YOffset+drawn.incidentVP.Height, drawn.incidentVP.TotalLineCount())
+		before := m.incidentVP.TotalLineCount()
+		m.now = func() time.Time { return start.Add(9 * time.Second) }
+		for _, key := range []string{"end", "pgdown", "down"} {
+			moved := m
+			for range 200 {
+				u, _ := moved.handleIncidentKey(keyPress(key))
+				moved = asModel(t, u)
+			}
+			drawn := moved
+			drawn.refreshIncidentViewport(false)
+			if drawn.incidentVP.TotalLineCount() <= before {
+				t.Fatalf("record open %v: the running duration takes no row more, so this test shows nothing", open)
+			}
+			if !drawn.incidentVP.AtBottom() {
+				t.Errorf("record open %v, %s: row %d of %d is the last one shown", open, key, drawn.incidentVP.YOffset+drawn.incidentVP.Height, drawn.incidentVP.TotalLineCount())
+			}
+			if back := sendKey(t, moved, "esc"); back.incidentViewing {
+				t.Errorf("record open %v, %s: esc does not lead back", open, key)
+			}
 		}
 	}
 }
@@ -932,7 +944,7 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 			if got := strings.Contains(m.incidentTimeline(m.incidents.Incidents()[0], 80), "Not watched for"); got != tc.pause {
 				t.Errorf("%s: a pause on the line: %v", tc.name, got)
 			}
-			for _, key := range []string{"home", "end"} {
+			for _, key := range []string{"home", "end", "e", "end"} {
 				m = sendKey(t, m, key)
 				title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
 				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · unwatched time") != tc.pause {
@@ -982,6 +994,10 @@ func TestAnIncidentWithoutALengthHasNoPause(t *testing.T) {
 		line := strings.Contains(m.incidentTimeline(i, 80), "Not watched for")
 		if head := strings.Contains(title, " · unwatched time"); head != tc.pause || line != tc.pause {
 			t.Errorf("%s: pause in the title %v and on the line %v, want %v", tc.name, head, line, tc.pause)
+		}
+		opened := sendKey(t, m, "e")
+		if head, _, _ := strings.Cut(ansi.Strip(opened.View()), "\n"); !opened.incidentRecord || head != title {
+			t.Errorf("%s: with the record open the title is %q, want %q", tc.name, head, title)
 		}
 		if note := unobservedNote(i, m.now(), m.unobserved); !strings.Contains(note, "Not observed while paused") {
 			t.Errorf("%s: the record lost its note: %q", tc.name, note)

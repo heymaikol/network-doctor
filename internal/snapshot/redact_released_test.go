@@ -18,6 +18,8 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"machine: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'zqab",
 		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
 		"l:\\-----BEGIN PRIVATE KEY----------end PRIVATE KEY-----]zqab",
+		"D:\\'-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]zqab",
+		"see (/srv/\"x'-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]zqab",
 		"BEARER\tk----begin private key---------END PRIVATE KEY----\\\"\\\":r zqab",
 		"see https://zqab's log, zqab is down",
 		"see http://zqab'@, zqab is down",
@@ -38,11 +40,16 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 }
 
 // TestSupportKeepsWhatFollowsAKeyBlock: a header name inside a block has no
-// value outside it.
+// value outside it, and only a path that began before the block goes on after.
 func TestSupportKeepsWhatFollowsAKeyBlock(t *testing.T) {
-	s := supportFixture()
-	s.Checks[0].Detail = "-----BEGIN PRIVATE KEY-----\ncookie: a\n-----END PRIVATE KEY----- was refused"
-	if got, want := SanitizeForSupport(s).Checks[0].Detail, "<private-key-redacted> was refused"; got != want {
-		t.Errorf("sanitized as %q, want %q", got, want)
+	for text, want := range map[string]string{
+		"-----BEGIN PRIVATE KEY-----\ncookie: a\n-----END PRIVATE KEY----- was refused":        "<private-key-redacted> was refused",
+		"[ -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]refused in /srv/x and /srv/y": "[ <private-key-redacted>]refused in path-1 and path-2",
+	} {
+		s := supportFixture()
+		s.Checks[0].Detail = text
+		if got := SanitizeForSupport(s).Checks[0].Detail; got != want {
+			t.Errorf("sanitized %q as %q, want %q", text, got, want)
+		}
 	}
 }

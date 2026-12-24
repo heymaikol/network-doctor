@@ -52,6 +52,8 @@ var (
 	// it, as a path does in "C:\-----BEGIN". What a quote after it holds has
 	// rules of its own.
 	gluedPathRE = regexp.MustCompile(`^[^\s",;)]*[\p{L}\p{M}\p{N}]`)
+	// openPathRE reads a path a key block can begin in, after a quote as well.
+	openPathRE = regexp.MustCompile(`(?i)(?:^|[\s("'=])(?:/|[A-Z]:\\)[^\s,;)]*`)
 	// A flag takes its value from the next word.
 	flagRE          = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
 	authValueRE     = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
@@ -1693,10 +1695,16 @@ func secretSpans(value string) []span {
 	if strings.Contains(value, "----") {
 		// Each form on its own, as the line that closes a block in one can be
 		// broken, or open the next block, in the other.
+		paths := openPathRE.FindAllStringIndex(value, -1)
 		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
+			next := 0
 			for _, loc := range block.FindAllStringIndex(value, -1) {
 				glued := gluedWordRE
-				if loc[0] > 0 && strings.IndexByte(" \t\r\n\"'", value[loc[0]-1]) < 0 {
+				for next < len(paths) && paths[next][1] <= loc[0] {
+					next++
+				}
+				if loc[0] > 0 && strings.IndexByte(" \t\r\n\"'", value[loc[0]-1]) < 0 ||
+					next < len(paths) && paths[next][0] < loc[0] {
 					glued = gluedPathRE
 				}
 				loc[1] += len(glued.FindString(value[loc[1]:]))

@@ -205,7 +205,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			no := "no check details are available here"
 			if m.toolbox && !m.chainRan() {
 				no = "no details yet: nothing was checked"
-				if key := m.keys.label(ctxList, actRestart); key != "" {
+				if key := m.toolboxKeyLabel(actRestart); key != "" {
 					no = "no details yet: press " + key + " to check"
 				}
 			}

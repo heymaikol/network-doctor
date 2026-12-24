@@ -145,9 +145,12 @@ func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 }
 
 // Whatever a small window cuts, the way out of the map is there in full, and it
-// works, also while Watch is paused.
+// works: also while Watch is paused, and with a short key behind a long one.
 func TestASmallMapShowsItsWayBack(t *testing.T) {
-	for _, keys := range []keyPreset{defaultPreset} {
+	own := clonePreset(defaultPreset)
+	own[ctxList][actNetworkMap] = []string{"ctrl+x ctrl+b ctrl+p ctrl+z", "z"}
+	own[ctxList][actCancelJob] = []string{"ctrl+x ctrl+b ctrl+p ctrl+y", "x"}
+	for _, keys := range []keyPreset{defaultPreset, own} {
 		for _, width := range []int{24, 28, 32, 40, 48, 60} {
 			for height := 6; height <= 14; height++ {
 				for _, paused := range []bool{false, true} {

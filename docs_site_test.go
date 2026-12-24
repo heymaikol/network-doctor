@@ -74,6 +74,41 @@ func TestSiteIsConfiguredForItsCanonicalAddress(t *testing.T) {
 	}
 }
 
+// Google verifies site ownership using this static file, but it is not search
+// content. Excluding it from the sitemap must not remove the file itself.
+func TestGoogleVerificationFileExcludedFromSitemap(t *testing.T) {
+	const file = "google4c08dfd4811462e1.html"
+	info, err := os.Lstat("site/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		t.Fatalf("site/%s is not a nonempty regular verification file", file)
+	}
+
+	defaults, ok := siteConfig(t)["defaults"].([]any)
+	if !ok {
+		t.Fatal("site/_config.yml defaults must be a list")
+	}
+	matched := 0
+	for _, entry := range defaults {
+		rule, _ := entry.(map[string]any)
+		scope, _ := rule["scope"].(map[string]any)
+		if scope["path"] != file {
+			continue
+		}
+		matched++
+		values, _ := rule["values"].(map[string]any)
+		sitemap, ok := values["sitemap"].(bool)
+		if len(scope) != 1 || len(values) != 1 || !ok || sitemap {
+			t.Errorf("verification file must have a filename-only sitemap: false default, got %#v", rule)
+		}
+	}
+	if matched != 1 {
+		t.Errorf("found %d sitemap defaults for %s, want exactly one", matched, file)
+	}
+}
+
 // Browsers hide video fallback children even when a source fails to load.
 func TestHomepageDemoCompanionIsOutsidePlayer(t *testing.T) {
 	data, err := os.ReadFile("site/index.md")

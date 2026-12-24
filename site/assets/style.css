@@ -26,6 +26,9 @@
 
 * { box-sizing: border-box; }
 
+/* Firefox stops scrolling to a focused link as soon as a little of it shows. */
+html { scroll-padding-block: 3rem; }
+
 body {
   margin: 0;
   background: var(--bg);

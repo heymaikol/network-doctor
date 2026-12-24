@@ -33,18 +33,21 @@
     const a = e.target.closest?.('a[href^="#"]');
     if (a && a.hash === location.hash) target();
   });
-  // Printing and searching need the whole text.
-  const parts = document.querySelectorAll(".prose details");
+  const parts = [...document.querySelectorAll(".prose details")];
   const all = (state) => { for (const d of parts) d.open = state; };
-  addEventListener("beforeprint", () => all(true));
+  // Paper needs the whole text. What was closed closes again, printed or not.
+  const opened = [];
+  addEventListener("beforeprint", () => { opened.push(...parts.filter((d) => !d.open)); all(true); });
+  addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });
   const list = document.querySelector(".parts");
   if (list) {
-    const button = Object.assign(document.createElement("button"), { type: "button", className: "open-all", textContent: "Open all" });
-    button.onclick = () => {
-      const state = button.textContent === "Open all";
-      all(state);
-      button.textContent = state ? "Close all" : "Open all";
-    };
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "open-all" });
+    const closed = () => parts.some((d) => !d.open);
+    const label = () => { button.textContent = closed() ? "Open all" : "Close all"; };
+    button.onclick = () => { all(closed()); label(); };
+    // By hand, by a link, by a search in the page: the button names what it will do.
+    addEventListener("toggle", label, true);
+    label();
     list.before(button);
   }
   target();

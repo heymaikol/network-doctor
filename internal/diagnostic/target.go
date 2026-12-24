@@ -77,10 +77,10 @@ var hostnameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])
 // without a port: ssh, ssh:22.
 var mistypedScheme = regexp.MustCompile(`(?i)^(https?|ssh|smtp)(/|:/([^/]|$)|:[^/0-9])`)
 
-// almostIPv4 matches a dotted name that ends in a number. No public name does,
-// so what does not parse as an address is a mistyped one, as in 300.1.1.1 or
-// 192.168.1, and looking it up would only blame DNS.
-var almostIPv4 = regexp.MustCompile(`\.[0-9]+$`)
+// almostIPv4 matches numbers with dots between them. What does not parse as an
+// address then is a mistyped one, as in 300.1.1.1 or 192.168.1, and looking it
+// up would only blame DNS. A name with a letter in it, db.123, can be a local one.
+var almostIPv4 = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`)
 
 // canonicalHostname converts an internationalized hostname to the A-label
 // spelling DNS actually carries. An all-ASCII host is returned byte for byte,

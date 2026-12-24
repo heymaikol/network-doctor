@@ -135,7 +135,7 @@ func TestParseTargetCatchesMistypedAddresses(t *testing.T) {
 			}
 		}
 	}
-	for _, in := range []string{"ssh", "http", "https.", "ssh:22", "http:8080", "https.example", "smtp-relay", "httpsy/x", "12345", "nas1", "host.4a", "1.1.1.1", "4.3.2.1.example", "[::ffff:192.0.2.1]:80"} {
+	for _, in := range []string{"ssh", "http", "https.", "ssh:22", "http:8080", "https.example", "smtp-relay", "httpsy/x", "12345", "nas1", "db.123", "host.4a", "1.1.1.1", "4.3.2.1.example", "[::ffff:192.0.2.1]:80"} {
 		if tg, err := ParseTarget(in); err != nil {
 			t.Errorf("ParseTarget(%q) = %+v, %v, want it accepted", in, tg, err)
 		}

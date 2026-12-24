@@ -268,6 +268,18 @@ func Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanatio
 	return Interpret(t, order, res).Explain(t, order, res)
 }
 
+// noWayOut reports whether nothing led off this network: the kernel said of every
+// address the internet check tried that it had no route. A missing default alone
+// does not show that, since a VPN can cover the same addresses with two halves,
+// and neither does an address whose route is not known.
+func noWayOut(r ProbeResult) bool {
+	return r.Cause == RouteCauseNoDefaultRoute && len(r.Attempts) > 0 &&
+		!slices.ContainsFunc(r.Attempts, func(a Attempt) bool {
+			d, known := routeFor(r.Routes, a.IP)
+			return !known || !d.Unreachable
+		})
+}
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -296,6 +308,11 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	}
 	f := d.Findings[0]
 	text := plainTexts[f.ID]
+	// Without a way out of this network the router is not the first suspect.
+	noRoute := noWayOut(res[ProbeInternet])
+	if noRoute && f.ID == DiagnosisOffline {
+		text = plainTexts[DiagnosisLocalEgressFailure]
+	}
 	e := Explanation{Headline: text.headline, Meaning: text.meaning, TryFirst: text.try}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		e = Explanation{
@@ -375,6 +392,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning += " Network Doctor's test connections to the internet failed too, so the connection itself may be down."
 			if f.ID != DiagnosisSystemDNSFailure {
 				e.TryFirst = plainTryOffline
+				if noRoute {
+					e.TryFirst = plainTexts[DiagnosisLocalEgressFailure].try
+				}
 			}
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and

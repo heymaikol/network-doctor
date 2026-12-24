@@ -117,9 +117,6 @@ func pathViewRef(m *model) string {
 	arrow := m.st.renderFaint("→ ")
 	for i, id := range path {
 		label := m.pathLabel(id)
-		if id == beside && id == diagnostic.ProbeInternet {
-			label += " check"
-		}
 		if m.results[id].Status == diagnostic.StatusSkip {
 			label = m.st.renderFaint(label)
 		}

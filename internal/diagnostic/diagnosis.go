@@ -1046,12 +1046,14 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 // in shared address space; a name that resolves to both a local address and a
 // public one was reached at whichever of them accepted the connection, so
 // reading the name rather than the socket would credit a LAN answer to the
-// public internet. An endpoint row that carries no address is no evidence
+// public internet. A connection whose two ends are the same address never left
+// this machine, which is what a server sees when it checks its own public
+// address. An endpoint row that carries no address is no evidence
 // either: production sets it on every connect that succeeded, so its absence
 // means the run cannot say where the traffic went.
 func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeTargetTCP]
-	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP)
+	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP) && !r.SelectedIP.Equal(r.Source)
 }
 
 // familyWithoutReference names the one address family every attempt on a

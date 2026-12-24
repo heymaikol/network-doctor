@@ -267,15 +267,14 @@ func ensureCanary(ctx context.Context, program string) error {
 	// Kept only when the probes ran to the end. A run cut short by its own budget or by
 	// the caller says nothing about the client, so the next read runs the probes again.
 	completed := cctx.Err() == nil
-	if err != nil && completed {
-		// The probe's name helps a maintainer. An old client is the reason a person can
-		// act on, so it comes first when there is one. The refusal is the same without
-		// it, so a slow answer is not waited for.
+	if completed && errors.Is(err, errUserNotExpanded) {
+		// A person can replace an old client, so that comes first. The refusal is the
+		// same without it, so a slow answer is not waited for.
 		vctx, vcancel := context.WithTimeout(cctx, time.Second)
 		line, _ := versionLine(vctx, program)
 		vcancel()
 		if release := openSSHRelease.FindString(line); release != "" && !atLeastRevocationFloor(line) {
-			err = fmt.Errorf("this needs OpenSSH 10.0p2 or newer, and the installed client is %s: %w", strings.Replace(release, "_", " ", 1), err)
+			err = fmt.Errorf("%s looks too old, this works from OpenSSH 10.0p2: %w", strings.Replace(release, "_", " ", 1), err)
 		}
 	}
 	cancel()
@@ -420,7 +419,7 @@ func runCanary(ctx context.Context, program string) error {
 				return err
 			}
 			if v, ok := listingValue(out, "user"); !ok || !strings.Contains(v, canaryValue+"u") {
-				return canaryFail(probeEnvironment, "a User that uses the variable did not expand, so this client's expansion cannot be checked")
+				return errUserNotExpanded
 			}
 			return nil
 		},
@@ -553,6 +552,10 @@ func runProbeWithEnv(ctx context.Context, program, dir string, env []string, pro
 func canaryFail(probe, detail string) error {
 	return fmt.Errorf("the installed ssh client failed canary probe %q: %s; netdoc refuses to read the SSH configuration with it, so nothing was sent", probe, textsafe.Clean(detail))
 }
+
+// errUserNotExpanded is the one refusal with a known release behind it: OpenSSH expands
+// a variable in User since 10.0. No other failed probe says anything about the version.
+var errUserNotExpanded = canaryFail(probeEnvironment, "a User that uses the variable did not expand, so this client's expansion cannot be checked")
 
 // hasLine reports whether the listing has exactly this line.
 func hasLine(out []byte, want string) bool {

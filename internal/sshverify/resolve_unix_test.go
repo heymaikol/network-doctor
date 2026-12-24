@@ -413,26 +413,6 @@ func TestCanaryRefusesAClientThatReportsNoExec(t *testing.T) {
 	}
 }
 
-// An old client is refused by whichever probe it fails first. The message starts with
-// what a person can do about it, and only when the version is really the reason.
-func TestCanaryNamesTheReleaseItNeeds(t *testing.T) {
-	for version, want := range map[string]string{
-		"OpenSSH_9.9p2, LibreSSL 3.3.6":   "this needs OpenSSH 10.0p2 or newer, and the installed client is OpenSSH 9.9p2: ",
-		"OpenSSH_10.2p1, OpenSSL 3.5.4":   "",
-		"something else calling itself s": "",
-	} {
-		client := filepath.Join(t.TempDir(), "ssh")
-		script := "#!/bin/sh\n[ \"$1\" = -V ] && echo '" + version + "' >&2\nexit 0\n"
-		if err := os.WriteFile(client, []byte(script), 0o700); err != nil { // #nosec G306 -- the test writes an executable fake ssh client on purpose
-			t.Fatal(err)
-		}
-		err := ensureCanary(context.Background(), client)
-		if err == nil || !strings.HasPrefix(err.Error(), want+`the installed ssh client failed canary probe "marker-exec"`) {
-			t.Errorf("%s: refusal = %v, want it to begin with %q and the probe", version, err, want)
-		}
-	}
-}
-
 // The canary against the installed OpenSSH is the real check that the marker text
 // netdoc relies on is what this client prints.
 func TestCanaryPassesWithTheInstalledOpenSSH(t *testing.T) {

@@ -138,6 +138,29 @@ func TestSlowVersionKeepsTheFinishedCanary(t *testing.T) {
 	}
 }
 
+// Only a User that did not expand is known to come from an old release. Any other
+// failure keeps its own words, whatever the version is, and so does a new client and
+// one that names no release.
+func TestCanaryNamesAnOldRelease(t *testing.T) {
+	const old = " looks too old, this works from OpenSSH 10.0p2: "
+	for _, c := range []struct{ version, broken, want string }{
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment", "OpenSSH 9.9p2" + old},
+		{"echo 'OpenSSH_8.9p1 Ubuntu-3ubuntu0.13, OpenSSL 3.0.2' >&2", "environment", "OpenSSH 8.9p1" + old},
+		{"echo 'OpenSSH_10.0p2, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'OpenSSH_10.2p1, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'another client 1.0' >&2", "environment", ""},
+		{"exit 1", "environment", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment-literal", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "proxyjump", ""},
+	} {
+		client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then "+c.version+"; exit; fi\n"+fakeCanaryScript(c.broken)[len("#!/bin/sh\n"):])
+		err := ensureCanary(context.Background(), client)
+		if err == nil || !strings.HasPrefix(err.Error(), c.want+"the installed ssh client failed canary probe ") {
+			t.Errorf("%s, broken as %q: %v, want it to begin with %q and the probe", c.version, c.broken, err, c.want)
+		}
+	}
+}
+
 // A canary that runs out of its own budget is not a verdict on the client, so it is not
 // kept: the next read with the same client runs the probes again. A caller that has no
 // deadline of its own must not turn a slow first run into a permanent refusal.

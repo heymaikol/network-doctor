@@ -1048,12 +1048,26 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 // reading the name rather than the socket would credit a LAN answer to the
 // public internet. A connection whose two ends are the same address never left
 // this machine, which is what a server sees when it checks its own public
-// address. An endpoint row that carries no address is no evidence
+// address, and a neighbor of that server is reached without leaving the
+// network, public address or not. An endpoint row that carries no address is no evidence
 // either: production sets it on every connect that succeeded, so its absence
 // means the run cannot say where the traffic went.
 func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeTargetTCP]
-	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP) && !r.SelectedIP.Equal(r.Source)
+	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP) &&
+		!r.SelectedIP.Equal(r.Source) && !onAttachedNetwork(res, r)
+}
+
+// onAttachedNetwork reports whether the recorded routes place the address that
+// answered on a network this machine is attached to: it is reached by the
+// interface general traffic leaves by, without the next hop general traffic
+// needs there. Having no next hop is not enough by itself, because a tunnel or
+// a point-to-point link has none for anything.
+func onAttachedNetwork(res map[ProbeID]ProbeResult, r ProbeResult) bool {
+	path, ok := routeFor(r.Routes, r.SelectedIP)
+	return ok && path.Reason == RouteReasonOnLink && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
+		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway != nil
+	})
 }
 
 // familyWithoutReference names the one address family every attempt on a

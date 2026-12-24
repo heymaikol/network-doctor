@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -171,6 +172,49 @@ func TestDockerfileShipsTheSameBinariesAsTheLinuxPackages(t *testing.T) {
 	// anything would be a second CLI to keep in step with this one.
 	if !strings.Contains(dockerfile, `ENTRYPOINT ["/usr/bin/netdoc-sim"]`) {
 		t.Error("the image entrypoint is not netdoc-sim")
+	}
+}
+
+// TestEveryDependencyFileIsWatched: a module that Dependabot does not know gets
+// neither updates nor security fixes, and nothing says so.
+func TestEveryDependencyFileIsWatched(t *testing.T) {
+	data, err := os.ReadFile(".github/dependabot.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Updates []struct {
+			Ecosystem   string `yaml:"package-ecosystem"`
+			Directory   string
+			Directories []string
+		}
+	}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	var watched []string
+	for _, update := range config.Updates {
+		for _, dir := range append(update.Directories, update.Directory) {
+			watched = append(watched, update.Ecosystem+" "+dir)
+		}
+	}
+	out, err := exec.Command("git", "ls-files").Output()
+	if err != nil {
+		t.Skipf("not a Git checkout: %v", err)
+	}
+	found := 0
+	for _, file := range strings.Fields(string(out)) {
+		ecosystem := map[string]string{"go.mod": "gomod", "Cargo.toml": "cargo", "Dockerfile": "docker"}[path.Base(file)]
+		if ecosystem == "" {
+			continue
+		}
+		found++
+		if want := ecosystem + " " + path.Join("/", path.Dir(file)); !slices.Contains(watched, want) {
+			t.Errorf("%s: .github/dependabot.yml has no entry for %q", file, want)
+		}
+	}
+	if found < 4 {
+		t.Errorf("found %d dependency files, want at least go.mod, tools/go.mod, Dockerfile and contrib/gui/Cargo.toml", found)
 	}
 }
 

@@ -126,9 +126,10 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 	// A cause refines the advice only where the table has an entry for it.
 	// Anything else keeps the conclusion's general answer, which is what stops
 	// an unrecognized cause from silently losing the remediation.
-	r, ok := remedies[remedyKey{id: f.ID, cause: res[f.Focus].Cause}]
+	id := wordsFor(f)
+	r, ok := remedies[remedyKey{id: id, cause: res[f.Focus].Cause}]
 	if !ok {
-		if r, ok = remedies[remedyKey{id: f.ID}]; !ok {
+		if r, ok = remedies[remedyKey{id: id}]; !ok {
 			return Remediation{}, false
 		}
 	}

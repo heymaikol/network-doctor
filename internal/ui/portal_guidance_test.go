@@ -39,7 +39,7 @@ func TestPortalAdviceKeepsTrustAheadOfSignIn(t *testing.T) {
 				t.Fatalf("raw reference evidence changed: %+v", got)
 			}
 			at := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-			paused := m.verdictBanner(true, watchPause{paused: true, lastPassAt: at, pausedAt: at.Add(time.Minute)})
+			paused := m.verdictBanner(true, watchPause{paused: true, lastPassAt: at, pausedAt: at.Add(time.Minute)}, "")
 			if !strings.Contains(paused, "Verdict from the pass at") || !strings.Contains(paused, "nothing is observed now.") {
 				t.Fatalf("paused context was lost: %s", paused)
 			}

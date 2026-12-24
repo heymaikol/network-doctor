@@ -73,8 +73,23 @@ func TestHelpFooterShortNarrow(t *testing.T) {
 				initial := m.helpVP.YOffset
 				page := keyPress("pgdown")
 				if lane.name == "custom" {
-					for range 4 {
+					if sz.h == 1 {
+						// The original fixture accepted an invisible chord in
+						// a one-row terminal. Preserve movement via the
+						// configured single-key alias, but deny hidden ownership.
+						before := m.View()
 						step(keyMsg("x"))
+						if len(m.pendingKeys) != 0 || m.View() != before || m.helpVP.YOffset != initial {
+							t.Fatal("one-row Help accepted a hidden chord")
+						}
+						step(page)
+					} else {
+						for i := range 4 {
+							step(keyMsg("x"))
+							if sz.w == 24 && i < 3 && !strings.Contains(ansi.Strip(m.View()), displaySeq(strings.TrimSpace(strings.Repeat("x ", i+1)))+"…") {
+								t.Fatalf("compact custom prefix %d not visible: %q", i+1, ansi.Strip(m.View()))
+							}
+						}
 					}
 				} else {
 					step(page) // Both stock presets resolve this physical key.
@@ -114,7 +129,7 @@ func TestHelpCompactFooterOnlyNamesDispatchableKeys(t *testing.T) {
 			step(tea.WindowSizeMsg{Width: 32, Height: 2})
 			step(keyMsg("?"))
 			foot := ansi.Strip(m.help.scrollFoot)
-			if !strings.Contains(foot, "↓ scroll") || !strings.Contains(foot, "other key close") || strings.Contains(foot, "Esc close") {
+			if !strings.Contains(foot, "↓ scroll") || !strings.Contains(foot, "q close") || strings.Contains(foot, "Esc close") {
 				t.Fatalf("misleading compact footer: %q", foot)
 			}
 			step(keyPress("down"))
@@ -178,7 +193,7 @@ func TestHelpCompactFooterAliasSurvivesPendingViewerChord(t *testing.T) {
 				t.Fatalf("footer failed to skip intercepted Down: %q", footer)
 			}
 			step(keyMsg("x"))
-			if len(m.pendingKeys) != 1 || m.pendingKeys[0] != "x" {
+			if len(m.pendingKeys) != 1 || m.pendingKeys[0] != "x" || !strings.Contains(ansi.Strip(m.View()), "x…") {
 				t.Fatalf("fixture did not enter the real viewer chord: %v", m.pendingKeys)
 			}
 			step(keyMsg("j"))

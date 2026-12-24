@@ -9,6 +9,23 @@ import (
 	"github.com/heymaikol/network-doctor/v2/internal/profile"
 )
 
+// shortUsage is what -h prints: one screen, so that the way to start does not
+// scroll away. -help prints everything.
+const shortUsage = `Usage: netdoc [flags] [target]
+
+  netdoc                    Check this device's network connection.
+  netdoc example.com        Also check a site.
+  netdoc example.com:22     Also check one port.
+
+  -watch                    Keep checking.
+  -support report.ndoc      Save a sanitized report to share.
+  -json                     Print the result for a script.
+  -via user@host            Check from another computer, over SSH.
+
+These checks send diagnostic network traffic.
+All flags and modes: netdoc --help
+`
+
 // printUsage writes the full help text: usage line, the target grammar
 // ParseTarget accepts, and the flags.
 func printUsage(w io.Writer, fs *flag.FlagSet) {

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func asModel(t *testing.T, m tea.Model) model {
@@ -84,9 +86,9 @@ func TestHelpOverlayScrolls(t *testing.T) {
 		return asModel(t, u)
 	}
 
-	for _, height := range []int{32, 30, 24, 20, 16, 10} {
-		t.Run(fmt.Sprintf("100x%d", height), func(t *testing.T) {
-			m := open(100, height)
+	for _, size := range [][2]int{{70, 32}, {70, 30}, {70, 24}, {70, 20}, {70, 16}, {70, 10}, {100, 24}, {100, 20}, {100, 16}, {100, 10}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m := open(size[0], size[1])
 			top := ansi.Strip(m.View())
 			if !strings.Contains(top, "lines 1-") || !strings.Contains(top, "scroll") {
 				t.Fatalf("short help has no continuation indication:\n%s", top)
@@ -101,7 +103,11 @@ func TestHelpOverlayScrolls(t *testing.T) {
 			}
 			m = press(m, keyPress("end"))
 			bottom := ansi.Strip(m.View())
-			if !m.helping || !strings.Contains(bottom, "clear the filter, or back when none is set") ||
+			last := bottom
+			if size[0] == 100 {
+				last = seen // the second column ends above the first
+			}
+			if !m.helping || !strings.Contains(last, "clear filter or go back") || !strings.Contains(bottom, "quit") && size[0] == 100 ||
 				!strings.Contains(bottom, "close") {
 				t.Fatalf("bottom of help is not reachable:\n%s", bottom)
 			}
@@ -157,6 +163,27 @@ func TestHelpOverlayResize(t *testing.T) {
 	}
 }
 
+// oneColumn undoes the two columns of a wide sheet: all of the left one, then all
+// of the right one, then what stands below both.
+func oneColumn(sheet string) string {
+	body, foot, _ := strings.Cut(sheet, "\n\n")
+	lines, at := strings.Split(body, "\n"), 0
+	for _, line := range lines {
+		if before, _, ok := strings.Cut(line, "Output viewer"); ok {
+			at = lipgloss.Width(before)
+		}
+	}
+	if at == 0 {
+		return sheet
+	}
+	var left, right strings.Builder
+	for _, line := range lines {
+		left.WriteString(strings.TrimRight(ansi.Cut(line, 0, at), " ") + "\n")
+		right.WriteString(ansi.Cut(line, at, 1000) + "\n")
+	}
+	return left.String() + right.String() + "\n" + foot
+}
+
 // TestHelpOverlayFitsNarrowTerminal renders the cheatsheet at the widths the
 // rest of the TUI supports, for every preset. No row may be wider than the
 // terminal: the terminal would hard-wrap it into display rows MaxHeight never
@@ -188,11 +215,23 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 				}
 			}
 			bottom := ansi.Strip(v)
+			last := bottom
 			if !strings.Contains(bottom, "any key close") {
+				for page := m; w == 100 && !strings.Contains(last, "  back"); { // the second column ends above the first
+					next := asModel(t, must(page.Update(keyPress("pgdown"))))
+					if next.helpVP.YOffset == page.helpVP.YOffset {
+						break
+					}
+					page = next
+					last = ansi.Strip(page.View())
+				}
 				u, _ = m.Update(keyPress("end"))
 				bottom = ansi.Strip(asModel(t, u).View())
+				if w != 100 {
+					last = bottom
+				}
 			}
-			if !regexp.MustCompile(`(?m)^  q +back *$`).MatchString(bottom) || !strings.Contains(bottom, "close") {
+			if !regexp.MustCompile(`(?m)(^|  )  q +back *$`).MatchString(last) || !strings.Contains(bottom, "close") {
 				t.Errorf("%s %dx%d: final help is not reachable:\n%s", preset, w, h, bottom)
 			}
 			m.height = 0 // unclipped: every entry must survive wrapping
@@ -202,6 +241,7 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 					t.Errorf("%s width %d: line is %d wide: %q", preset, w, got, line)
 				}
 			}
+			sheet = oneColumn(sheet)
 			if !strings.HasPrefix(sheet, "Keys\n") || !strings.Contains(sheet, "\nOutput viewer\n") || !strings.HasSuffix(sheet, "\nany key close") {
 				t.Errorf("%s width %d: headings or close hint lost:\n%s", preset, w, sheet)
 			}
@@ -223,7 +263,7 @@ func TestHelpOverlayFitsNarrowTerminal(t *testing.T) {
 				}
 			}
 			for _, tool := range m.tools {
-				expect(tool.Key, "run "+tool.Name)
+				expect(tool.Key, tool.Name)
 			}
 		}
 	}
@@ -564,9 +604,9 @@ func TestRestartClosesNmapConfirmGate(t *testing.T) {
 
 // The restart prompt: prefilled with the current target, esc cancels, a bad
 // line errors and stays open, a good line swaps the target and restarts.
-// It is titled "Restart" and shows the target-forms cheatsheet: before any
-// WindowSizeMsg (height 0 = size unknown), on a roomy terminal, and alongside
-// a validation error.
+// It is titled like the action that opens it and says in a few plain rows what
+// to type: before any WindowSizeMsg (height 0 = size unknown), on a roomy
+// terminal, and alongside a validation error.
 func TestRestartPrompt(t *testing.T) {
 	m := newModel(mustTarget(t, "github.com"), false)
 	u, _ := m.Update(keyMsg("r"))
@@ -577,36 +617,27 @@ func TestRestartPrompt(t *testing.T) {
 	if nm.input.Value() != "github.com" {
 		t.Errorf("prefill = %q, want github.com", nm.input.Value())
 	}
-	if !strings.Contains(nm.View(), "netdoc") {
-		t.Error("prompt view must show the command line")
-	}
-	if !strings.Contains(nm.View(), "Restart") {
-		t.Error("prompt panel must be titled Restart")
-	}
-	// Width is 0 here, so the panel wraps hard; assert the five example
-	// targets (short tokens survive word wrap) rather than whole lines.
-	for _, form := range []string{"example.com", "example.com:8022", "ssh://example.com:8022", "192.0.2.1", "[2001:db8::1]:443", "(nothing)"} {
-		if !strings.Contains(nm.View(), form) {
-			t.Errorf("prompt before WindowSizeMsg must show target form %q", form)
-		}
+	if !strings.Contains(nm.View(), "example.com:8022") {
+		t.Error("prompt before WindowSizeMsg must show what to type")
 	}
 
-	// On a roomy terminal the panel is 88 wide and each form line renders
-	// unwrapped, annotation and all.
-	u, _ = nm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	u, _ = nm.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 	nm = asModel(t, u)
-	formLines := []string{
-		"example.com            hostname (default port 443)",
-		"example.com:8022       hostname with port (protocol inferred from the port)",
-		"ssh://example.com:8022 URL (scheme sets protocol and default port; path ignored)",
-		"192.0.2.1, 2001:db8::1 IP literal",
-		"[2001:db8::1]:443      IP literal with port (IPv6 needs the brackets)",
-		"(nothing)              no target, runs the generic checks",
-	}
-	for _, line := range formLines {
+	action := actionDefs[slices.IndexFunc(actionDefs, func(d actionDef) bool { return d.act == actRestart })]
+	formLines := append(strings.Split(promptForms, "\n"), action.menu)
+	for _, line := range append(formLines, "Address: github.com") {
 		if !strings.Contains(nm.View(), line) {
-			t.Errorf("roomy prompt must show form line %q", line)
+			t.Errorf("the prompt must show %q on one row at 80 columns", line)
 		}
+	}
+	// What it says to type has to work, and not every form belongs here.
+	for _, target := range []string{"example.com", "192.0.2.1", "example.com:8022", "ssh://example.com"} {
+		if _, err := parseRunArgs(target); err != nil || !strings.Contains(promptForms, target) {
+			t.Errorf("the prompt suggests %q: shown %v, error %v", target, strings.Contains(promptForms, target), err)
+		}
+	}
+	if n := len(strings.Split(promptForms, "\n")); n > 3 {
+		t.Errorf("the prompt explains itself in %d rows, want at most 3", n)
 	}
 
 	// A validation error joins the forms; it must not displace them.
@@ -1173,6 +1204,61 @@ func TestCompletionKeepsMovedSelection(t *testing.T) {
 	}
 }
 
+// A key at the end of the list moves nothing the reader can see, so the run
+// ends as if it had never been pressed: on what it found. A cursor that moved
+// and came back was moved.
+func TestAKeyThatMovesNothingLeavesNothingBehind(t *testing.T) {
+	for _, tt := range []struct {
+		preset string
+		keys   []string
+		moved  bool
+	}{
+		{"default", []string{"up"}, false},
+		{"default", []string{"up", "up", "up"}, false},
+		{"vim", []string{"k"}, false},
+		{"vim", []string{"g", "g"}, false},
+		{"default", []string{"down", "up"}, true},
+		{"default", []string{"down", "up", "up"}, true},
+		{"vim", []string{"G", "g", "g"}, true},
+	} {
+		t.Run(tt.preset+" "+strings.Join(tt.keys, " "), func(t *testing.T) {
+			run := func(keys []string) model {
+				m := midRun(t)
+				m.keys, _ = PresetKeymap(tt.preset)
+				u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+				m = asModel(t, u)
+				before := m.View()
+				for _, key := range keys {
+					m = sendKey(t, m, key)
+				}
+				if got := m.View(); got != before {
+					t.Fatalf("the keys changed the screen:\n%s\nbefore:\n%s", got, before)
+				}
+				for _, p := range m.probes {
+					if _, done := m.results[p.ID]; !done {
+						u, _ := m.Update(probeDoneMsg{id: p.ID, gen: m.generation, res: diagnostic.ProbeResult{Status: diagnostic.StatusFail}})
+						m = asModel(t, u)
+					}
+				}
+				return m
+			}
+			got, untouched := run(tt.keys), run(nil)
+			if !got.allDone() || untouched.selected == 0 {
+				t.Fatalf("done %v, the run ends on row %d", got.allDone(), untouched.selected)
+			}
+			if tt.moved {
+				if got.selected != 0 {
+					t.Errorf("the run took the cursor from the reader to row %d", got.selected)
+				}
+				return
+			}
+			if got.selected != untouched.selected || got.View() != untouched.View() {
+				t.Errorf("the run ends on row %d, without the key on row %d:\n%s", got.selected, untouched.selected, got.View())
+			}
+		})
+	}
+}
+
 // A finished run parks the cursor on the row the verdict blames, which is not
 // always the first failure: a path MTU black hole fails TLS, HTTP, and HTTPS,
 // but the evidence and the remediation are on the Path MTU row, so leaving the
@@ -1400,10 +1486,10 @@ func TestPromptFormsDroppedWhenShort(t *testing.T) {
 	u, _ = nm.Update(keyMsg("r"))
 	nm = asModel(t, u)
 	v := nm.View()
-	if strings.Contains(v, "hostname (default port 443)") {
+	if strings.Contains(v, "Leave it empty") {
 		t.Error("80x12: forms cheatsheet must be dropped")
 	}
-	if !strings.Contains(v, "netdoc") || !strings.Contains(v, "Restart") {
+	if !strings.Contains(v, "Address: example.com:443") || !strings.Contains(v, "Check another address") {
 		t.Error("80x12: the input line must survive")
 	}
 }
@@ -1428,7 +1514,7 @@ func TestPromptFormsYieldToJobPane(t *testing.T) {
 	if !strings.Contains(v, "$ ping example.com") {
 		t.Error("100x30: the job pane must still render")
 	}
-	if strings.Contains(v, "hostname (default port 443)") {
+	if strings.Contains(v, "Leave it empty") {
 		t.Error("100x30: forms must yield to the job pane")
 	}
 }
@@ -1515,6 +1601,73 @@ func TestPromptViewNarrowNoOverflow(t *testing.T) {
 	for _, line := range strings.Split(nm.promptView(true), "\n") {
 		if w := lipgloss.Width(line); w > 40 {
 			t.Errorf("prompt line %d cols wide, terminal is 40: %q", w, line)
+		}
+	}
+}
+
+func TestShortAddressFollowsEditingWithoutChangingHistory(t *testing.T) {
+	draft := "start." + strings.Repeat("a", 48) + ".middle." + strings.Repeat("b", 48) + ".end.example:8443"
+	m := answerScenarios(t)[0].build(t)
+	m.history = []string{draft}
+	m.width, m.height = 40, 10
+	p := sendKey(t, sendKey(t, m, "r"), "up")
+	for _, want := range []string{"Address: …", "end.example:8443", "enter run", "esc back"} {
+		if !strings.Contains(ansi.Strip(p.View()), want) {
+			t.Fatalf("missing %q in recalled address\n%s", want, p.View())
+		}
+	}
+	p = sendKey(t, p, "home")
+	if !strings.Contains(ansi.Strip(p.View()), "Address: start.") {
+		t.Fatal("Home did not reveal the start of the address", p.View())
+	}
+	pos := strings.Index(draft, "middle")
+	p.input.SetCursor(pos)
+	for _, w := range []int{60, 40, 80, 120, 40} {
+		p, _ = sized(t, p, w, 10)
+		assertViewFits(t, p)
+		if !strings.Contains(ansi.Strip(p.View()), "middle") || p.input.Value() != draft || p.input.Position() != pos {
+			t.Fatalf("resize to %d lost the edit position\n%s", w, p.View())
+		}
+	}
+	p = sendKey(t, p, "X")
+	if p.input.Value() != draft[:pos]+"X"+draft[pos:] || p.history[0] != draft {
+		t.Fatal("editing the visible section changed the hidden text or history")
+	}
+	p = sendKey(t, p, "down")
+	if p.input.Value() != m.target.Raw || sendKey(t, p, "esc").View() != m.View() {
+		t.Fatal("lost original address or result")
+	}
+	p, _ = sized(t, p, 40, 9)
+	empty := sendKey(t, p, "ctrl+u")
+	if !strings.Contains(ansi.Strip(empty.View()), "esc back") || !strings.Contains(ansi.Strip(empty.View()), "general check") {
+		t.Fatal("clearing the field pushed the controls off screen", empty.View())
+	}
+}
+
+func TestShortAddressDoesNotHighlightScrollMarker(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	p := sendKey(t, newModel(nil, false), "r")
+	p.width = 18 // Five cells remain, so the cursor touches the left marker.
+	p.input.SetValue("start.example")
+	p.input.SetCursor(1)
+	p.input.Cursor.Blink = false
+	field := p.shortAddress(p.input.View())
+	if !strings.Contains(ansi.Strip(field), "…t") || !strings.Contains(field, lipgloss.NewStyle().Reverse(true).Render("t")) {
+		t.Fatalf("want a plain marker followed by the highlighted t, got %q", field)
+	}
+}
+
+func TestShortAddressKeepsWideCharacterUnderCursor(t *testing.T) {
+	p := sendKey(t, newModel(nil, false), "r")
+	p.input.SetValue("路路用" + strings.Repeat("路", 30))
+	p.input.SetCursor(2)
+	for _, width := range []int{18, 19, 20, 40} {
+		p.width = width
+		field := p.shortAddress(p.input.View())
+		if !strings.Contains(ansi.Strip(field), "用") || lipgloss.Width(field) > width-p.st.focusPanel.GetHorizontalFrameSize() {
+			t.Errorf("width %d lost the cursor or wrapped: %q", width, field)
 		}
 	}
 }

@@ -10,6 +10,7 @@ package diagnostic
 import (
 	"go/ast"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +42,11 @@ func TestEveryDiagnosisIDHasAnExplanation(t *testing.T) {
 			}
 			if text.headline == "" || text.meaning == "" {
 				t.Errorf("%s has an empty headline or meaning: %+v", name.Name, text)
+			}
+			// Their meaning says that nothing has to change.
+			fine := id == DiagnosisDirectEgressDegraded || id == DiagnosisReferenceEgressUnreachable
+			if (text.try == "") != fine {
+				t.Errorf("%s: first step %q, but the reader is told that nothing has to change: %v", name.Name, text.try, fine)
 			}
 		}
 	}
@@ -198,7 +204,7 @@ func TestSpecificExplanations(t *testing.T) {
 	cases := []struct {
 		name, headline, try string
 	}{
-		{"link down", "No usable interface was observed", "interface state"},
+		{"link down", "not connected to a network", "Turn Wi-Fi on"},
 		{"unavailable interface inventory", "could not be verified", "Interface check"},
 		{"source absent from observed inventory", "source addresses did not match", "--iface"},
 		{"generic offline", "cannot reach the internet", "other devices"},
@@ -206,16 +212,19 @@ func TestSpecificExplanations(t *testing.T) {
 		{"generic captive portal", "may require sign-in", "network with its operator"},
 		{"generic proxy failed", "proxy", "ask"},
 		{"generic proxy-only network with broken DNS", "names", "IT staff"},
-		{"target reachable over IPv4 only", "one way but not the other", ""},
-		{"target reachable over IPv6 only", "one way but not the other", ""},
+		{"target reachable over IPv4 only", "one kind of connection to it fails", "do not need to change anything"},
+		{"target reachable over IPv6 only", "one kind of connection to it fails", "do not need to change anything"},
 		{"TLS expiry explained by a fast clock", "clock is wrong", "date and time"},
 		{"TLS expiry with the clock ruled out", "expired", "do not click past"},
 		{"TLS untrusted issuer", "does not trust", "Do not click past"},
 		{"path MTU black hole", "Larger transfers", "VPN"},
 		{"no plain HTTP response beside working HTTPS", "unencrypted web address", "https://"},
+		{"no HTTP response", "connected but did not reply", "Try again"}, // no HTTPS check ran
 		{"target refuses the connection", "was refused", "check its listener"},
 		{"targeted name has no records", "does not exist", "spelling"},
-		{"generic QUIC blocked", "faster connection method", ""},
+		{"generic QUIC blocked", "faster connection method did not work", "do not need to change anything"},
+		{"target silent only at uncorroborated addresses", "did not answer", "different network"},
+		{"generic QUIC failed only on uncorroborated addresses", "faster connection method", "do not need to change anything"},
 	}
 	for _, tc := range cases {
 		c := matrixCaseNamed(t, tc.name)
@@ -235,6 +244,54 @@ func TestSpecificExplanations(t *testing.T) {
 	v6 := matrixCaseNamed(t, "target reachable over IPv6 only")
 	if e := Explain(v6.target, v6.order, v6.res); !strings.Contains(e.Meaning, "answered over IPv6 but not over IPv4") {
 		t.Errorf("IPv6-only reachability explained as %q", e.Meaning)
+	}
+}
+
+// TestAMissingRouteIsNotBlamedOnTheRouter: a computer without a way out of its
+// network is told to renew its own connection. Any other route the kernel had,
+// any address whose route is not known, and any other cause keep the router as
+// the suspect.
+func TestAMissingRouteIsNotBlamedOnTheRouter(t *testing.T) {
+	reconnect := plainTexts[DiagnosisLocalEgressFailure].try
+	v4, v6 := net.ParseIP("1.1.1.1"), net.ParseIP("2606:4700:4700::1111")
+	tried := []Attempt{{IP: v4}, {IP: v6}}
+	none4, none6 := RouteDecision{Destination: v4, Unreachable: true}, RouteDecision{Destination: v6, Unreachable: true}
+	both := []RouteDecision{none4, none6}
+	for _, name := range []string{"generic offline", "targeted DNS failure"} {
+		for _, tc := range []struct {
+			name, cause, want string
+			tried             []Attempt
+			routes            []RouteDecision
+		}{
+			{"no route to any address", RouteCauseNoDefaultRoute, reconnect, tried, both},
+			{"two half routes instead of a default", RouteCauseNoDefaultRoute, plainTryOffline, tried, []RouteDecision{{Destination: v4, Iface: "tun0"}, none6}},
+			{"one route not known", RouteCauseNoDefaultRoute, plainTryOffline, tried, []RouteDecision{none6}},
+			{"no route known", RouteCauseNoDefaultRoute, plainTryOffline, tried, nil},
+			{"nothing tried", RouteCauseNoDefaultRoute, plainTryOffline, nil, both},
+			{"the router does not answer", RouteCauseGatewayUnreachable, plainTryOffline, tried, nil},
+			{"another cause", RouteCauseSelectedPathFailed, plainTryOffline, tried, both},
+			{"no cause seen", "", plainTryOffline, tried, both},
+		} {
+			c := matrixCaseNamed(t, name)
+			r := c.res[ProbeInternet]
+			r.Cause, r.Attempts, r.Routes = tc.cause, tc.tried, tc.routes
+			c.res[ProbeInternet] = r
+			if e := Explain(c.target, c.order, c.res); e.TryFirst != tc.want {
+				t.Errorf("%s, %s: first step %q, want %q", name, tc.name, e.TryFirst, tc.want)
+			}
+		}
+	}
+}
+
+// TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected keeps a selected
+// interface that is down from being told as the whole computer being offline.
+func TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected(t *testing.T) {
+	for cause, whole := range map[string]bool{ifaceNoUsableLink: true, ifaceBoundLinkDown: false} {
+		order, res := []ProbeID{ProbeIface}, map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: cause}}
+		e := Explain(nil, order, res)
+		if got := strings.Contains(e.Headline, "This computer is not connected"); got != whole {
+			t.Errorf("%s: headline %q", cause, e.Headline)
+		}
 	}
 }
 

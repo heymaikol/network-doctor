@@ -14,6 +14,7 @@ FILES = {
     "HOME": ("index.html", b"<h1>Home</h1>"),
     "PAID": ("personal-network-diagnosis/index.html", b"<h1>Details</h1>"),
     "CSS": ("assets/style.css", b"body{margin:0}"),
+    "INSTALL": ("docs/installation/index.html", b"<h1>Installation</h1>"),
 }
 
 class PreviewTests(unittest.TestCase):
@@ -66,6 +67,16 @@ class PreviewTests(unittest.TestCase):
     def test_last_file_is_symlink(self):
         self.last.unlink()
         self.last.symlink_to(self.site / "index.html")
+        self.assert_refuses("Invalid public preview path")
+
+    def test_missing_installation_refuses_without_partial_output(self):
+        (self.site / FILES["INSTALL"][0]).unlink()
+        self.assert_refuses("Invalid public preview path")
+
+    def test_installation_parent_is_symlink(self):
+        directory = self.site / "docs" / "installation"
+        renamed = directory.rename(self.site / "compliant-looking-installation")
+        directory.symlink_to(renamed, target_is_directory=True)
         self.assert_refuses("Invalid public preview path")
 
     def test_parent_is_symlink(self):

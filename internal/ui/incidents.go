@@ -135,6 +135,10 @@ func (m *model) incidentFooter() string {
 	if notice := m.noticeView(); notice != "" {
 		return m.wrap(notice)
 	}
+	return m.incidentKeys()
+}
+
+func (m *model) incidentKeys() string {
 	record := "technical record"
 	if m.incidentRecord {
 		record = "hide record"
@@ -254,6 +258,9 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "end":
 		m.incidentVP.GotoBottom()
 	case "e":
+		if !strings.Contains(m.incidentKeys(), "record") {
+			return m, nil // too small a window to offer it, so it changes nothing unseen
+		}
 		m.incidentRecord = !m.incidentRecord
 		m.refreshIncidentViewport(true)
 		if m.incidentRecord {

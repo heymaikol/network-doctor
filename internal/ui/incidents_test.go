@@ -1013,3 +1013,54 @@ func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
 		}
 	}
 }
+
+// Where the window is too small to offer the record, its key does nothing: not
+// at that size, and not once there is room again.
+func TestIncidentRecordStaysAsItIsWhereItIsNotOffered(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	vim, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := clonePreset(defaultPreset)
+	own[ctxList][actRestart] = []string{"e"} // the outage view keeps its own keys
+	for preset, km := range map[string]Keymap{"default": {}, "vim": vim, "own": newKeymap(own)} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.keys = km
+		m.watch, m.width, m.height = true, 100, 30
+		for i := range 3 {
+			recordWatchPass(&m, start.Add(time.Duration(i)*5*time.Second), i == 1, "wlan0")
+		}
+		m = sendKey(t, m, "i")
+		for _, open := range []bool{false, true} {
+			if open {
+				m = sendKey(t, m, "e")
+			}
+			offered := 0
+			for width := 20; width <= 60; width++ {
+				for height := 3; height <= 9; height++ {
+					small, _ := sized(t, m, width, height)
+					before := ansi.Strip(small.View())
+					after := sendKey(t, small, "e")
+					large, _ := sized(t, after, 100, 30)
+					if strings.Contains(before, "record\n") || strings.Contains(before, " record") {
+						offered++
+						if after.incidentRecord == open {
+							t.Errorf("%s, record %v, %dx%d: the key is offered and does nothing:\n%s", preset, open, width, height, before)
+						}
+						continue
+					}
+					if after.incidentRecord != open || ansi.Strip(after.View()) != before {
+						t.Errorf("%s, record %v, %dx%d: the key changed something unseen:\n%s", preset, open, width, height, before)
+					}
+					if back := sendKey(t, large, "esc"); !large.incidentViewing || back.incidentViewing {
+						t.Errorf("%s, record %v, %dx%d: esc does not lead back after resizing", preset, open, width, height)
+					}
+				}
+			}
+			if offered == 0 {
+				t.Errorf("%s, record %v: no size offered the key", preset, open)
+			}
+		}
+	}
+}

@@ -56,7 +56,7 @@ var claims = []struct {
 		},
 	},
 	{
-		`Nothing outside this network answered`,
+		`Nothing tried outside this network answered`,
 		"silence from every test of the internet",
 		func(r claimRun) bool {
 			return r.failed(ProbeInternet) && !publicTargetReachedDirectly(r.res) &&
@@ -223,6 +223,9 @@ func TestSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
 		d := Interpret(r.target, r.order, r.res)
 		e := d.Explain(r.target, r.order, r.res)
 		remedy, _ := Remediate(d, r.res, "linux")
+		if strings.Contains(e.TryFirst, "another site") && !strings.Contains(e.TryFirst, "Keep required VPN and DNS settings") {
+			t.Fatalf("%q sends people away without their network's settings: %s", e.Headline, e.TryFirst)
+		}
 		for i, c := range claims {
 			for _, sentence := range []string{e.Headline, e.Meaning, e.TryFirst, d.Summary, remedy.Why} {
 				said := patterns[i].FindString(sentence)

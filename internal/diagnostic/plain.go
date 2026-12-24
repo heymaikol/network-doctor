@@ -45,12 +45,12 @@ type plainText struct{ headline, meaning, try string }
 var (
 	plainOffline = plainText{
 		"Can't reach the internet",
-		"Nothing outside this network answered.",
+		"Nothing tried outside this network answered.",
 		plainTryOffline,
 	}
 	plainTLS = plainText{
 		"Secure connection failed",
-		"{host} was reached, but encryption did not start.",
+		"{host} was reached, but setting up encryption did not finish.",
 		"Try {host} on another network, such as a phone hotspot.",
 	}
 	plainCertDistrust = "Don't click past security warnings. Try another network."
@@ -68,7 +68,7 @@ var (
 
 const (
 	plainTryOffline = "Are other devices offline too? If so, restart the router or modem."
-	plainTryDNSName = "Check the spelling, then try another site."
+	plainTryDNSName = "Check the spelling, then try another site. Keep required VPN and DNS settings."
 	plainTryWorks   = "If {host} works for you, change nothing."
 	plainTryFine    = "If websites and apps work for you, change nothing."
 	plainTryDNS     = "Try another site. Keep required VPN and DNS settings."

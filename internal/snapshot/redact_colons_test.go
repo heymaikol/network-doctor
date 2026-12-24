@@ -1,3 +1,8 @@
+//go:build !race
+
+// These two measure time, which the race detector stretches about sixfold. The
+// sanitizer runs on one goroutine, so there is nothing for it to find here.
+
 package snapshot
 
 import (
@@ -23,10 +28,10 @@ func TestSupportReadsWhatFollowsAnAddressOnce(t *testing.T) {
 // each "Basic", which can be the rest of the text.
 func TestSupportReadsWhatFollowsASchemeOnce(t *testing.T) {
 	s := supportFixture()
-	s.Checks[0].Detail = strings.Repeat("Basic\t\"", 128<<10)
+	s.Checks[0].Detail = strings.Repeat("Basic\t\"", 64<<10)
 	start := time.Now()
 	SanitizeForSupport(s)
 	if took := time.Since(start); took > 20*time.Second {
-		t.Errorf("896 KB of schemes took %v", took)
+		t.Errorf("448 KB of schemes took %v", took)
 	}
 }

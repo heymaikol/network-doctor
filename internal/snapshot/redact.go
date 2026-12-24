@@ -1255,6 +1255,11 @@ func (r *redactor) replacement(s span) string {
 		if s.text == "<redacted>" {
 			return s.lead + s.text
 		}
+		if r.collecting {
+			// "host=//nas: refused" is about "nas", which can stand alone as well.
+			r.alias(s.identity, s.text)
+			r.alias(s.identity, strings.TrimRight(strings.TrimLeft(s.text, `/\`), ":="))
+		}
 		return s.lead + r.alias(s.identity, s.text)
 	case spanAddress:
 		return r.address(s.text) + s.tail

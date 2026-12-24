@@ -32,6 +32,8 @@ func TestRunJSONEgressFailureNeedsOffNetworkEvidence(t *testing.T) {
 		// A public address answered a direct connection, so traffic did leave
 		// this machine and the reference endpoints are what did not answer.
 		{"public target reached directly", "93.184.216.34:9999", net.ParseIP("192.168.1.1"), 0, "WARN", "reference_egress_unreachable"},
+		// The same answer without the way it took: it can come from next door.
+		{"public target, way not recorded", "93.184.216.34:9999", nil, 1, "FAIL", "direct_egress_blocked"},
 		// Both of these answered without any public path being involved, so
 		// neither one says the reference endpoints failing is a fact about
 		// those addresses alone.

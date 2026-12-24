@@ -1889,6 +1889,10 @@ func TestDowngradeEgress(t *testing.T) {
 		{"shared address space target works", map[ProbeID]ProbeResult{
 			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: shared},
 		}, StatusFail},
+		// Nor does an answer without the way it took: it can come from next door.
+		{"target tcp works, route unrecorded", map[ProbeID]ProbeResult{
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public},
+		}, StatusFail},
 		// A row that says it connected but not to where cannot support the
 		// claim either, which is what an artifact from before the address was
 		// recorded looks like on replay.

@@ -125,6 +125,19 @@ func TestCanaryNamesTheProbeThatFails(t *testing.T) {
 	}
 }
 
+// The version is asked for after the probes have finished. A client that takes too long
+// to say it is still refused for the probe it failed, and that refusal is still kept.
+func TestSlowVersionKeepsTheFinishedCanary(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then exec sleep 60; fi\n"+fakeCanaryScript("environment")[len("#!/bin/sh\n"):])
+	err := ensureCanary(context.Background(), client)
+	if err == nil || !strings.HasPrefix(err.Error(), `the installed ssh client failed canary probe "environment"`) {
+		t.Fatalf("refusal = %v, want the failed probe", err)
+	}
+	if _, ok := canaries.Load(client); !ok {
+		t.Fatal("the finished check was not kept")
+	}
+}
+
 // A canary that runs out of its own budget is not a verdict on the client, so it is not
 // kept: the next read with the same client runs the probes again. A caller that has no
 // deadline of its own must not turn a slow first run into a permanent refusal.

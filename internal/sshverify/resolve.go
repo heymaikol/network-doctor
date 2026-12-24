@@ -105,7 +105,9 @@ var clientVersion = func(ctx context.Context) (string, error) {
 
 func versionLine(ctx context.Context, program string) (string, error) {
 	// #nosec G204 -- a fixed argument list, run on the client sshExecutable resolved
-	out, err := exec.CommandContext(ctx, program, "-V").CombinedOutput()
+	cmd := exec.CommandContext(ctx, program, "-V")
+	cmd.WaitDelay = outputGrace
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", err
 	}
@@ -262,17 +264,20 @@ func ensureCanary(ctx context.Context, program string) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	err := runCanary(cctx, program)
-	if err != nil {
+	// Kept only when the probes ran to the end. A run cut short by its own budget or by
+	// the caller says nothing about the client, so the next read runs the probes again.
+	completed := cctx.Err() == nil
+	if err != nil && completed {
 		// The probe's name helps a maintainer. An old client is the reason a person can
-		// act on, so it comes first when there is one.
-		line, _ := versionLine(cctx, program)
+		// act on, so it comes first when there is one. The refusal is the same without
+		// it, so a slow answer is not waited for.
+		vctx, vcancel := context.WithTimeout(cctx, time.Second)
+		line, _ := versionLine(vctx, program)
+		vcancel()
 		if release := openSSHRelease.FindString(line); release != "" && !atLeastRevocationFloor(line) {
 			err = fmt.Errorf("this needs OpenSSH 10.0p2 or newer, and the installed client is %s: %w", strings.Replace(release, "_", " ", 1), err)
 		}
 	}
-	// Kept only when the probes ran to the end. A run cut short by its own budget or by
-	// the caller says nothing about the client, so the next read runs the probes again.
-	completed := cctx.Err() == nil
 	cancel()
 	if completed {
 		canaries.Store(program, err)

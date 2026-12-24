@@ -1183,6 +1183,12 @@ var authNextRE = regexp.MustCompile(`^\s+\S`)
 // proxy authentication". The word after one is read as the scheme word's.
 var schemeNames = map[string]bool{"authentication": true, "challenge": true, "challenges": true, "proxy": true}
 
+// namesScheme reports whether word is one of schemeNames. After an open quote
+// a word can be all of the text that is left, so a long one is not lowercased.
+func namesScheme(word string) bool {
+	return len(word) <= len("authentication") && schemeNames[strings.ToLower(word)]
+}
+
 // A span is text support output does not keep as written.
 type span struct {
 	kind int
@@ -1632,7 +1638,7 @@ func secretSpans(value string) []span {
 		}
 		from, scheme, start := at+loc[0], at+loc[3], at+loc[4]
 		word := t.authWord(start)
-		for schemeNames[strings.ToLower(word)] {
+		for namesScheme(word) {
 			next := authNextRE.FindString(value[start+len(word):])
 			if next == "" {
 				break
@@ -1642,7 +1648,7 @@ func secretSpans(value string) []span {
 		}
 		// None of these words is the base64 of a "user:password", so "Basic"
 		// before one names the scheme. A bearer token can be any word.
-		if word != "" && (!schemeNames[strings.ToLower(word)] || strings.EqualFold(value[from:scheme], "bearer")) {
+		if word != "" && (!namesScheme(word) || strings.EqualFold(value[from:scheme], "bearer")) {
 			secret(from, scheme, start+len(word), " ", "<redacted>")
 		}
 		at = scheme

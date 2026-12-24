@@ -18,3 +18,15 @@ func TestSupportReadsWhatFollowsAnAddressOnce(t *testing.T) {
 		t.Errorf("128 KB of colons took %v", took)
 	}
 }
+
+// TestSupportReadsWhatFollowsASchemeOnce holds the same of what is quoted after
+// each "Basic", which can be the rest of the text.
+func TestSupportReadsWhatFollowsASchemeOnce(t *testing.T) {
+	s := supportFixture()
+	s.Checks[0].Detail = strings.Repeat("Basic\t\"", 128<<10)
+	start := time.Now()
+	SanitizeForSupport(s)
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("896 KB of schemes took %v", took)
+	}
+}

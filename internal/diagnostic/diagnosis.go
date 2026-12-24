@@ -489,6 +489,10 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 
 	host := t.Host
 	hp := net.JoinHostPort(host, strconv.Itoa(t.Port)) // brackets IPv6 literals
+	neither, works := host+" resolves but neither it nor", "DNS and reference egress work"
+	if t.IP != nil { // nothing was looked up
+		neither, works = "Neither "+host+" nor", "reference egress works"
+	}
 	for _, id := range order {
 		if fail(id) && res[id].Cause == ConnectionCauseLANBinding {
 			return blame(DiagnosisReachabilityUntested, id, "Could not verify the selected LAN binding for "+hp+". Rescan the LAN and select the service again.", VerdictNetwork)
@@ -658,7 +662,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeTargetTCP, ProbeInternet, ProbeDNS),
 				rulesOut(DiagnosisLocalEgressFailure, ProbeInternet, ObservationStatusPass),
 				rulesOut(DiagnosisDNSFailure, ProbeDNS, ObservationDNSAnswers))
-			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though DNS and reference egress work: filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
+			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though "+works+": filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
 		}
 		if prx {
 			return blame(DiagnosisProxyOnlyNetwork, ProbeTargetTCP, hp+" was unreachable directly during this run. The environment proxy carried a test connection for "+ConnectivityProbeHost+":443, which does not show that it reaches "+hp+". This may be a proxy-only network, or a temporary problem: run the check again to see whether direct connections still fail. Routing "+hp+" through the proxy is worth trying.", VerdictNetwork, ProbeProxy, ProbeInternet)
@@ -676,9 +680,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// run has earned is decided by whether anything observed where the
 		// break is; two destinations going silent together does not.
 		if localPathObserved(res[ProbeInternet].Cause) {
-			return blame(DiagnosisLocalEgressFailure, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+			return blame(DiagnosisLocalEgressFailure, ProbeInternet, neither+" the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 		}
-		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, neither+" the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 	case warn(ProbePMTU) && len(stalled) > 0 && !certRejected:
 		// A protocol timeout and a separate bulk-write stall are correlated
 		// evidence for a path problem. Immediate failures such as a bad

@@ -1,5 +1,5 @@
-// The plain sentences are read by people who cannot check them against the
-// rows, so a sentence that says more than the run saw is believed. This holds
+// The sentences are read by people who cannot check them against the rows, so
+// one that says more than the run saw is believed. This holds
 // every one of them to the rows, over all combinations of what the checks can
 // find, not only over the cases somebody thought of.
 
@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// claims are the statements of fact the plain sentences make about the run, each
+// claims are the statements of fact the sentences make about the run, each
 // with the observation it needs. The patterns name what is claimed, in the
 // words in use. Every one must occur, so rewording a sentence out from under
 // its claim fails this test instead of quietly passing it.
@@ -24,7 +24,7 @@ var claims = []struct {
 	holds func(claimRun) bool
 }{
 	{
-		`names can be looked up|the name was found|Ordinary name lookups worked`,
+		`names can be looked up|the name was found|Ordinary name lookups worked|DNS resolve[sd]|though DNS|DNS and the general internet|resolves but`,
 		"an ordinary name lookup that was answered",
 		func(r claimRun) bool { return r.works(ProbeDNS) || r.works(ProbeDNSPublic) },
 	},
@@ -44,7 +44,7 @@ var claims = []struct {
 		func(r claimRun) bool { return r.res[ProbeDNS].DNSNotFound && r.res[ProbeDNSPublic].DNSNotFound },
 	},
 	{
-		`[Ii]nternet connection (itself )?works|The internet works|your connection works|Normal connections work|Direct connections work|Connections get through|internet test destinations responded`,
+		`[Ii]nternet connection (itself )?works|The internet works|your connection works|Normal connections work|Direct connections work|Connections get through|internet test destinations responded|(reference|[Dd]irect) egress works?|general internet (both )?works?`,
 		"a direct connection to a public address",
 		func(r claimRun) bool { return directEgressOK(r.res) || publicTargetReachedDirectly(r.res) },
 	},
@@ -59,10 +59,20 @@ var claims = []struct {
 		`[Nn]othing (Network Doctor tried )?outside (this|that) network answered`,
 		"silence from every test of the internet",
 		func(r claimRun) bool {
-			return (r.failed(ProbeInternet) || r.res[ProbeInternet].downgraded) && !publicTargetReachedDirectly(r.res) &&
+			return r.failed(ProbeInternet) && !publicTargetReachedDirectly(r.res) &&
 				!r.works(ProbeProxy) && !r.works(ProbeQUIC) &&
 				!r.works(ProbeDNSEncrypted) && !r.works(ProbeDNSPublic)
 		},
+	},
+	{
+		`Neither the target nor the reference endpoints|[Nn]either \S+ nor the egress check's reference endpoints`,
+		"connections to both that failed",
+		func(r claimRun) bool { return r.failed(ProbeTargetTCP) && r.failed(ProbeInternet) },
+	},
+	{
+		`Neither DNS nor a direct connection`,
+		"a name lookup and test connections that failed",
+		func(r claimRun) bool { return r.failed(ProbeDNS) && r.failed(ProbeInternet) },
 	},
 	{
 		`proxy.* carried traffic`,
@@ -75,7 +85,7 @@ var claims = []struct {
 		func(r claimRun) bool { return r.failed(ProbeProxy) },
 	},
 	{
-		`What you asked Network Doctor to test was reachable|Network Doctor reached|The connection worked`,
+		`What you asked Network Doctor to test was reachable|Network Doctor reached|The connection worked|The target (works|answered)|endpoint under test answered`,
 		"a connection to the target",
 		func(r claimRun) bool { return r.works(ProbeTargetTCP) },
 	},
@@ -92,9 +102,10 @@ func (r claimRun) works(id ProbeID) bool {
 	return ran && functional(row.Status)
 }
 
+// failed includes a failure that a working proxy softened to a warning.
 func (r claimRun) failed(id ProbeID) bool {
 	row, ran := r.res[id]
-	return ran && row.Status == StatusFail
+	return ran && (row.Status == StatusFail || row.downgraded)
 }
 
 // found is a lookup that supplied an address. A server that answers that there is
@@ -199,7 +210,7 @@ func everyClaimRun(yield func(claimRun)) {
 	}
 }
 
-func TestPlainSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
+func TestSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
 	patterns := make([]*regexp.Regexp, len(claims))
 	for i, c := range claims {
 		patterns[i] = regexp.MustCompile(c.says)
@@ -209,9 +220,11 @@ func TestPlainSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
 	runs := 0
 	everyClaimRun(func(r claimRun) {
 		runs++
-		e := Explain(r.target, r.order, r.res)
+		d := Interpret(r.target, r.order, r.res)
+		e := d.Explain(r.target, r.order, r.res)
+		remedy, _ := Remediate(d, r.res, "linux")
 		for i, c := range claims {
-			for _, sentence := range []string{e.Headline, e.Meaning, e.TryFirst} {
+			for _, sentence := range []string{e.Headline, e.Meaning, e.TryFirst, d.Summary, remedy.Why} {
 				said := patterns[i].FindString(sentence)
 				if said == "" {
 					continue

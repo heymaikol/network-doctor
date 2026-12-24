@@ -10,7 +10,7 @@ import (
 func TestSupportReadsAnEscapedSeparator(t *testing.T) {
 	for _, text := range []string{
 		`password\=zqab`, `password\: zqab`, `password\\=zqab`, `password \= zqab`, `"password"\: zqab`, `--password\=zqab`,
-		`api_key\=zqab`, `pwd\=zqab`, `my-pin\:zqab`, `pin\=zqab`, `Authorization\: zqab`, `Authorization\\: zqab`, `Cookie\: zqab`,
+		`api_key\=zqab`, `pwd\=zqab`, `my-pin\:zqab`, `pin\=zqab`, `key\=zqab`, `sid\\=zqab`, `Authorization\: zqab`, `Authorization\\: zqab`, `Cookie\: zqab`,
 		`Proxy-Authorization\: Basic zqab`, `X-Api-Key\: zqab`, `username\=zqab`, `ssid\: zqab`, `host\=zqab`,
 		`cookie\ :zqab`, "secret\\\t=zqab", "Cookie\\\n: zqab", `api_key\\ : zqab`, `my-pin\ :zqab`, `password\ \= zqab`,
 	} {

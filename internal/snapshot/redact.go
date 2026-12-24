@@ -1125,12 +1125,19 @@ func (r *redactor) text(value string) string {
 	}
 	spans := r.recognized(value)
 	spans = append(spans, remoteSpans(value, spans)...)
-	if r.collecting {
-		// A name inside a secret is one wherever else it stands. The marker
-		// would hide it here, and nothing is kept of what is written.
-		spans = slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret })
+	if !r.collecting {
+		return r.write(value, spans)
 	}
-	return r.write(value, spans)
+	// A name inside a secret is one wherever else it stands. The marker would
+	// hide it here, and nothing is kept of what is written.
+	r.write(value, slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret }))
+	// So is a host read inside a longer one, as "nas" is in "4@nas..x".
+	for _, s := range spans {
+		if s.kind == spanHost {
+			r.host(s.text)
+		}
+	}
+	return value
 }
 
 // recognized returns what in value is a secret or a name, by its own shape or

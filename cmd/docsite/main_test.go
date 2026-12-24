@@ -719,10 +719,13 @@ func TestEveryNavigationPageHasUniqueMetaDescription(t *testing.T) {
 	var cfg struct {
 		Defaults []struct {
 			Scope struct {
-				Path string `yaml:"path"`
+				Path  string               `yaml:"path"`
+				Extra map[string]yaml.Node `yaml:",inline"`
 			} `yaml:"scope"`
 			Values struct {
-				Description string `yaml:"description"`
+				Description string               `yaml:"description"`
+				Sitemap     yaml.Node            `yaml:"sitemap"`
+				Extra       map[string]yaml.Node `yaml:",inline"`
 			} `yaml:"values"`
 		} `yaml:"defaults"`
 	}
@@ -732,10 +735,21 @@ func TestEveryNavigationPageHasUniqueMetaDescription(t *testing.T) {
 
 	descriptions := map[string]string{}
 	byText := map[string]string{}
+	seenVerification := false
 	for _, entry := range cfg.Defaults {
 		path := entry.Scope.Path
 		if path == "" {
 			continue // global layout and image defaults, not a page
+		}
+		if path == "google4c08dfd4811462e1.html" {
+			// Static ownership verification is not a navigation page.
+			sitemap := entry.Values.Sitemap
+			if seenVerification || len(entry.Scope.Extra) != 0 || len(entry.Values.Extra) != 0 ||
+				entry.Values.Description != "" || sitemap.Kind != yaml.ScalarNode || sitemap.ShortTag() != "!!bool" || sitemap.Value != "false" {
+				t.Errorf("verification file must have one filename-only sitemap: false default")
+			}
+			seenVerification = true
+			continue
 		}
 		if _, exists := descriptions[path]; exists {
 			t.Errorf("duplicate metadata scope for %s", path)

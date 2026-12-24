@@ -4632,7 +4632,7 @@ func (m *model) focusTarget() int {
 // call, not a severity comparison made over here.
 func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 	all := m.checkRows()
-	if m.expanded || !m.allDone() || !m.keys.bound(ctxList, actExpand) {
+	if m.expanded || !m.allDone() || m.workingKey(ctxList, actExpand) == "" {
 		return all, hidden
 	}
 	blamed := m.focusRow()
@@ -4750,7 +4750,7 @@ func (m *model) renderCollapsedChecksRow(hidden hiddenRows) string {
 		}
 		summary = strings.Replace(summary, " ", other, 1)
 	}
-	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
+	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, displaySeq(m.workingKey(ctxList, actExpand))))
 }
 
 // probeNextTool maps a blamed probe to the tool hotkey that best

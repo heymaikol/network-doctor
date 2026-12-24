@@ -23,6 +23,9 @@ layout: default
     {%- endif -%}
     {{- '<table' -}}{{- tail -}}
   {%- endfor -%}
+  {%- if content contains '<details' %}
+  <script src="{{ '/assets/disclose.js' | relative_url }}" defer></script>
+  {%- endif %}
   {%- if has_tables %}
   <script src="{{ '/assets/table-scroll.js' | relative_url }}" defer></script>
   {%- endif -%}

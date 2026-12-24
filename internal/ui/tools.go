@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,18 +93,21 @@ func pingAnswers(lines []string) string {
 // traceAnswer says how far a trace got. Every system numbers the steps and
 // names the address it is after before the first of them, in its own words. A
 // trace that ends early proves no fault: routers and firewalls often keep silent.
+// A step can also answer that it lets nothing through, even the target itself:
+// "!H" and the like behind the time, or on Windows words where no time stands.
 func traceAnswer(lines []string) string {
 	var target, last netip.Addr
-	steps, answered := 0, 0
+	steps, answered, refused := 0, 0, false
 	for _, line := range lines {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
 		}
 		var from netip.Addr
-		for _, field := range fields {
+		var after []string
+		for i, field := range fields {
 			if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
-				from = ip
+				from, after = ip, fields[i+1:]
 			}
 		}
 		if n, err := strconv.Atoi(fields[0]); err != nil {
@@ -112,18 +116,22 @@ func traceAnswer(lines []string) string {
 			}
 		} else if steps = n; from.IsValid() {
 			last, answered = from, n
+			refused = len(after) > 0 && !strings.ContainsAny(strings.Join(after, ""), "0123456789") ||
+				slices.ContainsFunc(after, func(f string) bool { return len(f) > 1 && f[0] == '!' })
 		}
 	}
 	switch {
 	case steps == 0 || !target.IsValid():
 		return ""
-	case last == target && answered == 1:
+	case refused && answered == steps:
+		return fmt.Sprintf("step %d turned the trace away", answered)
+	case last == target && !refused && answered == 1:
 		return "reached in 1 step"
-	case last == target:
+	case last == target && !refused:
 		return fmt.Sprintf("reached in %d steps", answered)
 	case answered == 0:
 		return "no step answered, many networks hide them"
-	case answered == steps: // a router said there is no way on, or the steps ran out
+	case answered == steps: // the steps ran out
 		return fmt.Sprintf("step %d answered last, the trace ended there", answered)
 	}
 	return fmt.Sprintf("step %d answered last, many networks hide the rest", answered)
@@ -132,25 +140,38 @@ func traceAnswer(lines []string) string {
 // digAnswer says what a DNS server answered. Only dig says it in fixed words;
 // nslookup, which Windows has instead, says it in the system's language.
 func digAnswer(lines []string) string {
-	status, kind, found := "", "IPv4", 0
+	status, kind, inAnswer, records, found := "", "IPv4", false, 0, 0
 	for _, line := range lines {
 		if strings.Contains(line, "no servers could be reached") {
 			return "no DNS server answered"
 		}
 		if _, rest, ok := strings.Cut(line, " status: "); ok {
 			status, _, _ = strings.Cut(rest, ",")
+			records, found = 0, 0 // a reply that was cut short is asked for again
+		}
+		if _, rest, ok := strings.Cut(line, " ANSWER: "); ok {
+			count, _, _ := strings.Cut(rest, ",")
+			records, _ = strconv.Atoi(count)
+		}
+		// The sections below the answer hold other servers' addresses.
+		if strings.HasPrefix(line, ";; ") && strings.HasSuffix(line, " SECTION:") {
+			inAnswer = line == ";; ANSWER SECTION:"
+			continue
 		}
 		// A record is "name ttl IN type data", and the question the same behind a
 		// semicolon, without ttl and data.
 		fields := strings.Fields(line)
 		if n := len(fields); n == 3 && strings.HasPrefix(line, ";") && fields[1] == "IN" && fields[2] == "AAAA" {
 			kind = "IPv6"
-		} else if n == 5 && !strings.HasPrefix(line, ";") && (fields[3] == "A" || fields[3] == "AAAA") {
-			found++
+		} else if inAnswer && n >= 5 && !strings.HasPrefix(line, ";") {
+			records--
+			if fields[3] == "A" || fields[3] == "AAAA" {
+				found++
+			}
 		}
 	}
 	switch {
-	case status == "":
+	case status == "", records > 0: // records is what the server announced and dig did not show
 		return ""
 	case status == "NXDOMAIN":
 		return "the DNS server knows no such name"

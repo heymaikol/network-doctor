@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,13 +62,20 @@ func TestTraceSaysHowFarItGot(t *testing.T) {
 		"Linux":              {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  *\n 3  shop.example (203.0.113.9)  9.1 ms", "reached in 3 steps"},
 		"one step":           {"traceroute to 127.0.0.1 (127.0.0.1), 20 hops max, 60 byte packets\n 1  localhost (127.0.0.1)  0.858 ms", "reached in 1 step"},
 		"Linux, silent end":  {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  198.51.100.4 (198.51.100.4)  4 ms\n 3  *\n20  *", "step 2 answered last, many networks hide the rest"},
-		"Linux, refused":     {linux + " 1  _gateway (192.0.2.1)  0.858 ms !H", "step 1 answered last, the trace ended there"},
+		"Linux, refused":     {linux + " 1  _gateway (192.0.2.1)  0.858 ms !H", "step 1 turned the trace away"},
 		"Linux, all silent":  {linux + " 1  *\n20  *", "no step answered, many networks hide them"},
 		"macOS":              {"traceroute: Warning: shop.example has multiple addresses; using 203.0.113.9\ntraceroute to shop.example (203.0.113.9), 20 hops max, 40 byte packets\n 1  192.0.2.1 (192.0.2.1)  3.2 ms\n 2  203.0.113.9 (203.0.113.9)  9 ms", "reached in 2 steps"},
 		"IPv6":               {"traceroute to shop.example (2001:db8::9), 20 hops max, 80 byte packets\n 1  2001:db8::1 (2001:db8::1)  1 ms\n 2  shop.example (2001:db8::9)  9 ms", "reached in 2 steps"},
 		"Windows":            {"\nTracing route to shop.example [203.0.113.9]\nover a maximum of 20 hops:\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Request timed out.\n  3     9 ms     9 ms     9 ms  shop.example [203.0.113.9] \n\nTrace complete.", "reached in 3 steps"},
 		"Windows in German":  {"Routenverfolgung zu 203.0.113.9 über maximal 20 Hops\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Zeitüberschreitung der Anforderung.\n\nAblaufverfolgung beendet.", "step 1 answered last, many networks hide the rest"},
-		"Windows, a router":  {"Tracing route to 203.0.113.9 over a maximum of 20 hops\n\n  1  192.0.2.7  reports: Destination host unreachable.\n\nTrace complete.", "step 1 answered last, the trace ended there"},
+		"Windows, a router":  {"Tracing route to 203.0.113.9 over a maximum of 20 hops\n\n  1  192.0.2.7  reports: Destination host unreachable.\n\nTrace complete.", "step 1 turned the trace away"},
+		"steps ran out":      {linux + "19  *\n20  198.51.100.4 (198.51.100.4)  4 ms", "step 20 answered last, the trace ended there"},
+		"target, !H":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !H", "step 2 turned the trace away"},
+		"target, !X":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !X", "step 2 turned the trace away"},
+		"target, !10":        {linux + " 1  shop.example (203.0.113.9)  9.1 ms !10", "step 1 turned the trace away"},
+		"silent after !X":    {linux + " 1  _gateway (192.0.2.1)  0.858 ms !X\n 2  *\n20  *", "step 1 answered last, many networks hide the rest"},
+		"target !X, silent":  {linux + " 1  shop.example (203.0.113.9)  9.1 ms !X\n 2  *\n20  *", "step 1 answered last, many networks hide the rest"},
+		"Windows, target":    {"Tracing route to 203.0.113.9 over a maximum of 20 hops\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2  203.0.113.9  reports: Destination net unreachable.\n\nTrace complete.", "step 2 turned the trace away"},
 		"no such name":       {"shop.invalid: Name or service not known\nCannot handle \"host\" cmdline arg `shop.invalid' on position 1 (argc 7)", ""},
 		"cut off at the top": {" 1  _gateway (192.0.2.1)  0.858 ms", ""},
 	} {
@@ -91,18 +99,23 @@ func TestTraceSaysHowFarItGot(t *testing.T) {
 // TestDigSaysWhatTheServerAnswered: the same for dig, which has fixed words for
 // it. nslookup has none, so nothing is said about it.
 func TestDigSaysWhatTheServerAnswered(t *testing.T) {
-	head := func(status, kind string) string {
-		return ";; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: " + status + ", id: 34455\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; QUESTION SECTION:\n;shop.example.\t\t\tIN\t" + kind + "\n\n"
+	head := func(status, kind string, answers int) string {
+		return ";; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: " + status + ", id: 34455\n;; flags: qr rd ra; QUERY: 1, ANSWER: " + strconv.Itoa(answers) + ", AUTHORITY: 0, ADDITIONAL: 1\n\n;; QUESTION SECTION:\n;shop.example.\t\t\tIN\t" + kind + "\n\n"
 	}
 	for name, tc := range map[string]struct{ output, want string }{
-		"one address":     {head("NOERROR", "A") + ";; ANSWER SECTION:\nshop.example.\t\t300\tIN\tA\t203.0.113.9\n", "1 address found"},
-		"behind an alias": {head("NOERROR", "AAAA") + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tCNAME\tcdn.example.\ncdn.example.\t300\tIN\tAAAA\t2001:db8::9\ncdn.example.\t300\tIN\tAAAA\t2001:db8::a\n", "2 addresses found"},
-		"none of a kind":  {head("NOERROR", "AAAA") + ";; AUTHORITY SECTION:\nexample.\t300\tIN\tSOA\tns.example. admin.example. 1 7200 900 1209600 86400\n", "the DNS server gave no IPv6 address"},
-		"no such name":    {head("NXDOMAIN", "A"), "the DNS server knows no such name"},
-		"server trouble":  {head("SERVFAIL", "A"), "the DNS server gave an error (SERVFAIL)"},
-		"no server":       {";; communications error to 192.0.2.53#53: timed out\n\n; <<>> DiG 9.18.51 <<>> +time=2 +tries=1 shop.example\n;; global options: +cmd\n;; no servers could be reached", "no DNS server answered"},
-		"nslookup":        {"Server:  dns.example\nAddress:  192.0.2.53\n\n*** dns.example can't find shop.example: Non-existent domain", ""},
-		"stopped":         {"", ""},
+		"one address":       {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t\t300\tIN\tA\t203.0.113.9\n", "1 address found"},
+		"behind an alias":   {head("NOERROR", "AAAA", 3) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tCNAME\tcdn.example.\ncdn.example.\t300\tIN\tAAAA\t2001:db8::9\ncdn.example.\t300\tIN\tAAAA\t2001:db8::a\n", "2 addresses found"},
+		"none of a kind":    {head("NOERROR", "AAAA", 0) + ";; AUTHORITY SECTION:\nexample.\t300\tIN\tSOA\tns.example. admin.example. 1 7200 900 1209600 86400\n", "the DNS server gave no IPv6 address"},
+		"only name servers": {head("NOERROR", "A", 0) + ";; AUTHORITY SECTION:\nexample.\t300\tIN\tNS\tns.example.\n\n;; ADDITIONAL SECTION:\nns.example.\t300\tIN\tA\t192.0.2.53\n", "the DNS server gave no IPv4 address"},
+		"answer and more":   {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tA\t203.0.113.9\n\n;; AUTHORITY SECTION:\nexample.\t300\tIN\tNS\tns.example.\n\n;; ADDITIONAL SECTION:\nns.example.\t300\tIN\tA\t192.0.2.53\n", "1 address found"},
+		"an alias only":     {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tCNAME\tcdn.example.\n", "the DNS server gave no IPv4 address"},
+		"cut off":           {head("NOERROR", "A", 2) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tA\t203.0.113.9\n", ""},
+		"asked again":       {head("NOERROR", "A", 2) + ";; Truncated, retrying in TCP mode.\n" + head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tA\t203.0.113.9\n", "1 address found"},
+		"no such name":      {head("NXDOMAIN", "A", 0), "the DNS server knows no such name"},
+		"server trouble":    {head("SERVFAIL", "A", 0), "the DNS server gave an error (SERVFAIL)"},
+		"no server":         {";; communications error to 192.0.2.53#53: timed out\n\n; <<>> DiG 9.18.51 <<>> +time=2 +tries=1 shop.example\n;; global options: +cmd\n;; no servers could be reached", "no DNS server answered"},
+		"nslookup":          {"Server:  dns.example\nAddress:  192.0.2.53\n\n*** dns.example can't find shop.example: Non-existent domain", ""},
+		"stopped":           {"", ""},
 	} {
 		m := newModel(mustTarget(t, "example.com:443"), false)
 		m.cur = jobState{name: dnsName, status: JobDone, dur: 40 * time.Millisecond, lines: strings.Split(tc.output, "\n")}

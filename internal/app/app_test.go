@@ -95,6 +95,10 @@ func TestRunVersion(t *testing.T) {
 		err  string
 	}{
 		{"alone", []string{"--version"}, 0, "netdoc dev\n", ""},
+		{"as a word", []string{"version"}, 0, "netdoc dev\n", ""},
+		{"help as a word", []string{"help"}, 0, "Usage", ""},
+		{"word as a host", []string{"version:0"}, 2, "", "netdoc: invalid port"},
+		{"word with a flag stays a target", []string{"--version", "help"}, 2, "", conflict},
 		{"explicit true", []string{"--version=true"}, 0, "netdoc dev\n", ""},
 		{"empty end of options", []string{"--version", "--"}, 0, "netdoc dev\n", ""},
 		{"with compare", []string{"--version", "--compare", "a.ndoc", "b.ndoc"}, 2, "", conflict},

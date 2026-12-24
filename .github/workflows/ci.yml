@@ -9,13 +9,6 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Every other run is alone
-# in its group and finishes: on main, for a release, and a run started again,
-# which would otherwise end the current one when it belongs to an older push.
-concurrency:
-  group: ci-${{ github.run_attempt == 1 && github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   # Historical builder reproducibility and live acceptance remain separate gates.
   frr-correlation-regression:

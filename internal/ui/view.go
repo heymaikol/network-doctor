@@ -3574,11 +3574,14 @@ type helpCacheKey struct {
 }
 
 type helpCache struct {
-	key        helpCacheKey
-	valid      bool
-	scrolls    bool
-	fullView   string
-	scrollFoot string
+	key           helpCacheKey
+	valid         bool
+	scrolls       bool
+	fullView      string
+	scrollFoot    string
+	compactFoot   bool
+	compactUpFoot string
+	compactClose  string
 }
 
 func helpToolsHash(tools []Tool) uint64 {
@@ -3802,6 +3805,109 @@ func (m *model) helpScrollFooter() string {
 	return renderHelpKeys(&m.st, m.width, append(kv, "other key", "close")...)
 }
 
+func (m *model) helpViewerChordContains(key string) bool {
+	for i := range numKeyActions {
+		for _, seq := range m.keys.keysFor(ctxViewer, keyAction(i)) {
+			parts := splitSeq(seq)
+			if len(parts) > 1 && slices.Contains(parts, key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// compactHelpCloseKey names a concrete key which closes Help even if a
+// custom viewer chord is in flight. Never promise "other key" in a tiny view.
+func (m *model) compactHelpCloseKey() string {
+	for _, key := range []string{"esc", "q", "?", "backspace", " "} {
+		if m.keys.isPrefix(ctxViewer, []string{key}) || m.helpViewerChordContains(key) {
+			continue
+		}
+		act, _ := m.lookupKey(ctxViewer, []string{key})
+		switch act {
+		case actUp, actDown, actTop, actBottom, actPageUp, actPageDown, actHalfPageUp, actHalfPageDown:
+			continue
+		}
+		if key == "esc" {
+			return "Esc"
+		}
+		return displaySeq(key)
+	}
+	return ""
+}
+
+// compactHelpFooter keeps the actual scroll key and close cue ahead of
+// optional aliases. Prefer the direction with remaining content.
+func (m *model) compactHelpFooter(upward bool, closeLabel string) string {
+	actions := []keyAction{actDown, actPageDown, actHalfPageDown, actBottom}
+	if upward {
+		actions = []keyAction{actUp, actPageUp, actHalfPageUp, actTop}
+	}
+	closeCue := closeLabel + " close"
+	for _, act := range actions {
+		for _, seq := range m.keys.keysFor(ctxViewer, act) {
+			keys := splitSeq(seq)
+			if len(keys) != 1 {
+				continue
+			}
+			if got, ok := m.lookupKey(ctxViewer, keys); !ok || got != act {
+				continue
+			}
+			if m.helpViewerChordContains(keys[0]) {
+				continue
+			}
+			label := displaySeq(seq)
+			if closeLabel != "" && textWidth(label+" scroll  ·  "+closeCue) <= m.width {
+				return renderHelpKeys(&m.st, m.width, label, "scroll", closeLabel, "close")
+			}
+			if closeLabel == "" && textWidth(label+" scroll") <= m.width {
+				return renderHelpKeys(&m.st, m.width, label, "scroll")
+			}
+		}
+	}
+	if closeLabel != "" && textWidth(closeCue) <= m.width {
+		return renderHelpKeys(&m.st, m.width, closeLabel, "close")
+	}
+	return ""
+}
+
+// A partial chord may take input ownership only when its actual prefix can
+// be shown in the reserved footer, keeping at least one Help content row.
+func (m *model) compactHelpPending(pending []string) string {
+	if len(pending) == 0 || m.helpVP.Height >= m.height {
+		return ""
+	}
+	prefix := m.helpPendingLabel(pending)
+	if prefix == "" {
+		return ""
+	}
+	if close := m.help.compactClose; close != "" && textWidth(prefix+"  ·  "+close+" close") <= m.width {
+		return m.st.renderKey(prefix) + m.st.renderFaint("  ·  ") + renderHelpKeys(&m.st, m.width, close, "close")
+	}
+	return m.st.renderKey(prefix)
+}
+
+func (m *model) helpPendingLabel(pending []string) string {
+	if len(pending) == 0 {
+		return ""
+	}
+	prefix := displaySeq(strings.Join(pending, " ")) + "…"
+	if m.width > 0 && textWidth(prefix) <= m.width {
+		return prefix
+	}
+	return ""
+}
+
+func (m *model) helpPendingVisible(pending []string) bool {
+	if m.help.compactFoot {
+		return m.compactHelpPending(pending) != ""
+	}
+	// The ordinary position row is reserved for this feedback while a chord
+	// is pending; it does not change ordinary no-pending frame composition.
+	return m.help.scrolls && m.helpPendingLabel(pending) != ""
+}
+
 func (m *model) helpFullView() string {
 	return m.helpContent() + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
 }
@@ -3827,6 +3933,7 @@ func (m *model) refreshHelpViewport(reset bool) {
 	fullView := content + "\n" + renderHelpKeys(&m.st, m.width, "any key", "close")
 	scrolls := m.height > 0 && strings.Count(fullView, "\n")+1 > m.height
 	if !scrolls {
+		m.pendingKeys = nil
 		m.helpVP = newTextViewport(max(m.width, 1), 1)
 		m.help = helpCache{
 			key:      key,
@@ -3838,8 +3945,23 @@ func (m *model) refreshHelpViewport(reset bool) {
 	}
 	offset := m.helpVP.YOffset
 	foot := m.helpScrollFooter()
+	reserved := strings.Count(foot, "\n") + 2 // stock footer plus position
+	compact := m.height <= reserved
+	var upFoot, closeLabel string
+	if compact {
+		foot, reserved = "", 0
+		// Keep at least one content row even in a one-row terminal.
+		if m.height > 1 {
+			closeLabel = m.compactHelpCloseKey()
+			foot = m.compactHelpFooter(false, closeLabel)
+			upFoot = m.compactHelpFooter(true, closeLabel)
+			if foot != "" || upFoot != "" {
+				reserved = 1
+			}
+		}
+	}
 	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.Height = max(m.height-reserved, 1)
 	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
@@ -3847,10 +3969,16 @@ func (m *model) refreshHelpViewport(reset bool) {
 		m.helpVP.SetYOffset(offset)
 	}
 	m.help = helpCache{
-		key:        key,
-		valid:      cacheable,
-		scrolls:    true,
-		scrollFoot: foot,
+		key:           key,
+		valid:         cacheable,
+		scrolls:       true,
+		scrollFoot:    foot,
+		compactFoot:   compact,
+		compactUpFoot: upFoot,
+		compactClose:  closeLabel,
+	}
+	if len(m.pendingKeys) > 0 && !m.helpPendingVisible(m.pendingKeys) {
+		m.pendingKeys = nil
 	}
 }
 
@@ -3864,6 +3992,19 @@ func (m model) helpOverlay() string {
 	if !m.help.scrolls {
 		return m.help.fullView
 	}
+	if m.help.compactFoot {
+		foot := m.help.scrollFoot
+		if m.helpVP.AtBottom() {
+			foot = m.help.compactUpFoot
+		}
+		if pending := m.compactHelpPending(m.pendingKeys); pending != "" {
+			foot = pending
+		}
+		if foot == "" {
+			return m.helpVP.View()
+		}
+		return m.helpVP.View() + "\n" + foot
+	}
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
@@ -3871,7 +4012,11 @@ func (m model) helpOverlay() string {
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
+	position := m.st.renderFaint(context)
+	if pending := m.helpPendingLabel(m.pendingKeys); pending != "" {
+		position = m.st.renderKey(pending)
+	}
+	return m.helpVP.View() + "\n" + position + "\n" + m.help.scrollFoot
 }
 
 func (m *model) detailsHeader() string {

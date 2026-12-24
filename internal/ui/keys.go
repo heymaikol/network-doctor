@@ -365,6 +365,10 @@ func (m model) handleHelpKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	act, pending := m.resolveKey(ctxViewer, msg.String())
+	if len(pending) > 0 && !m.helpPendingVisible(pending) {
+		m.pendingKeys = nil
+		return m, nil
+	}
 	m.pendingKeys = pending
 	if len(pending) > 0 {
 		return m, nil

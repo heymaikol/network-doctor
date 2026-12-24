@@ -15,6 +15,7 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqpass", "passphrase: red user=zqpass fox: tried zqpass"},
 		{"zqpass", "password was red user=zqpass, tried zqpass"},
 		{"db.zqcorp.example", "password is https://db.zqcorp.example/ then tried db.zqcorp.example"},
+		{"zqpass", "cert is for /MACHINE:zqpass zqpass"},
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail, s.Diagnosis.Summary = c.text, "tried "+c.name

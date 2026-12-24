@@ -1356,6 +1356,12 @@ func (r *redactor) write(value string, spans []span) string {
 			end = at
 			join()
 		}
+		if whole < 0 && r.collecting {
+			// The marker hides names here that are ones wherever else they stand.
+			for _, s := range spans[first:i] {
+				r.replacement(s)
+			}
+		}
 		s := spans[first]
 		if whole >= 0 {
 			s = spans[whole]

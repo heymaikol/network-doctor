@@ -165,6 +165,33 @@ func TestDirectCasePreviewPreservesStockHelpAndBatchedCustomQuit(t *testing.T) {
 	}
 }
 
+func TestCaseNavigationCancelsIncompleteShortcut(t *testing.T) {
+	m := casePilotFixture(t, "example.com.:443")
+	m.width, m.height = 80, 24
+	keys := clonePreset(vimPreset)
+	keys[ctxList][actQuit] = []string{"g q"}
+	m.keys = newKeymap(keys)
+	panel, _ := WithCasePreviewModel(m).Update(keyPress("C"))
+	evidence, _ := panel.Update(keyPress("enter"))
+	stats, _ := evidence.Update(tea.KeyMsg{Type: tea.KeyRight})
+	for _, tc := range []struct {
+		from tea.Model
+		key  tea.KeyType
+	}{
+		{panel, tea.KeyEnter}, {evidence, tea.KeyRight}, {evidence, tea.KeyEsc},
+		{stats, tea.KeyEsc}, {stats, tea.KeyRight}, {stats, tea.KeyDown},
+	} {
+		move := tea.KeyMsg{Type: tc.key}
+		want, _ := tc.from.Update(move)
+		armed, _ := tc.from.Update(keyPress("g"))
+		moved, _ := armed.Update(move)
+		got, cmd := moved.Update(keyPress("q"))
+		if cmd != nil || got.View() != want.View() {
+			t.Errorf("panel %d: g %s q completed a shortcut across navigation", tc.from.(casePreview).panel, move)
+		}
+	}
+}
+
 func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
 	m := casePilotFixture(t, "case-workbench.invalid.:443")
 	m.width, m.height = 80, 34
@@ -288,10 +315,9 @@ func TestCaseEvidenceStockDetailsBackBridge(t *testing.T) {
 			}
 			parity(standalone, stockStep(ordinary, esc))
 
-			// An identical resize still refreshes the real stock viewport.
-			// The opt-in handoff conservatively expires even on a benign
-			// non-key event; it must never block the stock refresh or back.
+			// Changing checks or refreshing the viewport expires the Case return.
 			for _, msg := range []tea.Msg{
+				tea.KeyMsg{Type: tea.KeyRight},
 				tea.WindowSizeMsg{Width: m.width, Height: m.height},
 				tea.WindowSizeMsg{Width: m.width, Height: 24},
 				noticeDoneMsg{},
@@ -370,14 +396,27 @@ func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
 				!strings.HasSuffix(figure, "[Esc] Back to case") {
 				t.Fatalf("Figure lost scoped details or the Stats rail: %s", figure)
 			}
-			for _, caller := range []tea.Model{casePanel, evidence} {
+			for _, from := range []struct {
+				caller tea.Model
+				back   string
+			}{{casePanel, "case"}, {evidence, "evidence"}} {
+				caller := from.caller
 				opened := click(caller, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
 				if opened.panel != 3 || opened.inner.probes[opened.statIndex].ID != diagnostic.ProbeDNS {
 					t.Fatal("Stats used the underlying stock cursor instead of the diagnosis")
 				}
+				frame := ansi.Strip(opened.View())
+				if !strings.Contains(frame, "Target: "+m.target.Raw) || !strings.Contains(frame, "Not a shareable report.") ||
+					!strings.Contains(frame, "[Left/Right] change check") || strings.Contains(frame, "scroll") ||
+					strings.Contains(frame, "Lines ") || !strings.HasSuffix(frame, "[Esc] Back to "+from.back) {
+					t.Fatal(frame)
+				}
 				scanned := click(opened, tea.KeyMsg{Type: tea.KeyRight}).(casePreview)
 				if scanned.panel != 3 || scanned.statIndex != opened.statIndex+1 {
 					t.Fatal("second Right did not move one Stats check")
+				}
+				if after := click(scanned, keyPress("D")); after.View() != scanned.View() {
+					t.Fatal("Stats jumped to the unrelated stock selection")
 				}
 				returned := click(scanned, tea.KeyMsg{Type: tea.KeyEsc})
 				if returned.View() != caller.View() {
@@ -391,5 +430,25 @@ func TestCaseReadOnlyActionsKeepStatsAdjacentAndRestoreCaller(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCaseStatsScrollKeepsTargetAndBack(t *testing.T) {
+	m := casePilotFixture(t, "case-workbench.invalid.:443")
+	m.width, m.height = 80, 24
+	m.setTheme(resolveTheme("monochrome"))
+	r := m.results[diagnostic.ProbeDNS]
+	r.Detail = strings.Repeat("long observation ", 180) + "last observation"
+	m.results[diagnostic.ProbeDNS] = r
+	p, _ := WithCasePreviewModel(m).Update(keyPress("C"))
+	stats, _ := p.Update(tea.KeyMsg{Type: tea.KeyRight})
+	end, cmd := stats.Update(keyPress("end"))
+	frame := ansi.Strip(end.View())
+	assertFitsWidth(t, frame, m.width)
+	if cmd != nil || len(viewLines(frame)) > m.height || !strings.Contains(frame, "last observation") ||
+		!strings.Contains(frame, "Target: "+m.target.Raw) || !strings.Contains(frame, "Lines ") ||
+		!strings.Contains(frame, "[Left/Right] change check") || !strings.Contains(frame, "[Up/Down] scroll") ||
+		!strings.HasSuffix(frame, "[Esc] Back to case") {
+		t.Fatal(frame)
 	}
 }

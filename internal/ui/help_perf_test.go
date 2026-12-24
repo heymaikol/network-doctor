@@ -25,12 +25,17 @@ func referenceHelpContent(m *model) string {
 		}
 	}
 	indent := strings.Repeat(" ", 2+keyWidth+2)
+	width, col := m.width, (m.width-2)/2
+	two := col >= len(indent)+helpTextWidth
+	if two {
+		width = col
+	}
 	row := func(k, desc string) string {
 		prefix := "  " + m.st.key.Render(k) + strings.Repeat(" ", max(keyWidth-lipgloss.Width(k), 0)+2)
-		if m.width > 0 && m.width <= len(indent) {
-			return wrapText(prefix+m.st.faint.Render(desc), m.width) + "\n"
+		if width > 0 && width <= len(indent) {
+			return wrapText(prefix+m.st.faint.Render(desc), width) + "\n"
 		}
-		lines := strings.Split(wrapText(desc, m.width-len(indent)), "\n")
+		lines := strings.Split(wrapText(desc, width-len(indent)), "\n")
 		for i, ln := range lines {
 			lines[i] = m.st.faint.Render(ln)
 		}
@@ -43,8 +48,12 @@ func referenceHelpContent(m *model) string {
 		}
 		return help, true
 	}
-	var b strings.Builder
-	b.WriteString(m.wrap(m.st.panelTitle.Render("Keys")) + "\n")
+	title := m.wrap(m.st.panelTitle.Render("Keys")) + "\n"
+	var b, right strings.Builder
+	beside := &b
+	if two {
+		beside = &right
+	}
 	for group := range groupNames {
 		var rows strings.Builder
 		for _, def := range actionDefs {
@@ -57,24 +66,46 @@ func referenceHelpContent(m *model) string {
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
 				if _, builtIn := m.lookupKey(ctxList, []string{tool.Key}); builtIn {
-					rows.WriteString(row("", "run "+tool.Name+" (Actions menu only in Watch Mode)"))
+					rows.WriteString(row("", tool.Name+" (in Actions)"))
 					continue
 				}
-				rows.WriteString(row(tool.Key, "run "+tool.Name))
+				rows.WriteString(row(tool.Key, tool.Name))
 			}
 		}
 		if rows.Len() == 0 {
 			continue
 		}
-		b.WriteString(m.wrap(m.st.faint.Render(groupNames[group])) + "\n" + rows.String())
+		dst := &b
+		if actionGroup(group) == groupTools {
+			dst = beside
+		}
+		dst.WriteString(m.wrap(m.st.faint.Render(groupNames[group])) + "\n" + rows.String())
 	}
-	b.WriteString("\n" + m.wrap(m.st.panelTitle.Render("Output viewer")) + "\n")
+	if beside.Len() > 0 {
+		beside.WriteString("\n")
+	}
+	beside.WriteString(m.wrap(m.st.panelTitle.Render("Output viewer")) + "\n")
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			b.WriteString(row(m.keys.label(ctxViewer, def.act), help.details))
+			beside.WriteString(row(m.keys.label(ctxViewer, def.act), help.details))
 		}
 	}
-	return b.String()
+	if !two {
+		return title + b.String()
+	}
+	l, r := strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n"), strings.Split(strings.TrimSuffix(right.String(), "\n"), "\n")
+	var joined strings.Builder
+	for i := range max(len(l), len(r)) {
+		var a, c string
+		if i < len(l) {
+			a = l[i]
+		}
+		if i < len(r) {
+			c = r[i]
+		}
+		joined.WriteString(a + strings.Repeat(" ", col-lipgloss.Width(a)+2) + c + "\n")
+	}
+	return title + joined.String()
 }
 
 func referenceHelpOverlay(m model) string {
@@ -138,14 +169,14 @@ func TestHelpOverlayParity(t *testing.T) {
 			}
 			u, _ := m.Update(keyMsg("?"))
 			hm := asModel(t, u)
-			if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+			if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 				t.Fatalf("warm helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
 			}
 			if hm.helpScrolls() {
 				u, _ = hm.Update(keyPress("pgdown"))
 				sm := asModel(t, u)
-				if got, want := sm.View(), referenceHelpOverlay(sm); got != want {
+				if got, want := sm.View(), ownColors(referenceHelpOverlay(sm)); got != want {
 					t.Fatalf("scrolled helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 						label, g[0], g[1], got, want)
 				}
@@ -205,7 +236,7 @@ func TestHelpOverlayParity(t *testing.T) {
 		r.SetColorProfile(termenv.TrueColor)
 		r.SetHasDarkBackground(true)
 		m := makeModel(resolveTheme("harbor"), Keymap{})
-		m.width, m.height = 80, 24
+		m.width, m.height = 34, 24
 		got := m.helpContent()
 		// Original style-before-wrap text check.
 		keyWidth := 8
@@ -268,7 +299,7 @@ func TestHelpOverlayCacheInvalidation(t *testing.T) {
 		if hm.helpCacheHit() {
 			t.Fatalf("%s: mutation failed to invalidate helpCache", label)
 		}
-		if got, want := hm.View(), referenceHelpOverlay(hm); got != want {
+		if got, want := hm.View(), ownColors(referenceHelpOverlay(hm)); got != want {
 			t.Fatalf("%s: View() after invalidation diverged from reference\ngot:\n%q\nwant:\n%q", label, got, want)
 		}
 	}

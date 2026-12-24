@@ -447,6 +447,18 @@ func (m *model) answerWrap(block string) string {
 	return b.String()
 }
 
+// Keep the full answer when the reader cannot expand it or inspect the evidence.
+func (m *model) briefRefusal() bool {
+	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
+		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.actionsOpen ||
+		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
+		return false
+	}
+	a := m.currentAnalysis()
+	return len(a.diagnosis.Findings) == 1 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisTCPConnectionRefused &&
+		a.explanation.Unexplained == 0 && m.keys.bound(ctxList, actCheckDetails) && m.actionAvailable(actExpand)
+}
+
 // answerBlock is the whole primary block: the verdict, the remedy under it and
 // the diagnosis's next action, wrapped so every one of those lines keeps its
 // indent. It is the answer to "what is wrong" and "what do I do", and the
@@ -460,17 +472,57 @@ func (m *model) answerWrap(block string) string {
 func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
 func (m *model) answerBlockFor(elaborate bool) string {
+	if m.briefRefusal() {
+		keys := []string{"[" + m.keys.label(ctxList, actExpand) + "]", "checks and advice"}
+		if retest := m.keys.label(ctxList, actRetest); retest != "" {
+			keys = append(keys, "["+retest+"]", "retest")
+		}
+		return m.answerWrap(m.st.renderStatusBold(diagnostic.StatusFail, "✗ Connection refused") +
+			"\n  " + m.st.renderPanelTitle("Next step:") + " Check the address and port number (" + strconv.Itoa(m.target.Port) + ")." +
+			"\n  This test can't tell which device refused the connection." +
+			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
+	}
 	block := m.bannerFor(elaborate)
-	if rem := m.answerRemediation(); len(rem) > 0 {
+	// The plain first step has the keys for asking again and for help next to
+	// it. Neither is offered a second time below.
+	keys := m.stepKeys()
+	stepped := elaborate && keys != "" && strings.Contains(block, "\n  "+keys+"\n")
+	if rem := m.answerRemediation(!stepped); len(rem) > 0 {
 		block += "\n" + strings.Join(rem, "\n")
 	}
-	if elaborate && m.allDone() && m.chainRan() && m.keys.bound(ctxList, actSave) && m.actionAvailable(actSave) {
-		if _, verdict := m.diagnose(); verdict != diagnostic.VerdictOK {
-			block += "\n  " + m.st.renderFaint("Need help? Press ") + m.st.renderSel(m.keys.label(ctxList, actSave)) +
-				m.st.renderFaint(" to save a report you can send to someone technical")
-		}
+	if elaborate && !stepped && m.reportHelps() {
+		block += "\n  " + m.st.renderFaint("Need help? Press ") + m.st.renderSel(m.keys.label(ctxList, actSave)) +
+			m.st.renderFaint(" to save a report you can send to someone technical")
 	}
 	return m.answerWrap(block)
+}
+
+// reportHelps reports whether there is a problem to hand to someone else, and
+// a key that saves it.
+func (m *model) reportHelps() bool {
+	if !m.allDone() || !m.chainRan() || !m.keys.bound(ctxList, actSave) || !m.actionAvailable(actSave) {
+		return false
+	}
+	_, verdict := m.diagnose()
+	return verdict != diagnostic.VerdictOK
+}
+
+// stepKeys is the line under the plain first step: how to ask again once it is
+// done, and whom to turn to when it did not help. Empty when neither has a key
+// that works now: a paused run refuses a retest.
+func (m *model) stepKeys() string {
+	line := ""
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
+		line = m.st.renderFaint("Press ") + m.st.renderSel(m.keys.label(ctxList, actRetest)) + m.st.renderFaint(" to retest")
+	}
+	if m.reportHelps() {
+		or := ", or "
+		if line == "" {
+			or = "Press "
+		}
+		line += m.st.renderFaint(or) + m.st.renderSel(m.keys.label(ctxList, actSave)) + m.st.renderFaint(" to save a report for someone technical")
+	}
+	return line
 }
 
 func (m *model) glyph(id diagnostic.ProbeID) string {
@@ -518,6 +570,60 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
+	return ownColors(m.screen())
+}
+
+// ownColors makes every line set its own colors. Bubble Tea repaints only the
+// lines that changed, so a line whose color is set in the line above it would
+// keep the old one when only the color changes. Nothing is copied when no style
+// crosses a line break.
+func ownColors(s string) string {
+	var b strings.Builder
+	open, copied := "", 0
+	for i := 0; i < len(s); {
+		next := strings.IndexByte(s[i:], '\x1b')
+		if open != "" {
+			next = strings.IndexAny(s[i:], "\x1b\n")
+		}
+		if next < 0 {
+			break
+		}
+		i += next
+		if s[i] == '\n' {
+			b.WriteString(s[copied:i])
+			b.WriteString("\x1b[0m\n")
+			b.WriteString(open)
+			i++
+			copied = i
+			continue
+		}
+		start := i
+		if i++; i == len(s) || s[i] != '[' {
+			continue
+		}
+		for i++; i < len(s) && (s[i] < '@' || s[i] > '~'); i++ {
+		}
+		if i == len(s) || s[i] != 'm' {
+			continue
+		}
+		i++
+		if seq := s[start:i]; seq == "\x1b[0m" || seq == "\x1b[m" {
+			open = ""
+		} else {
+			open += seq
+		}
+	}
+	if copied == 0 && open == "" {
+		return s
+	}
+	b.WriteString(s[copied:])
+	if open != "" {
+		b.WriteString("\x1b[0m")
+	}
+	return b.String()
+}
+
+func (m model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()
@@ -574,7 +680,7 @@ type shortDNSFields struct{ subject, details, actions string }
 // shortDNSContent verifies receipt and fit before building any styled
 // rows. The same scope also makes the retained lookup inspection visible.
 func (m *model) shortDNSContent() (shortDNSFields, bool) {
-	if m.height != 8 || m.width < 40 || m.width >= 60 || m.target == nil ||
+	if m.height < 8 || m.width < 40 || !m.actionsCompact() || m.target == nil ||
 		m.target.IP != nil || m.target.Proto != diagnostic.ProtoTLSHTTP || !m.allDone() ||
 		!m.chainRan() || m.watch || m.toolbox || m.networkMap || m.hasJob() ||
 		!m.keys.bound(ctxList, actActions) || !m.keys.bound(ctxList, actCheckDetails) {
@@ -611,17 +717,20 @@ func (m *model) shortDNSContent() (shortDNSFields, bool) {
 	}
 	details := m.keys.label(ctxList, actCheckDetails)
 	actions := m.keys.label(ctxList, actActions)
-	if !casePilotSafeSubject(m.target.Raw, m.width-len("Target: ")) ||
+	subject := m.targetHP()
+	if !casePilotSafeSubject(subject, m.width) ||
 		strings.ContainsRune(details, '\n') || strings.ContainsRune(actions, '\n') ||
 		textWidth(details)+textWidth(actions)+len(" details    actions")+1 > m.width {
 		return shortDNSFields{}, false
 	}
-	return shortDNSFields{subject: m.target.Raw, details: details, actions: actions}, true
+	if len("Target: ")+len(subject) <= m.width {
+		subject = "Target: " + subject
+	}
+	return shortDNSFields{subject: subject, details: details, actions: actions}, true
 }
 
 func (m *model) shortDNSActions() (string, bool) {
-	if m.height != 8 || m.width < 40 || m.width >= 60 ||
-		m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing ||
+	if m.notice != "" || m.actionsOpen || m.entering || m.helping || m.detailsViewing || m.expanded || m.explaining ||
 		m.retestView != nil || m.summaryOnScreen() || m.theming || m.verifying ||
 		m.confirmTool != nil || len(m.pendingKeys) != 0 {
 		return "", false
@@ -630,23 +739,32 @@ func (m *model) shortDNSActions() (string, bool) {
 	if !ok {
 		return "", false
 	}
-	const headline = "Couldn't look up this site's name"
+	keys := []string{f.details, "details", f.actions, "actions"}
+	if retest := m.keys.label(ctxList, actRetest); retest != "" {
+		keys = append(keys, retest, "retest")
+	}
+	if move := m.keys.pairLabel(ctxList, actUp, actDown); move != "" {
+		keys = append(keys, move, "checks")
+	}
+	footer := renderHelpKeys(&m.st, m.width, keys...)
+	for len(keys) > 4 && strings.ContainsRune(footer, '\n') {
+		keys = keys[:len(keys)-2]
+		footer = renderHelpKeys(&m.st, m.width, keys...)
+	}
 	lines := []string{
-		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" "+headline),
-		"Target: " + f.subject,
-		"No address was found in this check.",
-		"Website connection not tested.",
+		m.st.renderStatusBold(diagnostic.StatusFail, probeGlyph(diagnostic.StatusFail)+" Couldn't look up this site's name"),
+		f.subject,
 		m.st.renderPanelTitle("Next step:") + " Check the site name.",
 		"Keep required VPN and DNS settings.",
+		"",
+		"Website connection not tested.",
 		"A separate test connection worked.",
-		renderHelpKeys(&m.st, m.width, f.details, "details", f.actions, "actions"),
 	}
-	for _, line := range lines {
-		if textWidth(line) > m.width || strings.ContainsRune(line, '\n') {
-			return "", false
-		}
+	if m.height > 8 {
+		lines = append(lines, "")
 	}
-	return strings.Join(lines, "\n"), true
+	out := strings.Join(append(lines, footer), "\n")
+	return out, textWidth(out) <= m.width && lipgloss.Height(out) <= m.height
 }
 
 // layout is the main screen with the answer block elaborated or not, and
@@ -1539,10 +1657,11 @@ func sectionHeadInPlace(st *styles, rows []string, width int) []string {
 // moment the cursor row has something to say.
 func (m *model) detailRows(deferred bool, width int) []string {
 	if deferred {
-		return []string{
-			m.st.renderPanelTitle("Details"),
-			m.st.renderFaint("Run checks to see details."),
+		hint := "Run checks to see details."
+		if m.keys.label(ctxList, actRestart) == "" {
+			hint = "Nothing was checked yet." // no key starts them
 		}
+		return []string{m.st.renderPanelTitle("Details"), m.st.renderFaint(hint)}
 	}
 	// No row to describe: --check and --skip can between them select nothing
 	// at all, and a run with no checks has no evidence to lay out.
@@ -1579,6 +1698,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
 		appendRow(m.outcomeLine(r))
+		if probe.ID == diagnostic.ProbeTargetTCP && m.briefRefusal() {
+			// The inline outcome is enough here. D opens the full observations and advice.
+			return rows
+		}
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -2197,7 +2320,8 @@ func (m *model) remediation() (diagnostic.Remediation, bool) {
 
 // answerRemediation is the acted-on half of the diagnosis's next action: what
 // to do, the command that inspects it, and the key that asks the question
-// again. It is part of the answer block rather than of the Details section,
+// again, unless retest is false because the plain first step has shown it. It
+// is part of the answer block rather than of the Details section,
 // because "what do I do" is half of what the whole screen exists to answer,
 // and beside the probe table it read as a footnote to whichever row the
 // cursor happened to be on. Nil when the diagnosis supports no action.
@@ -2209,7 +2333,7 @@ func (m *model) remediation() (diagnostic.Remediation, bool) {
 // The command is shown, never run. netdoc is a diagnostic tool, and a
 // remediation command is a thing to read and decide about, which is also why
 // it is only ever a read-only inspection of local state.
-func (m *model) answerRemediation() []string {
+func (m *model) answerRemediation(retest bool) []string {
 	rem, ok := m.remediation()
 	if !ok {
 		return nil
@@ -2223,11 +2347,11 @@ func (m *model) answerRemediation() []string {
 	}
 	// The payoff line: the advice is only half a workflow without the way to
 	// ask the same question again. Dropped when the action has no key, since a
-	// custom keymap is free to leave it unbound.
+	// custom keymap is free to leave it unbound, and while a pause refuses it.
 	if rem.ID == diagnostic.RemedySignInToPortal {
 		return append(lines, "  Unsure? Verify with the operator.")
 	}
-	if m.keys.bound(ctxList, actRetest) {
+	if retest && m.keys.bound(ctxList, actRetest) && !m.paused {
 		lines = append(lines, "  "+m.st.renderFaint("Then press ")+m.st.renderSel(m.keys.label(ctxList, actRetest))+
 			m.st.renderFaint(" to retest"))
 	}
@@ -2949,26 +3073,57 @@ func (m *model) confirmView() string {
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
-// promptView is the restart prompt panel, shown in place of the help bar.
-// withForms includes the target-grammar cheatsheet; View drops it when the
-// terminal is too short (the input and any job pane always outrank it).
+// Keep the cursor on the address row when the full prompt has already yielded.
+func (m *model) shortAddress(line string) string {
+	width := min(fitPanelWidth(m.st.focusPanel, m.width), 76) - m.st.focusPanel.GetHorizontalPadding()
+	label := textWidth(m.input.Prompt)
+	room := width - label
+	total := textWidth(line)
+	if total <= width || room < 5 {
+		return line
+	}
+	value := m.input.Value()
+	if value == "" {
+		input := m.input
+		input.Placeholder = "empty for a general check"
+		return input.View()
+	}
+	// The editor counts runes, but the terminal scrolls by display cells.
+	cursor := textWidth(string([]rune(value)[:m.input.Position()]))
+	// Reserve two ellipses and a wide cell under the cursor.
+	left := min(cursor-(room-4)/2, total-width+2)
+	if left > 0 {
+		line = m.st.renderKey(m.input.Prompt) + "…" + ansi.TruncateLeft(line, label+left, "")
+	}
+	return truncateText(line, width, "…")
+}
+
+// promptView is the panel that asks for an address, shown in place of the help
+// bar and titled like the action that opens it. withForms adds what to type;
+// View drops that when the terminal is too short (the input and any job pane
+// always outrank it).
 func (m *model) promptView(withForms bool) string {
-	body := m.st.panelTitle.Render("Restart") + "\n" + m.input.View()
+	field := m.input.View()
+	if !withForms {
+		field = m.shortAddress(field)
+	}
+	body := m.st.panelTitle.Render("Check another address") + "\n" + field
 	if withForms {
-		// Dedent the shared const: the two-space indent reads right under
-		// "Target forms:" in --help but floats oddly inside the panel.
-		forms := strings.TrimPrefix(strings.ReplaceAll(diagnostic.TargetForms, "\n  ", "\n"), "  ")
-		body += "\n\n" + m.st.faint.Render(forms)
+		body += "\n\n" + m.st.faint.Render(promptForms)
 	}
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	// 88, not 76: the longest target-form line needs ~86 content cols to
-	// render unwrapped on wide terminals.
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 88)
+	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
 	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
 	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
 }
+
+// promptForms says what to type. It names the forms most people need; --help
+// lists the whole grammar, and a rejected line says what was wrong with it.
+const promptForms = `Type a website or device, such as example.com or 192.0.2.1.
+Leave it empty to check the connection in general.
+Other services: example.com:8022 or ssh://example.com.`
 
 // themeView is the theme picker. It is drawn where the help bar goes, like the
 // confirm gate, rather than as a full-screen overlay: the
@@ -3157,13 +3312,9 @@ func (m *model) renderHelpView(deferred bool) string {
 			addAction(actSwitchJob)
 		}
 	default:
-		addPair := func(a, b keyAction) {
-			help, ok := actionHelpFor(ctxList, a)
-			if ok {
-				add(m.keys.pairLabel(ctxList, a, b), help.bar)
-			}
+		if help, ok := actionHelpFor(ctxList, actUp); ok {
+			add(m.checkMoveKeys(), help.bar)
 		}
-		addPair(actUp, actDown)
 		// The only key that acts on the selected check. enter is not it: it
 		// opens the focused job's output, which is a different region and is
 		// there whether or not a check is selected, so without this chip the
@@ -3228,7 +3379,7 @@ func (m *model) compactHelpView(deferred bool) string {
 		add(m.keys.label(ctxList, actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
-		add(m.keys.pairLabel(ctxList, actUp, actDown), "select")
+		add(m.checkMoveKeys(), "select")
 		if m.actionAvailable(actCheckDetails) {
 			add(m.keys.label(ctxList, actCheckDetails), "details")
 		}
@@ -3320,7 +3471,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	if at >= 0 {
 		context = fmt.Sprintf("Check %d/%d: %s", at+1, len(rows), m.probes[m.selected].Name)
 	}
-	add(m.keys.pairLabel(ctxList, actUp, actDown), "move")
+	add(m.checkMoveKeys(), "move")
 	if m.actionAvailable(actCheckDetails) {
 		add(m.keys.label(ctxList, actCheckDetails), "details")
 	}
@@ -3332,7 +3483,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	nav := renderHelpKeys(&m.st, m.width, kv...)
 	sep := m.st.renderFaint("  ·  ")
 	if m.width > 0 {
-		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
+		room := m.width - textWidth(nav) - textWidth(sep)
+		if room < 8 || strings.Contains(nav, "\n") {
+			room = m.width // the keys go to the next row
+		}
+		context = truncateText(context, room, "…")
 	}
 	help := joinChips(m.width, sep, []string{m.st.renderFaint(context), nav})
 	if notice := m.noticeView(); notice != "" {
@@ -3494,6 +3649,9 @@ func (m *model) helpBound(ctx keyContext, act keyAction) bool {
 	return false
 }
 
+// helpTextWidth is the room a column of the sheet needs beside its keys.
+const helpTextWidth = 24
+
 // helpContent is generated from the same actions and bindings used by dispatch.
 func (m *model) helpContent() string {
 	var labels [numContexts][numKeyActions]string
@@ -3512,14 +3670,24 @@ func (m *model) helpContent() string {
 	// back to wrapping the whole row.
 	indentLen := 2 + keyWidth + 2
 	indent := padSpaces(indentLen)
+	// With room for it the sheet is two columns: the keys of the run, and beside
+	// them the tools and the keys of a long output. All of it is then in view on
+	// most screens, where one column took two or three pages.
+	const gutter = "  "
+	width := m.width
+	col := (m.width - len(gutter)) / 2
+	two := col >= indentLen+helpTextWidth
+	if two {
+		width = col
+	}
 	writeRow := func(dst *strings.Builder, k, desc string) {
 		keyPad := padSpaces(max(keyWidth-textWidth(k), 0) + 2)
-		if m.width > 0 && m.width <= indentLen {
-			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), m.width))
+		if width > 0 && width <= indentLen {
+			dst.WriteString(wrapText("  "+m.st.renderKey(k)+keyPad+m.st.renderFaint(desc), width))
 			dst.WriteByte('\n')
 			return
 		}
-		wrapped := wrapText(desc, m.width-indentLen)
+		wrapped := wrapText(desc, width-indentLen)
 		dst.WriteString("  ")
 		m.st.writeSpan(dst, m.st.keySpan, k, &m.st.key)
 		dst.WriteString(keyPad)
@@ -3546,22 +3714,29 @@ func (m *model) helpContent() string {
 		}
 		return help, true
 	}
-	var b strings.Builder
+	var b, right strings.Builder
 	b.Grow(4096)
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Keys")))
-	b.WriteByte('\n')
+	beside := &b
+	if two {
+		beside = &right
+	}
+	title := m.wrap(m.st.renderPanelTitle("Keys")) + "\n"
 	// The list context is sectioned by the same groups the Actions menu is
 	// sorted into, so the sheet and the menu teach one hierarchy rather than
 	// two orders of the same keys. It is also what separates the drill-down
 	// tools from the built-in actions: as one flat list they read as more
 	// vocabulary to learn rather than as the installed binaries they are.
 	for group := range groupNames {
+		dst := &b
+		if actionGroup(group) == groupTools {
+			dst = beside
+		}
 		wroteHeader := false
 		writeGroupHeader := func() {
 			if !wroteHeader {
 				wroteHeader = true
-				b.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
-				b.WriteByte('\n')
+				dst.WriteString(m.wrap(m.st.renderFaint(groupNames[group])))
+				dst.WriteByte('\n')
 			}
 		}
 		for _, def := range actionDefs {
@@ -3570,7 +3745,7 @@ func (m *model) helpContent() string {
 				continue
 			}
 			writeGroupHeader()
-			writeRow(&b, labels[ctxList][def.act], help.details)
+			writeRow(dst, labels[ctxList][def.act], help.details)
 		}
 		if actionGroup(group) == groupTools {
 			for _, tool := range m.tools {
@@ -3578,22 +3753,39 @@ func (m *model) helpContent() string {
 				// In Watch Mode a built-in key resolves before a tool hotkey, so
 				// the tool has no key there and only the Actions menu reaches it.
 				if _, builtIn := m.lookupSeq(ctxList, tool.Key); builtIn {
-					writeRow(&b, "", "run "+tool.Name+" (Actions menu only in Watch Mode)")
+					writeRow(dst, "", tool.Name+" (in Actions)")
 					continue
 				}
-				writeRow(&b, tool.Key, "run "+tool.Name)
+				writeRow(dst, tool.Key, tool.Name)
 			}
 		}
 	}
-	b.WriteByte('\n')
-	b.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
-	b.WriteByte('\n')
+	if beside.Len() > 0 {
+		beside.WriteByte('\n')
+	}
+	beside.WriteString(m.wrap(m.st.renderPanelTitle("Output viewer")))
+	beside.WriteByte('\n')
 	for _, def := range actionDefs {
 		if help, ok := listed(ctxViewer, def); ok {
-			writeRow(&b, labels[ctxViewer][def.act], help.details)
+			writeRow(beside, labels[ctxViewer][def.act], help.details)
 		}
 	}
-	return b.String()
+	if !two {
+		return title + b.String()
+	}
+	var sheet strings.Builder
+	sheet.Grow(b.Len() + 2*right.Len() + 2048)
+	sheet.WriteString(title)
+	for l, r := b.String(), right.String(); l != "" || r != ""; {
+		var row, next string
+		row, l, _ = strings.Cut(l, "\n")
+		next, r, _ = strings.Cut(r, "\n")
+		sheet.WriteString(row)
+		sheet.WriteString(padSpaces(col - textWidth(row) + len(gutter)))
+		sheet.WriteString(next)
+		sheet.WriteByte('\n')
+	}
+	return sheet.String()
 }
 
 func (m *model) helpScrollFooter() string {
@@ -3686,10 +3878,11 @@ func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
 		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
 	}
-	name, at, total := "selected check", 0, len(m.checkRows())
+	rows := m.checkRows()
+	name, at, total := "selected check", 0, len(rows)
 	if m.selected >= 0 && m.selected < len(m.probes) {
 		name = m.probes[m.selected].Name
-		at = slices.Index(m.checkRows(), m.selected) + 1
+		at = slices.Index(rows, m.selected) + 1
 	}
 	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
 }
@@ -3702,10 +3895,8 @@ func (m *model) detailsContent() string {
 	if len(rows) > 0 {
 		rows = rows[1:]
 	}
-	// Nothing is assembled here: the viewer is the same rows the inline
-	// section draws, minus the heading the header row already carries. One
-	// renderer, so a reader who opens D cannot be shown a different reading of
-	// the same check from the one they were just looking at.
+	// Use the same reading as the inline section, including any rows the
+	// compact result deferred to this viewer.
 	if len(rows) == 0 {
 		rows = []string{m.st.faint.Render("Nothing to show yet.")}
 	}
@@ -3750,8 +3941,15 @@ func (m *model) detailsView() string {
 	if m.width > 0 {
 		context = ansi.Truncate(context, m.width, "")
 	}
+	context = m.st.renderFaint(context)
+	if m.canBrowseDetails() {
+		hint := m.st.renderKey("←/→") + " change check"
+		if textWidth(context)+textWidth(hint) < m.width {
+			context = labelRight(context, hint, m.width)
+		}
+	}
 	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		m.st.faint.Render(context) + "\n" + m.quitNoticeFooter(m.detailsFooter())
+		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
 }
 
 func (m *model) noticeView() string {
@@ -3791,7 +3989,7 @@ func (m *model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
-		return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
+		return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started
@@ -3812,19 +4010,20 @@ func (m *model) bannerFor(elaborate bool) string {
 			done.results = m.published
 			done.analysisReady = false
 			done.refreshAnalysis()
-			return finishing + "\n" + done.verdictBanner(elaborate, w)
+			return finishing + "\n" + done.verdictBanner(elaborate, w, m.stepKeys())
 		}
 	}
 	if !m.allDone() {
 		return m.spinner.View() + " Checking your connection" + m.activity() + "…"
 	}
-	return m.verdictBanner(elaborate, w)
+	return m.verdictBanner(elaborate, w, m.stepKeys())
 }
 
 // verdictBanner is the banner for a run whose verdict is shown: the answer, the
 // note that qualifies it while paused, and the guidance under it. w is the pause
-// state the note is drawn from.
-func (m *model) verdictBanner(elaborate bool, w watchPause) string {
+// state the note is drawn from. keys are the live run's, whose checks can still
+// be running when the verdict is the last pass's.
+func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string {
 	a := m.currentAnalysis()
 	summary, verdict := a.diagnosis.Summary, a.diagnosis.Verdict
 	st, plain := verdictStatus(verdict), a.explanation
@@ -3881,8 +4080,17 @@ func (m *model) verdictBanner(elaborate bool, w watchPause) string {
 		if meaning != "" {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
 		}
+		// The general checks do not cover the one site a reader may have come for.
+		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
+			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
+		}
 		if plain.TryFirst != "" {
 			lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
+			// The keys that go on from the step stand next to it, and a gap
+			// parts what a beginner acts on from the technical account.
+			if keys != "" {
+				lines = append(lines, "  "+keys, "")
+			}
 		}
 	}
 	// The endpoint is already on the short context row. Retain the limit of a
@@ -4226,6 +4434,20 @@ func (m *model) checkRows() []int {
 		}
 	}
 	return rows
+}
+
+// checkMoveKeys are the keys that select another check, or "" where there is no
+// other row to select: a hint for them would name keys that do nothing.
+func (m *model) checkMoveKeys() string {
+	rows := 0
+	for i := range m.probes {
+		if hasCheckRow(m.probes[i].ID) {
+			if rows++; rows == 2 {
+				return m.keys.pairLabel(ctxList, actUp, actDown)
+			}
+		}
+	}
+	return ""
 }
 
 // collapsedChecksRow is the one line the hidden passing and not-applicable

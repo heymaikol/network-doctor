@@ -124,6 +124,9 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.Paste {
 				return p, nil
 			}
+			// A key consumed by Case navigation interrupts a partial shortcut.
+			prefix := p.pendingKeys
+			p.pendingKeys = nil
 			if m.Type == tea.KeyEsc {
 				if p.panel == 3 {
 					p.panel, p.evidenceVP = p.beforeStats, textViewport{}
@@ -151,11 +154,15 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			routing := p.inner
-			routing.pendingKeys = p.pendingKeys
+			routing.pendingKeys = prefix
 			act, pending := routing.resolveKey(ctxList, m.String())
 			p.pendingKeys = pending
 			switch act {
 			case actCheckDetails:
+				// Stats already shows Details for this check. The stock cursor may be elsewhere.
+				if p.panel == 3 {
+					return p, nil
+				}
 				return p.openStockCheckDetails()
 			case actHelp, actQuit:
 				p.close()
@@ -476,13 +483,23 @@ func (p *casePreview) refreshStats() {
 func (p *casePreview) statsView() string {
 	m := &p.inner
 	probe := m.probes[p.statIndex]
-	title := "Stats for Nerds | check " + strconv.Itoa(p.statIndex+1) + " of " + strconv.Itoa(len(m.probes))
+	title := m.st.renderPanelTitle("Stats for Nerds") + " | check " + strconv.Itoa(p.statIndex+1) + " of " + strconv.Itoa(len(m.probes))
 	v := p.evidenceVP
-	top := min(v.YOffset+1, v.TotalLineCount())
-	bottom := min(v.YOffset+v.Height, v.TotalLineCount())
-	return title + "\n" + m.wrap(textsafe.Clean(probe.Name)) + "\nLocal diagnostic details. Not a shareable report.\n" +
-		v.View() + "\nLines " + strconv.Itoa(top) + "–" + strconv.Itoa(bottom) + " of " + strconv.Itoa(v.TotalLineCount()) +
-		"\n" + m.quitNoticeFooter("Left/Right: check   Up/Down: scroll   Esc: Back")
+	back := "case"
+	if p.beforeStats == 2 {
+		back = "evidence"
+	}
+	footer := m.st.renderKey("[Left/Right]") + " change check"
+	position := ""
+	if v.maxYOffset() > 0 {
+		footer += "   " + m.st.renderKey("[Up/Down]") + " scroll"
+		bottom := min(v.YOffset+v.Height, v.TotalLineCount())
+		position = "Lines " + strconv.Itoa(v.YOffset+1) + "–" + strconv.Itoa(bottom) + " of " + strconv.Itoa(v.TotalLineCount())
+	}
+	footer += "   " + m.st.renderKey("[Esc]") + " Back to " + back
+	return title + "\nTarget: " + p.stamp.subject + "\n" + m.wrap(textsafe.Clean(probe.Name)) +
+		"\nLocal diagnostic details. Not a shareable report.\n" +
+		v.View() + "\n" + position + "\n" + m.quitNoticeFooter(footer)
 }
 func (p *casePreview) statsNavigation(msg tea.KeyMsg) bool {
 	m := &p.inner

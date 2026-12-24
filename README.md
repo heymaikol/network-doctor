@@ -3,9 +3,9 @@
 
 **Your internet doesn’t work? See where it stops.** Free, for Linux, macOS and Windows.
 
-<a name="see-a-diagnosis"></a>For example:
+<a name="see-a-diagnosis"></a>For example, with a name that does not exist. It says nothing about other websites:
 
-<picture><img src="site/assets/result-dns.svg" width="368" height="150" alt="Example: this computer and the internet work, the name lookup fails, so the website could not be checked."></picture> <picture><img src="assets/readme/first-run-read-excerpt.png" width="324" height="150" alt="Recorded example, shortened: “Website names are not being found. Try first: Check that the name is spelled correctly.”"></picture>
+<picture><img src="site/assets/result-dns.svg" width="368" height="150" alt="Example with four separate checks: this computer and the internet check passed, the name lookup failed, the website was not checked."></picture> <picture><img src="assets/readme/first-run-read-excerpt.png" width="324" height="150" alt="Recorded example, shortened: “Website names are not being found. Try first: Check that the name is spelled correctly.” The name was printer.invalid, which does not exist on purpose."></picture>
 
 **[Install it, step by step](https://networkdoctor.dev/docs/installation/)**
 
@@ -24,8 +24,9 @@
 
 ### Windows ZIP (no package manager needed)
 
-1. **Settings → System → About → System type** says which ZIP you need:
-   **x64** → `_windows_amd64.zip` · **ARM** → `_windows_arm64.zip` · **32-bit** → it can’t run here.
+1. Read **Settings → System → About → System type**, the operating system first:
+   - **32-bit** operating system → stop, it can’t run here, whatever the processor.
+   - 64-bit, **x64** → `_windows_amd64.zip` · 64-bit, **ARM** → `_windows_arm64.zip`
 2. Extract the ZIP and open the folder with `netdoc.exe`.
 3. Type `powershell` in the address bar, press Enter, and run:
 
@@ -92,7 +93,9 @@ netdoc
 | --- | --- |
 | Check one website (replace `example.com`) | `netdoc example.com` |
 | Catch a connection that drops | `netdoc --watch` |
-| Check only this computer | `netdoc --no-reference-egress --public-dns=` |
+| Stay offline: check only this computer, name **no site** | `netdoc --no-reference-egress --public-dns=` |
+
+The last one can’t tell whether the internet is reachable. If you add a site, it can contact that site and your DNS server, which may be outside your network.
 
 On Windows from the ZIP write `.\netdoc.exe` in place of `netdoc`, with a single file `./` and its name.
 

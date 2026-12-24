@@ -94,12 +94,12 @@ func TestTargetLocalityPredicates(t *testing.T) {
 
 	// A public address that answered, the way to it, and the way general traffic
 	// takes: with a next hop, or without one through a tunnel.
-	routed := func(iface string, reason RouteReason, generalGateway net.IP) map[ProbeID]ProbeResult {
+	routed := func(iface, generalIface string, gateway, generalGateway net.IP) map[ProbeID]ProbeResult {
 		ip := net.ParseIP("93.184.216.34")
 		return map[ProbeID]ProbeResult{
-			ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{Family: "ipv4", Iface: "eth0", Gateway: generalGateway}}},
+			ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{Family: "ipv4", Iface: generalIface, Gateway: generalGateway}}},
 			ProbeTargetTCP: {Status: StatusPass, SelectedIP: ip, Source: net.ParseIP("93.184.216.35"),
-				Routes: []RouteDecision{{Destination: ip, Family: "ipv4", Iface: iface, Reason: reason}}},
+				Routes: []RouteDecision{{Destination: ip, Family: "ipv4", Iface: iface, Gateway: gateway}}},
 		}
 	}
 	gateway := net.ParseIP("93.184.216.33")
@@ -117,10 +117,11 @@ func TestTargetLocalityPredicates(t *testing.T) {
 		{"public address answered slowly", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusWarn, SelectedIP: net.ParseIP("93.184.216.34")}}, true},
 		{"this machine's own public address", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.IPv4(93, 184, 216, 34).To4()}}, false},
 		{"public address answered this machine", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35")}}, true},
-		{"public address on the attached network", routed("eth0", RouteReasonOnLink, gateway), false},
-		{"public address through the gateway", routed("eth0", RouteReasonSamePathAsDefault, gateway), true},
-		{"tunnel for all traffic, no next hop for anything", routed("eth0", RouteReasonOnLink, nil), true},
-		{"tunnel for this address only", routed("wg0", RouteReasonOnLink, gateway), true},
+		{"public address on the attached network", routed("eth0", "eth0", nil, gateway), false},
+		{"public address through the gateway", routed("eth0", "eth0", gateway, gateway), true},
+		{"tunnel for all traffic, no next hop for anything", routed("eth0", "eth0", nil, nil), true},
+		{"tunnel for this address only", routed("wg0", "eth0", nil, gateway), true},
+		{"two interfaces that could not be named", routed("", "", nil, gateway), true},
 		{"local address answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("192.168.1.5")}}, false},
 		{"shared address space answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("100.100.100.100")}}, false},
 		// A split-horizon name whose LAN address is the one that answered. The

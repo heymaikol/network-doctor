@@ -1062,10 +1062,11 @@ func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 // answered on a network this machine is attached to: it is reached by the
 // interface general traffic leaves by, without the next hop general traffic
 // needs there. Having no next hop is not enough by itself, because a tunnel or
-// a point-to-point link has none for anything.
+// a point-to-point link has none for anything. The next hop is read rather than
+// Reason, which can name a host route instead and which a replay drops.
 func onAttachedNetwork(res map[ProbeID]ProbeResult, r ProbeResult) bool {
 	path, ok := routeFor(r.Routes, r.SelectedIP)
-	return ok && path.Reason == RouteReasonOnLink && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
+	return ok && path.Iface != "" && path.Gateway == nil && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
 		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway != nil
 	})
 }

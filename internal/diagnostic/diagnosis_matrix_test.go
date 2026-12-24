@@ -847,6 +847,23 @@ func diagnosisMatrix() []matrixCase {
 			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
 		},
 		{
+			// And with a public address that is only next door: the interface
+			// of general traffic reaches it without the gateway, so it never
+			// left this network either.
+			name: "neighbor's public address works, direct egress blocked", target: tcp,
+			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{
+					Destination: net.ParseIP("1.1.1.1"), Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("93.184.216.33"), Tunnel: TunnelDirect}}},
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusPass),
+				ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35"), Routes: []RouteDecision{{
+					Destination: net.ParseIP("93.184.216.34"), Family: "ipv4", Iface: "eth0", Tunnel: TunnelDirect, Reason: RouteReasonOnLink}}},
+			},
+			summary: "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.",
+			verdict: VerdictDegraded, focus: ProbeInternet,
+			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
+		},
+		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
 			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",

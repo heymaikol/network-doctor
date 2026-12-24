@@ -1047,9 +1047,20 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// help bar together. Clip from the bottom: losing the help bar beats
 		// the renderer eating the top of the screen, which is where the
 		// verdict and the guidance under it live.
-		out = clipLines(out, m.height)
+		out = clipFrame(out, tail, m.height, m.networkMap && body == "")
 	}
 	return out, bodyKept
+}
+
+// clipFrame cuts a frame to rows from the bottom, because the verdict stands on
+// top. A folded map keeps its tail instead: the reader opened it, and that line
+// is the way back.
+func clipFrame(out, tail string, rows int, folded bool) string {
+	if n := strings.Count(tail, "\n"); folded && n < rows {
+		top := strings.TrimSuffix(strings.TrimSuffix(out, tail), "\n")
+		out = clipLines(top, rows-n) + "\n" + tail
+	}
+	return clipLines(out, rows)
 }
 
 // bodyMinRows is the shortest useful results block: the Checks heading with

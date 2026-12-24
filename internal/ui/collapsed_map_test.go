@@ -143,3 +143,49 @@ func TestAFoldedMapNeverCutsItsWayOut(t *testing.T) {
 		}
 	}
 }
+
+// Whatever a small window cuts, the way out of the map is there in full, and it
+// works, also while Watch is paused.
+func TestASmallMapShowsItsWayBack(t *testing.T) {
+	for _, keys := range []keyPreset{defaultPreset} {
+		for _, width := range []int{24, 28, 32, 40, 48, 60} {
+			for height := 6; height <= 14; height++ {
+				for _, paused := range []bool{false, true} {
+					clock := newFakeWatchClock()
+					m := watchModelOn(t, clock)
+					m.keys, m.width, m.height = newKeymap(keys), width, height
+					m = watchRun(t, m, nil)
+					clock.advance(2 * time.Minute)
+					if paused {
+						m = togglePause(t, m)
+					}
+					onMap := m
+					onMap.networkMap, onMap.cur.networkCIDR = true, "192.0.2.0/24"
+					onMap.cur.name, onMap.cur.status = lanDiscoveryName, JobDone
+					setLANHosts(&onMap, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
+					onDevice := onMap
+					onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
+					for act, m := range map[keyAction]model{actNetworkMap: onMap, actCancelJob: onDevice} {
+						m, _ = sized(t, m, width, height)
+						view := ansi.Strip(m.View())
+						flat := strings.Join(strings.Fields(view), " ")
+						bound := keys[ctxList][act]
+						key := bound[len(bound)-1]
+						if !regexp.MustCompile(`(^|[ /])` + regexp.QuoteMeta(displaySeq(key)) + ` (back|checks|devices)\b`).MatchString(flat) {
+							t.Errorf("%dx%d, paused %v: %s is not named:\n%s", width, height, paused, displaySeq(key), view)
+						}
+						if rows := strings.Count(view, "\n") + 1; rows > height {
+							t.Errorf("%dx%d, paused %v: %d rows", width, height, paused, rows)
+						}
+						if paused && !strings.Contains(flat, "until you press p.") {
+							t.Errorf("%dx%d: the way out of the pause is gone:\n%s", width, height, view)
+						}
+						if after := sendKey(t, m, key); after.networkMap && after.svc.host != "" || act == actNetworkMap && after.networkMap {
+							t.Errorf("%dx%d, paused %v: %s does not lead back", width, height, paused, displaySeq(key))
+						}
+					}
+				}
+			}
+		}
+	}
+}

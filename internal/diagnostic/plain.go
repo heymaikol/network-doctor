@@ -106,7 +106,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisDirectEgressBlocked: {
 		"Direct internet connections failed",
-		"Names could be looked up, but test connections did not get through.",
+		"Test connections to the internet did not get through.",
 		"At work or school, ask IT whether internet access needs a proxy.",
 	},
 	DiagnosisDirectEgressDegraded: {
@@ -272,6 +272,34 @@ func Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanatio
 	return Interpret(t, order, res).Explain(t, order, res)
 }
 
+// noWayOut reports whether nothing led off this network: the kernel said of every
+// address the internet check tried that it had no route. A missing default alone
+// does not show that, since a VPN can cover the same addresses with two halves,
+// and neither does an address whose route is not known.
+func noWayOut(r ProbeResult) bool {
+	return r.Cause == RouteCauseNoDefaultRoute && len(r.Attempts) > 0 &&
+		!slices.ContainsFunc(r.Attempts, func(a Attempt) bool {
+			d, known := routeFor(r.Routes, a.IP)
+			return !known || !d.Unreachable
+		})
+}
+
+// saysNothingAnswered reports whether the sentence for a finding says that
+// nothing outside this network answered. The finding itself rests on the test
+// connections alone.
+func saysNothingAnswered(id DiagnosisID) bool {
+	return id == DiagnosisOffline || id == DiagnosisLocalEgressFailure || id == DiagnosisReachabilityUnlocalized
+}
+
+// otherInternetTestAnswered reports whether a test that runs beside the test
+// connections got an answer.
+func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
+	return slices.ContainsFunc([]ProbeID{ProbeDNSPublic, ProbeDNSEncrypted, ProbeQUIC, ProbeProxy}, func(id ProbeID) bool {
+		r, ran := res[id]
+		return ran && functional(r.Status)
+	})
+}
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -300,7 +328,25 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	}
 	f := d.Findings[0]
 	text := plainTexts[f.ID]
+	// Without a way out of this network the router is not the first suspect.
+	noRoute := noWayOut(res[ProbeInternet])
+	if noRoute && f.ID == DiagnosisOffline {
+		text = plainTexts[DiagnosisLocalEgressFailure]
+	}
 	e := Explanation{Headline: text.headline, Meaning: text.meaning, TryFirst: text.try}
+	if f.Focus == ProbeInternet {
+		switch {
+		case res[ProbeInternet].Status == StatusNA:
+			e = Explanation{
+				Headline: "The internet could not be tested",
+				Meaning:  "The selected interface has no address to test from.",
+				TryFirst: plainTexts[DiagnosisInterfaceSourceUnassigned].try,
+			}
+		case saysNothingAnswered(f.ID) && otherInternetTestAnswered(res):
+			e.Headline = "Internet connections failed"
+			e.Meaning = "Test connections failed, but another internet test got an answer. Part of the traffic may be blocked."
+		}
+	}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		e = Explanation{
 			Headline: "The separate name lookup found no address",
@@ -382,6 +428,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning += " The connection may be down."
 			if f.ID != DiagnosisSystemDNSFailure {
 				e.TryFirst = plainTryOffline
+				if noRoute {
+					e.TryFirst = plainTexts[DiagnosisLocalEgressFailure].try
+				}
 			}
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and

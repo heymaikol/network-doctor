@@ -64,6 +64,10 @@ func TestBuiltInThemesAndMonochromeContract(t *testing.T) {
 
 	m := newModel(mustTarget(t, "example.com:443"), false)
 	m.setTheme(mono)
+	prompt := sendKey(t, m, "r")
+	if prompt.input.PlaceholderStyle.GetForeground() != (lipgloss.NoColor{}) {
+		t.Error("monochrome address placeholder has a foreground color")
+	}
 	for status := diagnostic.StatusPass; status <= diagnostic.StatusNA; status++ {
 		label := probeGlyph(status) + " " + status.String()
 		if ansi.Strip(m.st.status[status].Render(label)) != label {

@@ -1297,8 +1297,11 @@ func (r *redactor) write(value string, spans []span) string {
 			// separator the key has, as in "https://h/password:x: y". After
 			// "https://h/?token=x", a ":" comes before an error.
 			written = spans[whole].end
-			sep := continuedValueRE.FindString(value[written:])
-			goesOn := keyed && sep != "" && (strings.Contains(sep, "=") || !strings.Contains(value[from:secretEnd], "="))
+			var sep string
+			if keyed {
+				sep = continuedValueRE.FindString(value[written:])
+			}
+			goesOn := sep != "" && (strings.Contains(sep, "=") || !strings.Contains(value[from:secretEnd], "="))
 			if !goesOn || values().valueEnd(written+len(sep)) == 0 {
 				b.WriteString(r.replacement(spans[whole]))
 				continue

@@ -1,6 +1,6 @@
 # Network Doctor reference
 
-Every check, flag, and output format. New here?
+Every check, flag, and output format. Where another page differs, this one counts. New here?
 [Understand a result](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis) first.
 
 **Most used:** [commands and flags](#usage-details) · [exit codes](#exit-codes) · [JSON output](#json-output)

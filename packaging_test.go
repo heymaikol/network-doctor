@@ -175,8 +175,8 @@ func TestDockerfileShipsTheSameBinariesAsTheLinuxPackages(t *testing.T) {
 	}
 }
 
-// TestEveryDependencyFileIsWatched: a module that Dependabot does not know gets
-// neither updates nor security fixes, and nothing says so.
+// TestEveryDependencyFileIsWatched: a module without an entry gets no scheduled
+// updates, and nothing says so.
 func TestEveryDependencyFileIsWatched(t *testing.T) {
 	data, err := os.ReadFile(".github/dependabot.yml")
 	if err != nil {
@@ -198,12 +198,15 @@ func TestEveryDependencyFileIsWatched(t *testing.T) {
 			watched = append(watched, update.Ecosystem+" "+dir)
 		}
 	}
-	out, err := exec.Command("git", "ls-files").Output()
+	if _, err := os.Stat(".git"); errors.Is(err, os.ErrNotExist) {
+		t.Skip("a source archive has no list of tracked files")
+	}
+	out, err := exec.Command("git", "ls-files", "-z").Output()
 	if err != nil {
-		t.Skipf("not a Git checkout: %v", err)
+		t.Fatalf("list the tracked files: %v", err)
 	}
 	found := 0
-	for _, file := range strings.Fields(string(out)) {
+	for file := range strings.SplitSeq(string(out), "\x00") {
 		ecosystem := map[string]string{"go.mod": "gomod", "Cargo.toml": "cargo", "Dockerfile": "docker"}[path.Base(file)]
 		if ecosystem == "" {
 			continue

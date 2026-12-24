@@ -103,8 +103,9 @@ jobs:
           python3 .github/scripts/walk_site.py _site
           cp -r _site "$RUNNER_TEMP/cut-off"
           sed -i '/scroll-padding-block/d' "$RUNNER_TEMP/cut-off/assets/style.css"
-          if python3 .github/scripts/walk_site.py "$RUNNER_TEMP/cut-off" docs/installation/; then
-            echo "::error::the walk accepts a page that cuts off the focused link"
+          python3 .github/scripts/walk_site.py "$RUNNER_TEMP/cut-off" docs/installation/ | tee "$RUNNER_TEMP/walk.txt" || true
+          if ! grep -q 'is cut off' "$RUNNER_TEMP/walk.txt"; then
+            echo "::error::the walk did not notice a page that cuts off the focused link"
             exit 1
           fi
       - name: Capture exact public preview output

@@ -165,9 +165,12 @@ def walk(browser, back):
     wrong, stops, on_video = [], 0, 0
     if back:
         browser.js("for (const d of document.querySelectorAll('details')) d.open = true;"
-                   + CONTROLS + "controls.at(-1).focus(); controls.at(-1).dataset.walked = '';")
+                   "const end = document.createElement('button'); end.id = 'walk-end'; end.style = 'position: fixed; opacity: 0';"
+                   "document.body.append(end); end.focus();")  # a place to come from, so that the last control is walked too
     for _ in range(3000):
         browser.press(*((SHIFT, TAB) if back else (TAB,)))
+        if back and not stops:
+            browser.js("document.getElementById('walk-end')?.remove()")
         stop = browser.js(FOCUS)
         if stop and stop["video"] and stop["known"] and on_video < 20:
             on_video += 1  # a video has controls of its own, and keeps the focus while they are walked
@@ -186,8 +189,9 @@ def walk(browser, back):
 
 def main(site, pages):
     root = Path(site).resolve()
-    pages = pages or sorted(str(p.parent.relative_to(root)) + "/" for p in root.rglob("index.html")
-                            if not re.search(r'http-equiv="refresh"', p.read_text()))
+    # Not a page: a redirect, and a file without content, as search engines ask for.
+    pages = pages or sorted(str(p.relative_to(root)).removesuffix("index.html") for p in root.rglob("*.html")
+                            if "<main" in (text := p.read_text()) and not re.search(r'http-equiv="refresh"', text))
     if not pages:
         raise SystemExit(f"no pages in {site}")
     if not shutil.which("firefox"):

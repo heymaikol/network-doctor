@@ -2,6 +2,8 @@ package snapshot
 
 import (
 	"encoding/json"
+	"net"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -31,6 +33,23 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		}
 		if strings.Contains(string(data), "zq") {
 			t.Errorf("%q leaves a name in %q and %q", c.text, SanitizeForSupport(s).Checks[0].Detail, SanitizeForSupport(s).Diagnosis.Summary)
+		}
+	}
+}
+
+// A Wi-Fi name can hold a colon and a number, which makes no host of its first
+// word. An address with a port stays an address, not a host's name.
+func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
+	s := supportFixture()
+	s.Checks[0].Detail, s.Diagnosis.Summary = "ssid=Kitchen:5 joined", "the Kitchen is far"
+	if got := SanitizeForSupport(s); strings.Contains(got.Checks[0].Detail, "Kitchen") || got.Diagnosis.Summary != s.Diagnosis.Summary {
+		t.Errorf("a Wi-Fi name with a colon gives %q and %q", got.Checks[0].Detail, got.Diagnosis.Summary)
+	}
+	for _, address := range []string{"192.168.7.9", "fd00:7::9"} {
+		s.Checks[0].Detail, s.Diagnosis.Summary = "host="+net.JoinHostPort(address, "22")+" refused", "tried "+address
+		got := SanitizeForSupport(s).Diagnosis.Summary
+		if _, err := netip.ParseAddr(strings.TrimPrefix(got, "tried ")); err != nil || strings.Contains(got, address) {
+			t.Errorf("%s is %q where it stands alone, want another address", address, got)
 		}
 	}
 }

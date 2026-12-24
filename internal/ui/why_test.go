@@ -89,8 +89,11 @@ func TestWhyActionIsUnavailableWithoutACompletedFinding(t *testing.T) {
 		t.Errorf("unfinished help bar advertises Why: %q", bar)
 	}
 	m = pressed(t, m, keyPress("e"))
-	if m.explaining || !strings.Contains(m.notice, "no diagnosis explanation") {
+	if m.explaining || !strings.Contains(m.notice, "when the checks finish") {
 		t.Errorf("unfinished e left explaining=%v notice=%q", m.explaining, m.notice)
+	}
+	if m = pressed(t, (answerScenario{}).build(t), keyPress("e")); m.explaining || !m.noticeOK || !strings.Contains(m.notice, "no problem found") {
+		t.Errorf("healthy e left explaining=%v ok=%v notice=%q", m.explaining, m.noticeOK, m.notice)
 	}
 }
 

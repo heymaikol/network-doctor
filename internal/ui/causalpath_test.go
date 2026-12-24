@@ -179,48 +179,48 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			name:   "a degraded rung is drawn, and blamed on nobody",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTLS: diagnostic.StatusWarn},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✓ TCP → ! TLS → ✓ HTTPS",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → ! Security → ✓ Website",
 		},
 		{
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✗ DNS [root] → ⊘ TCP → ⊘ TLS → ⊘ HTTPS",
+			want:   "✓ This computer → [✗ Name lookup] → ⊘ example.com → ⊘ Security → ⊘ Website",
 			focus:  diagnostic.ProbeDNS,
 		},
 		{
 			name:   "a refused connect is blamed on the connect",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✗ TCP [root] → ⊘ TLS → ⊘ HTTPS",
+			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] → ⊘ Security → ⊘ Website",
 			focus:  diagnostic.ProbeTargetTCP,
 		},
 		{
 			name:   "a handshake failure is blamed on the handshake",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTLS: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✓ TCP → ✗ TLS [root] → ⊘ HTTPS",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security] → ⊘ Website",
 			focus:  diagnostic.ProbeTLS,
 		},
 		{
 			name:   "http target",
 			spec:   "http://example.com",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeHTTP: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✓ TCP → ✗ HTTP [root]",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Website]",
 			focus:  diagnostic.ProbeHTTP,
 		},
 		{
 			name:   "ssh target",
 			spec:   "ssh://example.com",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeSSH: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✓ TCP → ✗ SSH [root]",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ SSH]",
 			focus:  diagnostic.ProbeSSH,
 		},
 		{
 			name:   "smtp target",
 			spec:   "smtp://example.com",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeSMTP: diagnostic.StatusFail},
-			want:   "Target path  ✓ Interface → ✓ DNS → ✓ TCP → ✗ SMTP [root]",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Mail server]",
 			focus:  diagnostic.ProbeSMTP,
 		},
 		{
@@ -230,7 +230,7 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 				diagnostic.ProbeDNS: diagnostic.StatusNA,
 				diagnostic.ProbeTLS: diagnostic.StatusFail,
 			},
-			want:  "Target path  ✓ Interface → – DNS → ✓ TCP → ✗ TLS [root] → ⊘ HTTPS",
+			want:  "✓ This computer → – Name lookup → ✓ 192.0.2.1 → [✗ Security] → ⊘ Website",
 			focus: diagnostic.ProbeTLS,
 		},
 	} {
@@ -264,10 +264,10 @@ func TestPathStripMarksTheDiagnosisFocusNotTheFirstFailure(t *testing.T) {
 		t.Fatal("the target connect must be a failed rung on the path for this to test anything")
 	}
 	line := pathLine(m)
-	if !strings.Contains(line, "✗ TCP") {
+	if !strings.Contains(line, "✗ example.com") {
 		t.Fatalf("the failed rung must still be drawn as failed:\n%s", line)
 	}
-	if strings.Contains(line, pathRootLabel) {
+	if strings.Contains(line, "[") {
 		t.Errorf("the diagnosis blames a row off the path, so no rung is the root:\n%s", line)
 	}
 }
@@ -294,7 +294,7 @@ func TestPathStripNeverMarksAFallbackCursorRow(t *testing.T) {
 	if d.Blamed == "" {
 		t.Fatal("Blamed did not fall back, so the case cannot tell it apart from Focus")
 	}
-	if line := pathLine(m); strings.Contains(line, pathRootLabel) {
+	if line := pathLine(m); strings.Contains(line, "[") {
 		t.Errorf("the diagnosis names no cause, so nothing may be marked as one:\n%s", line)
 	}
 }
@@ -396,11 +396,14 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{
 		diagnostic.ProbeDNS: diagnostic.StatusFail,
 	})
-	rungs := []string{"Interface", "DNS", "TCP", "TLS", "HTTPS"}
+	rungs := []string{"This computer", "Name lookup", "example.com", "Security", "Website"}
 	for _, width := range []int{100, 80, 60, 46, 30, 20, 10} {
 		m.width = width
 		line := pathLine(m)
 		if line == "" {
+			if width >= 40 {
+				t.Errorf("width %d: the strip is missing", width)
+			}
 			continue // too narrow to draw one, which is an answer
 		}
 		for _, row := range strings.Split(line, "\n") {
@@ -417,6 +420,11 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 			}
 		}
 	}
+	m.target.Host = strings.Repeat("long", 20) + ".example"
+	m.width = 80
+	if line := pathLine(m); !strings.Contains(line, "→ ⊘ longlonglonglonglonglon… → ⊘ Security") {
+		t.Errorf("a long host must be shortened, not lost:\n%s", line)
+	}
 	m.width = 10
 	if line := pathLine(m); line != "" {
 		t.Errorf("10 columns cannot hold a path, so none should be drawn:\n%s", line)
@@ -432,7 +440,7 @@ func TestPathStripSitsUnderTheAnswer(t *testing.T) {
 	})
 	m, v := renderAt(t, m)
 	lines := viewLines(v)
-	strip := lineWith(lines, "Target path")
+	strip := lineWith(lines, "✓ This computer")
 	if strip < 0 {
 		t.Fatalf("the strip never reached the screen:\n%s", v)
 	}
@@ -469,7 +477,7 @@ func TestPathStripYieldsBeforeTheConclusionDoes(t *testing.T) {
 	// The shortest terminal must actually have shed it, or nothing above says
 	// the strip yields rather than pushing the conclusion off the top.
 	u, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 10})
-	if v := asModel(t, u).View(); strings.Contains(v, "Target path") {
+	if v := asModel(t, u).View(); strings.Contains(v, "✓ This computer") {
 		t.Errorf("100x10 kept the strip instead of the conclusion:\n%s", v)
 	}
 }

@@ -53,9 +53,9 @@ type Target struct {
 	lanBinding   *LANBinding // local selection, never parsed from a target string
 }
 
-// TargetForms documents the grammar ParseTarget accepts. --help and the
-// restart prompt render it verbatim; no trailing newline, since the seams around
-// the block belong to the callers.
+// TargetForms documents the grammar ParseTarget accepts. --help renders it
+// verbatim; no trailing newline, since the seams around the block belong to the
+// caller.
 const TargetForms = `  example.com            hostname (default port 443)
   example.com:8022       hostname with port (protocol inferred from the port)
   ssh://example.com:8022 URL (scheme sets protocol and default port; path ignored)

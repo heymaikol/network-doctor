@@ -294,7 +294,7 @@ it never invents a recovery that was not observed.
 
 `--check` accepts comma-separated stable probe IDs and limits the run to those probes plus the prerequisite closure from the existing DAG. `--skip` removes IDs and any dependent probes whose prerequisites are then unavailable. Both flags are repeatable and combine by union; their argument order never changes row order. Unknown or empty IDs are rejected with exit `2`, before diagnostics start, and the error lists every valid stable ID. A known ID that does not apply to the current target is harmless: `--check` may select no rows, while `--skip` changes nothing. Omitted probes do not run and do not appear in the TUI or JSON. The same selection policy is retained by `--watch`, TUI restarts, and target changes.
 
-`--list-checks` prints every stable probe ID accepted by `--check` and `--skip`, followed by its human-readable base name, and exits `0` without running probes. The order is the same deterministic inventory order used to validate selections. The command cannot be combined with a target or another operational flag; such a combination exits `2` instead of silently ignoring the extra argument. `--help` prints usage and exits. Run `netdoc --version` by itself to print the version; combining it with a target or other flags exits `2`.
+`--list-checks` prints every stable probe ID accepted by `--check` and `--skip`, followed by its human-readable base name, and exits `0` without running probes. The order is the same deterministic inventory order used to validate selections. The command cannot be combined with a target or another operational flag; such a combination exits `2` instead of silently ignoring the extra argument. `-h` prints the most used commands on one screen, `--help` prints every flag and mode, and both exit `0`. Run `netdoc --version` by itself to print the version; combining it with a target or other flags exits `2`.
 
 `--update-check` asks GitHub for the latest stable Network Doctor release and reports whether it is newer than this build, then exits `0`. It is the only request an update check makes: a `GET` of `https://api.github.com/repos/heymaikol/network-doctor/releases/latest` with no query, no body, no credential, and a generic user agent that does not name the installed version. GitHub receives the public IP address the request originates from, which may be a proxy's address, as it does for any HTTPS request. Nothing else from a target, a report, or the machine is sent. The answer is cached for 24 hours in the `netdoc` configuration directory (`update-check`), and a failed attempt is cached the same way, so automatic checks cause no repeated requests while offline or after a bad answer. A rate limit (HTTP `429`, or a `403` carrying GitHub's rate-limit headers) and an automatic check that the view closed before GitHub answered are asked again after one hour, so neither holds the next notice for a day. `--update-check` asks again whenever the cached attempt did not succeed, so it never reports an old failure as current; a cached success is still reused for 24 hours. Development builds and prerelease builds never make a request and never produce a notice. `--json` prints one object that conforms to `schema/netdoc-update-check-v1.schema.json`. `--no-reference-egress` reports `disabled` and makes no request. The interactive view checks once when it opens, in a background command that never delays a probe, and only when no opt-out applies: `--no-update-check`, the environment variable `NETDOC_NO_UPDATE_CHECK=1` (a persistent opt-out to set in a shell profile), `--no-reference-egress`, or a build that is not a stable release. `--update-check` answers when asked even under the environment opt-out, but never under `--no-reference-egress`. The command cannot be combined with a target or another operational flag, apart from `--json` and `--no-reference-egress`; such a combination exits `2` before any request.
 
@@ -326,7 +326,7 @@ The TUI's default key bindings:
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
 | `a` | expand the checks a finished run collapsed, and collapse them again |
 | `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
-| `D` | open the selected check's complete evidence; `q` or `esc` returns to the same check |
+| `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
@@ -335,7 +335,7 @@ The TUI's default key bindings:
 | `/` (viewer) | filter the viewer to matching lines (`enter` commits, `esc` clears it, a second `esc` leaves) |
 | `home`/`end`, `pgup`/`pgdn` (viewer) | jump to top/bottom (`end` re-enables follow) or page through the output |
 | `y` / `w` (viewer) | copy / save the viewer's retained output (up to 5,000 lines; respects its filter) |
-| `r` | restart with a new target |
+| `r` | check another website or address, or run the general checks |
 | `R` | retest: rerun the same checks on the same target, after acting on the remediation the answer block shows. See [Manual retest comparison](#manual-retest-comparison) for what it compares |
 | `tab` | switch between running tool jobs |
 | `esc` | cancel the focused job only (`tab` picks which), or leave an opened device on the map; `q` is the stop-everything path |
@@ -349,11 +349,11 @@ The TUI's default key bindings:
 
 The bottom bar is not a short copy of that table. It carries only what the region on screen needs: how to move in it, what the primary key does to the selected row, and how to leave it, followed by a fixed tail of `space` (Actions), `?` (help) and `q` (quit). Every other binding above stays live and stays unadvertised, because the Actions menu lists what applies right now and `?` lists everything. On a terminal too narrow for one row the bar wraps rather than truncating, so no chip is ever silently dropped, and under height pressure it is replaced by a shorter bar that keeps only the current region's navigation rather than being cut.
 
-The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (`Move`, `This run`, `This network`, `Drill down`, `Report`, `Session`), then the output viewer's own keys. The drill-down tools are listed under `Drill down` rather than mixed into the built-in actions, so the installed binaries are visibly a separate group from the keys the TUI itself owns.
+The `?` cheatsheet is sectioned by the same groups the Actions menu sorts into (`Move`, `This run`, `This network`, `Drill down`, `Report`, `Session`), then the output viewer's own keys. A screen of about 80 columns or more shows two columns, with the drill-down tools and the output viewer on the right. The drill-down tools are listed under `Drill down` rather than mixed into the built-in actions, so the installed binaries are visibly a separate group from the keys the TUI itself owns.
 
 `space` opens the Actions menu: the actions and drill-down tools that apply to the current state, labelled with their active-preset key when they have one. Up/down or `j`/`k` move, `enter` runs the selected row, `esc` closes, and any shortcut pressed while it is open runs exactly as it does outside it, the confirmation gate on the active scans included. Rescan network is deliberately menu-only and appears after a LAN scan finishes. So is `Compare with last retest`, which appears once a retest has produced a comparison (see [Manual retest comparison](#manual-retest-comparison)). The rows are generated from the same action and tool definitions used by dispatch, so menu selection keeps stable action identity even as rows appear or disappear.
 
-The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, expand checks, explain why, incidents, compare with last retest, retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (restart, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
+The rows are grouped by what the action acts on, under headings in a fixed order: `This run` (the diagnosis and its evidence: full output, switch/cancel job, explain why, retest, check another address, check details, expand checks, incidents, compare with last retest), `This network` (the network map, open device, diagnose service, rescan network), `Drill down` (the installed tools), `Report` (copy, save) and `Session` (pause, theme, help, quit). The order is the distance from the question the menu answers, "what do I do about this run?", so the next troubleshooting step is always above the housekeeping. Within a group the rows keep the cheatsheet's order, so state can move a row between groups but never inside one. The headings are drawn from the rows, so an empty group prints nothing, they are never selectable, and `enter` only ever runs an action. A group whose rows are scrolled out of view still labels the window it opens in; on a terminal too short for the labels to explain more rows than they cost, the menu drops them and spends every line on actions. It is discovery only: no probe, diagnosis, report, or exit code changes with it.
 
 `T` opens the theme picker: up/down or `j`/`k` move through the built-in themes and apply the highlighted one at once, `enter` keeps it, and `esc` restores the theme that was active when the picker opened. It is presentation only, so no probe, diagnosis, status, report, snapshot, or exit code changes with it, and every status keeps the glyph and word it always had. The built-ins are `terminal` (the default, the 16 ANSI colours, which follow your terminal's own palette), `harbor`, `ember`, `contrast` (high contrast), and `monochrome` (colour-free, with bold and faint emphasis). There is no `--theme` flag: the picker is the way to choose one. `NO_COLOR=1 netdoc ...` disables colour for a run; an empty `NO_COLOR` value does not.
 
@@ -1097,9 +1097,44 @@ unsupported system (including macOS and Windows), or an output error exits
 
 ### Local devices
 
-With no earlier LAN scan, `v` confirms and runs built-in discovery on the private IPv4 source's interface. The sweep stays inside both the interface subnet and the source's `/24`. The map shows the `/24` cap. The first sweep and Actions menu **Rescan network** use the same confirmation. Later `v` presses show or hide the newest cached map. Use Retest after changing networks to refresh the diagnostic source and LAN context.
+<div class="map-run-scope">
+  <p><strong>Run or reopen.</strong> On Windows, a routing change can send a discovery ping along a different path. Confirm only if that is acceptable. Open Network map (<code>v</code> by default) and confirm the first scan. With a cached map, <code>v</code> shows or hides it. To scan again, choose <strong>Actions → Rescan network</strong> and confirm.</p>
+  <p><strong>Where it looks.</strong> Only the private IPv4 source’s interface, within both its subnet and the source’s <code>/24</code> (shown on the map). After changing networks, use Retest. If <code>--iface</code> selected an address that changed, relaunch with the current interface or address using <code>--iface</code> instead. When checks finish, open Network map and confirm.</p>
+</div>
 
-A fresh ICMP echo reply, successful TCP connect, or TCP refusal on port 80 or 443 marks the address **reachable** at the time of the scan. TCP uses ordinary connect calls. A valid link-layer mapping in the local table marks the address as a **cached neighbor** even if it appears during the scan. Repeated observations update the same row and the job output records their sources. A responder or intermediary can answer on an address's behalf. The map identifies addresses and cannot guarantee that every device is present. Silence leaves reachability unknown.
+<dl class="map-evidence-legend">
+  <div>
+    <dt><span aria-hidden="true">●</span> Reachable in this scan</dt>
+    <dd>A check got a reply or refusal for this address.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">○</span> Cached neighbor</dt>
+    <dd>The operating system has a record for the address. That does not prove a fresh reply or reachability.</dd>
+  </div>
+  <div>
+    <dt><span aria-hidden="true">?</span> No response</dt>
+    <dd>Reachability is unknown. Silence does not prove it is offline. This is not a map badge.</dd>
+  </div>
+</dl>
+
+<p><strong>The map records addresses, not a complete list of devices.</strong> Another device or intermediary can answer for an address.</p>
+
+<div class="map-service-path">
+  <p><strong>From a map address to one service</strong></p>
+  <p>With the map open, check scan time and outcome. Cached or partial results don’t prove a fresh, complete scan. Test only devices you have permission to check.</p>
+  <ol>
+    <li><strong>Visibly selected address:</strong> <kbd>Enter</kbd> uses ordinary TCP connects to try 15 fixed ports from the saved scan’s interface and source address. No application data is sent after connecting.</li>
+    <li><strong>Visibly selected port:</strong> The listed name is the registered service, not the device. With HTTPS, an enabled plain HTTP check can also contact port 80 on that address, even if it isn’t listed here. Enabled DNS and Internet checks may contact services outside your local network. <kbd>Enter</kbd> diagnoses this address and port.</li>
+  </ol>
+  <p><kbd>Esc</kbd> returns from the port list to the map.</p>
+  <p>If the saved scan no longer matches your network, follow the fresh-scan instructions above.</p>
+</div>
+
+<details class="map-evidence-details">
+  <summary>What counts as evidence?</summary>
+  <p>A fresh ICMP echo reply, a successful TCP connect, or a TCP refusal on port 80 or 443 marks the address reachable at the time of the scan. TCP uses ordinary connect calls.</p>
+  <p>A valid link-layer mapping in the local table marks the address as a cached neighbor even if the mapping appears during the scan. Repeated observations update the same row, and the job output records their sources.</p>
+</details>
 
 The active methods run in parallel, with up to 32 requests per method and a 750 ms budget per request. The job retains its 60-second overall limit. The scanner uses the Windows IP Helper echo API and neighbor table, macOS datagram ICMP and routing information base, and Linux datagram ICMP and `/proc/net/arp`. Linux ICMP depends on the kernel's [ping group policy](https://docs.kernel.org/networking/ip-sysctl.html). An older or restricted Linux kernel can deny [unprivileged binding to an interface](https://github.com/torvalds/linux/commit/c427bfec18f2190b8f4718785ee8ed2db4f84ee6). The targeted `n` port scan still requires Nmap.
 
@@ -1109,9 +1144,11 @@ Ordinary IP traffic can prompt the kernel to resolve a neighbor. A cache read ca
 
 The panel says `Live scan` while a sweep runs. `Cached snapshot` shows the capture time and outcome afterward. Failed, canceled, and timed-out sweeps retain their own partial results. Earlier runs keep their own labels in the bounded job ring until eviction. While the map is open, Tab opens another LAN snapshot when that job is next in the ring. This machine is listed separately, and completed scans can label observed addresses through DNS-SD, reverse DNS, or an `ssh_config` alias. The map marks configured labels as `SSH alias`. Reachability and services require their own probe evidence.
 
-`enter` on a device opens it and asks what it answers on: one round of ordinary TCP connects, run in parallel inside a single probe timeout, against a fixed list of fifteen ports (21, 22, 23, 53, 80, 443, 445, 515, 631, 2049, 3389, 5900, 8080, 8443, 9100). These connections bind to the snapshot's interface and source address, including for scans with automatic source selection. A missing or changed binding produces an error and requires a fresh scan. This is a chooser, not a scan: the list is fixed rather than a range, and nothing is sent after the connect, so the name beside a port ("IPP", "JetDirect") is that port's registered service name and not a claim about what the device is.
-
-`enter` on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes `192.168.1.23:631` instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (`http`, `https`, `ssh`); the rest stop at the TCP rung, which is all a connect can honestly report. `esc` returns to the device list, and `r` still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot's source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run's configured sources. DNS and Internet checks keep their existing source settings.
+<details>
+  <summary>Ports, source binding, and keyboard alternatives</summary>
+  <p><code>enter</code> on a device opens it and asks what it answers on: one round of ordinary TCP connects, run in parallel inside a single probe timeout, against a fixed list of fifteen ports (21, 22, 23, 53, 80, 443, 445, 515, 631, 2049, 3389, 5900, 8080, 8443, 9100). These connections bind to the snapshot's interface and source address, including for scans with automatic source selection. A missing or changed binding produces an error and requires a fresh scan. This is a chooser, not a scan: the list is fixed rather than a range, and nothing is sent after the connect, so the name beside a port ("IPP", "JetDirect") is that port's registered service name and not a claim about what the device is.</p>
+  <p><code>enter</code> on a service makes it the target and runs diagnostics with its LAN snapshot binding, so a printer picked off the map becomes <code>192.168.1.23:631</code> instead of an HTTPS check against a port it never had. Ports whose protocol netdoc probes add their rows (<code>http</code>, <code>https</code>, <code>ssh</code>); the rest stop at the TCP rung, which is all a connect can honestly report. <code>esc</code> returns to the device list, and <code>r</code> still accepts a port typed by hand for a service the list does not carry. Target TCP, path MTU and applicable protocol checks use the snapshot's source address and interface. A missing or changed binding fails the target checks and asks for a fresh LAN scan. Retest keeps the binding and validates it again. Entering a target manually uses the run's configured sources. DNS and Internet checks keep their existing source settings.</p>
+</details>
 
 When no connection completes, the panel distinguishes an explicit refusal from silence. A refusal does not establish that the device is reachable or that a listener is absent: the device or something in between may have rejected the connection. Silence leaves an unavailable device, lost replies, and dropped traffic open. A target on this machine's own network is also diagnosed as one: a failed connect to it is never explained by the state of internet egress, which it does not use.
 
@@ -1717,11 +1754,13 @@ In the TUI the action and its `command` appear in the answer block at the top of
 
 ### Plain-language answer
 
-The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one. Under it, marked `Technical:`, is the diagnosis's own sentence, followed by the remediation, the next tool, and the evidence line. A failing run also names the key that saves a report to send to someone who can help.
+The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest and save a report to send to someone who can help next to it. Below them, marked `Technical:`, is the diagnosis's own sentence, followed by the next tool, the evidence line, and the remediation. A failing run without a first step names both keys at the end.
 
 It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
 
-It is interactive text only. The JSON report, saved reports, snapshots, comparisons and exit codes do not carry it and are unchanged by it. On a terminal too short for both the plain lines and the checks, the plain lines yield first and the headline and the technical answer stay.
+If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
+
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
 
 ## Diagnostic snapshots
 

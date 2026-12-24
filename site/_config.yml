@@ -26,6 +26,7 @@ url: https://networkdoctor.dev
 baseurl: ""
 lang: en
 image: /assets/social-preview.png
+social_preview_alt: "Network Doctor: Find where your connection breaks. A magnifier highlights a broken link in a network diagram."
 
 # jekyll-seo-tag writes the title, description, canonical link, and Open Graph
 # tags from each page's front matter; jekyll-sitemap writes sitemap.xml. Both
@@ -47,6 +48,11 @@ defaults:
     values:
       layout: doc
       image: /assets/social-preview.png
+  # Keep ownership verification available without listing it as search content.
+  - scope:
+      path: "google4c08dfd4811462e1.html"
+    values:
+      sitemap: false
   # These pages originate in docs/ or the separate wiki. Their search snippets
   # belong to the site shell, not to the files edited in those repositories.
   - scope:
@@ -65,8 +71,8 @@ defaults:
       path: "docs/installation.md"
     values:
       description: >-
-        Install and update Network Doctor with Scoop, Homebrew, or Linux packages.
-        Learn how to verify release artifacts, signatures, and package contents.
+        Install and run Network Doctor on Windows, macOS, or Linux. Find Windows ZIP,
+        standalone downloads, package-manager options, verification and updates.
   - scope:
       path: "docs/release-notes-v2.md"
     values:

@@ -144,6 +144,9 @@ func (m *model) actionAvailable(act keyAction) bool {
 		d := m.diagnosis()
 		return m.allDone() && len(d.Findings) > 0 && len(d.Findings[0].Evidence) > 0
 	case actCheckDetails:
+		if m.toolbox && !m.chainRan() {
+			return false // no check has said anything yet
+		}
 		return !m.networkMap && m.selected >= 0 && m.selected < len(m.probes) && hasCheckRow(m.probes[m.selected].ID)
 	case actBluetooth:
 		return diagnostic.BluetoothSupported

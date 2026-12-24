@@ -156,7 +156,7 @@ def on_paper(browser):
     """What a printed page leaves out: the text of a closed part, unless a style shows it on paper."""
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
     left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
-                          "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
+                          "!e.matches('summary') && e.textContent.trim() && getComputedStyle(e).display !== 'none' && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
     # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again,

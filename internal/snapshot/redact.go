@@ -1456,6 +1456,15 @@ func (r *redactor) write(value string, spans []span) string {
 		if whole < 0 && r.collecting {
 			// The marker hides names here that are ones wherever else they stand.
 			for _, s := range spans[first:i] {
+				// In `CN://assid="CN://assid="...`, a name, a URL and a path begin at
+				// each "CN", and all go on to the end of the text. No name is
+				// that long, and a URL's host is at its start.
+				if len(s.text) > maxName && (s.kind == spanIdentity || s.kind == spanPath) {
+					continue
+				}
+				if len(s.text) > maxName && s.kind == spanURL {
+					s.text = s.text[:max(0, strings.LastIndexByte(s.text[:maxName], '/'))]
+				}
 				r.replacement(s)
 			}
 		}

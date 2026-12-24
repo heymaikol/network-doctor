@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,6 +31,7 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqpass", "https://user=zqpass@h.example.."},
 		{"zqnas", "host: zqnas., then zqnas"},
 		{"zqnas", "http://zqnas.'x cert is for zqnas,zqnas"},
+		{"zqnas", "https://zqnas/" + strings.Repeat("%41", 400) + "?user=b' then zqnas"},
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail, s.Diagnosis.Summary = c.text, "tried "+c.name
@@ -62,16 +64,22 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 
 // TestSupportLearnsNoEndlessNames holds that what is learned grows with the
 // text. In "machine=machine=..." each name holds all that follow it, and
-// learning every one took 24 seconds for 128 KB.
+// learning every one took 24 seconds for 128 KB. So does each URL and each path
+// in the others, where two finds cross: 32 KB took 850 MB.
 func TestSupportLearnsNoEndlessNames(t *testing.T) {
-	r, text := newRedactor(), strings.Repeat("machine=", 4<<10)
-	r.text(text)
-	r.finishCollection()
-	learned := 0
-	for name := range r.aliases["host"] {
-		learned += len(name)
+	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`} {
+		s, text := supportFixture(), strings.Repeat(words, 32<<10/len(words))
+		s.Checks[0].Detail = text
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		SanitizeForSupport(s)
+		runtime.ReadMemStats(&after)
+		if took := after.TotalAlloc - before.TotalAlloc; took > 60<<20 {
+			t.Errorf("32 KB of %s took %d MB", words, took>>20)
+		}
 	}
-	if learned > 16*len(text) {
-		t.Errorf("learned %d bytes of names from a text of %d", learned, len(text))
-	}
+	// A scheme longer than any name leaves no host to learn.
+	s := supportFixture()
+	s.Checks[0].Detail = strings.Repeat("a", 2<<10) + "://nas/?user=b' "
+	SanitizeForSupport(s)
 }

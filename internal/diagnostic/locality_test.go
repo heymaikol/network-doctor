@@ -59,6 +59,11 @@ func TestLocalIP(t *testing.T) {
 	}
 }
 
+// outThroughGateway is what a run records about an address that is not next door.
+func outThroughGateway(ip net.IP) []RouteDecision {
+	return []RouteDecision{{Destination: ip, Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("192.168.1.1")}}
+}
+
 // The two questions the interpretation pass asks about a target, which read
 // different evidence: localTarget reads the name that was asked for, because
 // the connection it qualifies never happened, and publicTargetReachedDirectly

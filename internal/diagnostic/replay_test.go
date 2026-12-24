@@ -826,6 +826,7 @@ func TestReplaySupportBroadPrefixPreservesTargetClass(t *testing.T) {
 				ProbeDNS: {Status: StatusNA},
 				ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP(tc.ip), Routes: []RouteDecision{{
 					Destination: net.ParseIP(tc.ip), Family: "ipv4", Prefix: netip.MustParsePrefix(tc.prefix),
+					Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"),
 				}}},
 			}
 			want, safe := sanitizedReplayInput(t, target, order, res)

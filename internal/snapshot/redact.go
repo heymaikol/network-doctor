@@ -31,8 +31,10 @@ var (
 	sharedIPv4Prefix    = netip.MustParsePrefix("100.64.0.0/10")
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
-	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|authenticate|cookie2?))` + keyEnd + `[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
-	credentialKeyRE    = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription)[-_]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification)[-_]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
+	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|authenticate|cookie2?))` + keyEnd)
+	// A header's value runs to the end of its line and of the indented ones after it.
+	headerValueRE   = regexp.MustCompile(`^[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
+	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription)[-_]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification)[-_]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
 	// These are words of a sentence as well, so only "=" makes one a key, or
 	// another word joined to it.
 	shortKeyRE  = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
@@ -1617,8 +1619,14 @@ func secretSpans(value string) []span {
 	}
 	// A header name still counts in quotes: "Cookie": in JSON, or \"Cookie\":
 	// once a Go error has quoted that JSON again.
+	// A header in another's value is read too, as its own value can begin on the
+	// next line. Keys come in order, so each end is found once.
+	lineEnd := -1
 	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
-		secret(loc[0], loc[3], loc[1], ": ", "<redacted>")
+		if lineEnd < loc[1] {
+			lineEnd = loc[1] + len(headerValueRE.FindString(value[loc[1]:]))
+		}
+		secret(loc[0], loc[3], lineEnd, ": ", "<redacted>")
 	}
 	for _, loc := range macRE.FindAllStringIndex(value, -1) {
 		secret(loc[0], loc[0], loc[1], "", "<redacted>")

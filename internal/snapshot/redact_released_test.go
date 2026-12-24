@@ -15,6 +15,8 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"-----BEGIN PRIVATE KEY-----x-----END PRIVATE\nKEY----- zqab",
 		"-----BEGIN RSA PRIVATE KEY-----\nx ---- END PRIVATE KEY ----\nzqab\n-----END RSA PRIVATE KEY-----",
 		"----BEGIN PRIVATE KEY----x----END PRIVATE KEY-----BEGIN PRIVATE KEY-----zqab",
+		"machine: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'zqab",
+		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail = text

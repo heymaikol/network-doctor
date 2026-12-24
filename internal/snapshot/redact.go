@@ -41,6 +41,8 @@ var (
 	joinedKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])+` + shortKey + `)` + keyEnd)
 	// keyBlockRE is v2.6.0's, looseKeyBlockRE reads lines spelled otherwise as well.
 	keyBlockRE = regexp.MustCompile(`(?is)-----BEGIN [^-\r\n]*PRIVATE KEY-----.*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)`)
+	// gluedWordRE reads a word written onto the end of a key block.
+	gluedWordRE = regexp.MustCompile(`^[^\s"\\,;)}\]<]*[\p{L}\p{M}\p{N}]`)
 	// A flag takes its value from the next word.
 	flagRE          = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
 	authValueRE     = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)
@@ -1619,7 +1621,7 @@ func secretSpans(value string) []span {
 		// broken, or open the next block, in the other.
 		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
 			for _, loc := range block.FindAllStringIndex(value, -1) {
-				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
+				secret(loc[0], loc[0], loc[1]+len(gluedWordRE.FindString(value[loc[1]:])), "", "<private-key-redacted>")
 			}
 		}
 	}

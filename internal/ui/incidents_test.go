@@ -930,7 +930,7 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 			for _, key := range []string{"home", "end"} {
 				m = sendKey(t, m, key)
 				title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
-				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · with a pause") != tc.pause {
+				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · unwatched time") != tc.pause {
 					t.Errorf("%s, %dx%d, after %s: title %q", tc.name, size[0], size[1], key, title)
 				}
 			}
@@ -975,7 +975,7 @@ func TestAnIncidentWithoutALengthHasNoPause(t *testing.T) {
 		i := m.incidents.Incidents()[0]
 		title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
 		line := strings.Contains(m.incidentTimeline(i, 80), "Not watched for")
-		if head := strings.Contains(title, " · with a pause"); head != tc.pause || line != tc.pause {
+		if head := strings.Contains(title, " · unwatched time"); head != tc.pause || line != tc.pause {
 			t.Errorf("%s: pause in the title %v and on the line %v, want %v", tc.name, head, line, tc.pause)
 		}
 		if note := unobservedNote(i, m.now(), m.unobserved); !strings.Contains(note, "Not observed while paused") {

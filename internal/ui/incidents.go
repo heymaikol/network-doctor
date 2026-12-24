@@ -156,7 +156,7 @@ func (m model) incidentView() string {
 	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
 	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
 		// Up here, because a short window scrolls the pause itself out of sight.
-		title += " · with a pause"
+		title += " · unwatched time"
 		if m.width > 0 && textWidth(title) > m.width {
 			title = strings.TrimPrefix(title, "Watch incidents  ")
 		}

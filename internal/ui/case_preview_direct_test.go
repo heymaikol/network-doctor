@@ -165,6 +165,33 @@ func TestDirectCasePreviewPreservesStockHelpAndBatchedCustomQuit(t *testing.T) {
 	}
 }
 
+func TestCaseNavigationCancelsIncompleteShortcut(t *testing.T) {
+	m := casePilotFixture(t, "example.com.:443")
+	m.width, m.height = 80, 24
+	keys := clonePreset(vimPreset)
+	keys[ctxList][actQuit] = []string{"g q"}
+	m.keys = newKeymap(keys)
+	panel, _ := WithCasePreviewModel(m).Update(keyPress("C"))
+	evidence, _ := panel.Update(keyPress("enter"))
+	stats, _ := evidence.Update(tea.KeyMsg{Type: tea.KeyRight})
+	for _, tc := range []struct {
+		from tea.Model
+		key  tea.KeyType
+	}{
+		{panel, tea.KeyEnter}, {evidence, tea.KeyRight}, {evidence, tea.KeyEsc},
+		{stats, tea.KeyEsc}, {stats, tea.KeyRight}, {stats, tea.KeyDown},
+	} {
+		move := tea.KeyMsg{Type: tc.key}
+		want, _ := tc.from.Update(move)
+		armed, _ := tc.from.Update(keyPress("g"))
+		moved, _ := armed.Update(move)
+		got, cmd := moved.Update(keyPress("q"))
+		if cmd != nil || got.View() != want.View() {
+			t.Errorf("panel %d: g %s q completed a shortcut across navigation", tc.from.(casePreview).panel, move)
+		}
+	}
+}
+
 func TestCaseEvidenceDetailsShortcutNamesDestination(t *testing.T) {
 	m := casePilotFixture(t, "case-workbench.invalid.:443")
 	m.width, m.height = 80, 34

@@ -131,6 +131,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for {
 		if err := fs.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
+				// The flag package has consumed the word that asked.
+				asked, _, _ := strings.Cut(strings.TrimLeft(args[len(args)-fs.NArg()-1], "-"), "=")
+				if asked == "h" {
+					_, _ = io.WriteString(stdout, shortUsage)
+					return 0
+				}
 				printUsage(stdout, fs)
 				return 0
 			}
@@ -139,7 +145,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			} else if msg := textsafe.Clean(strings.TrimSpace(flagErr.String())); msg != "" {
 				fmt.Fprintln(stderr, msg)
 			}
-			fmt.Fprintln(stderr, "run 'netdoc --help' for usage")
+			fmt.Fprintln(stderr, "run 'netdoc -h' for help")
 			return 2
 		}
 		if fs.NArg() == 0 {

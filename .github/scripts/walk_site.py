@@ -156,7 +156,7 @@ def on_paper(browser):
     """What a printed page leaves out: the text of a closed part, unless a style shows it on paper."""
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
     left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
-                          "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
+                          "!e.matches('summary') && e.textContent.trim() && getComputedStyle(e).display !== 'none' && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
     return [f"{name!r} is missing on paper" for name in left_out]

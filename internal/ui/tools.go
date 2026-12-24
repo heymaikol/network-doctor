@@ -191,17 +191,14 @@ func digAnswer(lines []string) string {
 			continue
 		}
 		records--
-		if fields[3] != "CNAME" && fields[3] != kind {
-			continue
-		}
 		ip, err := netip.ParseAddr(fields[4])
 		switch {
 		case fields[2] != "IN" || !strings.EqualFold(fields[0], owner):
 			return "" // about another name
 		case fields[3] == "CNAME":
 			owner = fields[4]
-		case err != nil || ip.Is4() != (kind == "A"):
-			return ""
+		case fields[3] != kind || err != nil || ip.Is4() != (kind == "A"):
+			return "" // not what was asked for
 		default:
 			found++
 		}

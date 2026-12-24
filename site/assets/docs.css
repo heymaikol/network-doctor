@@ -91,6 +91,7 @@
 .docs-page .prose :is(h2, h3) { scroll-margin-block-start: 1rem; }
 .docs-page .prose > h1 + p { font-size: 1.08em; line-height: 1.55; }
 .docs-page .prose a { text-underline-offset: 0.18em; }
+.docs-page .prose a:not([href]) { color: inherit; }
 
 .docs-page .prose pre {
   margin-block: 1rem 1.25rem;
@@ -248,7 +249,7 @@
 .docs-page .prose:has(summary :is(h2, h3)) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .docs-page .prose:has(summary :is(h2, h3)) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
 .docs-page .prose:has(summary :is(h2, h3)) summary h3 { font-size: 1em; }
-.docs-page .prose:has(summary :is(h2, h3)) summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
+.docs-page .prose .install-os > summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details { margin-block: .25rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details details { border-block-start: 1px solid var(--rule); }
 .docs-page .prose .install-os {

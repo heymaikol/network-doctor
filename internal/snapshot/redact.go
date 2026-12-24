@@ -1361,10 +1361,10 @@ func (r *redactor) write(value string, spans []span) string {
 				}
 			}
 			sep := continuedValueRE.FindString(value[at:])
-			if sep == "" && nameEnd == end-1 && at == end {
+			if sep == "" && nameEnd >= end-1 && at == end {
 				// The separator is written against the name, as in
-				// "passphrase: Home: x".
-				if sep = continuedValueRE.FindString(value[nameEnd:]); sep != "" {
+				// "passphrase: Home: x", or was learned with it.
+				if sep = continuedValueRE.FindString(value[end-1:]); sep != "" {
 					sep = sep[1:]
 				}
 			}

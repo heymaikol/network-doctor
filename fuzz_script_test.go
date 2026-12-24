@@ -42,6 +42,7 @@ func TestFuzzScriptRunsEveryTarget(t *testing.T) {
 	}
 	// What go test really prints: a target it cannot find is still a success.
 	const stub = `#!/bin/sh
+if [ "$1" = env ]; then echo "$SYSTEM"; exit; fi
 echo "$*" >> "$TRACE"
 case "$BROKEN $*" in
 yes*FuzzBroken*)
@@ -60,16 +61,17 @@ esac
 		"test -run=^$ -fuzz=^FuzzGood$ -fuzztime=3s ./one\n" +
 		"test -run=^$ -fuzz=^FuzzRoot$ -fuzztime=3s ./.\n"
 	for _, tc := range []struct {
-		broken string
-		code   int
-		says   []string
+		system, broken string
+		code           int
+		says           []string
 	}{
-		{"no", 0, []string{"4 targets, failed: none"}},
-		{"yes", 1, []string{"4 targets, failed: FuzzBroken FuzzGone", failing, "bad input"}},
+		{"linux", "no", 0, []string{"4 targets, failed: none"}},
+		{"linux", "yes", 1, []string{"4 targets, failed: FuzzBroken FuzzGone", failing, "bad input"}},
+		{"darwin", "yes", 1, []string{"4 targets, failed: FuzzBroken\n", "FuzzGone is not built on darwin"}},
 	} {
 		trace := filepath.Join(t.TempDir(), "calls")
 		out, code := runSh(t, t.TempDir(), filepath.Join(scripts, "fuzz.sh"), []string{
-			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "TRACE=" + trace, "BROKEN=" + tc.broken}, "3s")
+			"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "TRACE=" + trace, "BROKEN=" + tc.broken, "SYSTEM=" + tc.system}, "3s")
 		// #nosec G304 -- trace is a fixed filename inside t.TempDir.
 		got, err := os.ReadFile(trace)
 		if err != nil {
@@ -78,11 +80,11 @@ esac
 		calls := strings.SplitAfter(string(got), "\n")
 		slices.Sort(calls)
 		if code != tc.code || strings.Join(calls, "") != all {
-			t.Errorf("broken=%s: exit %d, want %d; calls:\n%s\noutput:\n%s", tc.broken, code, tc.code, got, out)
+			t.Errorf("%s broken=%s: exit %d, want %d; calls:\n%s\noutput:\n%s", tc.system, tc.broken, code, tc.code, got, out)
 		}
 		for _, want := range tc.says {
 			if !strings.Contains(out, want) {
-				t.Errorf("broken=%s: output lacks %q:\n%s", tc.broken, want, out)
+				t.Errorf("%s broken=%s: output lacks %q:\n%s", tc.system, tc.broken, want, out)
 			}
 		}
 	}

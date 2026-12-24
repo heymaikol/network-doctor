@@ -93,7 +93,8 @@ those files. Lint them locally with `golangci-lint run --build-tags
 netns_integration ./contrib/frr-correlation/...`.
 
 `scripts/fuzz.sh` finds every fuzz target and runs each for ten seconds;
-`./scripts/fuzz.sh 1m` runs them longer. For a single target, use the command it
+`./scripts/fuzz.sh 1m` runs them longer. On macOS and Windows it
+skips the targets that are Linux code. For a single target, use the command it
 runs: `go test -run='^$' -fuzz='^FuzzSanitize$' -fuzztime=10s ./internal/textsafe`.
 `-run='^$'` matches no ordinary test, so fuzzing starts without replaying the
 package's unit suite. The seed corpus still runs first, and a failing seed still

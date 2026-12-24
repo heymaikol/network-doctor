@@ -6,6 +6,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 fuzztime=${1:-10s}
+goos=$(go env GOOS)
 
 # One "package-directory name" line for each target.
 targets=$(git grep -hE --heading --full-name '^func Fuzz[A-Za-z0-9_]*\(' -- '*_test.go' |
@@ -24,8 +25,11 @@ while read -r dir name; do
 	out=$(go test -run='^$' -fuzz="^$name\$" -fuzztime="$fuzztime" "./$dir" 2>&1)
 	status=$?
 	printf '%s\n' "$out"
-	# go test calls a name that matches nothing a success.
-	case $out in *"no fuzz tests to fuzz"* | *"no test files"*) status=1 ;; esac
+	# go test calls a name that matches nothing a success. On Linux, where every
+	# target is built, that is a target nobody runs. Elsewhere it is Linux code.
+	case $out in *"no fuzz tests to fuzz"* | *"no test files"*)
+		if [ "$goos" = linux ]; then status=1; else echo "$name is not built on $goos"; fi ;;
+	esac
 	group endgroup
 	if [ "$status" -ne 0 ]; then
 		failed="$failed $name"

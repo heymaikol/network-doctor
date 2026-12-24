@@ -200,7 +200,7 @@ func (m model) incidentView() string {
 	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
 	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
 		// Up here, because a short window scrolls the pause itself out of sight.
-		title += " · with a pause"
+		title += " · unwatched time"
 		if m.width > 0 && textWidth(title) > m.width {
 			title = strings.TrimPrefix(title, "Watch incidents  ")
 		}
@@ -248,14 +248,19 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		m.incidentVP.ScrollUp(1)
 	case "down", "j":
+		// A running incident's duration can take a row more than at the last
+		// pass, so the keys that lead to the end count its rows again first.
+		m.refreshIncidentViewport(false)
 		m.incidentVP.ScrollDown(1)
 	case "pgup":
 		m.incidentVP.PageUp()
 	case "pgdown":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.PageDown()
 	case "home":
 		m.incidentVP.GotoTop()
 	case "end":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
 	case "e":
 		if !strings.Contains(m.incidentKeys(), "record") {

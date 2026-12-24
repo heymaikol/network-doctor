@@ -564,6 +564,34 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 	}
 }
 
+// In a narrow window the duration of a running incident wraps to one row more
+// between two passes. Every key that leads to the end still reaches the last row.
+func TestIncidentViewerReachesTheEndOfARunningIncident(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	m.watch, m.width, m.height = true, 20, 10
+	recordWatchPass(&m, start, false, "wlan0")
+	recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+	m.openIncidentViewer()
+	before := m.incidentVP.TotalLineCount()
+	m.now = func() time.Time { return start.Add(9 * time.Second) }
+	for _, key := range []string{"end", "pgdown", "down"} {
+		moved := m
+		for range 200 {
+			u, _ := moved.handleIncidentKey(keyPress(key))
+			moved = asModel(t, u)
+		}
+		drawn := moved
+		drawn.refreshIncidentViewport(false)
+		if drawn.incidentVP.TotalLineCount() <= before {
+			t.Fatal("the running duration takes no row more, so this test shows nothing")
+		}
+		if !drawn.incidentVP.AtBottom() {
+			t.Errorf("%s: row %d of %d is the last one shown", key, drawn.incidentVP.YOffset+drawn.incidentVP.Height, drawn.incidentVP.TotalLineCount())
+		}
+	}
+}
+
 func TestIncidentViewerRecoveredDurationStaysFixed(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	m := newModel(mustTarget(t, "example.com:443"), false)
@@ -907,10 +935,56 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 			for _, key := range []string{"home", "end"} {
 				m = sendKey(t, m, key)
 				title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
-				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · with a pause") != tc.pause {
+				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · unwatched time") != tc.pause {
 					t.Errorf("%s, %dx%d, after %s: title %q", tc.name, size[0], size[1], key, title)
 				}
 			}
+		}
+	}
+}
+
+// TestAnIncidentWithoutALengthHasNoPause: a clock that stands still or was set
+// back leaves nothing between the first and the last run of an incident, so no
+// pause reaches into it. The record still names every stretch it is given.
+func TestAnIncidentWithoutALengthHasNoPause(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	for _, tc := range []struct {
+		name          string
+		before        int // -1 for none
+		began, ended  int
+		now           int
+		pause, active bool
+	}{
+		{name: "no length", before: -1, began: 5, ended: 5, now: 20},
+		{name: "backwards", before: -1, began: 5, ended: 3, now: 20},
+		{name: "no length since the last good run", before: 5, began: 5, ended: 5, now: 20},
+		{name: "backwards since the last good run", before: 5, began: 5, ended: 3, now: 20},
+		{name: "no length and still failing", before: -1, began: 5, now: 5, active: true},
+		{name: "backwards and still failing", before: -1, began: 5, now: 3, active: true},
+		{name: "one second", before: -1, began: 5, ended: 6, now: 20, pause: true},
+		{name: "one second and still failing", before: -1, began: 5, now: 6, active: true, pause: true},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 80, 24
+		if tc.before >= 0 {
+			recordWatchPass(&m, at(tc.before), false, "wlan0")
+		}
+		recordWatchPass(&m, at(tc.began), true, "wlan0")
+		if !tc.active {
+			recordWatchPass(&m, at(tc.ended), false, "wlan0")
+		}
+		m.unobserved = []unobservedSpan{{from: at(1), to: at(15)}}
+		m.now = func() time.Time { return at(tc.now) }
+		m.openIncidentViewer()
+		i := m.incidents.Incidents()[0]
+		title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
+		line := strings.Contains(m.incidentTimeline(i, 80), "Not watched for")
+		if head := strings.Contains(title, " · unwatched time"); head != tc.pause || line != tc.pause {
+			t.Errorf("%s: pause in the title %v and on the line %v, want %v", tc.name, head, line, tc.pause)
+		}
+		if note := unobservedNote(i, m.now(), m.unobserved); !strings.Contains(note, "Not observed while paused") {
+			t.Errorf("%s: the record lost its note: %q", tc.name, note)
 		}
 	}
 }

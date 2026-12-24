@@ -1,0 +1,208 @@
+"""Walk every page of a built site with the keyboard, at 200 percent zoom.
+
+    python3 .github/scripts/walk_site.py _site [docs/installation/ ...]
+
+Presses Tab, and Shift+Tab, through each page in Firefox without a window and
+opens every folded part with Enter on the way. A control that has the focus has
+to be on the screen in full, show the focus and lie under nothing, and every
+control has to be reached. Of a video, a box that scrolls or anything taller
+than half the window a part is enough. Uses the browser's own page zoom, not a
+style.
+Needs Python and Firefox, nothing else, and stays on this computer.
+"""
+
+import functools
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+# The window in pixels before the zoom. A link at the end of a page was cut off
+# at the first height and whole at the second.
+SIZES = ((1280, 814), (1280, 900))
+ZOOM = 2
+PREFS = """
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("termsofuse.bypassNotification", true);
+user_pref("general.smoothScroll", false);
+"""
+TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
+
+CONTROLS = """const controls = [...document.querySelectorAll(
+  'a[href], button, summary, video[controls], [tabindex]')].filter(e =>
+  e.tabIndex >= 0 && !e.disabled && e.checkVisibility({visibilityProperty: true}));
+const name = e => (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50);
+"""
+FOCUS = """const e = document.activeElement;
+if (!e || e === document.body || e === document.documentElement) return null;
+const label = e.matches('a, button, summary');
+const known = 'walked' in e.dataset, rects = [...e.getClientRects()], wrong = [];
+e.dataset.walked = '';
+const inside = r => r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
+for (const r of rects) {
+  const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
+  if (label && r.height <= innerHeight / 2 && !inside(r) || bottom - top < Math.min(r.height, 40) - 1) {
+    wrong.push(`is cut off, from ${Math.round(r.top)} to ${Math.round(r.bottom)} of ${innerHeight}`);
+    break;
+  }
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (top + bottom) / 2);
+  if (!hit || !e.contains(hit) && !hit.contains(e)) { wrong.push('is covered'); break; }
+}
+if (!rects.length) wrong.push('has no place on the page');
+const shows = x => { const s = getComputedStyle(x);
+  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 || s.boxShadow !== 'none'; };
+const video = e.tagName === 'VIDEO';
+// Inside a video the focus is on one of the browser's own buttons.
+if (!shows(e) && !(video && (shows(e.parentElement) || !e.matches(':focus-visible')))) wrong.push('does not show the focus');
+return {name: (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50), known, wrong,
+  video, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
+
+
+class Browser:
+    """The few commands needed of Marionette, the remote control inside Firefox."""
+
+    def __init__(self, profile):
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        Path(profile, "user.js").write_text(PREFS + f'user_pref("marionette.port", {port});\n')
+        self.process = subprocess.Popen(
+            ["firefox", "--headless", "--no-remote", "--profile", profile, "--marionette"],
+            env=os.environ | {"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},  # for the zoom, which is no part of a page
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(120):
+            try:
+                self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
+                break
+            except OSError:
+                time.sleep(0.25)
+        else:
+            raise SystemExit("Firefox did not start")
+        self.answers, self.number = self.socket.makefile("rb"), 0
+        self._read()
+        self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+
+    def _read(self):
+        size = b""
+        while not size.endswith(b":"):
+            size += self.answers.read(1)
+        return json.loads(self.answers.read(int(size[:-1])))
+
+    def call(self, command, **arguments):
+        self.number += 1
+        message = json.dumps([0, self.number, command, arguments]).encode()
+        self.socket.sendall(b"%d:" % len(message) + message)
+        _, _, error, result = self._read()
+        if error:
+            raise SystemExit(f"Firefox, {command}: {error['error']}: {error['message']}")
+        return result
+
+    def js(self, code):
+        return self.call("WebDriver:ExecuteScript", script=code, args=[])["value"]
+
+    def press(self, *keys):
+        steps = [{"type": "keyDown", "value": k} for k in keys] + [{"type": "keyUp", "value": k} for k in reversed(keys)]
+        self.call("WebDriver:PerformActions", actions=[{"type": "key", "id": "keyboard", "actions": steps}])
+
+    def show(self, address, width, height):
+        """Open a page and zoom it, and return the size it then has."""
+        self.call("WebDriver:Navigate", url=address)
+        self.chrome("ZoomManager.zoom = 1")
+        for _ in range(2):  # the window is larger than the page in it
+            outer, inner = self.call("WebDriver:GetWindowRect"), self.js("return [innerWidth, innerHeight]")
+            self.call("WebDriver:SetWindowRect", width=outer["width"] + width - inner[0], height=outer["height"] + height - inner[1])
+        before = self.js("return [devicePixelRatio, innerWidth, innerHeight]")
+        self.chrome(f"ZoomManager.zoom = {ZOOM}")
+        want = [before[0] * ZOOM, width // ZOOM, height // ZOOM]
+        for _ in range(100):
+            now = self.js("return [devicePixelRatio, innerWidth, innerHeight]")
+            if now == want:
+                # The page may rearrange itself for the new width, one or two frames later.
+                self.call("WebDriver:ExecuteAsyncScript", args=[],
+                          script="requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(arguments[0])))")
+                return f"{now[1]} x {now[2]}"
+            time.sleep(0.02)
+        raise SystemExit(f"{address}: the zoom gave {now}, not {want}")
+
+    def chrome(self, code):
+        self.call("Marionette:SetContext", value="chrome")
+        self.js("const {ZoomManager} = window; " + code)
+        self.call("Marionette:SetContext", value="content")
+
+
+def walk(browser, back):
+    """Go through the page on the screen. Returns the number of stops and what is wrong."""
+    wrong, stops, on_video = [], 0, 0
+    if back:
+        browser.js("for (const d of document.querySelectorAll('details')) d.open = true;"
+                   + CONTROLS + "controls.at(-1).focus(); controls.at(-1).dataset.walked = '';")
+    for _ in range(3000):
+        browser.press(*((SHIFT, TAB) if back else (TAB,)))
+        stop = browser.js(FOCUS)
+        if stop and stop["video"] and stop["known"] and on_video < 20:
+            on_video += 1  # a video has controls of its own, and keeps the focus while they are walked
+            continue
+        if not stop or stop["known"]:
+            break
+        stops, on_video = stops + 1, 0
+        wrong += [f"{stop['name']!r} {w}" for w in stop["wrong"]]
+        if stop["folded"]:
+            browser.press(ENTER)
+            if browser.js("return !document.activeElement.parentElement.open"):
+                wrong.append(f"{stop['name']!r} does not open with Enter")
+    missed = browser.js(CONTROLS + "return controls.filter(e => !('walked' in e.dataset)).map(name)")
+    return stops, wrong + [f"{m!r} is not reached" for m in missed]
+
+
+def main(site, pages):
+    root = Path(site).resolve()
+    pages = pages or sorted(str(p.parent.relative_to(root)) + "/" for p in root.rglob("index.html")
+                            if not re.search(r'http-equiv="refresh"', p.read_text()))
+    if not pages:
+        raise SystemExit(f"no pages in {site}")
+    if not shutil.which("firefox"):
+        raise SystemExit("this check needs Firefox")
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=root))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    failed = 0
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        browser = Browser(profile)
+        try:
+            print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
+            for page in pages:
+                for width, height in SIZES:
+                    for back in (False, True):
+                        size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
+                        stops, wrong = walk(browser, back)
+                        if not stops:
+                            wrong.append("no control was reached")
+                        failed += bool(wrong)
+                        print(f"{'FAIL' if wrong else 'ok'}  {page}  {size}  {'Shift+Tab' if back else 'Tab'}, {stops} stops", flush=True)
+                        for line in wrong:
+                            print("      " + line)
+        finally:
+            browser.process.terminate()
+            browser.process.wait(20)
+    print(f"{failed} of {len(pages) * len(SIZES) * 2} walks failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    sys.exit(main(sys.argv[1], sys.argv[2:]))

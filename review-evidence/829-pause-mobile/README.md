@@ -1,0 +1,3 @@
+# PR #829 Support section comparison
+
+Evidence-only branch, not for merge. Four genuine Chromium captures of a local replay of the captured GitHub-rendered Support HTML and GitHub CSS, 390×844 CSS viewport, matched light/dark. Base README blob 10f4f1ebb772782bc769065bdcd0616193b2c387 on affc1324, candidate b0b98ca6a8059aaa5df4b4bb43eae5e7bcc8bb83 on d1b70f9b. These exact README blobs match the earlier actual GitHub desktop comparison. No personal data or live session information. Not native Safari or a fresh live GitHub mobile session. No screenshot recoloring or fictional output. Four link destinations remain unchanged.

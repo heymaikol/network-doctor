@@ -3277,7 +3277,11 @@ func (m *model) renderHelpView(deferred bool) string {
 		if m.networkMap && m.actionAvailable(actRescanNetwork) {
 			desc = "actions: rescan"
 		}
-		add(m.keys.label(ctxList, actActions), desc)
+		if deferred && !m.networkMap {
+			add(m.toolboxKeyLabel(actActions), desc)
+		} else {
+			add(m.keys.label(ctxList, actActions), desc)
+		}
 	}
 	switch {
 	case m.networkMap && m.svc.host != "":
@@ -3301,7 +3305,7 @@ func (m *model) renderHelpView(deferred bool) string {
 	case deferred:
 		// Nothing has run, so there is no region to move in: the bar's job is
 		// to say what starts one.
-		add(m.keys.label(ctxList, actRestart), "run the checks")
+		add(m.toolboxKeyLabel(actRestart), "run the checks")
 		if len(m.tools) > 0 {
 			kv = append(kv, "letter", "runs that tool")
 		}
@@ -3375,8 +3379,8 @@ func (m *model) compactHelpView(deferred bool) string {
 		}
 		add(m.keys.label(ctxList, actNetworkMap), "checks")
 	case deferred:
-		add(m.keys.label(ctxList, actRestart), "run the checks")
-		add(m.keys.label(ctxList, actActions), "actions")
+		add(m.toolboxKeyLabel(actRestart), "run the checks")
+		add(m.toolboxKeyLabel(actActions), "actions")
 		add(m.keys.label(ctxList, actHelp), "help")
 	default:
 		add(m.checkMoveKeys(), "select")
@@ -3983,13 +3987,65 @@ func (m *model) quitNoticeFooter(footer string) string {
 // banner is the full-width guidance block under the header: what is happening,
 // what it means in plain English, and, on a failure, what to do about it and
 // which tool to reach for next.
+// toolboxKeyLabel names only bindings that can reach the action in the list
+// dispatcher. A conflicting exact binding wins over a chord prefix. Ctrl+C
+// is always handled by Update before the keymap.
+func (m *model) toolboxKeyLabel(want keyAction) string {
+	var label string
+	for _, seq := range m.keys.keysFor(ctxList, want) {
+		if got, ok := m.lookupSeq(ctxList, seq); !ok || got != want || seq == "ctrl+c" {
+			continue
+		}
+		reachable := true
+		if seq != " " && strings.Contains(seq, " ") {
+			if strings.TrimSpace(seq) != seq {
+				continue
+			}
+			start := 0
+			for key := range strings.FieldsSeq(seq) {
+				end := start + len(key)
+				if key == "ctrl+c" || end > len(seq) || seq[start:end] != key {
+					reachable = false
+					break
+				}
+				if end < len(seq) {
+					if _, bound := m.lookupSeq(ctxList, seq[:end]); bound {
+						reachable = false
+						break
+					}
+				}
+				start = end + 1
+			}
+		}
+		if !reachable {
+			continue
+		}
+		key := displaySeq(seq)
+		if label == "" {
+			label = key
+		} else {
+			label += "/" + key
+		}
+	}
+	return label
+}
+
 func (m model) banner() string { return m.bannerFor(true) }
 
 func (m *model) bannerFor(elaborate bool) string {
 	if m.toolbox && !m.chainRan() {
-		restart := m.keys.label(ctxList, actRestart)
-		actions := m.keys.label(ctxList, actActions)
-		return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
+		restart := m.toolboxKeyLabel(actRestart)
+		actions := m.toolboxKeyLabel(actActions)
+		switch {
+		case restart == "" && actions == "":
+			return "Network toolbox"
+		case restart == "":
+			return m.st.renderSel(actions + " browse tools")
+		case actions == "":
+			return m.st.renderKey(restart) + " start checks"
+		default:
+			return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
+		}
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started

@@ -50,5 +50,9 @@
     label();
     list.before(button);
   }
+  // Firefox stops scrolling as soon as a part of a tall title shows.
+  addEventListener("focusin", (e) => {
+    if (e.target.matches("summary:focus-visible")) e.target.scrollIntoView({ block: "nearest" });
+  });
   target();
 })();

@@ -696,7 +696,8 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		tb := newModel(mustTarget(t, "example.com:443"), true)
 		_, tv := renderAt(t, tb)
 		tplain := ansi.Strip(tv)
-		if !strings.Contains(tplain, "r check connection") || !strings.Contains(tplain, "space browse tools") || tb.answerRow() >= 0 {
+		want := tb.keys.label(ctxList, actActions) + " browse tools · " + tb.keys.label(ctxList, actRestart) + " start checks"
+		if !strings.Contains(tplain, want) || tb.answerRow() >= 0 {
 			t.Error("toolbox does not present the idle prompt")
 		}
 		for _, premature := range []string{"Fix:", "Evidence:", "Next: press"} {

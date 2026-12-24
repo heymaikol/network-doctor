@@ -16,6 +16,15 @@ Before changing behavior, verify the reported issue against the current HEAD. Do
 
 Keep OS behavior in build-tagged or platform-suffixed files; pass `GOOS` into testable tables where practical. Preserve probe dependency graph + bounded timeouts. Prefer command argument slices over shell strings. Do not use em dashes anywhere. Rewrite naturally instead; `TestNoEmDashInTrackedTextFiles` fails the build on any that come back.
 
+## Design Principles
+
+**Less is more. Show, don't tell.** This holds for the TUI, the website, the README, the wiki, and the docs.
+
+- Prefer a picture, diagram, symbol, or demonstration where it explains better than a paragraph.
+- Make the essential recognizable at once. Reveal technical depth on request.
+- Never remove useful information to look minimal, and never add graphics as decoration.
+- The measure is greater understanding with less effort, not fewer words.
+
 ## Testing Guidelines
 
 Real-socket tests must keep `integration` build tag, stay loopback-only. Ordinary tests deterministic + rootless.

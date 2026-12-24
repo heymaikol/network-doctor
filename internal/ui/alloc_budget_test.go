@@ -10,6 +10,7 @@
 package ui
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"testing"
@@ -103,7 +104,8 @@ func TestRenderAllocBudgets(t *testing.T) {
 	})
 
 	// Without a site the path strip gives way on a short screen. Then it must
-	// not have been drawn either: that took 8 and 13 allocations here.
+	// not have been drawn either: that takes up to 7 allocations, and the limits
+	// leave room for 6 and 5.
 	for name, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
 		"InternetFails": {diagnostic.ProbeInternet: diagnostic.StatusFail},
 		"NamesFail":     {diagnostic.ProbeDNS: diagnostic.StatusFail},
@@ -111,14 +113,20 @@ func TestRenderAllocBudgets(t *testing.T) {
 		t.Run("PathThatDoesNotFit/"+name, func(t *testing.T) {
 			m := pinBudgetTools(newModel(nil, false))
 			finishedRun(&m, status)
-			m.width, m.height = 80, 24
-			if v := ansi.Strip(m.View()); strings.Contains(v, " → ") {
-				t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
+			m.refreshAnalysis()
+			for _, size := range []struct{ width, height, budget int }{{80, 24, 105}, {40, 12, 142}} {
+				m.width, m.height = size.width, size.height
+				if v := ansi.Strip(m.View()); strings.Contains(v, "→ ") {
+					t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
+				}
+				drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
+				planned := testing.AllocsPerRun(50, func() { m.drawPath(nil) })
+				t.Logf("%dx%d: strip drawn %.0f, only planned %.0f", size.width, size.height, drawn, planned)
+				if planned > 0 {
+					t.Errorf("%dx%d: planning the strip takes %.0f allocations", size.width, size.height, planned)
+				}
+				measureAllocsAndBytes(t, fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", name, size.width, size.height), 50, float64(size.budget), func() { allocBudgetSink = m.View() })
 			}
-			drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
-			with := testing.AllocsPerRun(50, func() { allocBudgetSink = m.View() })
-			t.Logf("view %.0f, strip alone %.0f", with, drawn)
-			measureAllocsAndBytes(t, "PathThatDoesNotFit/"+name, 50, 113, func() { allocBudgetSink = m.View() })
 		})
 	}
 

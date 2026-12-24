@@ -59,7 +59,10 @@ func (m *model) pathLabel(id diagnostic.ProbeID) string {
 // pathMaxRows is how far the strip may wrap before it stops being something to
 // take in at a glance. Past it the line is dropped: the Checks panel below is
 // still saying all of this, at length.
-const pathMaxRows = 3
+const pathMaxRows = len(pathBlankRows)
+
+// pathBlankRows holds the strip's place in a layout until it is drawn.
+const pathBlankRows = "\n\n\n"
 
 // servicePath is the chain this run has to walk to reach the target's service:
 // the longest dependency chain ending at one of pathTips, root first. It is
@@ -231,7 +234,11 @@ func (m *model) pathRungs(buf []diagnostic.ProbeID) (path []diagnostic.ProbeID, 
 	}
 	// A single node is a rung rather than a path, and an intact path is the
 	// verdict's line to deliver on its own.
-	path, beside = m.pathStops(servicePathInto(m.probes, buf))
+	chain := servicePathInto(m.probes, buf)
+	if chain == nil {
+		chain = buf[:0]
+	}
+	path, beside = m.pathStops(chain)
 	if len(path) < 2 {
 		return nil, ""
 	}
@@ -244,22 +251,6 @@ func (m *model) pathRungs(buf []diagnostic.ProbeID) (path []diagnostic.ProbeID, 
 	return path, beside
 }
 
-// pathWithoutSiteWidth is where the strip of a run without a site always fits
-// one row: "✓ This computer → [✗ Name lookup] · ? Internet check".
-const pathWithoutSiteWidth = 52
-
-// pathOwnRow reports whether the strip takes a row, so that a layout can plan
-// with the row before it draws the strip. It is not known where the strip may
-// take more than one.
-func (m *model) pathOwnRow() (takes, known bool) {
-	if m.target != nil || m.width < pathWithoutSiteWidth {
-		return false, false
-	}
-	var pathBuf [8]diagnostic.ProbeID
-	path, _ := m.pathRungs(pathBuf[:0])
-	return path != nil, true
-}
-
 // pathView is the strip itself, unterminated and empty whenever there is
 // nothing truthful, useful or readable to draw: an unfinished run, one with no
 // target path, one whose path is intact, or a terminal too narrow to lay the
@@ -268,39 +259,54 @@ func (m *model) pathOwnRow() (takes, known bool) {
 // check beside the path has no arrow, and is left to the Checks list where it
 // would need a row of its own, unless it is what went wrong.
 func (m *model) pathView() string {
+	var b strings.Builder
+	if m.drawPath(&b) == 0 {
+		return ""
+	}
+	return b.String()
+}
+
+// drawPath writes the strip to b and returns the rows it takes, 0 for none. With
+// a nil b it only counts them, so that a layout can plan with the strip and draw
+// it once it is known to stay.
+func (m *model) drawPath(b *strings.Builder) int {
 	var pathBuf [8]diagnostic.ProbeID
 	path, beside := m.pathRungs(pathBuf[:0])
 	if path == nil {
-		return ""
+		return 0
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
-	var b strings.Builder
 	rows, col := 1, 0
 	for i, id := range path {
-		label, link := m.pathLabel(id), "→ "
-		if id == beside {
-			link = "· "
-		}
+		label := m.pathLabel(id)
 		w := 2 + textWidth(label) // the status glyph and its space
 		if id == root {
 			w += 2
 		}
 		if i > 0 {
 			w += 2
+			before, link := byte(' '), "→ "
+			if id == beside {
+				link = "· "
+			}
 			switch {
 			case col+1+w <= m.width:
-				b.WriteByte(' ')
 				col++
 			case id == beside && id != root:
-				return b.String()
+				return rows
 			default:
-				b.WriteByte('\n')
-				rows, col = rows+1, 0
+				before, rows, col = '\n', rows+1, 0
 			}
-			b.WriteString(m.st.renderFaint(link))
+			if b != nil {
+				b.WriteByte(before)
+				b.WriteString(m.st.renderFaint(link))
+			}
 		}
 		if col += w; col > m.width || rows > pathMaxRows {
-			return ""
+			return 0
+		}
+		if b == nil {
+			continue
 		}
 		switch {
 		case id == root:
@@ -316,5 +322,5 @@ func (m *model) pathView() string {
 		}
 		b.WriteString(m.glyph(id) + " " + label)
 	}
-	return b.String()
+	return rows
 }

@@ -807,16 +807,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	pathLater, known := false, false
-	if m.height > 0 {
-		pathLater, known = m.pathOwnRow()
-	}
+	pathLater := m.height > 0 && m.target == nil
 	if pathLater {
-		path = "\n" // its row, drawn below once the row is known to stay
-	} else if !known {
-		if p := m.pathView(); p != "" {
-			path = p + "\n"
-		}
+		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
+	} else if p := m.pathView(); p != "" {
+		path = p + "\n"
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {

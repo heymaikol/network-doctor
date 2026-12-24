@@ -34,7 +34,7 @@ func isPathTip(id diagnostic.ProbeID) bool {
 // Checks panel below keeps the technical names.
 var pathLabels = map[diagnostic.ProbeID]string{
 	diagnostic.ProbeIface:    "This computer",
-	diagnostic.ProbeInternet: "Internet",
+	diagnostic.ProbeInternet: "Internet check",
 	diagnostic.ProbeDNS:      "Name lookup",
 	diagnostic.ProbeTLS:      "Security",
 	diagnostic.ProbeHTTP:     "Website",
@@ -280,9 +280,6 @@ func (m *model) pathView() string {
 		label, link := m.pathLabel(id), "→ "
 		if id == beside {
 			link = "· "
-			if id == diagnostic.ProbeInternet {
-				label += " check"
-			}
 		}
 		w := 2 + textWidth(label) // the status glyph and its space
 		if id == root {

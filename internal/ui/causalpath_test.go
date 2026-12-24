@@ -328,7 +328,7 @@ func TestPathStripEndsAtASignInPage(t *testing.T) {
 		m.width = 100
 		m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}
 		m.refreshAnalysis()
-		if got, want := pathLine(m), "✓ This computer → [✗ Internet]"; got != want {
+		if got, want := pathLine(m), "✓ This computer → [✗ Internet check]"; got != want {
 			t.Errorf("%q: strip = %q, want %q", spec, got, want)
 		}
 	}
@@ -444,7 +444,7 @@ func TestPathStripWithoutATarget(t *testing.T) {
 	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
 		"": nil,
 		"✓ This computer → [✗ Name lookup] · ✓ Internet check": {diagnostic.ProbeDNS: diagnostic.StatusFail},
-		"✓ This computer → [✗ Internet] · ✗ Name lookup":       {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
+		"✓ This computer → [✗ Internet check] · ✗ Name lookup": {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
 	} {
 		m := newModel(nil, false)
 		finishedRun(&m, status)

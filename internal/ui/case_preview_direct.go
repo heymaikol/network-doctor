@@ -541,12 +541,12 @@ func (p *casePreview) caseView() string {
 	if p.panel == 3 {
 		return p.statsView()
 	}
-	target := "Target: " + p.stamp.subject
-	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
-	statsAction := action("Right", "Stats for Nerds")
 	if p.stamp.https.accepted != nil {
 		return p.httpsCaseView()
 	}
+	target := "Target: " + p.stamp.subject
+	action := func(key, label string) string { return m.st.renderKey("["+key+"]") + " " + label }
+	statsAction := action("Right", "Stats for Nerds")
 	if p.panel == 2 {
 		const cellWidth = 36
 		cell := func(s string, role func(string) string) string {

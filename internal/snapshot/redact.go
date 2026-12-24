@@ -1098,6 +1098,8 @@ func pseudonymPrefix(prefix netip.Prefix, n uint32) netip.Prefix {
 	return netip.PrefixFrom(netip.AddrFrom16(raw), bits).Masked()
 }
 
+var hostStartRE = regexp.MustCompile(`^[\p{L}\p{N}_.-]+`)
+
 func (r *redactor) sanitizeURL(value string) string {
 	if value == "" {
 		return ""
@@ -1107,18 +1109,26 @@ func (r *redactor) sanitizeURL(value string) string {
 	if end := strings.IndexAny(value, `"'<>`); r.collecting && end > 0 {
 		r.sanitizeURL(value[:end])
 	}
+	// So can the host of a URL that cannot be read, as in "https://{user}@nas/"
+	// and "https://nas:port/".
+	refused := func() string {
+		if scheme, rest, _ := strings.Cut(value, "://"); r.collecting && urlSchemes[strings.ToLower(scheme)] {
+			r.host(hostStartRE.FindString(rest[strings.LastIndexByte(rest, '@')+1:]))
+		}
+		return redactedURL
+	}
 	u, err := url.Parse(value)
 	if err != nil || u.Hostname() == "" || !urlSchemes[u.Scheme] {
-		return redactedURL
+		return refused()
 	}
 	// In "https://alice:12/34@h", a "/" in the password ends the authority
 	// early, and what reads as a port is the start of the password.
 	// One cut off before its "@" can read as a port no host has.
 	if _, rest, _ := strings.Cut(value, "://"); u.User == nil && u.Port() != "" && strings.Contains(rest, "@") {
-		return redactedURL
+		return refused()
 	}
 	if port, err := strconv.Atoi(u.Port()); u.Port() != "" && (err != nil || port > 65535) {
-		return redactedURL
+		return refused()
 	}
 	host := r.host(u.Hostname())
 	if strings.Contains(host, ":") {
@@ -1162,9 +1172,7 @@ func (r *redactor) text(value string) string {
 		case s.kind == spanURL:
 			urlEnd = max(urlEnd, s.end)
 			// The host is at its start, also in "host=https://nas:22: refused".
-			if len(s.text) > maxName {
-				s.text = s.text[:max(0, strings.LastIndexByte(s.text[:maxName], '/'))]
-			}
+			s.text = s.text[:min(len(s.text), maxName)]
 			r.replacement(s)
 		case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
 			r.replacement(s)

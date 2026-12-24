@@ -1622,23 +1622,35 @@ func secretSpans(value string) []span {
 		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, lead: lead, marker: marker})
 	}
 	// A key block cut off before its END line is redacted to the end.
+	var blocks [][]int
 	if strings.Contains(value, "----") {
 		// Each form on its own, as the line that closes a block in one can be
 		// broken, or open the next block, in the other.
 		for _, block := range [...]*regexp.Regexp{keyBlockRE, looseKeyBlockRE} {
 			for _, loc := range block.FindAllStringIndex(value, -1) {
-				secret(loc[0], loc[0], loc[1]+len(gluedWordRE.FindString(value[loc[1]:])), "", "<private-key-redacted>")
+				loc[1] += len(gluedWordRE.FindString(value[loc[1]:]))
+				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
+				blocks = append(blocks, loc)
 			}
 		}
 	}
 	// A header name still counts in quotes: "Cookie": in JSON, or \"Cookie\":
 	// once a Go error has quoted that JSON again.
 	// A header in another's value is read too, as its own value can begin on the
-	// next line. Keys come in order, so each end is found once.
+	// next line. Keys come in order, so each end is found once. The lines of a
+	// key block in it are one, so the value goes on after the block.
 	lineEnd := -1
 	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
 		if lineEnd < loc[1] {
 			lineEnd = loc[1] + len(headerValueRE.FindString(value[loc[1]:]))
+			for again := true; again; {
+				again = false
+				for _, b := range blocks {
+					if loc[1] <= b[0] && b[0] < lineEnd && lineEnd < b[1] {
+						lineEnd, again = b[1]+len(headerValueRE.FindString(value[b[1]:])), true
+					}
+				}
+			}
 		}
 		secret(loc[0], loc[3], lineEnd, ": ", "<redacted>")
 	}

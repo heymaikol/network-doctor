@@ -17,11 +17,23 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"----BEGIN PRIVATE KEY----x----END PRIVATE KEY-----BEGIN PRIVATE KEY-----zqab",
 		"machine: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'zqab",
 		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
+		"Authorization: -----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY----- zqab",
+		"Cookie: a=1; b=-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----, -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----; zqab\n zqab",
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail = text
 		if got := SanitizeForSupport(s).Checks[0].Detail; strings.Contains(got, "zq") {
 			t.Errorf("sanitized %q as %q", text, got)
 		}
+	}
+}
+
+// TestSupportKeepsWhatFollowsAKeyBlock: a header name inside a block has no
+// value outside it.
+func TestSupportKeepsWhatFollowsAKeyBlock(t *testing.T) {
+	s := supportFixture()
+	s.Checks[0].Detail = "-----BEGIN PRIVATE KEY-----\ncookie: a\n-----END PRIVATE KEY----- was refused"
+	if got, want := SanitizeForSupport(s).Checks[0].Detail, "<private-key-redacted> was refused"; got != want {
+		t.Errorf("sanitized as %q, want %q", got, want)
 	}
 }

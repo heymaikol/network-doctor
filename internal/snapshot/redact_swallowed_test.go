@@ -32,6 +32,10 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqnas", "host: zqnas., then zqnas"},
 		{"zqnas", "http://zqnas.'x cert is for zqnas,zqnas"},
 		{"zqnas", "https://zqnas/" + strings.Repeat("%41", 400) + "?user=b' then zqnas"},
+		{"zqnas", "host=https://zqnas:8443 refused: zqnas"},
+		{"zqnas", "hostname=/socks5://zqnas zqnas"},
+		{"zqnas", "password=https://zqnas/ then zqnas"},
+		{"zqnas", "https://a/?u=https://zqnas/ then zqnas"},
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail, s.Diagnosis.Summary = c.text, "tried "+c.name

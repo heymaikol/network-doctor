@@ -1161,6 +1161,11 @@ func (r *redactor) text(value string) string {
 		case s.kind != spanURL && s.end-s.start > maxName:
 		case s.kind == spanURL:
 			urlEnd = max(urlEnd, s.end)
+			// The host is at its start, also in "host=https://nas:22: refused".
+			if len(s.text) > maxName {
+				s.text = s.text[:max(0, strings.LastIndexByte(s.text[:maxName], '/'))]
+			}
+			r.replacement(s)
 		case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
 			r.replacement(s)
 		}
@@ -1458,12 +1463,9 @@ func (r *redactor) write(value string, spans []span) string {
 			for _, s := range spans[first:i] {
 				// In `CN://assid="CN://assid="...`, a name, a URL and a path begin at
 				// each "CN", and all go on to the end of the text. No name is
-				// that long, and a URL's host is at its start.
-				if len(s.text) > maxName && (s.kind == spanIdentity || s.kind == spanPath) {
+				// that long, and text learns the host of each URL.
+				if s.kind == spanURL || len(s.text) > maxName && (s.kind == spanIdentity || s.kind == spanPath) {
 					continue
-				}
-				if len(s.text) > maxName && s.kind == spanURL {
-					s.text = s.text[:max(0, strings.LastIndexByte(s.text[:maxName], '/'))]
 				}
 				r.replacement(s)
 			}

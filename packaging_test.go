@@ -187,6 +187,8 @@ func TestEveryDependencyFileIsWatched(t *testing.T) {
 			Ecosystem   string `yaml:"package-ecosystem"`
 			Directory   string
 			Directories []string
+			Schedule    struct{ Interval string }
+			Limit       *int `yaml:"open-pull-requests-limit"`
 		}
 	}
 	if err := yaml.Unmarshal(data, &config); err != nil {
@@ -194,11 +196,14 @@ func TestEveryDependencyFileIsWatched(t *testing.T) {
 	}
 	var watched []string
 	for _, update := range config.Updates {
+		if update.Schedule.Interval == "" || update.Limit != nil && *update.Limit == 0 {
+			continue // an entry without a schedule is invalid, and a limit of 0 switches it off
+		}
 		for _, dir := range append(update.Directories, update.Directory) {
 			watched = append(watched, update.Ecosystem+" "+dir)
 		}
 	}
-	if _, err := os.Stat(".git"); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(".git"); errors.Is(err, os.ErrNotExist) && os.Getenv("CI") == "" {
 		t.Skip("a source archive has no list of tracked files")
 	}
 	out, err := exec.Command("git", "ls-files", "-z").Output()

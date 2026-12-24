@@ -1137,7 +1137,7 @@ func (m *model) clipLayout(out, tail string) string {
 	case m.notice != "":
 		answer = m.noticeView()
 	}
-	opened := m.entering || m.confirmTool != nil || m.theming || m.verifying || m.actionsOpen
+	opened := m.entering || m.confirmTool != nil || m.theming || m.verifying || m.actionsOpen || m.networkMap
 	if strings.Count(out, "\n") >= m.height && m.height > 1 && (opened || answer != "") {
 		foot := clipLines(strings.TrimSuffix(tail, "\n"), m.height-1)
 		if !opened {
@@ -3537,9 +3537,10 @@ func (m *model) collapsedRegionHelp(deferred bool, rows int) string {
 // last gets cut, so the keys go first, and the rest is added by importance: the
 // row, its state, its name, how to move. A device's name is its row on the map,
 // which starts with the address. That stays out: part of one is no address.
-func (m *model) shortMapLine(exit, move, row, name, state string) string {
+func (m *model) shortMapLine(back keyAction, move, row, name, state string) string {
 	const sep = " · "
 	row = strings.TrimSuffix(row, ": ")
+	exit := m.shortLabel(back, m.width-textWidth(" back"+sep+row+sep+state)) + " back"
 	if m.svc.host == "" {
 		name = ""
 	} else if len(m.svc.scan.Open) == 0 {
@@ -3559,6 +3560,23 @@ func (m *model) shortMapLine(exit, move, row, name, state string) string {
 	return exit + sep + move + row + sep + state
 }
 
+// shortLabel names the keys of an action in at most room columns: all of them, or
+// else the first that fits by itself, or else the shortest.
+func (m *model) shortLabel(a keyAction, room int) string {
+	label := m.keys.label(ctxList, a)
+	if textWidth(label) <= room {
+		return label
+	}
+	for _, key := range m.keys.keysFor(ctxList, a) {
+		if key = displaySeq(key); textWidth(key) <= room {
+			return key
+		} else if textWidth(key) < textWidth(label) {
+			label = key
+		}
+	}
+	return label
+}
+
 // hiddenRegionHelp replaces a region that cannot fit with a one-line account
 // of its current cursor and the keys that still operate it. The content stays
 // navigable without asking the reader to move an invisible selection.
@@ -3574,7 +3592,8 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 				state += " " + m.cur.status.String()
 			}
 		}
-		var prefix, item, back string
+		var prefix, item string
+		back := actNetworkMap
 		if m.svc.host != "" {
 			open := m.svc.scan.Open
 			if len(open) > 0 {
@@ -3584,7 +3603,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			} else {
 				prefix, item = mapTitle+" · Services: ", m.svc.name
 			}
-			back = m.keys.label(ctxList, actCancelJob) + " back"
+			back = actCancelJob
 		} else {
 			if n := len(m.cur.lanHosts); n > 0 {
 				sel := min(max(m.mapSelected, 0), n-1)
@@ -3593,10 +3612,9 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 			} else {
 				prefix = mapTitle
 			}
-			back = m.keys.label(ctxList, actNetworkMap) + " back"
 		}
 		sep := " · "
-		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, back
+		move, exit := m.keys.pairLabel(ctxList, actUp, actDown)+" move"+sep, m.keys.label(ctxList, back)+" back"
 		// Measured with the hint it may lack, so that one device and two get
 		// their address at the same width.
 		short := m.width > 0 && textWidth(prefix+item+sep+state+sep+move+exit) > m.width
@@ -3605,7 +3623,7 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		}
 		help := prefix + item + sep + state + sep + move + exit
 		if short {
-			help = m.shortMapLine(exit, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
+			help = m.shortMapLine(back, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
 		if notice := m.noticeView(); notice != "" {
 			help = notice + "\n" + help

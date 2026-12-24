@@ -157,7 +157,11 @@ def on_paper(browser):
                           "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
-    return [f"{name!r} is missing on paper" for name in left_out]
+    # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again.
+    kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), was = open();"
+                      "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"
+                      "return all && open().every((o, i) => o === was[i])")
+    return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 
 def walk(browser, back):

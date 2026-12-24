@@ -3490,11 +3490,13 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		} else {
 			help = chord + help
 		}
-		if notice := m.noticeView(); notice != "" {
-			help = notice + "\n" + help
-		}
+		notice := m.noticeView()
 		if m.width > 0 {
-			help = truncateText(help, m.width, "…")
+			// One by one: cut together, a long notice takes the way out with it.
+			notice, help = truncateText(notice, m.width, "…"), truncateText(help, m.width, "…")
+		}
+		if notice != "" {
+			help = notice + "\n" + help
 		}
 		return help
 	}

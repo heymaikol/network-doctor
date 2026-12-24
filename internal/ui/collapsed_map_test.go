@@ -195,6 +195,23 @@ func TestABegunKeySequenceKeepsTheWayBack(t *testing.T) {
 	}
 }
 
+// An answer to a key is seen beside the way back, not in its place.
+func TestANoticeKeepsTheWayBackOnAFoldedMap(t *testing.T) {
+	for _, width := range []int{24, 28, 32, 40, 60} {
+		for _, key := range []string{"e", "D", "i"} {
+			m, _ := sized(t, slotMapModel(t), width, 6)
+			m = sendKey(t, m, key)
+			view := ansi.Strip(m.View())
+			if m.notice == "" || !strings.Contains(view, firstWords(m.notice)) || !strings.Contains(view, "v back") {
+				t.Errorf("%d columns, %s: the answer %q or the way back is missing:\n%s", width, key, m.notice, view)
+			}
+			assertViewFits(t, m)
+		}
+	}
+}
+
+func firstWords(s string) string { return strings.Join(strings.Fields(s)[:3], " ") }
+
 // Whatever a small window cuts, the way out of the map is there in full, and it
 // works: also while Watch is paused, and with a short key behind a long one.
 func TestASmallMapShowsItsWayBack(t *testing.T) {

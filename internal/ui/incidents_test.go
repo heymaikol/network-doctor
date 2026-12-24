@@ -938,6 +938,52 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 	}
 }
 
+// TestAnIncidentWithoutALengthHasNoPause: a clock that stands still or was set
+// back leaves nothing between the first and the last run of an incident, so no
+// pause reaches into it. The record still names every stretch it is given.
+func TestAnIncidentWithoutALengthHasNoPause(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	for _, tc := range []struct {
+		name          string
+		before        int // -1 for none
+		began, ended  int
+		now           int
+		pause, active bool
+	}{
+		{name: "no length", before: -1, began: 5, ended: 5, now: 20},
+		{name: "backwards", before: -1, began: 5, ended: 3, now: 20},
+		{name: "no length since the last good run", before: 5, began: 5, ended: 5, now: 20},
+		{name: "backwards since the last good run", before: 5, began: 5, ended: 3, now: 20},
+		{name: "no length and still failing", before: -1, began: 5, now: 5, active: true},
+		{name: "backwards and still failing", before: -1, began: 5, now: 3, active: true},
+		{name: "one second", before: -1, began: 5, ended: 6, now: 20, pause: true},
+		{name: "one second and still failing", before: -1, began: 5, now: 6, active: true, pause: true},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 80, 24
+		if tc.before >= 0 {
+			recordWatchPass(&m, at(tc.before), false, "wlan0")
+		}
+		recordWatchPass(&m, at(tc.began), true, "wlan0")
+		if !tc.active {
+			recordWatchPass(&m, at(tc.ended), false, "wlan0")
+		}
+		m.unobserved = []unobservedSpan{{from: at(1), to: at(15)}}
+		m.now = func() time.Time { return at(tc.now) }
+		m.openIncidentViewer()
+		i := m.incidents.Incidents()[0]
+		title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
+		line := strings.Contains(m.incidentTimeline(i, 80), "Not watched for")
+		if head := strings.Contains(title, " · with a pause"); head != tc.pause || line != tc.pause {
+			t.Errorf("%s: pause in the title %v and on the line %v, want %v", tc.name, head, line, tc.pause)
+		}
+		if note := unobservedNote(i, m.now(), m.unobserved); !strings.Contains(note, "Not observed while paused") {
+			t.Errorf("%s: the record lost its note: %q", tc.name, note)
+		}
+	}
+}
+
 // TestIncidentTimelineNeverHidesAPause: a pause makes the duration uncertain, so in
 // no window does the duration stand there without it.
 func TestIncidentTimelineNeverHidesAPause(t *testing.T) {

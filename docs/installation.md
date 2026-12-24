@@ -113,7 +113,7 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
    | `x86_64` (Intel, AMD) | `…_amd64.rpm` |
    | `aarch64` (ARM) | `…_arm64.rpm` |
 
-   Not sure? `uname -m` in a terminal prints it. Anything else: **stop**, not supported. The name starts with `network-doctor_`.
+   Not sure? `uname -m` in a terminal prints it. Anything else: **stop**, not supported. The name starts with `network-doctor_` and does not end in `.sbom.json`.
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 
@@ -125,7 +125,7 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
 
 3. **Install it** ([verify it first](#verify-your-download), if you like)
 
-   Write the full name of your file.
+   Write the full name of your file and keep the `./`. `sudo` asks for your password: you need to be an administrator.
 
    **Debian, Ubuntu, Mint:**
 

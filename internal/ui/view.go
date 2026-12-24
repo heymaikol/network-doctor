@@ -3975,7 +3975,11 @@ func (m *model) bannerFor(elaborate bool) string {
 			done.results = m.published
 			done.analysisReady = false
 			done.refreshAnalysis()
-			return finishing + "\n" + done.verdictBanner(elaborate, w, m.stepKeys())
+			verdict := done.verdictBanner(elaborate, w, m.stepKeys())
+			if !w.finishing {
+				return verdict // nothing runs, and the note in it names the way back
+			}
+			return finishing + "\n" + verdict
 		}
 	}
 	if !m.allDone() {

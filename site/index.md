@@ -26,7 +26,7 @@ permalink: /
     <h2 id="common-symptoms">What do you see?</h2>
     <p>Help without installing.</p>
     <ul>
-      <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}"><img src="{{ '/assets/symptom-nothing-loads.svg' | relative_url }}" width="240" height="120" alt="">Wi-Fi works, internet doesn’t</a></li>
+      <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}"><img src="{{ '/assets/symptom-nothing-loads.svg' | relative_url }}" width="240" height="120" alt="">Wi-Fi connected, no internet</a></li>
       <li><a href="{{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}"><img src="{{ '/assets/symptom-drops.svg' | relative_url }}" width="240" height="120" alt="">It keeps dropping</a></li>
       <li><a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}"><img src="{{ '/assets/symptom-no-address.svg' | relative_url }}" width="240" height="120" alt="">“DNS server not responding”</a></li>
       <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}#1-start-with-the-exact-failing-website"><img src="{{ '/assets/symptom-some-sites.svg' | relative_url }}" width="240" height="120" alt="">Some sites don’t load</a></li>

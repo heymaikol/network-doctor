@@ -74,12 +74,13 @@ func (p *casePreview) canAppendEntry(stock string) bool {
 	if _, found := m.toolForKey(casePreviewKey); found {
 		return false
 	}
-	rows := strings.Split(strings.TrimSuffix(stock, "\n"), "\n")
-	if stock == "" || len(rows) >= m.height {
+	if stock == "" {
 		return false
 	}
-	for _, row := range rows {
-		if textWidth(row) > m.width {
+	n := 0
+	for row := range strings.SplitSeq(strings.TrimSuffix(stock, "\n"), "\n") {
+		n++
+		if n >= m.height || textWidth(row) > m.width {
 			return false
 		}
 	}

@@ -23,9 +23,14 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"see http://zqab'@, zqab is down",
 		"Authorization: -----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY----- zqab",
 		"Cookie: a=1; b=-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----, -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----; zqab\n zqab",
+		"Cookie: x Authorization \n: -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY----- zqab",
+		"cookie:malformed HTTP status code \"\n\"\tzqab",
+		"Authorization: x malformed HTTP status code \"a\r\nb\", -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY----- zqab",
+		"Cookie: Unique\nName zqab",
+		"Cookie: a=1; b=Unique\nName, malformed HTTP status code \"\n\" Unique\nName zqab",
 	} {
 		s := supportFixture()
-		s.Checks[0].Detail = text
+		s.Checks[0].Detail, s.Checks[0].Observed.SSID = text, "Unique\nName"
 		if got := SanitizeForSupport(s).Checks[0].Detail; strings.Contains(got, "zq") {
 			t.Errorf("sanitized %q as %q", text, got)
 		}

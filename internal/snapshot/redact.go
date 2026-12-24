@@ -32,6 +32,9 @@ var (
 	siteLocalIPv6Prefix = netip.MustParsePrefix("fec0::/10")
 
 	credentialHeaderRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:authorization|authenticate|cookie2?))` + keyEnd)
+	// malformedStatusRE reads what net/http quotes of a response line without a
+	// status code.
+	malformedStatusRE = regexp.MustCompile(`malformed HTTP status code "(?:[^"\\]|\\.)*"`)
 	// A header's value runs to the end of its line and of the indented ones after it.
 	headerValueRE   = regexp.MustCompile(`^[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
 	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
@@ -1190,7 +1193,35 @@ func (r *redactor) read(value string) []span {
 			wordSpans(spanPath, value, pathReads(value)), addressSpans(value), hostSpans(value))
 		r.shapes[value] = shapes
 	}
-	return slices.Concat(r.knownSpans(value), shapes)
+	spans := slices.Concat(r.knownSpans(value), shapes)
+	readHeadersOn(value, spans)
+	return spans
+}
+
+// readHeadersOn moves the end of a header's value in spans that is inside a key
+// block, a quoted status code or a name with a line break in it. Each of them is
+// one word of the header's line, so the value goes on after it.
+func readHeadersOn(value string, spans []span) {
+	words := malformedStatusRE.FindAllStringIndex(value, -1)
+	for _, s := range spans {
+		if s.marker == "<private-key-redacted>" || s.kind == spanKnown && strings.ContainsAny(value[s.start:s.end], "\r\n") {
+			words = append(words, []int{s.start, s.end})
+		}
+	}
+	slices.SortFunc(words, func(a, b []int) int { return cmp.Compare(a[0], b[0]) })
+	// Headers come in order, and what one takes in is taken from the next as well.
+	next := 0
+	for i := range spans {
+		h := &spans[i]
+		if h.lead != ": " {
+			continue
+		}
+		for ; next < len(words) && words[next][0] < h.end; next++ {
+			if w := words[next]; w[0] >= h.start && w[1] > h.end {
+				h.end = w[1] + len(headerValueRE.FindString(value[w[1]:]))
+			}
+		}
+	}
 }
 
 func wordSpans(kind int, value string, reads [][]int) []span {
@@ -1659,7 +1690,6 @@ func secretSpans(value string) []span {
 		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, lead: lead, marker: marker})
 	}
 	// A key block cut off before its END line is redacted to the end.
-	var blocks [][]int
 	if strings.Contains(value, "----") {
 		// Each form on its own, as the line that closes a block in one can be
 		// broken, or open the next block, in the other.
@@ -1671,27 +1701,17 @@ func secretSpans(value string) []span {
 				}
 				loc[1] += len(glued.FindString(value[loc[1]:]))
 				secret(loc[0], loc[0], loc[1], "", "<private-key-redacted>")
-				blocks = append(blocks, loc)
 			}
 		}
 	}
 	// A header name still counts in quotes: "Cookie": in JSON, or \"Cookie\":
 	// once a Go error has quoted that JSON again.
 	// A header in another's value is read too, as its own value can begin on the
-	// next line. Keys come in order, so each end is found once. The lines of a
-	// key block in it are one, so the value goes on after the block.
+	// next line. Keys come in order, so each end is found once.
 	lineEnd := -1
 	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
 		if lineEnd < loc[1] {
 			lineEnd = loc[1] + len(headerValueRE.FindString(value[loc[1]:]))
-			for again := true; again; {
-				again = false
-				for _, b := range blocks {
-					if loc[1] <= b[0] && b[0] < lineEnd && lineEnd < b[1] {
-						lineEnd, again = b[1]+len(headerValueRE.FindString(value[b[1]:])), true
-					}
-				}
-			}
 		}
 		secret(loc[0], loc[3], lineEnd, ": ", "<redacted>")
 	}

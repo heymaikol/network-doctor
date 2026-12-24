@@ -28,6 +28,8 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqnas", `"https://zqnas', "`},
 		{"zqpass", "https://h.example/?user=zqpass' "},
 		{"zqpass", "https://user=zqpass@h.example.."},
+		{"zqnas", "host: zqnas., then zqnas"},
+		{"zqnas", "http://zqnas.'x cert is for zqnas,zqnas"},
 	} {
 		s := supportFixture()
 		s.Checks[0].Detail, s.Diagnosis.Summary = c.text, "tried "+c.name

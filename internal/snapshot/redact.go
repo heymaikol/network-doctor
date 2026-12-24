@@ -268,6 +268,10 @@ func (r *redactor) mapAlias(kind, value, alias string) {
 		r.aliases[kind] = map[string]string{}
 	}
 	r.aliases[kind][value] = alias
+	if kind == "host" {
+		// "nas." is "nas" as well, which a text can go on with.
+		r.aliases[kind][strings.TrimSuffix(value, ".")] = alias
+	}
 	r.aliasKeys[mapKey(kind, value)] = alias
 	r.aliasKeys[mapKey(kind, alias)] = alias
 	r.replacements = nil

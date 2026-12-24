@@ -51,8 +51,8 @@ func versionString(injected, module string) string {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	// The word alone is a question, not a host to check. A machine with that
-	// name is still reachable as "help." or "help:443".
+	// The word alone is a question, not a host to check. For a machine with that
+	// name write "netdoc -- help".
 	if len(args) == 1 {
 		switch args[0] {
 		case "help":

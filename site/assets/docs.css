@@ -296,3 +296,5 @@
 }
 .docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
 @media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+/* Paper cannot be opened, so it shows the folded parts, with or without a script. */
+@media print { .docs-page .prose details::details-content { content-visibility: visible; } }

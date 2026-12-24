@@ -150,6 +150,16 @@ class Browser:
         self.call("Marionette:SetContext", value="content")
 
 
+def on_paper(browser):
+    """What a printed page leaves out: the text of a closed part, unless a style shows it on paper."""
+    browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
+    left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
+                          "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
+                          ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
+    browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
+    return [f"{name!r} is missing on paper" for name in left_out]
+
+
 def walk(browser, back):
     """Go through the page on the screen. Returns the number of stops and what is wrong."""
     wrong, stops, on_video = [], 0, 0
@@ -197,7 +207,9 @@ def main(site, pages):
                 for width, height in SIZES:
                     for back in (False, True):
                         size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
+                        paper = [] if back else on_paper(browser)  # before the walk opens a part
                         stops, wrong = walk(browser, back)
+                        wrong += paper
                         if not stops:
                             wrong.append("no control was reached")
                         failed += bool(wrong)

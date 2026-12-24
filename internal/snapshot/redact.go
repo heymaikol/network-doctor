@@ -46,8 +46,9 @@ var (
 	// gluedWordRE reads a word written onto the end of a key block.
 	gluedWordRE = regexp.MustCompile(`^[^\s"\\,;)}\]<]*[\p{L}\p{M}\p{N}]`)
 	// gluedPathRE reads the rest of a word that began before the key block in
-	// it, as a path does in "C:\-----BEGIN".
-	gluedPathRE = regexp.MustCompile(`^[^\s,;)]*[\p{L}\p{M}\p{N}]`)
+	// it, as a path does in "C:\-----BEGIN". What a quote after it holds has
+	// rules of its own.
+	gluedPathRE = regexp.MustCompile(`^[^\s",;)]*[\p{L}\p{M}\p{N}]`)
 	// A flag takes its value from the next word.
 	flagRE          = regexp.MustCompile(`(?i)(?:^|\s)(--?[A-Z0-9-]*(?:password|passwd|passphrase|pwd|token|secret|api-?key)|-u|--(?:proxy-)?user)\s+`)
 	authValueRE     = regexp.MustCompile(`(?i)\b(bearer|basic)(?:[\s\p{Z}]|%20)+(\S)`)

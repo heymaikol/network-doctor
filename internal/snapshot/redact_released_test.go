@@ -18,6 +18,7 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"machine: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'zqab",
 		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
 		"l:\\-----BEGIN PRIVATE KEY----------end PRIVATE KEY-----]zqab",
+		"BEARER\tk----begin private key---------END PRIVATE KEY----\\\"\\\":r zqab",
 		"see https://zqab's log, zqab is down",
 		"see http://zqab'@, zqab is down",
 		"Authorization: -----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY----- zqab",

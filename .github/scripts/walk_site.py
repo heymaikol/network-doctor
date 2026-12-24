@@ -159,10 +159,12 @@ def on_paper(browser):
                           "!e.matches('summary') && e.textContent.trim() && getComputedStyle(e).display !== 'none' && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
-    # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again.
-    kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), was = open();"
+    # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again,
+    # but not the one that the reader has open.
+    kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), first = open();"
+                      "if (parts.length > 1) parts[0].open = true; const was = open();"
                       "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"
-                      "return all && open().every((o, i) => o === was[i])")
+                      "const same = open().every((o, i) => o === was[i]); parts.forEach((d, i) => { d.open = first[i]; }); return all && same")
     return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 

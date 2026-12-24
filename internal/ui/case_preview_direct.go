@@ -124,6 +124,9 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.Paste {
 				return p, nil
 			}
+			// A key consumed by Case navigation interrupts a partial shortcut.
+			prefix := p.pendingKeys
+			p.pendingKeys = nil
 			if m.Type == tea.KeyEsc {
 				if p.panel == 3 {
 					p.panel, p.evidenceVP = p.beforeStats, textViewport{}
@@ -151,7 +154,7 @@ func (p casePreview) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			routing := p.inner
-			routing.pendingKeys = p.pendingKeys
+			routing.pendingKeys = prefix
 			act, pending := routing.resolveKey(ctxList, m.String())
 			p.pendingKeys = pending
 			switch act {

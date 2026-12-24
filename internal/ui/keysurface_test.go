@@ -10,6 +10,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -213,22 +214,28 @@ func TestUnadvertisedAcceleratorsStayReachable(t *testing.T) {
 // visibly a group of their own rather than more built-in vocabulary.
 func TestCheatsheetIsGroupedLikeTheActionsMenu(t *testing.T) {
 	for _, preset := range KeyPresets() {
-		t.Run(preset, func(t *testing.T) { cheatsheetGroups(t, preset) })
+		for _, width := range []int{70, 120} { // one column, and two
+			t.Run(fmt.Sprintf("%s at %d", preset, width), func(t *testing.T) { cheatsheetGroups(t, preset, width) })
+		}
 	}
 }
 
-func cheatsheetGroups(t *testing.T, preset string) {
+func cheatsheetGroups(t *testing.T, preset string, width int) {
 	t.Helper()
 	km, err := PresetKeymap(preset)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := evidenceModel(t)
-	m.width, m.height, m.keys = 120, 40, km
+	m.width, m.height, m.keys = width, 40, km
 	for i := range m.tools {
 		m.tools[i].Available = true
 	}
-	sheet := ansi.Strip(m.helpContent())
+	raw := ansi.Strip(m.helpContent())
+	sheet := oneColumn(raw)
+	if (sheet != raw) != (width == 120) {
+		t.Fatalf("%d columns: two columns = %v:\n%s", width, sheet != raw, raw)
+	}
 	keysPart, viewerPart, ok := strings.Cut(sheet, "Output viewer")
 	if !ok {
 		t.Fatal("the cheatsheet lost its output viewer section")
@@ -239,6 +246,9 @@ func cheatsheetGroups(t *testing.T, preset string) {
 		i := strings.Index(keysPart, "\n"+name+"\n")
 		if i < 0 {
 			t.Fatalf("the cheatsheet has no %q section:\n%s", name, keysPart)
+		}
+		if name == groupNames[groupTools] && sheet != raw {
+			continue // it heads the second column
 		}
 		at = append(at, i)
 	}
@@ -290,7 +300,7 @@ func TestCheatsheetGroupsSurviveMonochrome(t *testing.T) {
 	m := evidenceModel(t)
 	m.width, m.height = 120, 40
 	m.setTheme(themes[themeIndex("monochrome")])
-	sheet := ansi.Strip(m.helpContent())
+	sheet := oneColumn(ansi.Strip(m.helpContent()))
 	for _, name := range groupNames {
 		heading := "\n" + name + "\n"
 		if name == groupNames[groupTools] && len(m.tools) == 0 {

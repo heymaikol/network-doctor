@@ -1665,12 +1665,58 @@ func TestSavingSaysWhichFileWasWritten(t *testing.T) {
 			t.Errorf("%s %q: stdout %q, stderr %q, want %q as the last line of stderr", tt.flag, tt.args, stdout.String(), stderr.String(), tt.want+path)
 		}
 	}
-	// A character the terminal cannot show must not turn into the name of another file.
-	for _, path := range []string{"a\tb.ndoc", "a\u200db.ndoc"} {
+}
+
+// The line must name the one file that was written. So a name the terminal
+// cannot show is quoted, and so is a name that already looks like a quoted one.
+func TestSavedPathNamesOneFile(t *testing.T) {
+	fixedNow(t, "2026-03-04T05:06:07Z")
+	stubPassingRun(t)
+	t.Chdir(t.TempDir())
+	names := map[string]string{} // by the line that names them
+	for _, tt := range []struct {
+		name   string
+		quoted bool
+	}{
+		{"run.ndoc", false},
+		{"my run.ndoc", false},
+		{`C:\Users\ada\run.ndoc`, false},
+		{`a\tb.ndoc`, false},
+		{"a\tb.ndoc", true},
+		{`"a\tb.ndoc"`, true},
+		{"a\u200db.ndoc", true},
+		{`"a\u200db.ndoc"`, true},
+		{"ab.ndoc", false},
+		{"run.ndoc ", true},
+	} {
 		var stderr bytes.Buffer
-		announceSaved(&stderr, headless{save: path}, "snapshot")
-		if want := "Snapshot written to " + strconv.Quote(path) + "\n"; stderr.String() != want {
-			t.Errorf("%q: %q, want %q", path, stderr.String(), want)
+		announceSaved(&stderr, headless{save: tt.name}, "snapshot")
+		shown, ok := strings.CutPrefix(strings.TrimSuffix(stderr.String(), "\n"), "Snapshot written to ")
+		if !ok || (shown != tt.name) != tt.quoted {
+			t.Errorf("%q is shown as %s, want quoted %v", tt.name, shown, tt.quoted)
+		}
+		if other, taken := names[shown]; taken {
+			t.Errorf("%q and %q are both shown as %s", other, tt.name, shown)
+		}
+		names[shown] = tt.name
+		if runtime.GOOS == "windows" {
+			continue // its files cannot have most of these names
+		}
+		// The way back: what the line shows leads to the file that is there.
+		if got := run([]string{"--save", tt.name, "example.com"}, io.Discard, &stderr); got != 0 {
+			t.Fatalf("saving %q: exit %d: %s", tt.name, got, stderr.String())
+		}
+		if tt.quoted {
+			var err error
+			if shown, err = strconv.Unquote(shown); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Remove(shown); err != nil {
+			t.Errorf("%q: the line leads to no file: %v", tt.name, err)
+		}
+		if left, _ := os.ReadDir("."); len(left) != 0 {
+			t.Errorf("%q: another file was written: %v", tt.name, left)
 		}
 	}
 }

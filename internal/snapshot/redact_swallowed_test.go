@@ -65,9 +65,10 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 // TestSupportLearnsNoEndlessNames holds that what is learned grows with the
 // text. In "machine=machine=..." each name holds all that follow it, and
 // learning every one took 24 seconds for 128 KB. So does each URL and each path
-// in the others, where two finds cross: 32 KB took 850 MB.
+// in the next three, where two finds cross: 32 KB took 850 MB. The word after a
+// scheme can be the rest of the text as well.
 func TestSupportLearnsNoEndlessNames(t *testing.T) {
-	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`} {
+	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`, `bearer "`} {
 		s, text := supportFixture(), strings.Repeat(words, 32<<10/len(words))
 		s.Checks[0].Detail = text
 		var before, after runtime.MemStats

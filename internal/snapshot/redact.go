@@ -2049,7 +2049,7 @@ func closingQuote(value string, open int) int {
 func (t *valueText) authWord(from int) string {
 	word := t.s[from : from+t.valueEnd(from)]
 	run := t.runs[from] - from
-	return word[:run] + strings.TrimRight(word[run:], `,;:.)]}"'`)
+	return word[:run+len(strings.TrimRight(word[run:], `,;:.)]}"'`))]
 }
 
 // identitySpans returns the value of each user, host, machine and SSID key in

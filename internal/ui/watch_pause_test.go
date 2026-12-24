@@ -830,6 +830,12 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			if view := ansi.Strip(m.View()); strings.Contains(view, "Paused") {
 				t.Errorf("%v: a running Watch offers to resume:\n%s", size, view)
 			}
+			// The next pass has begun, and none of its checks yet.
+			u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+			queued := togglePause(t, asModel(t, u))
+			if queued.allDone() || queued.watchPauseState().finishing || !queued.confirmedPlan() {
+				t.Fatal("the pass is not queued")
+			}
 			m = togglePause(t, m)
 			view := ansi.Strip(m.View())
 			flat := strings.Join(strings.Fields(view), " ")
@@ -851,7 +857,7 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			setLANHosts(&onMap, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
 			onDevice := onMap
 			onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
-			for name, m := range map[string]model{"result": m, "map": onMap, "device": onDevice} {
+			for name, m := range map[string]model{"result": m, "queued pass": queued, "map": onMap, "device": onDevice} {
 				m, _ = sized(t, m, size[0], size[1])
 				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), "until you press "+key+".") != 1 {
 					t.Errorf("%v: the %s does not name %s once:\n%s", size, name, key, view)

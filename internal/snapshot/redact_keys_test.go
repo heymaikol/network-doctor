@@ -5,6 +5,7 @@ import "testing"
 // TestSupportReadsKeysAsPeopleWriteThem holds the names of secrets that are
 // written with a space, and the short ones that no sentence has before a colon.
 func TestSupportReadsKeysAsPeopleWriteThem(t *testing.T) {
+	// #nosec G101 -- the secrets in this table are made up.
 	for text, want := range map[string]string{
 		"API key: x9k2":                 "API key=<redacted>",
 		"Private Key = x9k2":            "Private Key=<redacted>",

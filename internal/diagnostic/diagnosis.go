@@ -111,6 +111,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	pass := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusPass }
 	fail := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusFail }
 	warn := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusWarn }
+	tested := func(id ProbeID) bool { return pass(id) || fail(id) || warn(id) }
 	directOK := func() bool { return directEgressOK(res) }
 	// observed turns one probe result into the most specific typed fact it
 	// carries. The result remains the observation store; this only identifies
@@ -587,9 +588,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				// Reference success does not locate silence on the local
 				// device or distinguish forward-path loss from lost replies.
 				return blame(DiagnosisLocalDeviceUnreachable, ProbeTargetTCP, hp+" did not answer, though reference egress works: the device may be off or moved, or traffic to it or its replies may be lost or filtered.", VerdictService, ProbeInternet)
-			case !has(ProbeInternet):
+			case !tested(ProbeInternet):
 				evidence := addEvidence(supportRows(ProbeTargetTCP),
-					notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
+					notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+					notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+					notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
 				return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
 			case localPathObserved(res[ProbeInternet].Cause):
 				// The routing tables observed the break, so nothing this
@@ -660,9 +663,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		if prx {
 			return blame(DiagnosisProxyOnlyNetwork, ProbeTargetTCP, hp+" was unreachable directly during this run. The environment proxy carried a test connection for "+ConnectivityProbeHost+":443, which does not show that it reaches "+hp+". This may be a proxy-only network, or a temporary problem: run the check again to see whether direct connections still fail. Routing "+hp+" through the proxy is worth trying.", VerdictNetwork, ProbeProxy, ProbeInternet)
 		}
-		if !has(ProbeInternet) {
+		if !tested(ProbeInternet) {
 			evidence := addEvidence(supportRows(ProbeTargetTCP),
-				notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
+				notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+				notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+				notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
 			return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
 		}
 		// The egress row, not the target row: both sentences below are about

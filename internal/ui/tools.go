@@ -51,7 +51,7 @@ func toolAnswer(job *jobState) string {
 		return pingAnswers(job.lines)
 	case job.name == traceName && job.status == JobDone:
 		return traceAnswer(job.lines)
-	case job.name == dnsName:
+	case job.name == dnsName && (job.status == JobDone || job.status == JobFailed): // dig fails without a server
 		return digAnswer(job.lines)
 	}
 	return ""
@@ -90,11 +90,14 @@ func pingAnswers(lines []string) string {
 	return fmt.Sprintf("%d of %d pings answered", got, sent)
 }
 
+var stepTime = regexp.MustCompile(`\d ?ms\b`)
+
 // traceAnswer says how far a trace got. Every system numbers the steps and
 // names the address it is after before the first of them, in its own words. A
 // trace that ends early proves no fault: routers and firewalls often keep silent.
 // A step can also answer that it lets nothing through, even the target itself:
 // "!H" and the like behind the time, or on Windows words where no time stands.
+// A step with an address and neither of these is in a form nobody here knows.
 func traceAnswer(lines []string) string {
 	var target, last netip.Addr
 	steps, answered, refused := 0, 0, false
@@ -118,6 +121,9 @@ func traceAnswer(lines []string) string {
 			last, answered = from, n
 			refused = len(after) > 0 && !strings.ContainsAny(strings.Join(after, ""), "0123456789") ||
 				slices.ContainsFunc(after, func(f string) bool { return len(f) > 1 && f[0] == '!' })
+			if !refused && !stepTime.MatchString(line) {
+				return ""
+			}
 		}
 	}
 	switch {
@@ -137,21 +143,37 @@ func traceAnswer(lines []string) string {
 	return fmt.Sprintf("step %d answered last, many networks hide the rest", answered)
 }
 
-// digAnswer says what a DNS server answered. Only dig says it in fixed words;
-// nslookup, which Windows has instead, says it in the system's language.
+// What dig says when something did come back although it gave up, and when the
+// reply itself was broken.
+var (
+	digHeard  = regexp.MustCompile(`Truncated|mismatch|unexpected|;; Got `)
+	digBroken = regexp.MustCompile(`malformed|extra bytes|;; Got bad packet`)
+)
+
+// digAnswer says what a DNS server answered, and nothing unless the whole reply
+// is there and fits the question. Only dig says it in fixed words; nslookup, which
+// Windows has instead, says it in the system's language.
 func digAnswer(lines []string) string {
-	status, kind, inAnswer, records, found := "", "IPv4", false, 0, 0
+	text := strings.Join(lines, "\n")
+	switch gaveUp := strings.Contains(text, "no servers could be reached"); {
+	case gaveUp && !digHeard.MatchString(text):
+		return "no DNS server answered"
+	case gaveUp, digBroken.MatchString(text):
+		return ""
+	}
+	// records is what the server announced and dig has not shown yet. owner is the
+	// name asked for, or the one its aliases lead to.
+	status, kind, owner, inAnswer, records, found := "", "", "", false, -1, 0
 	for _, line := range lines {
-		if strings.Contains(line, "no servers could be reached") {
-			return "no DNS server answered"
-		}
 		if _, rest, ok := strings.Cut(line, " status: "); ok {
 			status, _, _ = strings.Cut(rest, ",")
-			records, found = 0, 0 // a reply that was cut short is asked for again
+			kind, owner, inAnswer, records, found = "", "", false, -1, 0 // a reply that was cut short is asked for again
 		}
-		if _, rest, ok := strings.Cut(line, " ANSWER: "); ok {
+		if flags, rest, ok := strings.Cut(line, " ANSWER: "); ok {
 			count, _, _ := strings.Cut(rest, ",")
-			records, _ = strconv.Atoi(count)
+			if n, err := strconv.Atoi(count); err == nil && !strings.Contains(flags, " tc") {
+				records = n
+			}
 		}
 		// The sections below the answer hold other servers' addresses.
 		if strings.HasPrefix(line, ";; ") && strings.HasSuffix(line, " SECTION:") {
@@ -161,24 +183,40 @@ func digAnswer(lines []string) string {
 		// A record is "name ttl IN type data", and the question the same behind a
 		// semicolon, without ttl and data.
 		fields := strings.Fields(line)
-		if n := len(fields); n == 3 && strings.HasPrefix(line, ";") && fields[1] == "IN" && fields[2] == "AAAA" {
-			kind = "IPv6"
-		} else if inAnswer && n >= 5 && !strings.HasPrefix(line, ";") {
-			records--
-			if fields[3] == "A" || fields[3] == "AAAA" {
-				found++
-			}
+		n := len(fields)
+		if n == 3 && strings.HasPrefix(line, ";") && fields[1] == "IN" && (fields[2] == "A" || fields[2] == "AAAA") {
+			owner, kind = fields[0][1:], fields[2]
+		}
+		if !inAnswer || n < 5 || strings.HasPrefix(line, ";") {
+			continue
+		}
+		records--
+		if fields[3] != "CNAME" && fields[3] != kind {
+			continue
+		}
+		ip, err := netip.ParseAddr(fields[4])
+		switch {
+		case fields[2] != "IN" || !strings.EqualFold(fields[0], owner):
+			return "" // about another name
+		case fields[3] == "CNAME":
+			owner = fields[4]
+		case err != nil || ip.Is4() != (kind == "A"):
+			return ""
+		default:
+			found++
 		}
 	}
 	switch {
-	case status == "", records > 0: // records is what the server announced and dig did not show
+	case status == "" || records != 0:
 		return ""
 	case status == "NXDOMAIN":
 		return "the DNS server knows no such name"
 	case status != "NOERROR":
 		return "the DNS server gave an error (" + status + ")"
+	case kind == "":
+		return ""
 	case found == 0:
-		return "the DNS server gave no " + kind + " address"
+		return "the DNS server gave no " + map[string]string{"A": "IPv4", "AAAA": "IPv6"}[kind] + " address"
 	case found == 1:
 		return "1 address found"
 	}

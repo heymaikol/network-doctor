@@ -72,6 +72,9 @@ func TestTraceSaysHowFarItGot(t *testing.T) {
 		"steps ran out":      {linux + "19  *\n20  198.51.100.4 (198.51.100.4)  4 ms", "step 20 answered last, the trace ended there"},
 		"target, !H":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !H", "step 2 turned the trace away"},
 		"target, !X":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !X", "step 2 turned the trace away"},
+		"time cut off":       {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)", ""},
+		"number cut off":     {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1", ""},
+		"Windows in Chinese": {"通过最多 20 个跃点跟踪到 203.0.113.9 的路由\n\n  1    <1 毫秒   <1 毫秒   <1 毫秒 203.0.113.9 \n\n跟踪完成。", ""},
 		"target, !10":        {linux + " 1  shop.example (203.0.113.9)  9.1 ms !10", "step 1 turned the trace away"},
 		"silent after !X":    {linux + " 1  _gateway (192.0.2.1)  0.858 ms !X\n 2  *\n20  *", "step 1 answered last, many networks hide the rest"},
 		"target !X, silent":  {linux + " 1  shop.example (203.0.113.9)  9.1 ms !X\n 2  *\n20  *", "step 1 answered last, many networks hide the rest"},
@@ -116,6 +119,20 @@ func TestDigSaysWhatTheServerAnswered(t *testing.T) {
 		"no server":         {";; communications error to 192.0.2.53#53: timed out\n\n; <<>> DiG 9.18.51 <<>> +time=2 +tries=1 shop.example\n;; global options: +cmd\n;; no servers could be reached", "no DNS server answered"},
 		"nslookup":          {"Server:  dns.example\nAddress:  192.0.2.53\n\n*** dns.example can't find shop.example: Non-existent domain", ""},
 		"stopped":           {"", ""},
+		// The rest is what dig 9.18 prints for the replies of a broken server.
+		"header only":         {strings.SplitAfter(head("NOERROR", "A", 0), "id: 34455\n")[0], ""},
+		"no question":         {strings.SplitAfter(head("NOERROR", "A", 0), "ADDITIONAL: 1\n")[0], ""},
+		"error, no question":  {strings.SplitAfter(head("REFUSED", "A", 0), "ADDITIONAL: 1\n")[0], "the DNS server gave an error (REFUSED)"},
+		"still truncated":     {strings.Replace(head("NOERROR", "A", 0), "flags: qr", "flags: qr tc", 1), ""},
+		"longer than it says": {strings.Replace(head("NOERROR", "A", 0), ";; QUESTION", ";; WARNING: Message has 28 extra bytes at end\n\n;; QUESTION", 1), ""},
+		"bad data":            {";; Warning: Message parser reports malformed message packet.\n" + head("NOERROR", "A", 1), ""},
+		"no reply to read":    {";; Got bad packet: bad compression pointer\n58 bytes\ncf 6b 81 80 00 01 00 01", ""},
+		"another name":        {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nother.example.\t300\tIN\tA\t203.0.113.9\n", ""},
+		"another type":        {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tAAAA\t2001:db8::9\n", "the DNS server gave no IPv4 address"},
+		"another class":       {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tCH\tA\t203.0.113.9\n", ""},
+		"not an address":      {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tA\t203.0.113\n", ""},
+		"TCP refused":         {";; Truncated, retrying in TCP mode.\n;; Connection to 192.0.2.53#53(192.0.2.53) for shop.example failed: connection refused.\n;; no servers could be reached", ""},
+		"another question":    {";; ;; Question section mismatch: got other.example/A/IN\n;; communications error to 192.0.2.53#53: timed out\n;; no servers could be reached", ""},
 	} {
 		m := newModel(mustTarget(t, "example.com:443"), false)
 		m.cur = jobState{name: dnsName, status: JobDone, dur: 40 * time.Millisecond, lines: strings.Split(tc.output, "\n")}
@@ -125,6 +142,21 @@ func TestDigSaysWhatTheServerAnswered(t *testing.T) {
 		}
 		if got := ansi.Strip(m.jobStatusLine()); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		// Stopped at any line, it says the same or nothing, and nothing at all when
+		// it did not end by itself.
+		lines := m.cur.lines
+		for i := range lines {
+			m.cur.lines = lines[:i]
+			if got := toolAnswer(&m.cur); got != "" && got != tc.want {
+				t.Errorf("%s, first %d lines: %q, want %q or nothing", name, i, got, tc.want)
+			}
+		}
+		m.cur.lines = lines
+		for _, status := range []JobStatus{JobCanceled, JobTimedOut} {
+			if m.cur.status = status; toolAnswer(&m.cur) != "" {
+				t.Errorf("%s, status %v: %q, want nothing", name, status, toolAnswer(&m.cur))
+			}
 		}
 	}
 }

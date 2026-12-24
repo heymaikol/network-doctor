@@ -44,7 +44,7 @@ var (
 	bareUserinfoRE = regexp.MustCompile("(?:^|[\\s(\"'`=,;<{|])([^\\s@:/\"'<>]+:[^\\s@/]+@)[^\\s@]")
 	macRE          = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5,}\b`)
 	accountRE      = regexp.MustCompile(`[\p{L}\p{N}._%+~$'-]+@[\p{L}\p{N}\[]`)
-	hostTextRE     = regexp.MustCompile(`(?i)(?:[\p{L}\p{N}_][\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
+	hostTextRE     = regexp.MustCompile(`(?i)[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_-]*\.)+(?:(?:xn--[a-z0-9-]+|[a-z]{2,63})\b|[\p{L}\p{M}]*[^\x00-\x7f\P{L}][\p{L}\p{M}]*)`)
 	// A host with no dot in it is told by what Network Doctor and Go write
 	// before one, by the account before it, or by the port and path after it.
 	hostPlaceRE = regexp.MustCompile(`\b(?:proxy ([^\s:,/"\[]+):\d|lookup ([^\s:,/"\[]+)(?::| on ))|` +

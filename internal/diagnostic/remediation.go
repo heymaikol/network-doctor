@@ -399,7 +399,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisReachabilityUnlocalized}: {
 		id:     RemedyCheckLocalPath,
 		action: "Check this machine's own path off the network",
-		why:    "Every destination this run tried was silent, and nothing it observed says where the path breaks. This machine's own path is the cheapest half to rule out, which is why it comes first, not because the run located the fault there.",
+		why:    "Neither the target nor the reference endpoints answered a connection, and nothing this run observed says where the path breaks. This machine's own path is the cheapest half to rule out, which is why it comes first, not because the run located the fault there.",
 		steps: []string{
 			"Confirm the link is up and this machine has an address from DHCP.",
 			"Check whether another device on the same network reaches the same destinations, which is what separates this machine from the network around it.",
@@ -603,7 +603,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisTargetUnreachable}: {
 		id:     RemedyTracePath,
 		action: "Work out where the packets stop",
-		why:    "DNS and the general internet both work from here, so this machine's path is fine and the silence is specific to that endpoint. A closed port, a firewall that drops, and VPN routing all look the same from a client.",
+		why:    "The general internet works from here, so this machine's path is fine and the silence is specific to that endpoint. A closed port, a firewall that drops, and VPN routing all look the same from a client.",
 		steps: []string{
 			"Trace the path to see how far the packets get before they stop.",
 			"Check whether the endpoint needs a VPN, and whether it is up for anyone else.",
@@ -710,7 +710,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisTLSHostnameMismatch}: {
 		id:     RemedyMatchCertName,
 		action: "Connect with the name the certificate is for",
-		why:    "The certificate is valid but issued for a different name, so either this connection reached a different service than intended, or the server needs the right SNI to answer with the right certificate.",
+		why:    "The certificate was issued for a different name, so either this connection reached a different service than intended, or the server needs the right SNI to answer with the right certificate.",
 		steps: []string{
 			"Compare the names on the TLS row with the name you asked for.",
 			"Check whether the address belongs to a shared host or CDN serving several names.",

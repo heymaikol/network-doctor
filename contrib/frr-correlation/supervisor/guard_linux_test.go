@@ -74,6 +74,11 @@ func TestChildReapedByAnotherProcessIsTerminalAndNeverSignalledAsAGroup(t *testi
 	_ = n.holder.Process.Kill()
 	_, _ = n.holder.Process.Wait()
 	n.holder = nil // reaped by hand, so the cleanup Close has no holder left to wait for
+	// As in Stop: only a finished watcher has read the pidfd for the last time.
+	select {
+	case <-c.done:
+	case <-c.lost:
+	}
 	for _, fd := range []*int{&c.pidfd, &n.holderFD, &n.netFD, &n.userFD} {
 		closeFD(fd)
 	}

@@ -17,6 +17,8 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"----BEGIN PRIVATE KEY----x----END PRIVATE KEY-----BEGIN PRIVATE KEY-----zqab",
 		"machine: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'zqab",
 		"/-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----a=zqab",
+		"see https://zqab's log, zqab is down",
+		"see http://zqab'@, zqab is down",
 		"Authorization: -----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY----- zqab",
 		"Cookie: a=1; b=-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----, -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----; zqab\n zqab",
 	} {

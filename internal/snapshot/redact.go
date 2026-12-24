@@ -1083,6 +1083,11 @@ func (r *redactor) sanitizeURL(value string) string {
 	if value == "" {
 		return ""
 	}
+	// "https://nas's certificate" is about the host "nas", which can stand alone
+	// as well.
+	if end := strings.IndexAny(value, `"'<>`); r.collecting && end > 0 {
+		r.sanitizeURL(value[:end])
+	}
 	u, err := url.Parse(value)
 	if err != nil || u.Hostname() == "" || !urlSchemes[u.Scheme] {
 		return redactedURL

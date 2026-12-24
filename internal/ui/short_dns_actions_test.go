@@ -185,3 +185,34 @@ func TestShortDNSYieldsInsteadOfDroppingMandatoryChrome(t *testing.T) {
 		})
 	}
 }
+
+// TestAHiddenListStillNamesItsCheck: where the list has no room, one line says
+// which check is selected. Alone in its row it has room for the name, and
+// beside the keys it never pushes them to a second row.
+func TestAHiddenListStillNamesItsCheck(t *testing.T) {
+	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+	name := m.probes[m.selected].Name
+	alone := 0
+	for width := 34; width <= 100; width++ {
+		m.width = width
+		lines := viewLines(m.hiddenRegionHelp(false))
+		for _, line := range lines {
+			if textWidth(line) > width {
+				t.Errorf("%d columns: %q is too wide", width, line)
+			}
+		}
+		if strings.Contains(lines[0], "actions") {
+			continue
+		}
+		alone++
+		if !strings.Contains(lines[0], ": "+name) {
+			t.Errorf("%d columns: %q does not name the check %q", width, lines[0], name)
+		}
+		if width >= 8+textWidth("  ·  ↑/↓ move  ·  D details  ·  space actions") {
+			t.Errorf("%d columns: the keys fit beside it, but went to the next row:\n%s", width, strings.Join(lines, "\n"))
+		}
+	}
+	if alone == 0 {
+		t.Error("the line never had a row of its own")
+	}
+}

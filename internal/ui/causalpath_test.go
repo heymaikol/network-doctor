@@ -329,7 +329,7 @@ func TestPathStripEndsAtASignInPage(t *testing.T) {
 		m.width = 100
 		m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}
 		m.refreshAnalysis()
-		if got, want := pathLine(m), "✓ This computer → [✗ Internet]"; got != want {
+		if got, want := pathLine(m), "✓ This computer → [✗ Internet check]"; got != want {
 			t.Errorf("%q: strip = %q, want %q", spec, got, want)
 		}
 	}
@@ -445,7 +445,7 @@ func TestPathStripWithoutATarget(t *testing.T) {
 	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
 		"": nil,
 		"✓ This computer → [✗ Name lookup] · ✓ Internet check": {diagnostic.ProbeDNS: diagnostic.StatusFail},
-		"✓ This computer → [✗ Internet] · ✗ Name lookup":       {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
+		"✓ This computer → [✗ Internet check] · ✗ Name lookup": {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
 	} {
 		m := newModel(nil, false)
 		finishedRun(&m, status)
@@ -524,6 +524,34 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 		if without := strings.Count(pathLine(m), "\n"); with != without {
 			t.Errorf("width %d: %d line breaks with the internet check, %d without", width, with, without)
 		}
+	}
+}
+
+// TestPathRowsAreCountedAsDrawn: a layout plans with the rows before the strip is
+// drawn, so whatever the checks found, those are the rows it has to take.
+func TestPathRowsAreCountedAsDrawn(t *testing.T) {
+	states := []diagnostic.Status{diagnostic.StatusPass, diagnostic.StatusWarn, diagnostic.StatusFail, diagnostic.StatusSkip}
+	drawn := map[int]int{}
+	for _, iface := range states {
+		for _, internet := range states {
+			for _, dns := range states {
+				m := newModel(nil, false)
+				finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: iface, diagnostic.ProbeInternet: internet, diagnostic.ProbeDNS: dns})
+				for m.width = 12; m.width <= 100; m.width++ {
+					rows := 0
+					if line := pathLine(m); line != "" {
+						rows = strings.Count(line, "\n") + 1
+					}
+					if planned := m.drawPath(nil); planned != rows {
+						t.Errorf("width %d, computer %v, internet %v, names %v: planned %d rows, drew %d", m.width, iface, internet, dns, planned, rows)
+					}
+					drawn[rows]++
+				}
+			}
+		}
+	}
+	if drawn[1] == 0 || drawn[2] == 0 || drawn[3] == 0 {
+		t.Errorf("strips drawn by rows: %v", drawn)
 	}
 }
 
@@ -699,17 +727,17 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{
 				diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout), diagnostic.ProbeProxy: fail(""), diagnostic.ProbeDNS: fail(diagnostic.DNSCauseTimeout),
 			}, `
-╭───────────────╮   ┏━━━━━━━━━━━┓   ╭─────────────╮
-│ This computer │╌?╌┃ Internet  ┃   │ Name lookup │
-╰────── ✓ ──────╯   ┗━━━━ ✗ ━━━━┛   ╰───── ✗ ─────╯
-                      no answer        no answer`,
+╭───────────────╮   ┏━━━━━━━━━━━━━━━━┓   ╭─────────────╮
+│ This computer │╌?╌┃ Internet check ┃   │ Name lookup │
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ✗ ─────╯
+                        no answer           no answer`,
 		},
 		"only a proxy got through, so nothing came back directly": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: fail(diagnostic.ConnectionCauseTimeout)}, `
-╭───────────────╮   ╭───────────╮   ╭─────────────╮
-│ This computer │╌?╌│ Internet  │   │ Name lookup │
-╰────── ✓ ──────╯   ╰──── ! ────╯   ╰───── ✓ ─────╯
-                      no answer`,
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer │╌?╌│ Internet check │   │ Name lookup │
+╰────── ✓ ──────╯   ╰────── ! ───────╯   ╰───── ✓ ─────╯
+                        no answer`,
 		},
 		"a step that worked with a warning has no note, and leaves no empty row": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusWarn}}, `
@@ -728,23 +756,23 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 		"a sign-in page": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}}, `
-╭───────────────╮   ┏━━━━━━━━━━━━━━━┓
-│ This computer ┝━━━┫   Internet    ┃
-╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━┛
+╭───────────────╮   ┏━━━━━━━━━━━━━━━━┓
+│ This computer ┝━━━┫ Internet check ┃
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛
                       sign-in page?`,
 		},
 		"no interface has a link": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭──────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰─── ⊘ ────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
+┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
   not connected`,
 		},
 		"whether there is a link is not known": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭──────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰─── ⊘ ────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
+┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
   check failed`,
 		},
 		"the name server answered with an error": {

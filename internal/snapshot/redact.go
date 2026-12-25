@@ -262,10 +262,10 @@ type redactor struct {
 	networks       map[netip.Prefix]bool
 	prefixWidths   []int
 	prefixIPCounts map[string]uint32
-	// replacements is aliases and ips as the sorted table knownSpans scans.
-	// It is nil until built and again after any write to either mapping, which
-	// is why every such write goes through mapAlias or mapIP.
-	replacements *[256][]replacement
+	// replacements is aliases and ips as the table knownSpans reads. It is nil
+	// until built, and every later write to either mapping goes through mapAlias
+	// or mapIP, which add to it.
+	replacements *knownTable
 	// shapes is what read finds in a text without the known values. It depends
 	// on the text alone, and every text is read to collect and to write.
 	shapes map[string][]span
@@ -282,15 +282,22 @@ func (r *redactor) mapAlias(kind, value, alias string) {
 	if r.aliases[kind] == nil {
 		r.aliases[kind] = map[string]string{}
 	}
-	r.aliases[kind][value] = alias
+	names := []string{value}
 	if kind == "host" {
 		// "nas." is "nas" as well, which a text can go on with.
-		r.aliases[kind][strings.TrimSuffix(value, ".")] = alias
+		names = append(names, strings.TrimSuffix(value, "."))
+	}
+	for _, name := range names {
+		old := r.aliases[kind][name]
+		r.aliases[kind][name] = alias
+		r.replacements.add(replacement{name, alias, anyCase(kind)}, old)
 	}
 	r.aliasKeys[mapKey(kind, value)] = alias
 	r.aliasKeys[mapKey(kind, alias)] = alias
-	r.replacements = nil
 }
+
+// anyCase reports whether kind's names are the same in any case.
+func anyCase(kind string) bool { return kind == "host" || kind == "user" }
 
 // mapKey is aliasKey for a map that holds every namespace.
 func mapKey(kind, value string) string {
@@ -300,7 +307,7 @@ func mapKey(kind, value string) string {
 func (r *redactor) mapIP(key, alias string) {
 	r.ips[key] = alias
 	r.issuedIPAliases[alias] = true
-	r.replacements = nil
+	r.replacements.add(replacement{key, alias, false}, "")
 }
 
 func (r *redactor) collectSnapshot(s Snapshot) {
@@ -2344,37 +2351,102 @@ func (r *redactor) redactCertificateNames(match string) string {
 	return match[:at] + strings.Join(names, ", ")
 }
 
-// replacementTable returns the known values longest first, equal lengths in
-// byte order. One spelling can be a key in two mappings, so the target breaks
-// the last tie and the order never depends on map iteration. Every alias
+// A knownTable finds a known value by its spelling, so reading a text takes the
+// same time however many there are. One spelling can be a key in two mappings,
+// or in one that any case spells. The first in byte order is taken, then the
+// first target, so the choice never depends on map iteration. Every alias
 // begins with its namespace, so between two alias namespaces that tie is the
 // namespace name: free text gives no context to choose one. A spelling that is
 // also a recorded address does not reach this tie at all; see knownAlias.
-func (r *redactor) replacementTable() *[256][]replacement {
-	if r.replacements != nil {
-		return r.replacements
+type knownTable struct {
+	// lengths holds, for a first byte, the lengths of the values that begin
+	// with it, longest first.
+	lengths [256][]int
+	exact   map[string]replacement
+	folded  map[foldedName]replacement
+}
+
+// A foldedName is a name in any case. Two cases of a letter can differ in
+// length, and a name is only looked for where a text has one of its length.
+type foldedName struct {
+	length int
+	name   string
+}
+
+// add puts pair in the table, in the place of the one that gave its value the
+// pseudonym old.
+func (t *knownTable) add(pair replacement, old string) {
+	if t == nil || pair.from == "" {
+		return
 	}
-	pairs := make([]replacement, 0)
-	for kind, values := range r.aliases {
-		for from, to := range values {
-			pairs = append(pairs, replacement{from, to, kind == "host" || kind == "user"})
+	c, n := pair.from[0], len(pair.from)
+	t.addLength(c, n)
+	if !pair.fold {
+		if held, ok := t.exact[pair.from]; !ok || pair.replaces(held, old) {
+			t.exact[pair.from] = pair
 		}
+		return
 	}
-	for from, to := range r.ips {
-		pairs = append(pairs, replacement{from, to, false})
+	if letter(c) {
+		t.addLength(c^0x20, n)
 	}
-	slices.SortFunc(pairs, func(a, b replacement) int {
-		return cmp.Or(cmp.Compare(len(b.from), len(a.from)), cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))
-	})
-	r.replacements = new([256][]replacement)
-	for _, pair := range pairs {
-		if pair.from == "" {
-			continue
+	key := foldedName{n, foldCase(pair.from)}
+	if held, ok := t.folded[key]; !ok || pair.replaces(held, old) {
+		t.folded[key] = pair
+	}
+}
+
+func (t *knownTable) addLength(c byte, n int) {
+	at, ok := slices.BinarySearchFunc(t.lengths[c], n, func(a, b int) int { return cmp.Compare(b, a) })
+	if !ok {
+		t.lengths[c] = slices.Insert(t.lengths[c], at, n)
+	}
+}
+
+// find returns the replacement of text, whose folded spelling is folded.
+func (t *knownTable) find(text, folded string) (replacement, bool) {
+	pair, ok := t.exact[text]
+	if other, any := t.folded[foldedName{len(text), folded}]; any && (!ok || other.before(pair)) {
+		return other, true
+	}
+	return pair, ok
+}
+
+// replaces reports whether a, whose value had the pseudonym old, takes the place
+// of held. Pseudonyms of one kind begin the same, so a new one stands to those
+// of other kinds as the old one did.
+func (a replacement) replaces(held replacement, old string) bool {
+	return a.before(held) || held == (replacement{a.from, old, a.fold})
+}
+
+func (a replacement) before(b replacement) bool {
+	return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) < 0
+}
+
+// foldCase returns one spelling for all the texts strings.EqualFold calls equal.
+func foldCase(s string) string {
+	return strings.Map(func(c rune) rune {
+		if c < utf8.RuneSelf && !unicode.IsLetter(c) {
+			return c
 		}
-		c := pair.from[0]
-		r.replacements[c] = append(r.replacements[c], pair)
-		if other := c ^ 0x20; pair.fold && letter(c) {
-			r.replacements[other] = append(r.replacements[other], pair)
+		least := c
+		for f := unicode.SimpleFold(c); f != c; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, s)
+}
+
+func (r *redactor) replacementTable() *knownTable {
+	if r.replacements == nil {
+		r.replacements = &knownTable{exact: map[string]replacement{}, folded: map[foldedName]replacement{}}
+		for kind, values := range r.aliases {
+			for from, to := range values {
+				r.replacements.add(replacement{from, to, anyCase(kind)}, "")
+			}
+		}
+		for from, to := range r.ips {
+			r.replacements.add(replacement{from, to, false}, "")
 		}
 	}
 	return r.replacements
@@ -2386,7 +2458,11 @@ func (r *redactor) replacementTable() *[256][]replacement {
 // substrings of ordinary words often enough to matter, and an interface named
 // "lo" must not turn "hello" into "helX".
 func (r *redactor) knownSpans(value string) []span {
-	pairs := r.replacementTable()
+	table := r.replacementTable()
+	if len(table.exact)+len(table.folded) == 0 {
+		return nil
+	}
+	folded, ascii := foldCase(value), !strings.ContainsFunc(value, func(c rune) bool { return c >= utf8.RuneSelf })
 	var spans, hosts []span
 	for i := 0; i < len(value); {
 		// No known value stands alone from inside a word: standsAlone's test
@@ -2395,12 +2471,19 @@ func (r *redactor) knownSpans(value string) []span {
 			i++
 			continue
 		}
-		for _, pair := range pairs[value[i]] {
-			n := len(pair.from)
-			if n > len(value)-i {
+		for _, n := range table.lengths[value[i]] {
+			if n > len(value)-i || !standsAlone(value, i, n) {
 				continue
 			}
-			if text := value[i : i+n]; text != pair.from && (!pair.fold || !strings.EqualFold(text, pair.from)) || !standsAlone(value, i, n) {
+			text := value[i : i+n]
+			fold := ""
+			if ascii {
+				fold = folded[i : i+n]
+			} else {
+				fold = foldCase(text)
+			}
+			pair, ok := table.find(text, fold)
+			if !ok {
 				continue
 			}
 			// A value inside the last one found is that one's. One that

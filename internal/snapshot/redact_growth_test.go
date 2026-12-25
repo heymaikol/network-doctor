@@ -37,6 +37,21 @@ func TestSupportWorkGrowsWithTheNumberOfValues(t *testing.T) {
 		"IPv6 networks": func(n int) Snapshot {
 			return routes(n, func(i int) Route { return Route{Prefix: fmt.Sprintf("fd00:0:%x::/64", i)} })
 		},
+		"new addresses between texts": func(n int) Snapshot {
+			o := Observed{}
+			for i := range n {
+				o.Attempts = append(o.Attempts, Attempt{IP: address(i), Error: "refused"})
+			}
+			return Snapshot{Checks: []Check{{Observed: &o}}}
+		},
+		// "H1.." gives "H1." another pseudonym while the texts are written.
+		"names that change between texts": func(n int) Snapshot {
+			o := Observed{}
+			for i := range n / 8 {
+				o.Attempts = append(o.Attempts, Attempt{Error: fmt.Sprintf("https://h%d./ https://h%d../ https://H%d./ https://H%d../", i, i, i, i)})
+			}
+			return Snapshot{Checks: []Check{{Observed: &o}}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			few, many := allocated(shape(1000)), allocated(shape(8000))

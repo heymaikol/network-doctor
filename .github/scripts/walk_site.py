@@ -37,15 +37,20 @@ user_pref("general.smoothScroll", false);
 """
 TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
+NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
+"""
 CONTROLS = """const controls = [...document.querySelectorAll(
-  'a[href], button, summary, video[controls], [tabindex]')].filter(e =>
-  e.tabIndex >= 0 && !e.disabled && e.checkVisibility({visibilityProperty: true}));
-const name = e => (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50);
+  'a[href], button, input, select, textarea, summary, video[controls], [tabindex]')].filter(e =>
+  e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
+// Tab stops at one radio button of a group.
+const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
+const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
 """
 FOCUS = """const e = document.activeElement;
 if (!e || e === document.body || e === document.documentElement) return null;
-const known = 'walked' in e.dataset, rects = [...e.getClientRects()], wrong = [];
-e.dataset.walked = '';
+const known = 'walked' in e.dataset, same = e.dataset.walked === 'last', rects = [...e.getClientRects()], wrong = [];
+for (const o of document.querySelectorAll('[data-walked=last]')) o.dataset.walked = '';
+e.dataset.walked = 'last';
 const inside = r => r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
 for (const r of rects) {
   const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
@@ -62,8 +67,7 @@ const shows = x => { const s = getComputedStyle(x);
 const video = e.tagName === 'VIDEO';
 // Inside a video the focus is on one of the browser's own buttons.
 if (!shows(e) && !(video && (shows(e.parentElement) || !e.matches(':focus-visible')))) wrong.push('does not show the focus');
-return {name: (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50), known, wrong,
-  video, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
+return {name: name(e), known, same, wrong, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
 
 
 class Browser:
@@ -96,6 +100,8 @@ class Browser:
         return self
 
     def __exit__(self, *_):
+        self.answers.close()
+        self.socket.close()
         self.process.kill()
         self.process.wait()
 
@@ -168,7 +174,7 @@ def on_paper(browser):
 
 def walk(browser, back):
     """Go through the page on the screen. Returns the number of stops and what is wrong."""
-    wrong, stops, on_video = [], 0, 0
+    wrong, stops, on_same = [], 0, 0
     if back:
         browser.js("for (const d of document.querySelectorAll('details')) d.open = true;"
                    "const end = document.createElement('button'); end.id = 'walk-end'; end.style = 'position: fixed; opacity: 0';"
@@ -177,19 +183,19 @@ def walk(browser, back):
         browser.press(*((SHIFT, TAB) if back else (TAB,)))
         if back and not stops:
             browser.js("document.getElementById('walk-end')?.remove()")
-        stop = browser.js(FOCUS)
-        if stop and stop["video"] and stop["known"] and on_video < 20:
-            on_video += 1  # a video has controls of its own, and keeps the focus while they are walked
+        stop = browser.js(NAME + FOCUS)
+        if stop and stop["same"] and on_same < 20:
+            on_same += 1  # a video or a date has parts of its own, and keeps the focus while they are walked
             continue
         if not stop or stop["known"]:
             break
-        stops, on_video = stops + 1, 0
+        stops, on_same = stops + 1, 0
         wrong += [f"{stop['name']!r} {w}" for w in stop["wrong"]]
         if stop["folded"]:
             browser.press(ENTER)
             if browser.js("return !document.activeElement.parentElement.open"):
                 wrong.append(f"{stop['name']!r} does not open with Enter")
-    missed = browser.js(CONTROLS + "return controls.filter(e => !('walked' in e.dataset)).map(name)")
+    missed = browser.js(NAME + CONTROLS + "return missed.map(name)")
     return stops, wrong + [f"{m!r} is not reached" for m in missed]
 
 

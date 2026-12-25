@@ -96,6 +96,8 @@ jobs:
       # the sitemap was written.
       - name: Verify the built site
         run: go run ./cmd/docsite -verify _site
+      - name: Test the keyboard walk on broken pages
+        run: python3 .github/scripts/test_walk_site.py
       # The second walk has to fail: without its scroll margin the page cuts off
       # links that have the focus. A check that misses this is no check.
       - name: Walk every page with the keyboard at 200 percent zoom

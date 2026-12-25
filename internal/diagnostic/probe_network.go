@@ -291,6 +291,14 @@ func splitFamilies(ips []net.IP) (v4, v6 []net.IP) {
 	return v4, v6
 }
 
+// budgetEnded reports whether ctx has run out. A dial watches the same deadline
+// with a timer of its own, and when that one fires first the dial has already
+// failed while ctx.Err is still nil.
+func budgetEnded(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ctx.Err() != nil || ok && !time.Now().Before(deadline)
+}
+
 // dialIPs races ip:port connection attempts Happy Eyeballs style (RFC 8305):
 // addresses are interleaved by family (IPv6 first), each attempt starts
 // attemptDelay after the previous one (sooner once it fails), and the first
@@ -345,7 +353,7 @@ func (o *netops) dialIPs(ctx context.Context, ips []net.IP, port int) (net.Conn,
 				att := Attempt{IP: ip, Dur: since(start), Err: err}
 				if err != nil {
 					att.Cause = ConnectionFailureCause(err)
-					att.Aborted = dctx.Err() != nil
+					att.Aborted = budgetEnded(dctx)
 				}
 				results <- result{conn, att}
 				if err != nil {

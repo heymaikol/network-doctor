@@ -35,7 +35,7 @@ Only look at the beginner challenges, without starting one: `netdoc-sim starters
 ## <a id="the-session" name="the-session">What happens</a>
 
 1. **Read** which host does not work.
-2. **Look around** with `ping`, `dig`, `curl`, `ip route`, `ss`, `traceroute`, `nc`. You are inside the broken computer.
+2. **Look around** with `ping`, `dig`, `curl`, `ip route`, `ss`, `traceroute`, `nc`. Only the network is fake: **your files are real,** so a deleted file is really gone.
 3. **Type `exit`** and choose your answer. `b` shows the task again, `s` goes back, `q` gives up.
 4. **See the fault,** the evidence, both answers, and your time.
 
@@ -66,15 +66,7 @@ second simulator, no second generator, and no second scoring path: every entry
 resolves through the same builder, plays on the same namespaces, is graded by the
 same oracle, and is replayable by its own id.
 
-A pack names **the layer you are practising**, which is a hint you asked for.
-Two design rules keep it a hint rather than an answer key:
-
-- Every pack holds **at least two** possible answers.
-- **One entry per pack is a network with nothing wrong with it.**
-
-That second rule is why there is no DNS pack: the answer vocabulary has exactly
-one DNS entry on purpose, so a "DNS" pack would be the answer. DNS is practiced
-inside `fundamentals`, where it is one of four things it could be.
+A pack names **the layer you practise** and holds at least two possible answers. In some packs one network has nothing wrong with it.
 
 `netdoc-sim starters <pack>` prints a pack's ids in order, so it can be worked
 through deliberately. `-starter` draws one at random, because the command keeps no
@@ -154,9 +146,7 @@ frozen condition list and its own generator version.
 resolves, replays, and shares identically; its digits name a case somebody wrote
 rather than a seed to search from.
 
-> Run `netdoc-sim challenge` or `netdoc-sim authored` to get current ids. The
-> current generation is stated in the README and the man page, which are checked
-> by `TestCurrentChallengeExamplesUseCurrentGeneration`.
+> Run `netdoc-sim challenge` or `netdoc-sim authored` to get current ids.
 
 </details>
 

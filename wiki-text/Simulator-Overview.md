@@ -84,10 +84,7 @@ you meant by them:
    `./netdoc-sim run healthy` use the `./netdoc` you just built beside it.
 3. A `netdoc` on `$PATH`.
 
-Two traps: `go run ./cmd/netdoc-sim` puts the binary in a build cache, so step 2
-finds nothing, so build it, or pass `-netdoc`. And build with `CGO_ENABLED=0`, or a
-cgo build may resolve through the host's system resolver instead of the node's
-private `/etc/resolv.conf`, testing the host rather than the simulation.
+`go run ./cmd/netdoc-sim` finds nothing in step 2, so build it, or pass `-netdoc`.
 
 Every result records the absolute path and the version string *that binary
 printed*, so a result names the build that produced it.
@@ -154,7 +151,7 @@ netdoc-sim cleanup <id>         # release it (or -all)
 > into a host shell as a substitute for running the simulator.
 
 `netdoc-sim help` prints every command and flag with its default. That output is
-tested for exact agreement with the real command, the man page, and all six shell
+tested for exact agreement with the real command, the man page, and all three shell
 completion files, so it is never out of date, and this page does not repeat it.
 
 </details>
@@ -210,7 +207,7 @@ lets the prose be improved without breaking the test suite.
 
 The scenario files themselves are the authoritative examples, and the guide names
 which one to start from for each feature: single-segment, routed, dual-stack,
-multipath, proxies, TLS, timed faults, campaigns. Start there rather than from a
+two paths, proxies, TLS, timed faults, campaigns. Start there rather than from a
 blank file:
 
 - [`internal/simulation/scenarios/`](https://github.com/heymaikol/network-doctor/tree/main/internal/simulation/scenarios)

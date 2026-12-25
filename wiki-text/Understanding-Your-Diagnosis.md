@@ -27,18 +27,12 @@ This result covers only what this run checked, at that time.
 <details markdown="1">
 <summary>Online via the proxy, direct connection blocked</summary>
 
-<!-- netdoc-output -->
-*"Online via the environment proxy: direct egress is blocked (proxy-only network)."*
-
 Check whether the app uses the required proxy. This does not show that the proxy can reach the app’s destination.
 
 </details>
 
 <details markdown="1">
 <summary>The proxy check failed</summary>
-
-<!-- netdoc-output -->
-*"…the configured environment proxy check failed, so apps that use the proxy will fail…"*
 
 Check the app’s proxy settings, the proxy address and any bypass rules. Keep proxy settings that your network requires. The problem can be temporary or concern one destination only.
 
@@ -47,9 +41,6 @@ Check the app’s proxy settings, the proxy address and any bypass rules. Keep p
 <details markdown="1">
 <summary>QUIC over UDP/443 failed</summary>
 
-<!-- netdoc-output -->
-*"…the QUIC handshake over UDP/443 failed. Applications can fall back to TCP, which may feel slower."*
-
 TCP/443 worked. Filtering, routing or the tested server are all possible reasons. Apps that can use TCP instead may still work.
 
 </details>
@@ -57,18 +48,12 @@ TCP/443 worked. Filtering, routing or the tested server are all possible reasons
 <details markdown="1">
 <summary>Encrypted DNS is unavailable</summary>
 
-<!-- netdoc-output -->
-*"The resolver may be unavailable, or the network may be blocking or interfering with DoH/DoT."*
-
 Ordinary DNS worked. If only some apps have trouble, check whether they use an encrypted resolver of their own.
 
 </details>
 
 <details markdown="1">
 <summary>System DNS and public DNS disagree</summary>
-
-<!-- netdoc-output -->
-*"…system DNS and public DNS disagree; split DNS or filtering may be intentional…"*
 
 On a VPN or a work network this can be on purpose. Check which answer the app needs.
 
@@ -112,9 +97,6 @@ The link may be down, or the tool could not read its state. Read the row before 
 <details markdown="1">
 <summary>A sign-in page (captive portal)</summary>
 
-<!-- netdoc-output -->
-*"Behind a captive portal: traffic is intercepted until you sign in to the network."*
-
 On a network you trust, sign in the usual way and run again. The tool may show an address from the answer. It never opens it by itself.
 
 </details>
@@ -122,12 +104,9 @@ On a network you trust, sign in the usual way and run again. The tool may show a
 <details markdown="1">
 <summary>Internet, on this side</summary>
 
-<!-- netdoc-output -->
-*"…neither it nor the general internet is reachable: local egress problem."*
+Check the default route (`I` in the toolbox), the gateway and the Wi-Fi connection. Without a recorded local cause, the failed rows alone do not show where it breaks.
 
-Check the default route (`i` in the toolbox), the gateway and the Wi-Fi connection. Without a recorded local cause, the failed rows alone do not show where it breaks.
-
-On Linux, `--json` can name the reason under `cause`: `no_default_route`, `gateway_unreachable`, `selected_path_failed` or `preferred_route_failed`.
+`--json` can name the reason under `cause`: `no_default_route`, `gateway_unreachable`, `selected_path_failed` or `preferred_route_failed`.
 
 </details>
 
@@ -163,15 +142,12 @@ Perhaps only the target did not answer. This result does not say whose fault it 
 
 A **warning** on a banner row is not a failure. Some services wait for the client to speak first:
 
-<!-- netdoc-output -->
-*"…accepts TCP but sent no service banner."*
-
 This result does not say who owns the fault.
 
 <details markdown="1">
 <summary>TLS causes for scripts</summary>
 
-`--json` gives a stable `cause`: `certificate_expired`, `certificate_not_yet_valid`, `hostname_mismatch`, `untrusted_issuer`, `tls_handshake_failure`, `tcp_unreachable`, `timeout`, `connection_closed`. The full list is under [JSON output](https://github.com/heymaikol/network-doctor/blob/main/README.md#json-output).
+`--json` gives a stable `cause`: `certificate_expired`, `certificate_not_yet_valid`, `hostname_mismatch`, `untrusted_issuer`, `tls_handshake_failure`, `tcp_unreachable`, `timeout`, `connection_closed`. The full list is under [JSON output](https://networkdoctor.dev/docs/reference/#json-output).
 
 </details>
 
@@ -203,9 +179,6 @@ If it happens every time, report your Network Doctor version, your operating sys
 ✗ TCP api.example.com:443
 ```
 
-<!-- netdoc-output -->
-*"…is unreachable though DNS and the general internet work: remote port closed, firewall, or VPN routing."*
-
 Check the address, the port and the VPN. If it stays, review the failed TCP row for private details and send it to whoever runs the service.
 
 **Nothing outside answers**
@@ -219,9 +192,6 @@ Check the address, the port and the VPN. If it stays, review the failed TCP row 
 ✗ TCP api.example.com:443
 ```
 
-<!-- netdoc-output -->
-*"…resolves but neither it nor the general internet is reachable: local egress problem."*
-
 Start with the interface, the route and the gateway. These rows do not show whether the service, the local network or the provider caused it. The internet check does not depend on the name lookup.
 
 </details>
@@ -234,7 +204,7 @@ Start with the interface, the route and the gateway. These rows do not show whet
 | `t` | `traceroute` |
 | `c` | `curl`, or a matching handshake for SSH and SMTP |
 | `m` | `mtr` or `pathping` |
-| `i` | the route table |
+| `I` | the route table |
 | `s` | sockets |
 | `tab` | the next running tool |
 

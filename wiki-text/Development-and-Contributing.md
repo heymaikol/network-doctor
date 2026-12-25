@@ -63,7 +63,7 @@ CGO_ENABLED=0 go build -o netdoc-sim ./cmd/netdoc-sim
 
 | Package | Owns |
 |---|---|
-| `main.go` | CLI arguments, process I/O, application startup |
+| `internal/app` | CLI arguments, process I/O, application startup |
 | `internal/diagnostic` | Target parsing, native probes, per-OS route/SSID lookups, verdict logic, with **no terminal presentation** |
 | `internal/ui` | Bubble Tea state, rendering, tool jobs |
 | `internal/report` | The stable JSON report shape |
@@ -92,13 +92,13 @@ Other standing rules:
 <details markdown="1">
 <summary><h3><a id="the-validation-gate" name="the-validation-gate">Check it before you send it</a></h3></summary>
 
-Run the complete gate before submitting. The authoritative, copy-pasteable list
-is the README's
-[Tests section](https://github.com/heymaikol/network-doctor/blob/main/README.md#tests):
-it pins exact tool versions, and it is what the `gate` skill and CI both point
-at. Do not work from a copy.
+```sh
+./scripts/check.sh
+```
 
-What it covers, and why each part is there:
+That is enough for an ordinary change. [Some changes need more](https://github.com/heymaikol/network-doctor/blob/main/docs/validation.md#additional-checks-by-what-you-touched).
+
+What [the complete gate](https://github.com/heymaikol/network-doctor/blob/main/docs/validation.md#the-complete-gate) covers, and why:
 
 | Stage | Why |
 |---|---|
@@ -106,7 +106,7 @@ What it covers, and why each part is there:
 | `-tags integration` | Real-socket tests. **Loopback only.** |
 | `-tags netns_integration` | Real Linux namespaces. Rootless; skips itself where unavailable. |
 | `-race` (plain and integration) | The probe scheduler is concurrent by design. |
-| Fuzz: sanitizer, target parser, encrypted-DNS response verifier | These are the three parsers that see hostile input. |
+| Fuzz | Everything that reads hostile input. |
 | `golangci-lint`, `govulncheck`, `goreleaser check` | Lint, known vulnerabilities, release config. |
 
 Two flags in that gate look redundant and are not: the namespace suite keeps `-v`
@@ -209,7 +209,7 @@ Before writing documentation, check [Documentation Map](Documentation-Map). The
 short version: if correctness depends on the documentation changing in the **same
 commit** as the code, it belongs in the repository, and several surfaces are
 tested for exact agreement with the real binary, so a flag added without updating
-the man page and all six completion files will fail the build.
+the man page and all three completion files will fail the build.
 
 A documentation-only change does not require running the namespace integration
 tests unless it exposes a reason to verify namespace behaviour.

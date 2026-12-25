@@ -21,10 +21,7 @@ netdoc-sim hunt healthy --seed 20260101 --case 4 --json
 netdoc-sim hunt healthy --seed 20260101 --case 4 --dry-run --json
 ```
 
-The property that makes this usable: **case N is derived from the hunt seed, the
-base scenario, and the case number alone.** So `--case N --seed S` regenerates
-that exact case without first running cases 0 through N-1. A colleague can
-reproduce case 4 of your hunt in one command.
+**One command repeats one case,** without the cases before it. Copy the command that the hunt prints: it also holds the lane, the fault limit and the generator version.
 
 `netdoc-sim help` prints the flags and their defaults and limits. The accepted
 base scenarios and the mutation registry live in

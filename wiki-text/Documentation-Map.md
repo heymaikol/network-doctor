@@ -65,63 +65,19 @@ as a specification, and points at the tested source for the exact values.
 </details>
 
 <details markdown="1">
-<summary><h3><a id="deliberate-non-duplications" name="deliberate-non-duplications">What is not repeated here, on purpose</a></h3></summary>
+<summary><h3><a id="deliberate-non-duplications" name="deliberate-non-duplications">What is not repeated here,</a> <a id="why-nothing-was-moved-out-of-the-repository" name="why-nothing-was-moved-out-of-the-repository">and why</a></h3></summary>
 
-Things a wiki naturally wants to include, and why these pages do not:
+Exact lists stay beside the code: tests compare them with the program, and every release carries its own copy. This wiki has only one version, the newest.
 
-**No flag reference.** `netdoc --help` and `netdoc-sim help` print every flag with
-its default, and both are checked against the man pages and all six shell
-completion files. A wiki copy would be a fifth surface with no test behind it.
+| You want | Ask |
+|---|---|
+| Flags | `netdoc --help`, `netdoc-sim help` |
+| Scenarios | `netdoc-sim scenarios` |
+| Challenge ids | `netdoc-sim challenge`, `netdoc-sim authored` |
+| Install commands | [Installation](https://networkdoctor.dev/docs/installation/) |
+| All exit codes | [`netdoc`](https://networkdoctor.dev/docs/reference/#exit-codes), [`netdoc-sim`](https://github.com/heymaikol/network-doctor/blob/main/packaging/netdoc-sim.1) |
 
-**No scenario list.** `netdoc-sim scenarios` prints the current one, and the
-README already says so explicitly.
-
-**No literal generated challenge ids.** The repository has a test,
-`TestCurrentChallengeExamplesUseCurrentGeneration`, that checks every challenge
-id example in the README, `docs/simulation.md`, the `Dockerfile`,
-`cmd/netdoc-sim/challenge.go`, the man page, and the CLI help against the current
-generation, and fails if one is stale or does not resolve. **It cannot see this
-wiki.** So the wiki names id *versions* and
-*shapes*, and directs readers to `netdoc-sim challenge` / `authored` for real ones.
-
-**No answer vocabulary.** The in-session menu prints it, and duplicating it would
-be a partial spoiler as well as a drift risk.
-
-**No install command block.** Taps, buckets, repository URLs, and package names
-change with releases. See [Installation details](https://networkdoctor.dev/docs/installation/) for
-the maintained commands.
-
-**No exit-code table.** See [`netdoc` exit codes](https://networkdoctor.dev/docs/reference/#exit-codes)
-and the [`netdoc-sim` manual](https://github.com/heymaikol/network-doctor/blob/main/packaging/netdoc-sim.1).
-
-</details>
-
-<details markdown="1">
-<summary><h3><a id="why-nothing-was-moved-out-of-the-repository" name="why-nothing-was-moved-out-of-the-repository">Why the exact texts stay beside the code</a></h3></summary>
-
-The audit that produced this wiki found **no repository document that should be
-relocated**, and the reasons are concrete rather than conservative:
-
-- **`README.md`** carries a challenge-id example asserted by
-  `cmd/netdoc-sim/packaging_test.go`, and is linked by `docs/simulation.md`,
-  `CONTRIBUTING.md`, and the repository's `gate` skill (via `#tests`). It is also
-  the repository landing page and the only documentation a `go install` user
-  reliably sees.
-- **`docs/simulation.md`** is referenced by path or anchor from
-  `packaging/netdoc-sim.1`, the `Dockerfile`'s
-  `org.opencontainers.image.documentation` label, `internal/simulation/challenge.go`,
-  `internal/simulation/scenarios/healthy.yaml`, `packaging_test.go`, and the same
-  challenge-id test. Moving it would break a shipped container label and several
-  source cross-references.
-- **`CONTRIBUTING.md`** is linked from the README and from GitHub's contribution
-  UI, and is correct for whichever tag you checked out, a property a single
-  always-latest wiki cannot have.
-- **Man pages and completions** are packaged artefacts and are test-enforced
-  against the real CLI.
-
-A tagged release, an offline source tree, and a distribution package all need to
-carry their own documentation. A wiki has exactly one version, always the latest,
-which is right for explanation and wrong for reference.
+The answers of Challenge Mode are left out so that nothing is given away.
 
 </details>
 
@@ -135,7 +91,7 @@ which is right for explanation and wrong for reference.
 - **A detail needed only to understand the implementation:** explain it beside the code.
 
 One extra rule for the simulator: adding a `netdoc-sim` flag or command means
-updating the man page **and all six completion files** in the same commit.
+updating the man page **and all three completion files** in the same commit.
 `TestShippedSurfacesDeclareExactlyTheRealCommands` and its per-flag sibling will
 fail the build otherwise, which is the mechanism working, not an obstacle.
 
@@ -144,47 +100,13 @@ fail the build otherwise, which is the mechanism working, not an obstacle.
 <details markdown="1">
 <summary><h3><a id="keeping-this-wiki-honest" name="keeping-this-wiki-honest">How this wiki stays correct</a></h3></summary>
 
-Most of a wiki is explanation, and nothing can test explanation. Two habits keep
-the untestable part small:
+No test reads this wiki, so:
 
-1. **Link, do not copy.** Every exact value should be one click from its tested
-   source.
-2. **Prefer statements that survive change.** *"The row never falls back to port
-   53"* is a design invariant. *"The default timeout is 4 seconds"* is a value that
-   will move, so point at `netdoc --help` instead.
+1. **Link, do not copy.** Every exact value is one click from its tested source.
+2. **Write what stays true.** "The row never falls back to port 53" stays. "The timeout is 4 seconds" does not.
+3. <a id="quoting-what-netdoc-prints" name="quoting-what-netdoc-prints">**Do not quote whole sentences of `netdoc`.**</a> They change. Say what they mean.
 
-**<a id="quoting-what-netdoc-prints" name="quoting-what-netdoc-prints">Quoting what netdoc prints</a>**
-
-Sentences netdoc actually prints are the exception, and those are checked. Put
-`<!-- netdoc-output -->` immediately before the quotation:
-
-```markdown
-<!-- netdoc-output -->
-*"Online via the environment proxy: direct egress is blocked (proxy-only
-network)."*
-```
-
-`cmd/docsite` reads the strings `internal/diagnostic/diagnosis.go` builds, which
-is the file that decides every summary and verdict detail netdoc prints, and
-fails the site build when a marked quotation is not one of them. That runs on
-every push and on the `gollum` trigger, so editing a page in the browser checks
-it too. Markdown
-line wrapping is not significant. A `…` inside the quotation stands for text left
-out, either a hostname netdoc interpolates or a clause the point does not need,
-so quote the part that has to stay true and elide the rest.
-
-The check runs in the other direction as well: an unmarked quotation long enough
-to be netdoc's own text also fails, so a verified sentence cannot be quietly
-demoted to prose by deleting one line.
-
-Deliberately outside the contract, because neither is what the program prints:
-the sketched row blocks in
-[Understanding Your Diagnosis](Understanding-Your-Diagnosis), which use invented
-hostnames and no colour, and fenced blocks generally, which hold commands to type
-rather than output to expect.
-
-If you find this wiki disagreeing with the repository, **the repository is
-right**, and the wiki has a bug worth an issue.
+If this wiki and the repository disagree, **the repository is right.** Please open an issue.
 
 </details>
 

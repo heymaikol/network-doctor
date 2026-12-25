@@ -18,7 +18,7 @@
 |---|---|
 | Windows ZIP | Open the extracted folder with `netdoc.exe`. Type `powershell` in its address bar, press Enter, and run `.\netdoc.exe --version`. |
 | An installed package | Open a new terminal and run `netdoc --version`. [Still nothing?](https://networkdoctor.dev/docs/installation/#check-your-installation) |
-| A single file, macOS or Linux | In the download folder, run `./FILENAME --version` with the full filename. [Still nothing?](https://networkdoctor.dev/docs/installation/#prebuilt-binaries-go-install-and-building-from-a-clone) |
+| A single file, macOS or Linux | In the download folder, run `./FILENAME --version` with the full filename. [Still nothing?](https://networkdoctor.dev/docs/installation/#run-the-standalone-linux-binary) |
 
 A line like `netdoc 2.5.0` means that it starts. It says nothing about your connection. The package is called `network-doctor`, the command `netdoc`.
 
@@ -28,7 +28,9 @@ A line like `netdoc 2.5.0` means that it starts. It says nothing about your conn
 <details class="result" markdown="1">
 <summary><picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/start-run.svg" width="368" height="150" alt="In a terminal, type netdoc and press Enter."></picture><h2><a id="2-run-it" name="2-run-it">2. Run it</a></h2> <small>Windows ZIP: <code>.\netdoc.exe</code></small></summary>
 
-**At work or school?** Ask first. These contact <a id="online-checks-if-allowed" name="online-checks-if-allowed">public test services</a>.
+**This goes online:** to <a id="online-checks-if-allowed" name="online-checks-if-allowed">public test services</a>, a public DNS server, and GitHub to look for a newer version. At work or school, ask first.
+
+**Windows ZIP:** write `.\netdoc.exe` instead of `netdoc`. **A single downloaded file:** `./FILENAME`.
 
 <div class="choices" markdown="1">
 <div markdown="1">
@@ -56,8 +58,6 @@ Put your site in place of `github.com`.
 
 </div>
 </div>
-
-**Windows ZIP:** write `.\netdoc.exe` instead of `netdoc`. **A single downloaded file:** `./FILENAME`.
 
 <details markdown="1">
 <summary>Which commands stay away from the test services?</summary>
@@ -141,7 +141,7 @@ Network Doctor can run your system’s own tools: `ping`, `dig`/`nslookup`, `cur
 netdoc --json host
 ```
 
-One JSON document, no screen. Field names, status words (`PASS`/`WARN`/`FAIL`/`SKIP`/`N/A`) and verdicts are **stable**. `failed_stage` names the first check that failed. [All fields](https://networkdoctor.dev/docs/reference/#json-output)
+One JSON document, no screen. Field names, status words (`PASS`/`WARN`/`FAIL`/`SKIP`/`N/A`/`INCOMPLETE`) and verdicts are **stable**. `failed_stage` names the first check that failed. [All fields](https://networkdoctor.dev/docs/reference/#json-output)
 
 With `--watch` it writes one JSON object per line (NDJSON) with a timestamp, until you stop it:
 

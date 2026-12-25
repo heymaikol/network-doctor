@@ -15,7 +15,7 @@ New here? **[Install it and run it once](Getting-Started)**. It is free, runs wi
 <details markdown="1">
 <summary><h3><a id="i-want-to-play-with-the-simulator" name="i-want-to-play-with-the-simulator">Play: find a hidden fault</a></h3></summary>
 
-1. **[Challenge Mode](Challenge-Mode)**: find the fault before Network Doctor does. One container command, on any system.
+1. **[Challenge Mode](Challenge-Mode)**: find the fault before Network Doctor does. One container command, with Docker or Podman.
 2. [Simulator Overview](Simulator-Overview): what it builds, and what a scenario is.
 3. [Hunts and Triage](Hunts-and-Triage): faults made by a program, every night.
 
@@ -27,7 +27,7 @@ New here? **[Install it and run it once](Getting-Started)**. It is free, runs wi
 | | `netdoc` | `netdoc-sim` |
 | --- | --- | --- |
 | What it does | Checks your connection | Builds broken networks to test `netdoc`, or you |
-| What it touches | Your real network. It only looks. | A temporary virtual network, never your real one |
+| What it touches | Your real network. It sends test connections and changes nothing. | A temporary virtual network, never your real one |
 | Runs on | Linux, macOS, Windows | Linux, or any system with a Linux container |
 | Administrator rights | No | No |
 

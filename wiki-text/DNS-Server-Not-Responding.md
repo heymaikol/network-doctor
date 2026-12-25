@@ -91,10 +91,10 @@ netdoc example.com
 <summary>Public DNS not allowed?</summary>
 
 ```sh
-netdoc --public-dns "" example.com
+netdoc --no-reference-egress --public-dns= example.com
 ```
 
-This leaves out only the comparison with public DNS. Other checks can still contact test services.
+This asks no fixed public server. Your own DNS and the site you name are still contacted.
 
 If public DNS fails, that does not prove that your own resolver is broken. Some organizations block it, and work names may have other answers on purpose. A disagreement is a warning, not a failure.
 
@@ -190,4 +190,4 @@ For a real name: check the spelling and try a site that normally works. On the s
 
 </details>
 
-<a id="5-choose-a-safe-next-step-from-the-evidence" name="5-choose-a-safe-next-step-from-the-evidence">**Still stuck?**</a> <a id="bottom-line" name="bottom-line">Change only</a> the setting that your results point to. For a home network there is [optional written help](https://networkdoctor.dev/personal-network-diagnosis/), without report upload or remote access.
+<a id="5-choose-a-safe-next-step-from-the-evidence" name="5-choose-a-safe-next-step-from-the-evidence">**Still stuck?**</a> <a id="bottom-line" name="bottom-line">Change only</a> the setting that your results point to. [Optional written help](https://networkdoctor.dev/personal-network-diagnosis/) for home networks is paused: no new requests for now.

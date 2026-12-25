@@ -63,7 +63,7 @@ type Probe struct {
 ```
 
 Which nodes exist depends on the target's protocol, and on whether a
-second-opinion resolver is configured, and `--public-dns ""` omits that node
+second-opinion resolver is configured, and `--public-dns=` omits that node
 entirely rather than emitting a skipped row.
 
 **3. Select.** `--check` / `--skip` filter the DAG. `--check` keeps the requested

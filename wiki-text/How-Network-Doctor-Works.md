@@ -19,8 +19,8 @@
 
 | You want | Add |
 | --- | --- |
-| No question to a public DNS server | `--public-dns=` |
-| No built-in test service either | `--no-reference-egress --public-dns=` |
+| No comparison with public DNS | `--public-dns=` |
+| No built-in test service and no public DNS at all | `--no-reference-egress --public-dns=` |
 
 If you name a website, it is still looked up with your system’s DNS and contacted.
 

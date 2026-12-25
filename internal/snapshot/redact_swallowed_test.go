@@ -71,20 +71,24 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 }
 
 // TestSupportLearnsNoEndlessNames holds that what is learned grows with the
-// text. In "machine=machine=..." each name holds all that follow it, and
+// text, in both builds: the race detector makes each find take three times as
+// much. In "machine=machine=..." each name holds all that follow it, and
 // learning every one took 24 seconds for 128 KB. So does each URL and each path
 // in the next three, where two finds cross: 32 KB took 850 MB. The word after a
 // scheme can be the rest of the text as well.
 func TestSupportLearnsNoEndlessNames(t *testing.T) {
 	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`, `bearer "`} {
-		s, text := supportFixture(), strings.Repeat(words, 32<<10/len(words))
-		s.Checks[0].Detail = text
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		SanitizeForSupport(s)
-		runtime.ReadMemStats(&after)
-		if took := after.TotalAlloc - before.TotalAlloc; took > 60<<20 {
-			t.Errorf("32 KB of %s took %d MB", words, took>>20)
+		took := func(size int) uint64 {
+			s := supportFixture()
+			s.Checks[0].Detail = strings.Repeat(words, size/len(words))
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			SanitizeForSupport(s)
+			runtime.ReadMemStats(&after)
+			return after.TotalAlloc - before.TotalAlloc
+		}
+		if small, large := took(16<<10), took(64<<10); large > 8*small {
+			t.Errorf("16 KB of %s took %d MB, and 64 KB took %d MB", words, small>>20, large>>20)
 		}
 	}
 	// A scheme longer than any name leaves no host to learn.

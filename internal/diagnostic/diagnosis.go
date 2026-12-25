@@ -476,6 +476,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				summary = "Online but degraded: one connectivity check returned an unexpected response (see the ! row for details)."
 			}
 			return blame(DiagnosisDirectEgressDegraded, ProbeInternet, summary, gv, ProbeDNS)
+		case fail(ProbeInternet) && dn && localPathObserved(res[ProbeInternet].Cause) && !answeredFromOutside(res):
+			// A name server on this network, or a local cache, can answer
+			// while nothing leaves it. A row that did get out keeps the
+			// filtered-network answer below.
+			return blame(DiagnosisLocalEgressFailure, ProbeInternet, "DNS resolves, but the egress check's reference endpoints are not reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeDNS)
 		case hasInternet && !directOK() && dn:
 			return blame(DiagnosisDirectEgressBlocked, ProbeInternet, "DNS resolves, but direct TCP connections to the egress check's reference endpoints failed during this run (proxy-only or filtered network?). That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeDNS)
 		case fail(ProbeInternet) && fail(ProbeDNS):

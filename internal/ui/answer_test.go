@@ -257,7 +257,7 @@ func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
 				base := m.View()
 				if lineWith(lines, "refused") != 0 || lineWith(lines, "Next step:") != 1 ||
 					!strings.Contains(reflowed(ansi.Strip(base)), "which device refused") ||
-					lineWith(lines, "example.com:443") < 0 || lineWith(lines, "[a] checks and advice") < 0 ||
+					lineWith(lines, "example.com:443") < 0 || lineWith(lines, "[e] why  ·  [R] retest") < 0 ||
 					lineWith(lines, "Technical:") >= 0 || lineWith(lines, "Next: press") >= 0 {
 					t.Fatal(base)
 				}
@@ -267,7 +267,7 @@ func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
 				details := openCheckDetails(t, m)
 				rem, _ := m.remediation()
 				content := reflowed(ansi.Strip(details.detailsContent()))
-				if strings.Contains(ansi.Strip(base), "Fix:") || !strings.Contains(content, rem.Why) || !strings.Contains(content, "192.0.2.17") ||
+				if strings.Contains(ansi.Strip(base), "Fix:") || strings.Contains(base, "192.0.2.17") || !strings.Contains(content, rem.Why) || !strings.Contains(content, "192.0.2.17") ||
 					!strings.Contains(content, m.results[diagnostic.ProbeTargetTCP].Fix) {
 					t.Fatal("advice must be available in Details", content)
 				}
@@ -294,7 +294,7 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 		keys := clonePreset(defaultPreset)
 		delete(keys[ctxList], act)
 		m.keys = newKeymap(keys)
-		if text := ansi.Strip(m.View()); !strings.Contains(text, "e to see why") || strings.Contains(text, "checks and advice") {
+		if text := ansi.Strip(m.View()); !strings.Contains(text, "[e] why") {
 			t.Fatal(text)
 		}
 		if text := ansi.Strip(press(t, m, "e").View()); !strings.Contains(text, "Technical:") {
@@ -561,7 +561,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		lines := viewLines(v)
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
 		prev := -1
-		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Press R to retest, e to see why, or w to"} {
+		for _, w := range []string{"✗ " + plain.Headline, "Next step: ", answerLead(plain.Meaning), "[e] why  ·  [R] retest  ·  [w] save a report", "│ This computer "} {
 			at := lineWith(lines, w)
 			if at < 0 || at <= prev || at >= firstBodyLine(lines) {
 				t.Errorf("plain answer line %q at %d (prev=%d body=%d)", w, at, prev, firstBodyLine(lines))
@@ -573,7 +573,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		_, hv := renderAt(t, answerScenarios(t)[0].build(t))
 		htext := ansi.Strip(hv)
 		if !strings.Contains(htext, "✓ No obvious problem found") || !strings.Contains(htext, "does not guarantee") ||
-			strings.Contains(htext, "Try first:") || strings.Contains(htext, "save a report") {
+			strings.Contains(htext, "Next step:") || strings.Contains(htext, "save a report") {
 			t.Errorf("healthy plain answer unexpected:\n%s", htext)
 		}
 
@@ -629,8 +629,12 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 	})
 
 	t.Run("elaboration yields before checks, answer survives short terminals and job output", func(t *testing.T) {
-		m := answerScenarios(t)[1].build(t)
+		// Nothing on the way to the site failed, so no picture stands in for the meaning.
+		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeQUIC: diagnostic.StatusFail})
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
+		if m.pathView() != "" || plain.TryFirst == "" {
+			t.Fatalf("not a failure without a picture: %+v", plain)
+		}
 		sawYield := false
 		for h := 40; h >= 8; h-- {
 			sm, lines := sized(t, m, 100, h)
@@ -639,7 +643,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 			}
 			if lineWith(lines, answerLead(plain.Meaning)) < 0 && firstBodyLine(lines) >= 0 {
 				sawYield = true
-				if lineWith(lines, "Try first:") < 0 || lineWith(lines, "Technical:") >= 0 {
+				if lineWith(lines, "Next step:") < 0 || lineWith(lines, "Technical:") >= 0 {
 					t.Errorf("100x%d: the first step did not outlast the meaning", h)
 				}
 				full, _ := sm.layout(true)
@@ -683,7 +687,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		if !strings.Contains(rplain, "Checking your connection") || running.answerRow() >= 0 {
 			t.Error("unfinished run missing progress or blamed a row")
 		}
-		for _, bad := range []string{"Fix:", "Next: press", "Evidence:", "Try first:", "Technical:", "Need help?"} {
+		for _, bad := range []string{"Fix:", "Next: press", "Evidence:", "Next step:", "Technical:", "Need help?"} {
 			if strings.Contains(rplain, bad) {
 				t.Errorf("unfinished run leaked %q", bad)
 			}

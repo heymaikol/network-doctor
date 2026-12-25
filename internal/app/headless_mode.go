@@ -76,6 +76,9 @@ type headless struct {
 	// json asks for the report on stdout. It is independent of save: a run can
 	// want the artifact, the report, or both.
 	json bool
+	// text asks for the same report in words, for a local run whose output is
+	// not a terminal.
+	text bool
 	// save is the .ndoc destination, empty when no snapshot was asked for.
 	save    string
 	support bool
@@ -221,6 +224,12 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 		}
 		if h.json {
 			if err := enc.Encode(rep); err != nil {
+				fmt.Fprintln(stderr, "netdoc:", err)
+				return 1
+			}
+		}
+		if h.text {
+			if _, err := fmt.Fprint(stdout, reportText(rep)); err != nil {
 				fmt.Fprintln(stderr, "netdoc:", err)
 				return 1
 			}

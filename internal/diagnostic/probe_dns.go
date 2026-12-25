@@ -512,7 +512,6 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			r.Detail = "literal IP " + litIP.String() + ", no DNS needed"
 			return r
 		}
-		r.testName = host == ConnectivityProbeName
 		ips, targets, err := o.lookupIPRetrying(ctx, host)
 		// "which server told me this" is the first question on a split-DNS or
 		// router-vs-Pi-hole setup, and often the whole answer, so every target
@@ -538,14 +537,25 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			r.Status = StatusFail
 			r.DNSNotFound = true
 			r.Detail, r.Fix = "no A/AAAA records for "+host+note, "no address returned: check the hostname / DNS"
-			if r.testName {
-				r.Fix = dnsFix(runtime.GOOS)
-			}
 			r.Routes = routes
 			return r
 		}
 		r.Status, r.Addrs, r.Routes = StatusPass, ips, routes
 		r.Detail = host + " → " + joinIPs(ips) + note
+		return r
+	}
+}
+
+// testNameProbe looks up Network Doctor's own name. Only the check without a
+// target uses it: the same name typed as a target is the reader's.
+func (o *netops) testNameProbe() func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
+	lookup := o.dnsProbe(ConnectivityProbeName, nil)
+	return func(ctx context.Context, res map[ProbeID]ProbeResult) ProbeResult {
+		r := lookup(ctx, res)
+		r.testName = true
+		if r.Status == StatusFail {
+			r.Fix = dnsFix(runtime.GOOS)
+		}
 		return r
 	}
 }

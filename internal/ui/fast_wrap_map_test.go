@@ -102,8 +102,14 @@ func pathViewRef(m *model) string {
 	if !m.allDone() {
 		return ""
 	}
-	path := servicePathRef(m.probes)
-	if len(path) < 2 || !pathImpaired(m.results, path) {
+	path, beside := m.pathStops(servicePathRef(m.probes))
+	if len(path) < 2 {
+		return ""
+	}
+	if beside != "" {
+		path = append(path, beside)
+	}
+	if !pathImpaired(m.results, path) {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
@@ -119,10 +125,19 @@ func pathViewRef(m *model) string {
 			chips[i] = m.st.renderStatusBold(diagnostic.StatusFail, "[✗ "+label+"]")
 		}
 		if i > 0 {
-			chips[i] = arrow + chips[i]
+			link := arrow
+			if id == beside {
+				link = m.st.renderFaint("· ")
+			}
+			chips[i] = link + chips[i]
 		}
 	}
 	strip := joinChips(m.width, " ", chips)
+	if beside != "" && beside != root { // it gets no row of its own
+		if way := joinChips(m.width, " ", chips[:len(chips)-1]); lipgloss.Height(strip) > lipgloss.Height(way) {
+			strip = way
+		}
+	}
 	if lipgloss.Height(strip) > pathMaxRows || lipgloss.Width(strip) > m.width {
 		return ""
 	}

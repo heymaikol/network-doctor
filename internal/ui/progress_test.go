@@ -154,7 +154,7 @@ func TestProgressDisappearsWhenTheRunCompletes(t *testing.T) {
 			m.started[p.ID] = true
 		}
 		doneResults(&m, failID)
-		m.reasons = true
+		m.reasons, m.expanded = true, failID == "" // where a good result keeps its diagnosis
 		strip, view := contextStrip(m), ansi.Strip(m.View())
 		if strings.Contains(strip, "complete") || strings.Contains(strip, "running") {
 			t.Fatalf("context strip = %q, want no progress on a finished run", strip)
@@ -446,8 +446,12 @@ func TestRetestCompletionLeavesNoStaleProgress(t *testing.T) {
 	if strings.Contains(plain, fmt.Sprintf("%d/%d complete", len(next.probes), len(next.probes))) || strings.Contains(plain, " running") {
 		t.Errorf("completed retest retained progress:\n%s", plain)
 	}
+	if !strings.Contains(plain, plainHeadline(next)) {
+		t.Errorf("completed retest lost its answer %q:\n%s", plainHeadline(next), plain)
+	}
+	next.expanded = true // where a good result keeps its diagnosis
 	summary, _ := next.diagnose()
-	if !strings.Contains(plain, summary) {
+	if plain = ansi.Strip(next.View()); !strings.Contains(plain, summary) {
 		t.Errorf("completed retest lost diagnosis %q:\n%s", summary, plain)
 	}
 }

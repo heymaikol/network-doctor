@@ -2,7 +2,11 @@
 
 package diagnostic
 
-import "testing"
+import (
+	"net"
+	"strings"
+	"testing"
+)
 
 func TestRouteFailureCauseFromKernelTables(t *testing.T) {
 	header := "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
@@ -122,5 +126,42 @@ func TestIPv6RouteFailureCauseOrdersMetricsAcrossInt32Max(t *testing.T) {
 		zero + " 00 " + zero + " 00 20010db8007900010000000000000001 7fffffff 00000000 00000000 00000003 pref0\n"
 	if got := routeFailureCauseIPv6From([]byte(routes)); got != RouteCausePreferredPathFailed {
 		t.Fatalf("IPv6 cause = %q, want %q", got, RouteCausePreferredPathFailed)
+	}
+}
+
+// Two halves cover every address without a default route, as a VPN sets them.
+func TestRouteForTheDestinationIsNotAMissingDefault(t *testing.T) {
+	const header = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+	v4, v6 := net.ParseIP("1.1.1.1"), net.ParseIP("2606:4700:4700::1111")
+	v6Route := func(network, bits, flags string) string {
+		zero := strings.Repeat("0", 32)
+		return network + " " + bits + " " + zero + " 00 " + zero + " 00000400 00000001 00000000 " + flags + " wg0\n"
+	}
+	for _, c := range []struct {
+		name    string
+		covered bool
+		want    bool
+	}{
+		{"lower half", coveredIPv4([]byte(header+"wg0 00000000 00000000 0001 0 0 0 00000080 0 0 0\n"), v4), true},
+		{"upper half", coveredIPv4([]byte(header+"wg0 00000080 00000000 0001 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"local network", coveredIPv4([]byte(header+"eth0 00024D0A 00000000 0001 0 0 0 00FFFFFF 0 0 0\n"), v4), false},
+		{"rejected half", coveredIPv4([]byte(header+"* 00000000 00000000 0201 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"route that is down", coveredIPv4([]byte(header+"wg0 00000000 00000000 0000 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"unreadable", coveredIPv4([]byte(header+"wg0 0000 00000000 0001 0 0 0 80 0 0 0\n"), v4), false},
+		{"IPv6 lower half", coveredIPv6([]byte(v6Route(strings.Repeat("0", 32), "01", "00000001")), v6), true},
+		{"IPv6 upper half", coveredIPv6([]byte(v6Route("8"+strings.Repeat("0", 31), "01", "00000001")), v6), false},
+		{"IPv6 local network", coveredIPv6([]byte(v6Route("fe8"+strings.Repeat("0", 29), "40", "00000001")), v6), false},
+		{"IPv6 rejected half", coveredIPv6([]byte(v6Route(strings.Repeat("0", 32), "01", "00200201")), v6), false},
+		{"IPv6 unreadable", coveredIPv6([]byte(v6Route("00", "01", "00000001")), v6), false},
+	} {
+		if c.covered != c.want {
+			t.Errorf("%s: covered = %v, want %v", c.name, c.covered, c.want)
+		}
+	}
+	if got := unlessCovered(RouteCauseNoDefaultRoute, true); got != "" {
+		t.Errorf("a covered address: cause %q, want none", got)
+	}
+	if got := unlessCovered(RouteCauseGatewayUnreachable, true); got != RouteCauseGatewayUnreachable {
+		t.Errorf("a silent gateway: cause %q, want it kept", got)
 	}
 }

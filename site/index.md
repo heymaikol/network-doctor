@@ -19,12 +19,27 @@ permalink: /
         <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install<span class="install-product-name"> Network Doctor</span></a>
       </div>
       <p class="home-platforms">Free, open-source terminal app for Linux, macOS, and Windows.</p>
-      <div class="hero-secondary">
-        <a id="common-symptoms" href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}">{% include icon.html name="activity" %} Get help without installing</a>
-        <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a>
-      </div>
     </div>
   </div>
+
+  <nav class="home-symptoms" aria-labelledby="common-symptoms">
+    <h2 id="common-symptoms">What do you see?</h2>
+    <p>Help without installing.</p>
+    <ul>
+      <li><a href="{{ '/wiki/WiFi-Connected-but-No-Internet/' | relative_url }}"><img src="{{ '/assets/symptom-nothing-loads.svg' | relative_url }}" width="240" height="120" alt="">Wi-Fi connected, no internet</a></li>
+      <li><a href="{{ '/wiki/Internet-Keeps-Disconnecting/' | relative_url }}"><img src="{{ '/assets/symptom-drops.svg' | relative_url }}" width="240" height="120" alt="">It keeps dropping</a></li>
+      <li><a href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}"><img src="{{ '/assets/symptom-no-address.svg' | relative_url }}" width="240" height="120" alt="">“DNS server not responding”</a></li>
+      <li><a href="{{ '/wiki/Ping-Works-but-Websites-Wont-Load/' | relative_url }}#1-start-with-the-exact-failing-website"><img src="{{ '/assets/symptom-some-sites.svg' | relative_url }}" width="240" height="120" alt="">Some sites don’t load</a></li>
+      <li><a href="{{ '/wiki/VPN-Connected-but-Websites-Wont-Load/' | relative_url }}"><img src="{{ '/assets/symptom-vpn.svg' | relative_url }}" width="240" height="120" alt="">It fails with the VPN</a></li>
+      <li><a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}"><img src="{{ '/assets/symptom-other.svg' | relative_url }}" width="240" height="120" alt="">Something else</a></li>
+    </ul>
+  </nav>
+  <script>
+    // Firefox stops scrolling to a focused link as soon as a part of it shows.
+    document.querySelector(".home-symptoms").addEventListener("focusin", (e) => {
+      if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest" });
+    });
+  </script>
 
   <figure class="home-demo" id="see-a-diagnosis">
     <figcaption class="recording-rail" id="demo-caption">
@@ -34,7 +49,7 @@ permalink: /
         <div><dt>Internet</dt><dd><span aria-hidden="true">✓</span> Reachable</dd></div>
         <div><dt>Name lookup</dt><dd><span aria-hidden="true">×</span> Didn’t resolve</dd></div>
       </dl>
-      <p class="recording-context">The example uses a deliberately invalid name.</p>
+      <p class="recording-context">The example uses a deliberately invalid name. <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a></p>
     </figcaption>
     <p class="recording-next" id="demo-next"><strong>Try first:</strong> Check the spelling, then try a site that normally works on this network.</p>
     <video controls playsinline preload="none" width="1100" height="640"

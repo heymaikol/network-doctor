@@ -111,6 +111,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	pass := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusPass }
 	fail := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusFail }
 	warn := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusWarn }
+	tested := func(id ProbeID) bool { return pass(id) || fail(id) || warn(id) }
 	directOK := func() bool { return directEgressOK(res) }
 	// observed turns one probe result into the most specific typed fact it
 	// carries. The result remains the observation store; this only identifies
@@ -500,6 +501,10 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 
 	host := t.Host
 	hp := net.JoinHostPort(host, strconv.Itoa(t.Port)) // brackets IPv6 literals
+	neither, works := host+" resolves but neither it nor", "DNS and reference egress work"
+	if t.IP != nil { // nothing was looked up
+		neither, works = "Neither "+host+" nor", "reference egress works"
+	}
 	for _, id := range order {
 		if fail(id) && res[id].Cause == ConnectionCauseLANBinding {
 			return blame(DiagnosisReachabilityUntested, id, "Could not verify the selected LAN binding for "+hp+". Rescan the LAN and select the service again.", VerdictNetwork)
@@ -606,10 +611,12 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				// Reference success does not locate silence on the local
 				// device or distinguish forward-path loss from lost replies.
 				return blame(DiagnosisLocalDeviceUnreachable, ProbeTargetTCP, hp+" did not answer, though reference egress works: the device may be off or moved, or traffic to it or its replies may be lost or filtered.", VerdictService, ProbeInternet)
-			case !has(ProbeInternet):
+			case !tested(ProbeInternet):
 				evidence := addEvidence(supportRows(ProbeTargetTCP),
-					notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
-				return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
+					notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+					notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+					notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
+				return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
 			case localPathObserved(res[ProbeInternet].Cause):
 				// The routing tables observed the break, so nothing this
 				// machine sends is arriving anywhere and the device has not
@@ -674,15 +681,17 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeTargetTCP, ProbeInternet, ProbeDNS),
 				rulesOut(DiagnosisLocalEgressFailure, ProbeInternet, ObservationStatusPass),
 				rulesOut(DiagnosisDNSFailure, ProbeDNS, ObservationDNSAnswers))
-			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though DNS and reference egress work: filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
+			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though "+works+": filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
 		}
 		if prx {
 			return blame(DiagnosisProxyOnlyNetwork, ProbeTargetTCP, hp+" was unreachable directly during this run. The environment proxy carried a test connection for "+ConnectivityProbeHost+":443, which does not show that it reaches "+hp+". This may be a proxy-only network, or a temporary problem: run the check again to see whether direct connections still fail. Routing "+hp+" through the proxy is worth trying.", VerdictNetwork, ProbeProxy, ProbeInternet)
 		}
-		if !has(ProbeInternet) {
+		if !tested(ProbeInternet) {
 			evidence := addEvidence(supportRows(ProbeTargetTCP),
-				notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
-			return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
+				notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+				notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+				notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
+			return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
 		}
 		// The egress row, not the target row: both sentences below are about
 		// this machine's path off the network, and the target connect is what
@@ -690,9 +699,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// run has earned is decided by whether anything observed where the
 		// break is; two destinations going silent together does not.
 		if localPathObserved(res[ProbeInternet].Cause) {
-			return blame(DiagnosisLocalEgressFailure, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+			return blame(DiagnosisLocalEgressFailure, ProbeInternet, neither+" the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 		}
-		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, neither+" the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 	case warn(ProbePMTU) && len(stalled) > 0 && !certRejected:
 		// A protocol timeout and a separate bulk-write stall are correlated
 		// evidence for a path problem. Immediate failures such as a bad

@@ -76,6 +76,7 @@ func evidenceModel(t *testing.T) model {
 	}
 	m.results[diagnostic.ProbeDNS] = r
 	m.selected = probeIndex(t, m, diagnostic.ProbeDNS)
+	m.reasons = true // measurements belong to the open technical account
 	return m
 }
 

@@ -99,6 +99,46 @@ func TestTargetTCPProbeRefusedLoopback(t *testing.T) {
 	}
 }
 
+// A peer that resets the connection is named on every protocol. Real sockets,
+// because each platform has a reset error of its own and a simulated one can
+// be the wrong one.
+func TestAPeerResetIsNamedLoopback(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			// TLS and HTTP speak first, a banner never comes.
+			_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+			_, _ = conn.Read(make([]byte, 1))
+			_ = conn.(*net.TCPConn).SetLinger(0)
+			_ = conn.Close()
+		}
+	}()
+	port, ip := ln.Addr().(*net.TCPAddr).Port, net.ParseIP("127.0.0.1")
+	deps := map[ProbeID]ProbeResult{ProbeDNS: {Addrs: []net.IP{ip}}, ProbeTargetTCP: {Addrs: []net.IP{ip}, SelectedIP: ip}}
+	for _, tt := range []struct {
+		name, cause string
+		run         func(context.Context, map[ProbeID]ProbeResult) ProbeResult
+	}{
+		{"TLS", TLSCauseConnectionClosed, defaultOps.tlsProbe("localhost", port, nil)},
+		{"HTTP", ConnectionCauseReset, defaultOps.httpProbe("localhost", port, "http", ProbeTargetTCP, nil)},
+		{"SSH", ConnectionCauseReset, defaultOps.bannerProbe(ProbeSSH, "SSH", "", port).Run},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		if r := tt.run(ctx, deps); r.Status != StatusFail || r.Cause != tt.cause {
+			t.Errorf("%s: %v, cause %q, %q; want FAIL, cause %q", tt.name, r.Status, r.Cause, r.Detail, tt.cause)
+		}
+		cancel()
+	}
+}
+
 // pathIdentity reads a real winning conn's LocalAddr as ground truth.
 func TestPathIdentityLoopback(t *testing.T) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")

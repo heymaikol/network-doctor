@@ -18,3 +18,8 @@ func isConnectionRefused(err error) bool { return errors.Is(err, connectionRefus
 func isConnectionReset(err error) bool {
 	return errors.Is(err, windows.WSAECONNRESET) || errors.Is(err, windows.WSAECONNABORTED)
 }
+
+// isUnreachable reports a dial that found no way to the network or the host.
+func isUnreachable(err error) bool {
+	return errors.Is(err, windows.WSAENETUNREACH) || errors.Is(err, windows.WSAEHOSTUNREACH)
+}

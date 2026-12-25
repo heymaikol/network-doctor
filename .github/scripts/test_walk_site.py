@@ -77,6 +77,18 @@ class WalkTest(unittest.TestCase):
         for name, wrong in found.items():
             self.assertIn("'Link' does not show the focus", wrong, name)
 
+    def test_controls_for_a_mouse_only(self):
+        link = '<a href="#">Link</a>'
+        found = walk({
+            "link": page(link + '<a href="#" tabindex="-1">Mouse</a>'),
+            "button": page(link + '<button tabindex="-1">Mouse</button>'),
+            "text": page(link + '<span onclick="history.back()">Mouse</span>'),
+            "heading": page(link + '<h2 tabindex="-1">A place a link can point at</h2>'),
+        })
+        self.assertEqual(found.pop("heading"), [])
+        for name, wrong in found.items():
+            self.assertEqual({"'Mouse' is not reached"}, set(wrong), name)
+
     def test_link_into_a_closed_part(self):
         script = Path(__file__).parents[2].joinpath("site/assets/disclose.js").read_text()
         part = '<details><summary>Part</summary><h3 id="{}">Title</h3><p>Text</p></details>'

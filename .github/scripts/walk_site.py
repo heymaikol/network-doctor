@@ -39,9 +39,10 @@ TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
 NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
 """
-CONTROLS = """const controls = [...document.querySelectorAll(
-  'a[href], button, input, select, textarea, summary, video[controls], [tabindex]')].filter(e =>
-  e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
+CONTROLS = """// These need the keyboard. One that is taken out of its way, or never was in it, works for a mouse only.
+const useful = 'a[href], button, input, select, textarea, summary, video[controls], audio[controls], [contenteditable=""], [contenteditable=true], [onclick]';
+const controls = [...document.querySelectorAll(useful + ', [tabindex]')].filter(e =>
+  (e.tabIndex >= 0 || e.matches(useful)) && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
 // Tab stops at one radio button of a group.
 const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
 const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));

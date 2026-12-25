@@ -13,6 +13,9 @@ import (
 // connectionResetErrno is this platform's reset errno, for tests that simulate one.
 var connectionResetErrno error = windows.WSAECONNRESET
 
+// hostUnreachableErrno is this platform's errno for a host without a route.
+var hostUnreachableErrno error = windows.WSAEHOSTUNREACH
+
 func TestConnectionResetMatchesWinsockErrors(t *testing.T) {
 	for _, errno := range []error{windows.WSAECONNRESET, windows.WSAECONNABORTED} {
 		err := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("wsarecv", errno)}

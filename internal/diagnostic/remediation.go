@@ -222,9 +222,11 @@ var (
 		"windows": {"ipconfig", "/all"},
 	}
 	showClock = map[string][]string{
-		"":        {"timedatectl", "status"},
-		"darwin":  {"date"},
-		"windows": {"w32tm", "/query", "/status"},
+		"":       {"timedatectl", "status"},
+		"darwin": {"date"},
+		// "/query /status" only fails while the time service is stopped. This
+		// says how far off the clock is, or at least its date.
+		"windows": {"w32tm", "/stripchart", "/computer:time.windows.com", "/samples:1", "/dataonly"},
 	}
 	showMTU = map[string][]string{
 		"":        {"ip", "link"},

@@ -24,21 +24,24 @@ func TestRunJSONEgressFailureNeedsOffNetworkEvidence(t *testing.T) {
 	tests := []struct {
 		name    string
 		target  string
+		gateway net.IP // the recorded next hop on the way to the target
 		exit    int
 		status  string
 		finding string
 	}{
 		// A public address answered a direct connection, so traffic did leave
 		// this machine and the reference endpoints are what did not answer.
-		{"public target reached directly", "93.184.216.34:9999", 0, "WARN", "reference_egress_unreachable"},
+		{"public target reached directly", "93.184.216.34:9999", net.ParseIP("192.168.1.1"), 0, "WARN", "reference_egress_unreachable"},
+		// The same answer without the way it took: it can come from next door.
+		{"public target, way not recorded", "93.184.216.34:9999", nil, 1, "FAIL", "direct_egress_blocked"},
 		// Both of these answered without any public path being involved, so
 		// neither one says the reference endpoints failing is a fact about
 		// those addresses alone.
-		{"lan target", "192.168.1.1:9999", 1, "FAIL", "direct_egress_blocked"},
-		{"shared address space target", "100.100.100.100:9999", 1, "FAIL", "direct_egress_blocked"},
+		{"lan target", "192.168.1.1:9999", nil, 1, "FAIL", "direct_egress_blocked"},
+		{"shared address space target", "100.100.100.100:9999", nil, 1, "FAIL", "direct_egress_blocked"},
 		// No target at all: the resolver answering is the only other thing
 		// that worked, and a lookup can be served on-link.
-		{"generic run with working DNS", "", 1, "FAIL", "direct_egress_blocked"},
+		{"generic run with working DNS", "", nil, 1, "FAIL", "direct_egress_blocked"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,6 +58,10 @@ func TestRunJSONEgressFailureNeedsOffNetworkEvidence(t *testing.T) {
 						r.Status = diagnostic.StatusNA
 					case diagnostic.ProbeTargetTCP:
 						r.SelectedIP = selected
+						if tt.gateway != nil {
+							r.Source = net.ParseIP("192.168.1.2")
+							r.Routes = []diagnostic.RouteDecision{{Destination: selected, Family: "ipv4", Iface: "eth0", Gateway: tt.gateway}}
+						}
 					}
 					results[p.ID] = r
 				}

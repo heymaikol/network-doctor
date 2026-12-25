@@ -461,10 +461,13 @@ jobs:
       # run failed on the runner without it. The WireGuard cases of #406 also need
       # the wireguard module and the wg tool, and NETDOC_SIM_REQUIRE_NETNS below turns
       # a lab without them into a failure rather than a skip.
+      # The first GRE device loads ip_gre, which adds three fallback devices to every
+      # namespace at once, also to those that a parallel test is reading.
       - if: matrix.shard == 'coverage'
-        name: Load the ipip and wireguard modules and install the wg tool
+        name: Load the tunnel modules and install the wg tool
         run: |
           sudo modprobe ipip
+          sudo modprobe ip_gre
           sudo modprobe wireguard
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y wireguard-tools

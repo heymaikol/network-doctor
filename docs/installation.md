@@ -1,282 +1,346 @@
-# Installation details
+# Install Network Doctor
 
-Choose your operating system:
+<strong id="installation-details"><span id="choose-your-os">Which computer is it for?</span></strong>
 
-<nav id="choose-your-os" class="reference-tasks" aria-label="Choose your operating system">
-  <ul>
-    <li><a href="#windows">Windows</a></li>
-    <li><a href="#choose-a-macos-install">macOS</a></li>
-    <li><a href="#linux">Linux</a></li>
-  </ul>
-</nav>
+At work or school, [ask first](#restricted-networks).
 
-<nav class="reference-tasks" aria-label="Already installed?">
-  <ul>
-    <li><a href="https://networkdoctor.dev/wiki/Getting-Started/#2-run-it">Run your first diagnosis</a></li>
-    <li><a href="#check-your-installation">Check installation</a></li>
-  </ul>
-</nav>
+<details class="install-os" markdown="1">
+<summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> <span id="windows-zip-no-package-manager-needed">Windows</span></h2></summary>
 
-## Windows
+Use Scoop? [Two commands](#already-use-scoop).
 
-### Windows ZIP (no package manager needed)
+1. **Download the ZIP**
 
-1. Find **System type**: **Settings → System → About → Device specifications**.
-2. If **System type** starts with **32-bit operating system**, stop. Otherwise match your processor:
-   - **x64-based processor (Intel or AMD):** `_windows_amd64.zip`
-   - **ARM-based processor (ARM64):** `_windows_arm64.zip`
+   Look at **Settings → System → About → System type**:
 
-   In **Assets** on the [latest release](https://github.com/heymaikol/network-doctor/releases/latest), choose the `netdoc_` file with that exact ending. Skip `.sbom.json` and **Source code (zip)**. Using GitHub CLI? [Verify before extracting](#verify-a-windows-zip-in-powershell) (optional).
-3. Extract the ZIP. In File Explorer, open the folder containing `netdoc.exe`.
-   In the address bar, type `powershell`, press Enter, and run:
+   | It says | Pick |
+   | --- | --- |
+   | **32-bit** operating system | **Stop.** Not supported, whatever the processor. |
+   | 64-bit, x64-based | <code>…_windows_<wbr>amd64.zip</code> |
+   | 64-bit, ARM-based | <code>…_windows_<wbr>arm64.zip</code> |
+
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+
+2. **Extract it** ([verify it first](#verify-a-windows-zip-in-powershell), if you like)
+
+   Right-click the ZIP → **Extract All**.
+
+   <img src="../site/assets/install-extract.svg" width="400" height="210" alt="Right-click the ZIP and choose Extract All. The new folder holds netdoc.exe.">
+
+3. **Open PowerShell in that folder**
+
+   Click the address bar, type `powershell`, press Enter.
+
+   <img src="../site/assets/install-address-bar.svg" width="400" height="210" alt="Click the address bar at the top of the folder, not the search box. Type powershell and press Enter.">
+
+4. **Run it**
+
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
    ```powershell
-   .\netdoc.exe --version
+   .\netdoc.exe
    ```
 
-**In the same window, run one check:**
+   An example. Yours can look different:
 
-- **Online checks allowed:** This can contact built-in test services and a public DNS resolver. Run `.\netdoc.exe`.
-- **Restricted network:** Ask first if unsure. If local checks are allowed, run `.\netdoc.exe --no-reference-egress --public-dns=` without adding a site name. This skips built-in test services and public DNS comparison; it checks local interface and link state, not internet reachability. Adding a site name can contact that site and use your configured DNS server.
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
-[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
+<details markdown="1">
+<summary>PowerShell can’t find netdoc.exe</summary>
 
-<details>
-  <summary>PowerShell can’t find netdoc.exe?</summary>
-  <p>In File Explorer, open the folder containing <code>netdoc.exe</code>. In the address bar, not Search,
-  type <code>powershell</code> and press Enter. Retry <code>.\netdoc.exe --version</code>. No reinstall needed.</p>
-  <img src="../site/assets/windows-zip-powershell-location.svg" width="300" height="136" alt="" loading="lazy">
+PowerShell is in another folder. Close it and repeat step 3 in the folder that shows `netdoc.exe`. No reinstall needed.
+
 </details>
 
-### Already use Scoop?
+</details>
+
+<details class="install-os" markdown="1">
+<summary><h2 id="macos"><picture><img src="../site/assets/os-macos.svg" width="28" height="28" alt=""></picture> <span id="choose-a-macos-install"><span id="macos-and-linux-homebrew">macOS</span></span></h2></summary>
+
+1. **Open Terminal**
+
+   Press Command and Space, type `Terminal`, press Return.
+
+   <img src="../site/assets/install-mac-terminal.svg" width="400" height="210" alt="Press Command and Space, type Terminal and press Return.">
+
+2. **Install with [Homebrew](https://brew.sh/)**
+
+   No Homebrew on this Mac? [Use the single file](#run-the-standalone-mac-download).
+
+   ```sh
+   brew install network-doctor
+   ```
+
+3. **Run it**
+
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+   ```sh
+   netdoc
+   ```
+
+   An example. Yours can look different:
+
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
+
+<details markdown="1">
+<summary>Update</summary>
+
+```sh
+brew upgrade network-doctor
+```
+
+The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists the prebuilt packages (bottles). It works on Linux too, and installs `netdoc` alone.
+
+</details>
+
+</details>
+
+<details class="install-os" markdown="1">
+<summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> <span id="other-linux-distributions"><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Linux</span></span></h2></summary>
+
+Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? [Use the single file](#run-the-standalone-linux-binary).
+
+1. **Download the package**
+
+   | Debian, Ubuntu, Mint | Pick |
+   | --- | --- |
+   | `amd64` (Intel, AMD) | `…_amd64.deb` |
+   | `arm64` (ARM) | `…_arm64.deb` |
+
+   | Fedora, RHEL, Rocky, Alma | Pick |
+   | --- | --- |
+   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |
+   | `aarch64` (ARM) | `…_arm64.rpm` |
+
+   Not sure? A terminal tells you: `dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported. The name starts with `network-doctor_` and does not end in `.sbom.json`.
+
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+
+2. **Open a terminal in that folder**
+
+   Right-click an empty place → **Open in Terminal**. Not there? Open a terminal and use `cd` to get to the folder.
+
+   <img src="../site/assets/install-linux-terminal.svg" width="400" height="210" alt="Right-click an empty place in the folder with the package and choose Open in Terminal.">
+
+3. **Install it** ([verify it first](#verify-your-download), if you like)
+
+   Write the full name of your file and keep the `./`. `sudo` asks for your password: you need to be an administrator.
+
+   **Debian, Ubuntu, Mint:**
+
+   ```sh
+   sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
+   ```
+
+   **Fedora, RHEL, Rocky, Alma:**
+
+   ```sh
+   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
+   ```
+
+   - **`dnf` will not update it:** the package adds no update repository.
+   - **Installed from COPR before?** That repository is no longer updated. Your version may be old.
+
+4. **Run it**
+
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+   ```sh
+   netdoc
+   ```
+
+   An example. Yours can look different:
+
+   <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
+
+<details markdown="1">
+<summary>Update</summary>
+
+`apt` and `dnf` do not find new versions by themselves. Download the newer package and repeat steps 1 to 3 with its name.
+
+On Debian, `dpkg-query -W network-doctor` shows the installed version.
+
+The `.rpm` is prebuilt and does not need Go from the Fedora repositories.
+
+</details>
+
+</details>
+
+[**Next: read your first result →**](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen)
+
+<details markdown="1">
+<summary><span id="restricted-networks">At work or school? What it contacts, and the local check</span></summary>
+
+Not sure that you may install software or run network diagnostics? Ask first.
+
+- **Online checks allowed:** `netdoc` contacts built-in test services and a public DNS resolver. It asks `api.github.com` whether there is a newer version.
+- **Only local checks allowed:** do not add a site name. That can contact the site and use your configured DNS server. Without one, this contacts none of them. It checks the interface and link of this computer, and cannot tell whether the internet is reachable.
+
+  ```sh
+  netdoc --no-reference-egress --public-dns=
+  ```
+
+  Windows ZIP:
+
+  ```powershell
+  .\netdoc.exe --no-reference-egress --public-dns=
+  ```
+
+  A single file: [make it a program](#run-the-standalone-linux-binary) first, then write `./FILENAME` instead of `netdoc`.
+
+</details>
+
+## More
+
+<details markdown="1">
+<summary><h3 id="run-the-standalone-linux-binary"><span id="run-the-standalone-mac-download">Single file for macOS or Linux</span></h3></summary>
+
+Only if you may run downloaded software. If not, the [troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ) need none.
+
+1. **Download the file**
+
+   | Mac: Apple menu → **About This Mac** says | Pick |
+   | --- | --- |
+   | Chip | <code>netdoc_…_<wbr>darwin_arm64</code> |
+   | Processor | <code>netdoc_…_<wbr>darwin_amd64</code> |
+
+   | Linux: `uname -m` prints | Pick |
+   | --- | --- |
+   | `x86_64` | <code>netdoc_…_<wbr>linux_amd64</code> |
+   | `aarch64` | <code>netdoc_…_<wbr>linux_arm64</code> |
+   | anything else | **Stop.** Not supported |
+
+   Not `netdoc-sim_`, not `.sbom.json`, not the source code.
+
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+
+2. **[Verify it](#verify-the-standalone-mac-file)**
+
+3. **Make it a program**
+
+   Open a terminal in the folder where you saved the file. If that is Downloads: `cd ~/Downloads`. Write the full name of your file:
+
+   ```sh
+   chmod +x ./FILENAME
+   ```
+
+4. **Run it**
+
+   This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
+
+   ```sh
+   ./FILENAME
+   ```
+
+**macOS blocks it?** Keep the protection on. Use Homebrew, or follow [Apple’s guidance](https://support.apple.com/en-us/102445). The file is not notarized by Apple.
+
+</details>
+
+<details markdown="1">
+<summary><h3 id="already-use-scoop"><span id="arch-linux-community-aur">Scoop, Arch Linux, Alpine</span></h3></summary>
+
+**Scoop on Windows**
 
 ```powershell
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
 
-To update, run `scoop update network-doctor`.
+Update: `scoop update network-doctor`
 
-## Choose a macOS install
+**Arch Linux**
 
-- [Install with Homebrew](#macos-and-linux-homebrew) if you already use it.
-- [Run the standalone Mac download](#run-the-standalone-mac-download) if you want
-  to install without a package manager.
+Two community packages, neither official nor published by this project:
 
-## macOS and Linux (Homebrew)
+- [`network-doctor`](https://aur.archlinux.org/packages/network-doctor) builds from the release source
+- [`network-doctor-bin`](https://aur.archlinux.org/packages/network-doctor-bin) repackages the release binaries
 
-On a Mac, open Spotlight, search for **Terminal**, and open it.
-If you don’t have Homebrew (`brew: command not found`),
-[install Homebrew](https://brew.sh/) or
-[use the standalone Mac download](#run-the-standalone-mac-download).
-
-```sh
-brew install network-doctor
-```
-
-The [Homebrew Core formula](https://formulae.brew.sh/formula/network-doctor)
-installs `netdoc` alone. Check the formula page for prebuilt packages (bottles).
-To update a Homebrew installation, run
-`brew upgrade network-doctor`.
-
-For `netdoc-sim` as well, take a Linux package below or use
-[a container](simulation.md#running-it-in-a-container).
-
-## Linux
-
-Select [Fedora](#fedora-stable-and-rawhide-prebuilt-release-rpm),
-[Arch Linux (community AUR)](#arch-linux-community-aur), or
-[another distribution](#other-linux-distributions).
-
-If you can't install a package but are allowed to run downloaded software, [run the standalone Linux binary](#run-the-standalone-linux-binary).
-If you can't run downloaded software, [start with the free troubleshooting guides](https://github.com/heymaikol/network-doctor/wiki/Troubleshooting-and-FAQ).
-
-Every prebuilt Linux package (`.deb`, `.rpm`, `.apk`) installs two commands at the
-same version: `netdoc`, and `netdoc-sim`, the simulator behind Challenge Mode.
-Confirm both:
-
-```sh
-netdoc --version
-netdoc-sim help
-```
-
-`netdoc-sim` is Linux-only: it builds its networks out of Linux namespaces, so
-the macOS and Windows downloads ship `netdoc` alone. Those hosts run the same
-simulator from [a container](simulation.md#running-it-in-a-container) instead.
-
-### Fedora (stable and Rawhide): prebuilt release RPM
-
-Download the `.rpm` for your architecture from the
-[latest release](https://github.com/heymaikol/network-doctor/releases/latest),
-then install it locally:
-
-```sh
-sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm    # amd64 or arm64
-```
-
-The release RPM is prebuilt and does not depend on the Go toolchain available
-in Fedora repositories. It does not add an update repository, so `dnf` will
-not automatically download new Network Doctor releases.
-
-The former COPR repository is not updated by the release workflow. Existing
-COPR installations should not be assumed to have the latest version.
-
-Run `netdoc --version`. If it prints a version, [run your first diagnosis](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#2-run-it).
-
-### Arch Linux (community AUR)
-
-The Arch User Repository provides two community-maintained packages. Choose
-[`network-doctor`](https://aur.archlinux.org/packages/network-doctor) to build from
-upstream release source, or
-[`network-doctor-bin`](https://aur.archlinux.org/packages/network-doctor-bin) to
-repackage upstream release binaries. Both install `netdoc` and `netdoc-sim`.
-Neither is an official Arch package or published by the Network Doctor project.
-
-With `git` and `base-devel` installed, run these commands as a regular user.
-Review the `PKGBUILD` and accompanying files before running `makepkg`:
+You need `git` and `base-devel`. Run this as a regular user:
 
 ```sh
 git clone https://aur.archlinux.org/network-doctor.git
 cd network-doctor
-# Review PKGBUILD and the other files first.
+```
+
+**Read `PKGBUILD` and the other files.** Building runs them. Then:
+
+```sh
 makepkg -si
 ```
 
-For the binary package, replace the clone URL with
-`https://aur.archlinux.org/network-doctor-bin.git` and run `cd network-doctor-bin` instead. See the [ArchWiki AUR guide](https://wiki.archlinux.org/title/Arch_User_Repository)
-for details. Upstream release attestations apply to upstream artifacts, not to
-packages built by the AUR recipe.
+For the binary package, use `network-doctor-bin` in the first two lines. More in the [ArchWiki](https://wiki.archlinux.org/title/Arch_User_Repository). Release attestations do not cover packages built by the AUR recipe.
 
-### Other Linux distributions
+**Alpine**
 
-**Processor:** Run `uname -m`: `x86_64` → `amd64`; `aarch64` → `arm64`.
-Other output? Stop.
+| `apk --print-arch` prints | Pick on the [download page](https://github.com/heymaikol/network-doctor/releases/latest) |
+| --- | --- |
+| `x86_64` | <code>network-doctor_…_<wbr>linux_amd64.apk</code> |
+| `aarch64` | <code>network-doctor_…_<wbr>linux_arm64.apk</code> |
 
-**[Release Assets](https://github.com/heymaikol/network-doctor/releases/latest):**
-Pick the `network-doctor_` file matching processor and format below, not `.sbom.json`.
-[Verify .deb/.rpm (optional)](#verify-your-download).
+[Verify it](#verify-your-download) first. If you can’t, don’t install it. Then, as root, in the folder with the file and with its full name:
 
-**Install from download folder:** Replace `FILENAME` with the full filename
-(extension included). Keep `./`.
+```sh
+apk add --allow-untrusted ./network-doctor_X.Y.Z_linux_ARCH.apk
+```
 
-- **Debian, Ubuntu, Mint (.deb):** `sudo apt install ./FILENAME`
-- **RHEL, Rocky, Alma (.rpm):** `sudo dnf install ./FILENAME`
+**Then leave the root shell and run it as yourself.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
 
-<details>
-<summary>Alpine (.apk): verify before installing</summary>
-<p><a href="#verify-your-download">Verify the exact .apk you downloaded</a>. Use its full filename in place of the verification example's filename. If you can't verify it, don't run this command.</p>
-<pre><code>sudo apk add --allow-untrusted ./FILENAME</code></pre>
+```sh
+netdoc
+```
+
 </details>
 
-These packages do not add an update repository, so `dnf`/`apt` will not pull
-the next version for you. To upgrade on Debian, download the newer `.deb`,
-substitute its full filename below, then confirm the upgrade:
+<details markdown="1">
+<summary><h3 id="check-your-installation">It doesn’t start</h3></summary>
 
 ```sh
-sudo apt install ./FILENAME
 netdoc --version
-netdoc-sim version
-dpkg-query -W network-doctor
 ```
 
-## Prebuilt binaries, `go install`, and building from a clone
+| You see | Do this |
+| --- | --- |
+| A version | It is installed. This says nothing about your connection. |
+| Command not found | Open a new terminal. After `go install`, [find the program](#install-from-source). |
 
-### Run the standalone Linux binary
+A downloaded file needs its path: `.\netdoc.exe --version` on Windows, `./FILENAME --version` on macOS and Linux.
 
-1. On the [latest release](https://github.com/heymaikol/network-doctor/releases/latest), open **Assets**. Run `uname -m` to see which file to choose:
-   - `x86_64`: choose the file ending in `_linux_amd64`.
-   - `aarch64`: choose the file ending in `_linux_arm64`.
+</details>
 
-   The filename starts with `netdoc_`, not `netdoc-sim_`. Skip the `.sbom.json` files; they are not the program. There’s nothing to extract.
-2. Open a terminal in your download folder and [verify your download](#verify-your-download).
-3. Check your network’s rules. If you’re unsure, ask before running a check.
-   If diagnostic tools aren’t allowed, stop here.
+<details markdown="1">
+<summary><h3 id="verify-your-download"><span id="verify-a-windows-zip-in-powershell"><span id="verify-the-standalone-mac-file">Verify a download</span></span></h3></summary>
 
-   Replace `netdoc_VERSION_linux_ARCH` in the commands below with the exact filename you downloaded. Make it executable and check its version:
-
-   ```sh
-   chmod +x ./netdoc_VERSION_linux_ARCH
-   ./netdoc_VERSION_linux_ARCH --version
-   ```
-
-4. Run **one** check:
-   - **Online checks allowed:** This can contact built-in test services and a public DNS resolver.
-
-     ```sh
-     ./netdoc_VERSION_linux_ARCH
-     ```
-
-   - **Local checks allowed, online checks restricted:** This skips built-in test services and public DNS comparison. Without a target, it checks local interface and link state; it cannot tell whether the internet is reachable. Don’t add a site name: doing so can contact that site and use your configured DNS server.
-
-     ```sh
-     ./netdoc_VERSION_linux_ARCH --no-reference-egress --public-dns=
-     ```
-
-[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
-
-### Run the standalone Mac download
-
-**Find your file.** Open **About This Mac** from the Apple menu. In the
-[latest release’s Assets](https://github.com/heymaikol/network-doctor/releases/latest), match the label:
-
-- **Chip** (Apple silicon) → `_darwin_arm64`
-- **Processor** (Intel) → `_darwin_amd64`
-
-Download the matching `netdoc_` file, not the `.sbom.json` file. There’s nothing to extract.
-
-**Verify.** Open Terminal. If the file is in Downloads, run `cd ~/Downloads`.
-[Verify the standalone Mac file](#verify-the-standalone-mac-file).
-
-**Check the version.** Only run downloaded software if allowed. Replace
-`netdoc_VERSION_darwin_ARCH` with the exact filename:
+A signed attestation ties each release file to the workflow run that built it. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Open the folder with the download, for example with `cd ~/Downloads`, and replace `FILENAME`:
 
 ```sh
-chmod +x ./netdoc_VERSION_darwin_ARCH
-./netdoc_VERSION_darwin_ARCH --version
+gh attestation verify "./FILENAME" \
+  --repo heymaikol/network-doctor \
+  --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
 ```
 
-**Run a check.** In the same Terminal, follow your network’s rules. Ask if
-unsure. Stop here unless both the software and network diagnostics are allowed.
+**Windows:** verify the ZIP before you extract it.
 
-- **Online checks allowed:** Can contact built-in test services and a public
-  DNS resolver. Run `./netdoc_VERSION_darwin_ARCH`.
-- **Only local checks allowed:** Skips those services and public DNS comparison;
-  can’t tell if the internet is reachable. Don’t add a site name: it can send
-  requests to that site and your configured DNS server. Run
-  `./netdoc_VERSION_darwin_ARCH --no-reference-egress --public-dns=`.
+```powershell
+gh attestation verify ".\FILENAME" --repo heymaikol/network-doctor --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
+```
 
-[Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen).
+**macOS:** the same command as on Linux. It does not mean that Apple notarized the file.
 
-If macOS blocks the downloaded binary, keep its protections enabled.
-A verified release download is not the same as Apple notarization.
-Use [Homebrew](#macos-and-linux-homebrew) where supported or read
-[Apple’s guidance for the warning you saw](https://support.apple.com/en-us/102445).
+It works for every release file: programs, packages, the Windows ZIP, the source and `*-vendor.tar.gz` (dependencies for offline source builds with the RPM spec). Versions up to v1.8.4 have no attestation.
 
-### Install from source
+</details>
 
-For source installs, use a current patched Go release. The minimum supported
-version is 1.27.4.
+<details markdown="1">
+<summary><h3 id="install-from-source"><span id="prebuilt-binaries-go-install-and-building-from-a-clone">Build from source</span></h3></summary>
+
+You need a current patched Go release, 1.27.4 or newer.
 
 ```sh
 go install github.com/heymaikol/network-doctor/v2/cmd/netdoc@latest
 ```
 
-That entrypoint exists so the installed command is named `netdoc`. A plain
-`go install github.com/heymaikol/network-doctor/v2@latest` would name it
-`network-doctor` instead. If you installed the bare module, run
-`network-doctor` (or `network-doctor.exe` on Windows), or install the
-`cmd/netdoc` entrypoint above to follow the examples as written.
-
-If the `go install` command above succeeded but your terminal can’t find `netdoc`, run
-`go env GOBIN`. If it prints nothing, run `go env GOPATH` and use the `bin`
-folder inside the first path it prints. Run `netdoc` (or `netdoc.exe` on
-Windows) by its full path, or add that directory to your `PATH`.
-
-The path without `/v2` only serves v1 releases, so the old
-`github.com/heymaikol/network-doctor/cmd/netdoc@latest` command keeps installing
-v1.
-
-To build from a clone:
+From a clone:
 
 ```sh
 git clone https://github.com/heymaikol/network-doctor
@@ -284,80 +348,36 @@ cd network-doctor
 go build -o netdoc .
 ```
 
-A local build reports its version as `dev` unless the version is injected with
-`-ldflags "-X main.version=..."`, which is what release builds do.
+- **`netdoc` not found?** It is in the folder that `go env GOBIN` prints. If that is empty, it is in `bin` inside the first path from `go env GOPATH`. Run it from there or add the folder to your `PATH`.
+- **Keep `/v2` and `/cmd/netdoc`.** Without `/v2` you get v1. Without `/cmd/netdoc` the program is called `network-doctor`.
+- A local build calls itself `dev`. Releases set the version with `-ldflags "-X main.version=..."`.
 
-The [README](../README.md) summarizes the supported install methods.
+</details>
 
-## Check your installation
+<details markdown="1">
+<summary><h3 id="netdoc-sim">Challenge Mode (<code>netdoc-sim</code>)</h3></summary>
 
-Run `netdoc --version`. A version line means the command starts. It does not
-tell you if the connection works.
-
-- **Windows ZIP:** Open PowerShell in the extracted folder and run
-  `.\netdoc.exe --version`.
-- **Standalone macOS or Linux download:** Use `./` and the filename from the
-  standalone instructions above in place of `netdoc`.
-- **Command not found:** Reopen your terminal. If that does not help,
-  [find the binary after a Go install](#install-from-source) or
-  [return to your operating system’s install steps](#installation-details).
-
-## Verify your download
-
-Releases carry a signed attestation binding each artifact to the workflow run
-that built it (not available for v1.8.4 and earlier). With the GitHub CLI
-installed and `gh auth login` done:
+The simulator needs Linux namespaces. The `.deb`, `.rpm`, `.apk` and AUR packages install it beside `netdoc`, at the same version:
 
 ```sh
-VERSION=X.Y.Z
-gh attestation verify "./netdoc_${VERSION}_linux_amd64" \
-  --repo heymaikol/network-doctor \
-  --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
+netdoc-sim help
 ```
 
-This checks that the downloaded bytes match an attestation signed by the
-project’s release workflow. Use GitHub CLI 2.102.0 or newer for exact workflow
-matching.
-The source tarball, the `.deb`/`.rpm`/`.apk` packages, and the Windows `.zip`
-are attested too, so pass whichever filename you downloaded. The
-vendored-dependency tarball (`*-vendor.tar.gz`) is attested as well. It
-supports optional offline source builds using the RPM spec, but is not
-needed when installing a prebuilt release RPM.
+With Homebrew, macOS or Windows, use [a container](simulation.md#running-it-in-a-container).
 
-### Verify a Windows ZIP in PowerShell
+</details>
 
-This is optional and requires GitHub CLI 2.102.0 or newer and a GitHub sign-in.
-In the download folder, replace `DOWNLOADED_FILE.zip` with the filename you downloaded.
-Verify the ZIP itself, before extracting it:
+<details markdown="1">
+<summary><h3 id="software-bills-of-materials">What is inside a release (SBOM)</h3></summary>
 
-```powershell
-gh attestation verify ".\DOWNLOADED_FILE.zip" --repo heymaikol/network-doctor --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
-```
+Current releases include attested SPDX bills of materials for packages and programs.
 
-### Verify the standalone Mac file
+| You want | Read |
+| --- | --- |
+| Files in a Linux package | The package SBOM |
+| Go dependencies in a Linux package | Both <code>netdoc_<wbr>VERSION_<wbr>linux_<wbr>ARCH<wbr>.sbom.json</code> and <code>netdoc-sim_<wbr>VERSION_<wbr>linux_<wbr>ARCH<wbr>.sbom.json</code> |
+| Go dependencies on Windows or macOS | The matching `netdoc` SBOM |
 
-With the GitHub CLI installed and signed in, run this from the folder containing
-the download. Replace `netdoc_VERSION_darwin_ARCH` with its exact filename.
+[Verify](#verify-your-download) an SBOM file the same way as a download.
 
-```sh
-gh attestation verify "./netdoc_VERSION_darwin_ARCH" \
-  --repo heymaikol/network-doctor \
-  --signer-workflow heymaikol/network-doctor/.github/workflows/release.yml
-```
-
-Use the downloaded executable, not its `.sbom.json` file. This checks the release
-attestation. It does not mean the file is notarized by Apple.
-
-## Software bills of materials
-
-Current releases include attested SPDX software bills of materials (SBOMs) for
-packages and individual binaries. The package SBOM describes the archive;
-it does not list the Go dependencies inside the two Linux executables.
-
-For Go dependencies in a Linux package, verify and inspect both binary SBOMs
-from the same release and architecture: `netdoc_VERSION_linux_ARCH.sbom.json`
-and `netdoc-sim_VERSION_linux_ARCH.sbom.json`. Use the attestation command above
-with the SBOM filename to verify the sidecar itself. For Windows and macOS,
-use the matching `netdoc` binary SBOM; those downloads do not include
-`netdoc-sim`.
-
+</details>

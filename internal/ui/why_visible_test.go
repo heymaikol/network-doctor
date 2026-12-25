@@ -206,8 +206,11 @@ func TestAnOpenAccountIsNotClosedUnseen(t *testing.T) {
 		u, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 		return asModel(t, u)
 	}
-	m := pressed(t, at(shortDNSFixture(t, "example.com:443"), 80, 24), keyPress("e"))
+	m := pressed(t, at(shortDNSFixture(t, "example.com:443"), 80, 40), keyPress("e"))
 	open := m.View()
+	if m.detailsViewing {
+		t.Fatalf("the account did not open beside the checks:\n%s", open)
+	}
 	small := at(m, 40, 8)
 	if !small.reasons || strings.Contains(small.View(), "Technical: ") {
 		t.Fatalf("the short screen is not the one without the account:\n%s", small.View())
@@ -218,7 +221,7 @@ func TestAnOpenAccountIsNotClosedUnseen(t *testing.T) {
 	}
 	for _, key := range []string{"e", "esc"} {
 		back := sendKey(t, why, key)
-		if back.View() != small.View() || at(back, 80, 24).View() != open {
+		if back.View() != small.View() || at(back, 80, 40).View() != open {
 			t.Errorf("%s did not bring the result back:\n%s", key, back.View())
 		}
 	}
@@ -639,5 +642,35 @@ func TestTheReasonsOpenTheSameWayInColor(t *testing.T) {
 	}
 	if inPlace < 10 {
 		t.Errorf("the reasons opened in place only %d times", inPlace)
+	}
+}
+
+// TestTheReasonsAreWholeOrOnTheirOwnPage: beside the checks the reasons were cut at
+// the bottom of the window without a word, down to a title with nothing under it.
+func TestTheReasonsAreWholeOrOnTheirOwnPage(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	words := func(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), "") }
+	beside, page := 0, 0
+	for _, sc := range answerScenarios(t) {
+		for height := viewMinRows; height <= 50; height++ {
+			m := sc.build(t)
+			m.width, m.height = 80, height
+			if m = sendKey(t, m, "e"); m.whyRows() == nil {
+				continue
+			}
+			if m.detailsViewing {
+				page++
+				continue
+			}
+			beside++
+			lines := m.whyLines()
+			_, column, ok := strings.Cut(m.View(), "Why: ")
+			if last := strings.Fields(lines[len(lines)-1]); !ok || !strings.Contains(words(column), last[len(last)-1]) {
+				t.Errorf("%s, %d rows: the reasons end before %q:\n%s", sc.name, height, lines[len(lines)-1], m.View())
+			}
+		}
+	}
+	if beside == 0 || page == 0 {
+		t.Fatalf("%d beside the checks, %d on their own page: one way was not tested", beside, page)
 	}
 }

@@ -1,27 +1,27 @@
-name: evidence clock
-
+name: evidence dead dns
 on:
   push:
     branches: [evidence/clock]
-
 permissions:
   contents: read
-
 jobs:
-  clock:
+  dead:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
-      - shell: pwsh
+      - name: tools without an answering name server
+        shell: pwsh
         run: |
-          Stop-Service w32time; "service: $((Get-Service w32time).Status)"
-          Get-Service vmictimesync -ErrorAction SilentlyContinue | Stop-Service -Force
-          foreach ($y in 0, 3) {
-            Set-Date (Get-Date).AddYears($y) | Out-Null
-            "`n==== clock $y years ahead"
-            '### w32tm /query /status'; cmd /c "w32tm /query /status 2>&1"
-            '### powershell Get-Date, typed into cmd'; cmd /c "powershell Get-Date"
-            '### powershell Get-Date, typed into Windows PowerShell'; powershell -NoProfile -Command "powershell Get-Date"
-            '### powershell Get-Date, typed into PowerShell 7'; powershell Get-Date
+          function T($name) { "`n### $name $args"; $o = $null; $s = Measure-Command { $script:o = & $name @args 2>&1 | Out-String }; $script:o.Trim(); '=> {0:n1} s' -f $s.TotalSeconds }
+          '==== name server answers'
+          T nslookup example.com
+          foreach ($servers in @('192.0.2.53'), @('192.0.2.53', '192.0.2.54')) {
+            Get-NetAdapter -Physical | Where-Object Status -eq Up | Set-DnsClientServerAddress -ServerAddresses $servers
+            Clear-DnsClientCache
+            "`n==== servers now: $((Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object ServerAddresses | Sort-Object -Unique) -join ' ')"
+            T nslookup example.com
+            T ping -n 4 -w 2000 example.com
+            T tracert -w 2000 -h 20 example.com
+            T curl.exe -sS -m 10 -o NUL https://example.com
           }
-          Set-Date (Get-Date).AddYears(-3) | Out-Null; exit 0
+          exit 0

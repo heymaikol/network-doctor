@@ -1821,6 +1821,14 @@ func (m *model) detailRows(deferred bool, width int) []string {
 			rows = append(rows, part)
 		}
 	}
+	// The full screen has the room to say which part is which, where there is
+	// more than one.
+	parts := false
+	heading := func(title string) {
+		if m.detailsViewing {
+			rows, parts = append(rows, "", m.st.renderPanelTitle(title)), true
+		}
+	}
 	if r, ok := m.results[probe.ID]; ok {
 		// Outcome first, always: the status word and the finding it belongs to
 		// are what the reader came for, and everything under them is read in
@@ -1856,7 +1864,12 @@ func (m *model) detailRows(deferred bool, width int) []string {
 			plain, _, _ := m.verdictWords(m.watchPauseState())
 			quiet = plain.TryFirst != ""
 		}
-		if !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
+		advised = advised && answered && !quiet
+		fix := !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != ""
+		if fix || advised {
+			heading("What to do")
+		}
+		if fix {
 			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}
 		// The remediation belongs to the diagnosis rather than to any one row,
@@ -1865,8 +1878,8 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// whatever row the reader happened to land on. It goes here, above the
 		// per-attempt evidence, because a run with sixteen connection attempts
 		// must not push the one actionable block off the section.
-		if answered && advised && !quiet {
-			if rem.Why != "" {
+		if advised {
+			if rem.Why != "" && !m.detailsViewing {
 				appendRow(m.st.renderFaint(rem.Why))
 			}
 			for _, step := range rem.Steps {
@@ -1886,6 +1899,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 				}
 			}
 		}
+		if advised && rem.Why != "" && m.detailsViewing {
+			heading("Why")
+			appendRow(rem.Why)
+		}
 		// The mechanics last, under a word that says what they are. Nothing is
 		// dropped: measurements a probe reported the same outcome for are said
 		// once with a count and the list of everything that had it, which is a
@@ -1900,6 +1917,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		fine := r.Status == diagnostic.StatusPass && !reused && !m.detailsViewing && !m.expanded && m.keys.bound(ctxList, actCheckDetails) && m.allDone()
 		if !quiet && !fine {
 			for _, line := range observedLines(r, width) {
+				if line == observedTitle && parts {
+					heading(observedTitle)
+					continue
+				}
 				appendRow(m.st.renderFaint(line))
 			}
 		}
@@ -4121,22 +4142,32 @@ func (m *model) detailsContent() string {
 		// and advises stands here with the reasons.
 		_, summary, portal := m.verdictWords(m.watchPauseState())
 		account := []string{m.st.renderFaint("Technical: " + summary)}
-		if _, advised := m.remediation(); advised {
-			for _, line := range m.answerRemediation(false) {
-				account = append(account, strings.TrimPrefix(line, "  "))
-			}
-		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
-			account = append(account, m.st.renderFaint("Fix: "+fix))
-		}
-		if exit, _ := m.overlayExit(); exit != "" && !portal {
-			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
-				account = append(account, "Next: "+exit+", then "+next) // the key does nothing in here
-			}
-		}
 		if detail := m.results[m.probes[m.selected].ID].Detail; !strings.Contains(ansi.Strip(strings.Join(m.whyRows(), "\n")), detail) {
 			account = append(account, m.st.renderFaint("Evidence: "+detail)) // whole, because this view scrolls
 		}
-		rows = append(account, rows...)
+		var advice []string
+		if _, advised := m.remediation(); advised {
+			for _, line := range m.answerRemediation(false) {
+				advice = append(advice, strings.TrimPrefix(line, "  "))
+			}
+		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
+			advice = append(advice, m.st.renderFaint("Fix: "+fix))
+		}
+		if exit, _ := m.overlayExit(); exit != "" && !portal {
+			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
+				advice = append(advice, "Next: "+exit+", then "+next) // the key does nothing in here
+			}
+		}
+		if len(advice) > 0 {
+			account = append(append(account, "", m.st.renderPanelTitle("What to do")), advice...)
+		}
+		for _, row := range rows {
+			if !strings.HasPrefix(row, " ") { // a title: Confidence, Evidence, Ruled out
+				account, row = append(account, ""), m.st.renderPanelTitle(row)
+			}
+			account = append(account, row)
+		}
+		rows = account
 	}
 	// Use the same reading as the inline section, including any rows the
 	// compact result deferred to this viewer.

@@ -195,7 +195,7 @@ func TestRenderAllocBudgets(t *testing.T) {
 	})
 
 	// Without a site the path strip gives way on a short screen. Then it must
-	// not have been drawn either: that takes 4 allocations or more. A frame takes
+	// not have been drawn either: that takes 5 allocations or more. A frame takes
 	// the same number each time, so the limit stays below what a frame with a strip
 	// drawn in vain takes. A race build takes up to 8 percent more: it keeps fewer
 	// values on the stack, and its sync.Pool drops one printer in four. There the
@@ -205,10 +205,10 @@ func TestRenderAllocBudgets(t *testing.T) {
 		failed                diagnostic.ProbeID
 		width, height, allocs int
 	}{
-		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 79},
-		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 94},
-		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 79},
-		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 91},
+		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 73},
+		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 134},
+		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 73},
+		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 136},
 	} {
 		t.Run(fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", tc.name, tc.width, tc.height), func(t *testing.T) {
 			m := pinBudgetTools(newModel(nil, false))

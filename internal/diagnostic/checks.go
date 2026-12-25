@@ -350,6 +350,11 @@ const (
 	// warnRTT is the connect latency above which a successful dial is reported
 	// as degraded rather than a clean pass.
 	warnRTT = 500 * time.Millisecond
+
+	// warnLookup is the same for a name lookup, from the first question to the
+	// answer. It lies above half of DefaultProbeTimeout, where the question is
+	// asked again: one that was only lost once is not a slow name server.
+	warnLookup = 3 * time.Second
 )
 
 // Proxy failure causes. Detail and Fix remain the user-facing explanation;

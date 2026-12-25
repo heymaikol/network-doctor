@@ -6,6 +6,7 @@ package ui
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -357,12 +358,25 @@ func (k Keymap) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	return act, ok
 }
 
+// takes says whether a key alone does something in ctx or starts a sequence.
+func (k Keymap) takes(ctx keyContext, key string) bool {
+	_, bound := k.lookupSeq(ctx, key)
+	return bound || k.isPrefix(ctx, []string{key})
+}
+
 func (k Keymap) isPrefix(ctx keyContext, seq []string) bool {
 	return k.resolved().prefix[ctx][strings.Join(seq, " ")]
 }
 
 func (k Keymap) keysFor(ctx keyContext, act keyAction) []string {
 	return k.resolved().keys[ctx][act]
+}
+
+// startsSeq reports whether keys begin a longer sequence for the action.
+func (k Keymap) startsSeq(ctx keyContext, act keyAction, keys []string) bool {
+	return len(keys) > 0 && slices.ContainsFunc(k.keysFor(ctx, act), func(seq string) bool {
+		return strings.HasPrefix(seq, strings.Join(keys, " ")+" ")
+	})
 }
 
 func (k Keymap) bound(ctx keyContext, act keyAction) bool {

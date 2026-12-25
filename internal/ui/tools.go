@@ -355,6 +355,13 @@ func cacheAvailability(tools []Tool) []Tool {
 // --iface" and every command keeps the shape it has without one.
 func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	quote := quoterFor(goos)
+	six := t != nil && isIPv6(t.IP)
+
+	// On Linux and Windows the plain route table holds IPv4 only.
+	ipRoute, printFamily := []string{"route"}, "-4"
+	if six {
+		ipRoute, printFamily = []string{"-6", "route"}, "-6"
+	}
 
 	var tools []Tool
 	switch goos {
@@ -365,12 +372,12 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		}
 	case "windows":
 		tools = []Tool{
-			staticTool(quote, "I", "route table", "route", "print", "-4"),
+			staticTool(quote, "I", "route table", "route", "print", printFamily),
 			staticTool(quote, "s", "open sockets", "netstat", "-ano"),
 		}
 	default: // linux (and any other unix)
 		tools = []Tool{
-			staticTool(quote, "I", "route table", "ip", "route"),
+			staticTool(quote, "I", "route table", "ip", ipRoute...),
 			staticTool(quote, "s", "open sockets", "ss", "-tunp"),
 		}
 	}
@@ -381,12 +388,22 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	// that connects takes the scoped spelling. A name lookup never does.
 	host, name := t.ScopedHost(), t.Host
 
+	// macOS ping and traceroute know IPv4 only. IPv6 has commands of its own:
+	// ping6 binds an interface with -B, traceroute6 only a source address, and
+	// without -l it leaves out the address of every router that has a name.
+	ping, trace, pingBind, traceBind := "ping", "traceroute", b.named("-b", "-S"), b.named("-i", "-s")
+	traceArgs := []string{"-w", "2", "-q", "1", "-m", "20"}
+	if goos == "darwin" && six {
+		ping, trace, pingBind, traceBind = "ping6", "traceroute6", b.named("-B", "-S"), b.addr("-s")
+		traceArgs = append(traceArgs, "-l")
+	}
+
 	switch goos {
 	case "darwin":
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", pingName, "ping", b.named("-b", "-S"), host, "-c", "4"))
+		tools = append(tools, boundTool(quote, "p", pingName, ping, pingBind, host, "-c", "4"))
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.
@@ -417,8 +434,11 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	}
 
 	if goos == "windows" {
-		tools = append(tools,
-			boundTool(quote, "t", traceName, "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20"))
+		// tracert waits for one hop after the other, three tries each, so a
+		// path of silent routers alone takes two minutes.
+		tr := boundTool(quote, "t", traceName, "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20")
+		tr.Timeout = 150 * time.Second
+		tools = append(tools, tr)
 		// pathping's full run takes ~30–60 s; give it its own budget.
 		// Unlike ping and tracert, pathping's -i IPaddress carries no family
 		// restriction.
@@ -429,13 +449,14 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// mtr report mode only, never curses inside our TUI. Report mode
 		// prints nothing until the last cycle, so a run cut short by the
 		// default budget yields no output at all; five cycles plus reverse DNS
-		// against a distant host regularly passes 12s, so it gets its own.
+		// against a distant host can take longer, so it gets its own.
 		mt := boundTool(quote, "m", "path quality", "mtr", b.named("-I", "-a"), host, "--report", "--report-cycles", "5")
 		mt.Timeout = 45 * time.Second
-		tools = append(tools,
-			// Both Linux and BSD traceroute take -i device and -s src_addr.
-			boundTool(quote, "t", traceName, "traceroute", b.named("-i", "-s"), host, "-w", "2", "-q", "1", "-m", "20"),
-			mt)
+		// Both Linux and BSD traceroute take -i device and -s src_addr. The BSD
+		// one waits for one hop after the other: 40 s if all are silent.
+		tr := boundTool(quote, "t", traceName, trace, traceBind, host, traceArgs...)
+		tr.Timeout = time.Minute
+		tools = append(tools, tr, mt)
 	}
 
 	// Targeted nmap actively scans the host, so it is gated behind a shown-command

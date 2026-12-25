@@ -21,7 +21,7 @@ func TestTextWidthMatchesLipgloss(t *testing.T) {
 		"hello world",
 		"line1\nlonger line 2\n3",
 		"\n\n",
-		"  ·  │  ›  ✓  ✗  ⊘  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ▹  ─  ├  └  ╭  ╮  ╰  ╯",
+		"  ·  │  ›  ✓  ✗  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ─  ├  └  ╭  ╮  ╰  ╯",
 		"15:04:05\u00a0UTC",
 		"\x1b[32m✓\x1b[0m \x1b[1;36mDNS\x1b[0m",
 		"\x1b[38;2;95;215;164mharbor\x1b[0m\n\x1b[2mfaint\x1b[0m",

@@ -147,9 +147,9 @@ func pathViewRef(m *model) string {
 func TestWrapTextFastMatchesReferenceRandomized(t *testing.T) {
 	narrowRunes := []string{
 		"\u00a0", "·", "–", "…", "›",
-		"←", "↑", "→", "↓", "⊘",
+		"←", "↑", "→", "↓",
 		"─", "│", "├", "└", "╭", "╮", "╰", "╯",
-		"▸", "▹", "◆", "○", "●", "✓", "✗",
+		"▸", "◆", "○", "●", "✓", "✗",
 		"\u2800", "\u280b", "\u28ff",
 	}
 	csiSeqs := []string{

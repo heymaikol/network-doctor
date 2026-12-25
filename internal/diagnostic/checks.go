@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
@@ -320,8 +321,12 @@ type Probe struct {
 	// the shape of the run the graph was built for, and ProbeSelection drops
 	// the marked nodes when the run asked for no reference egress.
 	Reference bool
-	fresh     bool  // the row must run on every Watch pass
-	watchIdx  int32 // index in watchPass.probes when watchPass != nil
+	// anyway keeps a failed or skipped prerequisite from skipping this row. It
+	// still waits for its prerequisites, and Watch still measures it again when
+	// one of them changes.
+	anyway   bool
+	fresh    bool  // the row must run on every Watch pass
+	watchIdx int32 // index in watchPass.probes when watchPass != nil
 	// link is the socket chain shared by the TCP, TLS and HTTPS rows of one target,
 	// nil everywhere else. armLinks decides which handoffs this graph will use.
 	link      *targetLink
@@ -782,6 +787,12 @@ func (o *netops) buildProbes(t *Target, publicDNS string, publicDNSAuto bool, ex
 	return probes
 }
 
+// onThisComputer reports a target reached without any network interface.
+func onThisComputer(t *Target) bool {
+	name := strings.ToLower(strings.TrimSuffix(t.Host, "."))
+	return t.IP.IsLoopback() || name == "localhost" || strings.HasSuffix(name, ".localhost")
+}
+
 // buildProbeGraph assembles the DAG. publicDNS is the second-opinion resolver;
 // "" leaves the row out entirely rather than emitting a skipped one, and
 // publicDNSAuto lets an unnamed one cross to the other address family.
@@ -825,6 +836,9 @@ func (o *netops) buildProbeGraph(t *Target, publicDNS string, publicDNSAuto bool
 	target, bind := o.forTarget(t)
 	hp := net.JoinHostPort(host, strconv.Itoa(port)) // brackets IPv6 literals
 	dns := Probe{ID: ProbeDNS, Name: "DNS " + host, Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(host, t.IP)}
+	// A service on this computer answers without any network, so a missing one
+	// skips nothing about it. A run bound to an interface still needs that one.
+	dns.anyway = o.sources == nil && onThisComputer(t)
 	// Only a target with a TLS and HTTPS chain shares its socket. Every other
 	// shape keeps each row dialing for itself.
 	var link *targetLink

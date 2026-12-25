@@ -1031,9 +1031,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
 		if ordinaryHelp && path == strip && overflows() {
-			tail = m.compactHelpView(deferred) + "\n"
-			tailLines = strings.Count(tail, "\n")
-			tryFull()
+			// The short key list leaves out help and quit, so it has to save a row.
+			if short := m.compactHelpView(deferred) + "\n"; strings.Count(short, "\n") < tailLines {
+				tail = short
+				tailLines = strings.Count(tail, "\n")
+				tryFull()
+			}
 		}
 		needsBodyFit := func() bool {
 			if !rendered {

@@ -487,7 +487,9 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		tail = m.promptView(false) + "\n"
 	}
 	if m.height > 0 && ordinaryHelp && path == strip && avail() < minAvail {
-		tail = m.compactHelpView(deferred) + "\n"
+		if short := m.compactHelpView(deferred) + "\n"; lipgloss.Height(short) < lipgloss.Height(tail) {
+			tail = short
+		}
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
 		if s := shrink(max(avail()+lipgloss.Height(body)-minAvail, bodyFloor)); s != "" {

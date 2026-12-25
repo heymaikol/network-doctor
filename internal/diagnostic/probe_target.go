@@ -193,7 +193,7 @@ func (o *netops) verifyTargetSibling(ctx context.Context, resolved []net.IP, win
 		verified := Attempt{IP: candidate, Dur: since(start), Err: err}
 		if err != nil {
 			verified.Cause = ConnectionFailureCause(err)
-			verified.Aborted = ctx.Err() != nil
+			verified.Aborted = budgetEnded(ctx)
 		}
 		return verified, true
 	}

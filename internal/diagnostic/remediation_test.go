@@ -251,6 +251,14 @@ func TestRemediationCommandsAreSafe(t *testing.T) {
 	}
 }
 
+// TestWindowsClockCommandNeedsNoTimeService keeps a command that answers where
+// the Windows time service is stopped. "w32tm /query" only fails there.
+func TestWindowsClockCommandNeedsNoTimeService(t *testing.T) {
+	if args := commandFor(showClock, "windows"); !slices.Contains(args, "/stripchart") {
+		t.Errorf("clock command = %q", args)
+	}
+}
+
 // TestAmbiguousDiagnosesStayCautious pins the conclusions netdoc cannot narrow
 // down to advice that investigates rather than advice that accuses. Getting
 // this wrong is worse than saying nothing: it sends someone to replace a

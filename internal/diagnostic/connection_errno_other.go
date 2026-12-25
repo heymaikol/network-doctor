@@ -17,6 +17,10 @@ func isConnectionReset(err error) bool {
 	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
+// isConnectionAborted reports an open socket that this computer gave up. It
+// does not say that the other end cut it.
+func isConnectionAborted(err error) bool { return errors.Is(err, syscall.ECONNABORTED) }
+
 // isUnreachable reports a dial that found no way to the network or the host.
 func isUnreachable(err error) bool {
 	return errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH)

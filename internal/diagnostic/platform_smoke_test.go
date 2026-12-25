@@ -62,6 +62,7 @@ func TestTLSFix(t *testing.T) {
 		// Neither the clock nor the certificate makes the other end hang up.
 		{"closed", io.EOF, "cut during TLS"},
 		{"reset", connectionResetErrno, "cut during TLS"},
+		{"aborted here", connectionAbortedErrno, "cut during TLS"},
 		{"other", errors.New("handshake failure"), "TLS broken"},
 	}
 	for _, tc := range tests {

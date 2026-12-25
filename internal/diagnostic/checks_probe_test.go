@@ -177,6 +177,34 @@ func (resetConn) Read([]byte) (int, error) {
 func (resetConn) Write(p []byte) (int, error)     { return len(p), nil }
 func (resetConn) SetReadDeadline(time.Time) error { return nil }
 
+type abortedConn struct{ resetConn }
+
+func (abortedConn) Read([]byte) (int, error) {
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionAbortedErrno}}
+}
+
+// This computer gave the connection up. No row may say that the other end did.
+func TestLocalAbortIsNotAPeerReset(t *testing.T) {
+	ops := &netops{
+		dialContext: func(context.Context, string, string) (net.Conn, error) { return abortedConn{}, nil },
+		dialTLS: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
+			_, err := abortedConn{}.Read(nil)
+			return nil, err
+		},
+	}
+	deps := map[ProbeID]ProbeResult{ProbeTargetTCP: {SelectedIP: net.ParseIP("192.0.2.1")}}
+	for name, run := range map[string]func(context.Context, map[ProbeID]ProbeResult) ProbeResult{
+		"HTTP": ops.httpProbe("example.com", 80, "http", ProbeTargetTCP, nil),
+		"SSH":  ops.bannerProbe(ProbeSSH, "SSH", "", 22).Run,
+		"TLS":  ops.tlsProbe("example.com", 443, nil),
+	} {
+		r := run(context.Background(), deps)
+		if r.Cause == ConnectionCauseReset || r.Cause == TLSCauseConnectionClosed || strings.Contains(r.Detail, "reset") {
+			t.Errorf("%s blames the other end: %+v", name, r)
+		}
+	}
+}
+
 type deadlineErrorConn struct{ fakeConn }
 
 func (deadlineErrorConn) SetReadDeadline(time.Time) error { return errors.New("unsupported") }

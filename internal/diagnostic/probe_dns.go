@@ -546,6 +546,20 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 	}
 }
 
+// testNameProbe looks up Network Doctor's own name. Only the check without a
+// target uses it: the same name typed as a target is the reader's.
+func (o *netops) testNameProbe() func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
+	lookup := o.dnsProbe(ConnectivityProbeName, nil)
+	return func(ctx context.Context, res map[ProbeID]ProbeResult) ProbeResult {
+		r := lookup(ctx, res)
+		r.testName = true
+		if r.Status == StatusFail {
+			r.Fix = dnsFix(runtime.GOOS)
+		}
+		return r
+	}
+}
+
 // publicDNSProbe asks for the intended absolute name without system search
 // suffixes. resolvers is the one address the user named, or the
 // automatic candidates, which are tried in order and only moved along when a

@@ -28,7 +28,7 @@ Probes form a **dependency graph with independent branches**, so an unrelated fa
   successful local UDP send cannot masquerade as reachability.
 - **Proxy-egress path** (independent of both): `Interface → Internet (env
   proxy)`. Native probes deliberately bypass proxies, so this row reports the environment-configured proxy separately: a proxy-only corporate network reads "online via proxy" rather than offline.
-- **Public-DNS path** (independent of system DNS): `Interface → DNS (public)`. Failing to reach the third-party resolver is N/A; answers for explicitly absolute inputs can warn about split DNS or filtering but never fail the run on their own. `--public-dns` picks a different resolver.
+- **Public-DNS path** (independent of system DNS): `Interface → DNS (public)`. Failing to reach the third-party resolver is N/A; answers for explicitly absolute inputs, and for the test name used without a target, can warn about split DNS or filtering but never fail the run on their own. `--public-dns` picks a different resolver.
 - **Encrypted-DNS path** (independent of both plaintext DNS rows): `Interface →
   DNS (encrypted DoH/DoT)`. Plain DNS and encrypted DNS are separate network capabilities, so this row hangs off the interface rather than under the DNS row: a network can carry ordinary DNS while blocking DoH and DoT.
 - **Wi-Fi metadata path**: `Interface → Wi-Fi network`. SSID discovery runs beside network checks, so slow OS lookup never delays them.
@@ -53,7 +53,7 @@ When Public DNS is enabled:
 
 **No target:** Queries `connectivitycheck.gstatic.com.`
 
-Only explicitly absolute inputs support comparisons with system resolution.
+Only explicitly absolute inputs, and the test name used without a target, support comparisons with system resolution.
 
 <details>
 <summary>How to interpret relative names and comparisons</summary>

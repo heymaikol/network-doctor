@@ -320,3 +320,31 @@ func TestAdviceForTheTestName(t *testing.T) {
 		}
 	}
 }
+
+// The same name typed as a target is the reader's own: its spelling is theirs
+// to check.
+func TestTypedTestNameKeepsHostnameAdvice(t *testing.T) {
+	for _, typed := range []string{ConnectivityProbeHost, ConnectivityProbeName} {
+		target, err := ParseTarget(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := func(_ context.Context, host string) ([]net.IP, []string, error) {
+			return nil, []string{"192.0.2.53:53"}, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		}
+		o := &netops{lookupIP: missing, lookupPublicIP: func(ctx context.Context, host, _ string) ([]net.IP, []string, error) { return missing(ctx, host) }}
+		order, got := planOrder(t, target), map[ProbeID]ProbeResult{}
+		for _, p := range o.buildProbeGraph(target, DefaultPublicDNS, true) {
+			if p.ID == ProbeDNS || p.ID == ProbeDNSPublic {
+				got[p.ID] = p.Run(t.Context(), nil)
+			}
+		}
+		res := settle(t, target, order, got)
+		if fix := res[ProbeDNS].Fix; !strings.Contains(fix, "hostname") {
+			t.Errorf("%s: advice on the row = %q", typed, fix)
+		}
+		if r, _ := Remediate(Interpret(target, order, res), res, "linux"); r.Why == testNameNotFound.why {
+			t.Errorf("%s: called Network Doctor's own name", typed)
+		}
+	}
+}

@@ -144,7 +144,7 @@ func TestNameLookupFailureDependsOnThePathUnderIt(t *testing.T) {
 		t.Errorf("a failed lookup alone should suggest a comparison, not a restart: %q", e.TryFirst)
 	}
 
-	dead := matrixCaseNamed(t, "targeted DNS failure")
+	dead := matrixCaseNamed(t, "targeted name that does not exist without egress")
 	e = Explain(dead.target, dead.order, dead.res)
 	if strings.Contains(e.Meaning, "internet works") {
 		t.Errorf("a lookup failure beside failed egress claims the connection works: %q", e.Meaning)
@@ -262,7 +262,7 @@ func TestAMissingRouteIsNotBlamedOnTheRouter(t *testing.T) {
 	tried := []Attempt{{IP: v4}, {IP: v6}}
 	none4, none6 := RouteDecision{Destination: v4, Unreachable: true}, RouteDecision{Destination: v6, Unreachable: true}
 	both := []RouteDecision{none4, none6}
-	for _, name := range []string{"generic offline", "targeted DNS failure"} {
+	for _, name := range []string{"generic offline", "targeted without egress or DNS", "targeted name that does not exist without egress"} {
 		for _, tc := range []struct {
 			name, cause, want string
 			tried             []Attempt

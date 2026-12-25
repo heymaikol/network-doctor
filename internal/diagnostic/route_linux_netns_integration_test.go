@@ -265,6 +265,23 @@ func TestRouteNetlinkIsolatedChildHelper(t *testing.T) {
 	if !ok || d.Iface != "ns2dev" || !d.Gateway.Equal(net.ParseIP("192.0.2.254")) {
 		t.Fatalf("child netns route = %+v ok=%v, want ns2dev via 192.0.2.254", d, ok)
 	}
+
+	// Without a default, two halves still lead everywhere, as a VPN sets them.
+	llIP(t, "route", "del", "default")
+	for _, c := range []struct{ family, dst, lower, upper string }{
+		{"-4", "203.0.113.7", "0.0.0.0/1", "128.0.0.0/1"},
+		{"-6", "2001:db8:ffff::7", "::/1", "8000::/1"},
+	} {
+		dst := net.ParseIP(c.dst)
+		if got := routeFailureCause(dst); got != RouteCauseNoDefaultRoute {
+			t.Fatalf("%s without any route: cause %q, want %q", c.dst, got, RouteCauseNoDefaultRoute)
+		}
+		llIP(t, c.family, "route", "add", c.lower, "dev", "ns2dev")
+		llIP(t, c.family, "route", "add", c.upper, "dev", "ns2dev")
+		if got := routeFailureCause(dst); got != "" {
+			t.Fatalf("%s covered by a half: cause %q, want none", c.dst, got)
+		}
+	}
 }
 
 func waitForIPv6DAD(t *testing.T) {

@@ -39,6 +39,44 @@ func TestDirectEgressFailureIsNotDescribedAsLasting(t *testing.T) {
 	}
 }
 
+// A name server on the local network still answers when the way out is gone.
+// The routing table then says what broke, so the run must not guess at a
+// filter, unless another row did reach the internet.
+func TestMissingRouteIsNamedWhileLocalDNSAnswers(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		cause string
+		out   ProbeID // the row that got off the network, if any
+		want  DiagnosisID
+	}{
+		{"no default route", RouteCauseNoDefaultRoute, "", DiagnosisLocalEgressFailure},
+		{"silent gateway", RouteCauseGatewayUnreachable, "", DiagnosisLocalEgressFailure},
+		{"nothing observed", RouteCauseSelectedPathFailed, "", DiagnosisDirectEgressBlocked},
+		{"QUIC got out", RouteCauseNoDefaultRoute, ProbeQUIC, DiagnosisDirectEgressBlocked},
+		{"public DNS got out", RouteCauseNoDefaultRoute, ProbeDNSPublic, DiagnosisDirectEgressBlocked},
+		{"encrypted DNS got out", RouteCauseNoDefaultRoute, ProbeDNSEncrypted, DiagnosisDirectEgressBlocked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res := map[ProbeID]ProbeResult{
+				ProbeIface:        ok(StatusPass),
+				ProbeInternet:     {Status: StatusFail, Cause: c.cause},
+				ProbeQUIC:         ok(StatusFail),
+				ProbeDNS:          ok(StatusPass),
+				ProbeDNSPublic:    ok(StatusNA),
+				ProbeDNSEncrypted: ok(StatusFail),
+			}
+			if c.out != "" {
+				res[c.out] = ok(StatusPass)
+			}
+			order := []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeDNS, ProbeDNSPublic, ProbeDNSEncrypted}
+			d := Interpret(nil, order, res)
+			if len(d.Findings) == 0 || d.Findings[0].ID != c.want || d.Blamed != ProbeInternet || d.Verdict != VerdictNetwork {
+				t.Errorf("got %+v, want %s on the internet row", d, c.want)
+			}
+		})
+	}
+}
+
 // proxyOnlyRunFor builds what one run records when direct TCP egress fails and
 // the environment proxy carries traffic, then applies the same Finalize pass a
 // real run applies. dns is the resolver row; a non-nil target adds a failed

@@ -98,6 +98,7 @@ func newRedactor() *redactor {
 		exhaustedIPs:      map[string]bool{},
 		issuedPrefixes:    map[string]bool{},
 		exhaustedPrefixes: map[string]bool{},
+		prefixCounters:    map[string]uint32{},
 		prefixes:          map[string]string{},
 		retainIP:          map[string]bool{},
 		originalIPs:       map[string]bool{},
@@ -239,6 +240,7 @@ type redactor struct {
 	exhaustedIPs      map[string]bool
 	issuedPrefixes    map[string]bool
 	exhaustedPrefixes map[string]bool
+	prefixCounters    map[string]uint32
 	ipCounters        map[string]uint32
 	prefixes          map[string]string
 	retainIP          map[string]bool
@@ -999,7 +1001,10 @@ func (r *redactor) prefix(value string) string {
 	}
 	namespace := pseudonymPrefix(prefix, 0).String()
 	if !r.exhaustedPrefixes[namespace] {
-		for n := uint32(1); n <= maxAliasAttempts; n++ {
+		// What an earlier network was refused stays refused, so counting goes on
+		// where it stopped. From 1 again, each network would cost all before it.
+		for n := r.prefixCounters[namespace] + 1; n <= maxAliasAttempts; n++ {
+			r.prefixCounters[namespace] = n
 			candidate := pseudonymPrefix(prefix, n)
 			alias := candidate.String()
 			// Only the spelled address must differ, not every contained host.

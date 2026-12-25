@@ -49,6 +49,21 @@ class WalkTest(unittest.TestCase):
         for tag, wrong in found.items():
             self.assertIn("'lost' is not reached", wrong, tag)
 
+    def test_focus_that_nobody_sees(self):
+        link = '<a href="#">Link</a>'
+        found = walk({
+            "seen": page(link),
+            "none": page(link, "a { outline: none; }"),
+            "transparent": page(link, "a:focus { outline: 3px solid transparent; }"),
+            "clear": page(link, "a:focus { outline: 3px solid color(srgb 0 0 1 / 0); }"),
+            "faded": page(link, STYLE + "a { opacity: 0; }"),
+            "shadow": page(link, "a { outline: none; box-shadow: 0 0 0 3px #05c; }"),
+            "always": page(link, "a { outline: 3px solid #05c; }"),
+        })
+        self.assertEqual(found.pop("seen"), [])
+        for name, wrong in found.items():
+            self.assertIn("'Link' does not show the focus", wrong, name)
+
 
 if __name__ == "__main__":
     unittest.main()

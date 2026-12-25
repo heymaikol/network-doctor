@@ -46,6 +46,9 @@ CONTROLS = """const controls = [...document.querySelectorAll(
 const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
 const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
 """
+# An outline that is there without the focus as well does not show the focus.
+OUTLINE = """const outline = e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineColor].join(' '); };
+"""
 FOCUS = """const e = document.activeElement;
 if (!e || e === document.body || e === document.documentElement) return null;
 const known = 'walked' in e.dataset, same = e.dataset.walked === 'last', rects = [...e.getClientRects()], wrong = [];
@@ -63,7 +66,8 @@ for (const r of rects) {
 }
 if (!rects.length) wrong.push('has no place on the page');
 const shows = x => { const s = getComputedStyle(x);
-  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 || s.boxShadow !== 'none'; };
+  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && !/^rgba.*, 0[)]$|[/] 0[)]$/.test(s.outlineColor)
+    && x.checkVisibility({opacityProperty: true}) && outline(x) !== x.dataset.bare; };
 const video = e.tagName === 'VIDEO';
 // Inside a video the focus is on one of the browser's own buttons.
 if (!shows(e) && !(video && (shows(e.parentElement) || !e.matches(':focus-visible')))) wrong.push('does not show the focus');
@@ -175,6 +179,7 @@ def on_paper(browser):
 def walk(browser, back):
     """Go through the page on the screen. Returns the number of stops and what is wrong."""
     wrong, stops, on_same = [], 0, 0
+    browser.js(OUTLINE + "for (const e of document.querySelectorAll('body *')) e.dataset.bare = outline(e);")
     if back:
         browser.js("for (const d of document.querySelectorAll('details')) d.open = true;"
                    "const end = document.createElement('button'); end.id = 'walk-end'; end.style = 'position: fixed; opacity: 0';"
@@ -183,7 +188,7 @@ def walk(browser, back):
         browser.press(*((SHIFT, TAB) if back else (TAB,)))
         if back and not stops:
             browser.js("document.getElementById('walk-end')?.remove()")
-        stop = browser.js(NAME + FOCUS)
+        stop = browser.js(NAME + OUTLINE + FOCUS)
         if stop and stop["same"] and on_same < 20:
             on_same += 1  # a video or a date has parts of its own, and keeps the focus while they are walked
             continue

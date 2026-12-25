@@ -133,13 +133,16 @@ func (m *model) refreshIncidentViewport(reset bool) {
 }
 
 func (m *model) incidentChrome() (string, string, bool) {
-	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, len(m.incidents.Incidents()))
+	count := fmt.Sprintf("%d of %d", m.incidentSelected+1, len(m.incidents.Incidents()))
+	title := "Watch incidents  " + count
 	if selected, ok := m.selectedIncident(); ok {
 		if spans, _ := m.incidentPauses(selected); len(spans) > 0 {
 			// Up here, because a short window scrolls the pause itself out of sight.
 			title += " · unwatched time"
-			if m.width > 0 && textWidth(title) > m.width {
-				title = strings.TrimPrefix(title, "Watch incidents  ")
+			for _, shorter := range []string{count + " · unwatched time", count + " · unwatched"} {
+				if m.width > 0 && textWidth(title) > m.width {
+					title = shorter
+				}
 			}
 		}
 	}

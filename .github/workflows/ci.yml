@@ -3,7 +3,7 @@ name: ci
 on:
   workflow_call:
   push:
-    branches: [main]
+    branches: [main, evidence/combination]
   pull_request:
 
 permissions:

@@ -1758,7 +1758,8 @@ func plainText(value string, quoted bool) (plain string, at []int, ok bool) {
 		}
 		switch {
 		case c == '\x1b':
-			n, text = max(n, len(terminalRE.FindString(value[i:]))), ""
+			// Only the first byte of a sequence is written as an escape.
+			n, text = n+len(terminalRE.FindString(value[i+n:])), ""
 		case unicode.Is(unicode.Cf, c):
 			text = ""
 		case c >= utf8.RuneSelf && unicode.IsSpace(c), unicode.Is(unicode.Zs, c):
@@ -1774,8 +1775,9 @@ func plainText(value string, quoted bool) (plain string, at []int, ok bool) {
 	return string(b), append(at, len(value)), ok
 }
 
-// terminalRE reads a sequence that moves a terminal's cursor or colors it.
-var terminalRE = regexp.MustCompile(`^\x1b(?:\[[0-?]*[ -/]*[@-~])?`)
+// terminalRE reads what follows the escape in a sequence that moves a
+// terminal's cursor or colors its text.
+var terminalRE = regexp.MustCompile(`^\[[0-?]*[ -/]*[@-~]`)
 
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker. names are the spans of what else is in

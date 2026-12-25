@@ -126,7 +126,7 @@ class WalkTest(unittest.TestCase):
     def test_link_into_a_closed_part(self):
         script = Path(__file__).parents[2].joinpath("site/assets/disclose.js").read_text()
         part = '<details><summary>Part</summary><h3 id="{}">Title</h3><p>Text</p></details>'
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile, "http://127.0.0.1/") as browser:
             for name, link in (("deep-dive", "deep-dive"), ("deep-dive", "deep%2Ddive"), ("100%25", "100%25"), ("100%", "100%"), ("100%", "100%25")):
                 html = page(part.format(name)) + f"<script>{script}</script>"
                 browser.call("WebDriver:Navigate", url="about:blank")  # or only the part after the # changes, on the same page
@@ -142,7 +142,7 @@ class WalkTest(unittest.TestCase):
         missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
         new = {"both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]}
         old = new | {"script": [], "style": [missing, no_script]}
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile, "http://127.0.0.1/") as browser:
             knows_style = browser.js("return CSS.supports('selector(::details-content)')")
         self.assertEqual(walk(pages), new if knows_style else old)
         self.assertEqual(walk(pages, OLD_FIREFOX), old)
@@ -155,7 +155,6 @@ class WalkTest(unittest.TestCase):
             "empty-main": page("").replace("<main>", link + "<main>"),
             "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
             "nothing": "",
-            "redirect-to-nothing": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=nothing.html"></html>',
             "about-redirects": page(link + '<code>http-equiv="refresh"</code>').replace("main>", "div>"),
             "about-google": page(link).replace("<main>", "google-site-verification: <main>"),
             "google": "google-site-verification: google.html",
@@ -163,30 +162,52 @@ class WalkTest(unittest.TestCase):
         })
         self.assertEqual(found.pop("whole"), [])
         self.assertEqual(found.pop("about-google"), [])
-        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
 
     def test_page_that_sends_the_reader_on(self):
-        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url={}"></html>'
         whole = page('<a href="#">Link</a>')
-        with tempfile.TemporaryDirectory() as other:  # stands for another site, on this computer
-            Path(other, "index.html").write_text(whole)
-            serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=other)
-            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server, patch.object(serve.func, "log_message"):
-                threading.Thread(target=server.serve_forever, daemon=True).start()
-                away = f"http://127.0.0.1:{server.server_port}/"
-                found = walk({
-                    "whole": whole,
-                    "to-a-page-of-the-site": to.format("whole.html"),
-                    "to-a-missing-page": to.format("missing.html"),
-                    "to-another-site": to.format(away),
-                })
-                server.shutdown()
-        self.assertEqual(found.pop("whole"), [])
-        self.assertEqual(found.pop("to-a-page-of-the-site"), [])
-        self.assertIn("has no main part, or nothing in it", found.pop("to-a-missing-page"))
-        self.assertEqual(found, {"to-another-site": [f"leads out of the site, to {away}"] * 2})
+        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="{}"></html>'
+        found = walk({
+            "whole": whole,
+            "about-redirects": page('<a href="#">Link</a> <code>&lt;meta http-equiv="refresh"&gt;</code>'),
+            "at-once": to.format("0; url=whole.html"),
+            "later": whole + '<meta http-equiv="refresh" content="60; url=whole.html">',
+            "script": whole + "<script>location.replace('whole.html')</script>",
+            "while-walked": page("""<a href="#">Link</a> <button onfocus="location.replace('whole.html')">Next</button>"""),
+            "same-page": whole + "<script>location.hash = 'part'</script>",
+        })
+        for name in ("whole", "about-redirects", "same-page"):
+            self.assertEqual(found.pop(name), [], name)
+        self.assertEqual(found.pop("while-walked").count("went to another page during the walk"), 2)
+        self.assertEqual(found, dict.fromkeys(("at-once", "later", "script"), ["sends the reader on to another page"] * 2))
+
+    def test_nothing_from_outside(self):
+        asked = []
+
+        class Outside(http.server.BaseHTTPRequestHandler):  # another address, on this computer
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_error(404)
+
+            def log_message(self, *_):
+                pass
+
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Outside) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            away = f"http://127.0.0.1:{server.server_port}/"
+            found = walk({"asks": page(f"""<a href="#">Link</a> <img src="{away}picture" alt=""> <iframe src="{away}frame" tabindex="-1" hidden></iframe>
+              <link rel="stylesheet" href="{away}style"><script src="{away}script"></script><script>fetch("{away}data", {{mode: "no-cors"}}).catch(() => 0)</script>""")})
+            server.shutdown()
+        self.assertEqual((found, asked), ({"asks": []}, []))
+
+    def test_start_that_fails(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            browser = walk_site.Browser(profile, "http://127.0.0.1/")
+            with patch.object(browser, "_read", side_effect=SystemExit("no greeting")), self.assertRaises(SystemExit):
+                browser.__enter__()
+            self.assertIsNotNone(browser.process.returncode)
 
     def test_names_what_it_leaves_out(self):
         for name, says in (("google", "google.html"), ("page", "nothing")):

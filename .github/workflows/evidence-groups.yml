@@ -1,0 +1,37 @@
+name: evidence of the merge steps
+on:
+  push:
+    branches: [evidence/groups]
+permissions:
+  contents: read
+jobs:
+  step:
+    name: ${{ matrix.step }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {step: g2, sha: fcc729f9819eec88d75464e5210d3a2a6c5ed117}
+          - {step: g3, sha: fb911058cf276e0fa2a20b04544505d59b3ebe83}
+          - {step: g4, sha: 2c6d894b23994c2205ce29168de0a3c1ae567fba}
+          - {step: g5, sha: 98faac7552e9bad4ad5703c927f3ce4ff9b10613}
+          - {step: g6, sha: d8120bacaa82e829bb415bddd234680c2e05baca}
+          - {step: g7, sha: 5023b97eb8b52964afcf3f2c602a453c1c87a45e}
+          - {step: g8, sha: 4a9323bd1e89cbe8fffde2aafda04c6794d9efba}
+          - {step: g9, sha: 31444e962444fa25651e750f04b26551087da197}
+          - {step: g10, sha: 65736502d28506454ca298563a3bd9f6581dcf98}
+          - {step: g11, sha: 41927764a4e3b134e0e334649778b56d44453085}
+          - {step: g12, sha: 6caf38f046dfe43d0964523fcc3e96684e4715ab}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...

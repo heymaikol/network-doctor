@@ -66,8 +66,8 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeHTTP:         fail("no HTTP response", ""),
 				diagnostic.ProbeHTTPS:        fail("no HTTPS response", ""),
 			},
-			blamed:  diagnostic.ProbeDNS,
-			verdict: diagnostic.VerdictDNS,
+			blamed:  diagnostic.ProbeInternet,
+			verdict: diagnostic.VerdictNetwork,
 		},
 		{
 			name:   "degraded with nothing failed",

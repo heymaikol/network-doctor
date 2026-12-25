@@ -577,14 +577,14 @@ func TestCollateralNamesOnlyExplainedFailures(t *testing.T) {
 			},
 		},
 		{
-			name:   "offline with a target: the verdict names DNS, so DNS keeps its red",
+			name:   "offline with a target: the same outage, the same consequences",
 			target: mustTarget(t, "github.com"),
 			order:  genericOrder,
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: pass, ProbeInternet: fail, ProbeQUIC: fail, ProbeProxy: na,
 				ProbeDNS: fail, ProbeDNSPublic: na, ProbeDNSEncrypted: fail,
 			},
-			want: []ProbeID{ProbeQUIC, ProbeDNSEncrypted},
+			want: []ProbeID{ProbeQUIC, ProbeDNS, ProbeDNSEncrypted},
 		},
 		{
 			name:  "a run with no egress row has nothing to call a failure a consequence of",

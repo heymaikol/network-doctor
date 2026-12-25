@@ -596,8 +596,8 @@ func TestVolatileMetadataIsNotADifference(t *testing.T) {
 }
 
 // A clock offset is a measurement, and its milliseconds wander on a machine
-// whose clock is fine. Whole seconds is the resolution the comparison keeps.
-func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
+// whose clock is fine. Less than a second apart is the same offset.
+func TestClockOffsetsWithinASecondAreEqual(t *testing.T) {
 	offset := func(ms int64) *int64 { return &ms }
 	tests := []struct {
 		name           string
@@ -607,6 +607,8 @@ func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
 		wantAfterValue string
 	}{
 		{"millisecond jitter", offset(3000), offset(3400), false, "", ""},
+		{"jitter across a rounding step", offset(361), offset(552), false, "", ""},
+		{"a second apart", offset(361), offset(1361), true, "0s", "1s"},
 		{"a real move", offset(3000), offset(7200000), true, "3s", "2h0m0s"},
 		{"a reading appearing", nil, offset(7200000), true, "", "2h0m0s"},
 		{"a reading disappearing", offset(3000), nil, true, "3s", ""},
@@ -628,6 +630,12 @@ func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
 			}
 		})
 	}
+
+	// The schema takes any int64, and a float64 loses milliseconds up there.
+	before, after := fixture(t), fixture(t)
+	check(t, &before, "internet_tcp").Observed.ClockOffsetMs = offset(1 << 56)
+	check(t, &after, "internet_tcp").Observed.ClockOffsetMs = offset(1<<56 + 1000)
+	changeAt(t, Snapshots(before, after), "checks.internet_tcp.observed.clock_offset_ms")
 }
 
 // An inferred outcome and a measured one are not the same state, so the mark

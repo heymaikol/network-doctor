@@ -79,6 +79,22 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(walk(pages, OLD_FIREFOX), {
             "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script]})
 
+    def test_page_that_lost_its_content(self):
+        link = '<a href="#">Link</a>'
+        found = walk({
+            "whole": page(link),
+            "no-main": page(link).replace("main>", "div>"),
+            "empty-main": page("").replace("<main>", link + "<main>"),
+            "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
+            "nothing": "",
+            "redirect": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=whole.html"></html>',
+            "google": "google-site-verification: google.html",
+        })
+        self.assertEqual(found.pop("whole"), [])
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing"})
+        for name, wrong in found.items():
+            self.assertIn("has no main part, or nothing in it", wrong, name)
+
 
 if __name__ == "__main__":
     unittest.main()

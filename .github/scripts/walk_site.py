@@ -213,9 +213,9 @@ def walk(browser, back):
 
 def main(site, pages):
     root = Path(site).resolve()
-    # Not a page: a redirect, and a file without content, as search engines ask for.
+    # Not a page: a redirect, and the line of text by which Google knows the site.
     pages = pages or sorted(str(p.relative_to(root)).removesuffix("index.html") for p in root.rglob("*.html")
-                            if "<main" in (text := p.read_text()) and not re.search(r'http-equiv="refresh"', text))
+                            if not (text := p.read_text()).startswith("google-site-verification:") and not re.search(r'http-equiv="refresh"', text))
     if not pages:
         raise SystemExit(f"no pages in {site}")
     if not shutil.which("firefox"):
@@ -238,6 +238,8 @@ def main(site, pages):
                         paper = [] if back else on_paper(browser)  # before the walk opens a part
                         stops, wrong = walk(browser, back)
                         wrong += paper
+                        if not browser.js("return document.querySelector('main')?.innerText.trim()"):
+                            wrong.append("has no main part, or nothing in it")
                         if not stops:
                             wrong.append("no control was reached")
                         failed += bool(wrong)

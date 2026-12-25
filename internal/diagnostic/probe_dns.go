@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -512,7 +513,9 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			r.Detail = "literal IP " + litIP.String() + ", no DNS needed"
 			return r
 		}
+		start := time.Now()
 		ips, targets, err := o.lookupIPRetrying(ctx, host)
+		took := time.Since(start)
 		// "which server told me this" is the first question on a split-DNS or
 		// router-vs-Pi-hole setup, and often the whole answer, so every target
 		// the run dialed is recorded, and the path to each one with it: a
@@ -542,6 +545,11 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 		}
 		r.Status, r.Addrs, r.Routes = StatusPass, ips, routes
 		r.Detail = host + " → " + joinIPs(ips) + note
+		if took >= warnLookup {
+			r.Status = StatusWarn
+			r.Detail += fmt.Sprintf("; warning: slow answer (%dms)", took.Milliseconds())
+			r.Fix = "if only name lookups are slow: restart the router, or try another DNS server"
+		}
 		return r
 	}
 }

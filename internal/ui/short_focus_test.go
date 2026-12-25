@@ -363,6 +363,7 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		m.height = 5
 		m.cur = jobState{name: "one", status: JobDone}
 		m.otherJobs = []jobState{{name: lanDiscoveryName, status: JobDone}, {name: "three", status: JobDone}}
+		m.height = 1 // with more rows the folded map shows its line
 		got := typed(t, m, "v")
 		if !strings.Contains(got.notice, "too small") {
 			t.Fatalf("not refused: %q", got.notice)

@@ -1080,12 +1080,36 @@ func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
 // in shared address space; a name that resolves to both a local address and a
 // public one was reached at whichever of them accepted the connection, so
 // reading the name rather than the socket would credit a LAN answer to the
-// public internet. An endpoint row that carries no address is no evidence
-// either: production sets it on every connect that succeeded, so its absence
-// means the run cannot say where the traffic went.
+// public internet. A connection whose two ends are the same address never left
+// this machine, which is what a server sees when it checks its own public
+// address. An endpoint row that carries no address is no evidence either:
+// production sets it on every connect that succeeded, so its absence means the
+// run cannot say where the traffic went.
 func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeTargetTCP]
-	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP)
+	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP) &&
+		!r.SelectedIP.Equal(r.Source) && leavesNetwork(res, r)
+}
+
+// leavesNetwork reports whether the recorded route to the address that answered
+// leads off the attached network: through a next hop, or without one through a
+// tunnel that carries general traffic as well. A server next door is reached with
+// neither, public address or not, and an Ethernet link can have a route for all
+// addresses and no next hop.
+//
+// An answer is only that answer, and shows nothing about the internet, where the
+// evidence has a gap or does not agree: no route or an unreachable one, no name
+// for the interface, no address the connection came from, or another one than the
+// route has. The next hop is read rather than Reason, which can name a host route
+// instead and which a replay drops.
+func leavesNetwork(res map[ProbeID]ProbeResult, r ProbeResult) bool {
+	path, ok := routeFor(r.Routes, r.SelectedIP)
+	if !ok || path.Unreachable || path.Iface == "" || r.Source == nil || path.Source != nil && !path.Source.Equal(r.Source) {
+		return false
+	}
+	return path.Gateway != nil || path.Tunnel == TunnelKnown && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
+		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway == nil && !general.Unreachable
+	})
 }
 
 // familyWithoutReference names the one address family every attempt on a

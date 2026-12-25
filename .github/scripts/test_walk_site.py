@@ -1,9 +1,12 @@
 """Pages with one defect each, which the keyboard walk has to notice. Needs Firefox, as the walk does."""
 
 import contextlib
+import functools
+import http.server
 import io
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from unittest.mock import patch
@@ -44,7 +47,11 @@ class WalkTest(unittest.TestCase):
     def test_forms(self):
         lost = """<a href="#">First</a><{0} aria-label="lost" onfocus="document.querySelector('a').focus()"></{0}>"""
         trap = """<input aria-label="trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">"""
+        # Each of the two hands the focus to the other one.
+        pair = "".join(f"""<button id="{a}" onkeydown="if (event.key === 'Tab') {{ event.preventDefault(); {b}.focus() }}">{a}</button>""" for a, b in ("xy", "yx"))
         found = walk({
+            "pair": page('<a href="#">Before</a>' + pair + '<a href="#">After</a>'),
+            "last-pair": page('<a href="#">Before</a>' + pair),
             "form": page("""<label>Name <input></label> <select><option>One</select> <textarea></textarea>
               <input type="date"> <label><input type="radio" name="r"> A</label> <label><input type="radio" name="r"> B</label>
               <input type="hidden"> <fieldset disabled><input></fieldset> <div inert><input></div> <button>Send</button>"""),
@@ -54,6 +61,9 @@ class WalkTest(unittest.TestCase):
         })
         self.assertEqual(found.pop("form"), [])
         self.assertIn("'After' is not reached", found["trap"])
+        self.assertIn("'After' is not reached", found["pair"])
+        for name in ("pair", "last-pair"):  # forwards and backwards
+            self.assertEqual({w for w in found.pop(name) if "goes back" in w}, {f"the focus goes back to {b!r}, not out of the page" for b in "xy"}, name)
         for name in ("trap", "last-trap"):
             self.assertIn("'trap' does not let the focus go", found.pop(name), name)
         for tag, wrong in found.items():
@@ -100,6 +110,7 @@ class WalkTest(unittest.TestCase):
             "text": page(link + '<span onclick="history.back()">Mouse</span>'),
             "box": page(link + box.format("this.className = 'used'")),
             "box-but-not-its-button": page(link + box.format("if (!event.target.closest('button')) this.className = 'used'")),
+            "box-that-asks-where": page(link + box.format("if (event.target === this && event.clientX > 0 && event.clientY > 0) this.className = 'used'")),
             "box-that-leaves": page(link + box.format("if (!event.target.closest('button')) location.href = 'link.html'")),
             "box-that-goes-back": page(link + box.format("if (event.target === this) history.back()")),
             "box-with-a-lost-button": page(link + box.format(passes_on).replace("<button", '<button tabindex="-1"')),
@@ -155,6 +166,27 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
+
+    def test_page_that_sends_the_reader_on(self):
+        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url={}"></html>'
+        whole = page('<a href="#">Link</a>')
+        with tempfile.TemporaryDirectory() as other:  # stands for another site, on this computer
+            Path(other, "index.html").write_text(whole)
+            serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=other)
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server, patch.object(serve.func, "log_message"):
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                away = f"http://127.0.0.1:{server.server_port}/"
+                found = walk({
+                    "whole": whole,
+                    "to-a-page-of-the-site": to.format("whole.html"),
+                    "to-a-missing-page": to.format("missing.html"),
+                    "to-another-site": to.format(away),
+                })
+                server.shutdown()
+        self.assertEqual(found.pop("whole"), [])
+        self.assertEqual(found.pop("to-a-page-of-the-site"), [])
+        self.assertIn("has no main part, or nothing in it", found.pop("to-a-missing-page"))
+        self.assertEqual(found, {"to-another-site": [f"leads out of the site, to {away}"] * 2})
 
     def test_names_what_it_leaves_out(self):
         for name, says in (("google", "google.html"), ("page", "nothing")):

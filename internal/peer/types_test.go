@@ -175,3 +175,19 @@ func TestPeerNameIsSanitizedAndBounded(t *testing.T) {
 		t.Fatalf("cleanName = %q", got)
 	}
 }
+
+func TestAFailedConnectionSaysWhatEachAddressDid(t *testing.T) {
+	at := func(address, cause string) Observation { return Observation{Destination: address, Cause: cause} }
+	for want, tried := range map[string][]Observation{
+		"(192.0.2.7:4242: no answer). Check that netdoc is still waiting there": {at("192.0.2.7:4242", CauseConnectionTimeout)},
+		"(192.0.2.7:4242: connection refused; [2001:db8::7]:4242: not reachable from here). Check": {
+			at("192.0.2.7:4242", diagnostic.ConnectionCauseRefused), at("[2001:db8::7]:4242", CauseConnectionUnreachable)},
+		"(192.0.2.7:4242: the answer was not from this session). Check":                {at("192.0.2.7:4242", CauseTLSAuthenticationFailed)},
+		"(192.0.2.7:4242: the exchange broke off). Check":                              {at("192.0.2.7:4242", CauseApplicationTrafficFailed)},
+		"(127.0.0.1:4242: connection refused). That address always means the computer": {at("127.0.0.1:4242", diagnostic.ConnectionCauseRefused)},
+	} {
+		if err := notConnected(tried); !strings.Contains(err.Error(), want) {
+			t.Errorf("got %q, want %q", err, want)
+		}
+	}
+}

@@ -303,3 +303,17 @@ func TestReverseProbeDoesNotDialAnUnverifiedPeerAddress(t *testing.T) {
 		t.Fatalf("observations = %+v, want an unverified address result", observations)
 	}
 }
+
+func TestConnectNamesTheAddressThatRefused(t *testing.T) {
+	listener, err := NewListener(context.Background(), []string{"127.0.0.1:0"}, Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, address := listener.PairingCode(), listener.Endpoints()[0]
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Connect(context.Background(), code, Options{Timeout: time.Second}); err == nil || !strings.Contains(err.Error(), address+": connection refused") {
+		t.Fatalf("got %v, want the refused address %s", err, address)
+	}
+}

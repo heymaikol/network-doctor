@@ -10,7 +10,10 @@
     title.setAttribute("role", "presentation");
   }
   const target = () => {
-    let el = document.getElementById(location.hash.slice(1));
+    const id = location.hash.slice(1);
+    let plain = id;
+    try { plain = decodeURIComponent(id); } catch { /* a lone % stands for itself */ }
+    let el = document.getElementById(id) ?? document.getElementById(plain);
     if (!el) return;
     // An old address stands empty in front of its title, so in the part before it.
     if (!el.textContent.trim() && !el.closest("summary")) {

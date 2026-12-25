@@ -40,9 +40,10 @@ TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
 NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
 """
-CONTROLS = """const controls = [...document.querySelectorAll(
-  'a[href], button, input, select, textarea, summary, video[controls], [tabindex]')].filter(e =>
-  e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
+CONTROLS = """// These need the keyboard. One that is taken out of its way, or never was in it, works for a mouse only.
+const useful = 'a[href], button, input, select, textarea, summary, video[controls], audio[controls], [contenteditable=""], [contenteditable=true], [onclick]';
+const controls = [...document.querySelectorAll(useful + ', [tabindex]')].filter(e =>
+  (e.tabIndex >= 0 || e.matches(useful)) && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
 // Tab stops at one radio button of a group.
 const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
 const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
@@ -55,6 +56,7 @@ if (!e || e === document.body || e === document.documentElement) return null;
 const label = e.matches('a, button, summary, input, select');
 const known = 'walked' in e.dataset, same = e.dataset.walked === 'last', rects = [...e.getClientRects()], wrong = [];
 for (const o of document.querySelectorAll('[data-walked=last]')) o.dataset.walked = '';
+for (const o of document.querySelectorAll('[data-ring]')) delete o.dataset.ring;
 e.dataset.walked = 'last';
 const inside = r => r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
 for (const r of rects) {
@@ -67,13 +69,33 @@ for (const r of rects) {
   if (!hit || !e.contains(hit) && !hit.contains(e)) { wrong.push('is covered'); break; }
 }
 if (!rects.length) wrong.push('has no place on the page');
-const shows = x => { const s = getComputedStyle(x);
-  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && !/^rgba.*, 0[)]$|[/] 0[)]$/.test(s.outlineColor)
-    && x.checkVisibility({opacityProperty: true}) && outline(x) !== x.dataset.bare; };
-const video = e.tagName === 'VIDEO';
+const shows = x => getComputedStyle(x).outlineStyle !== 'none' && outline(x) !== x.dataset.bare;
+const media = e.matches('video, audio'), ring = [e, ...media ? [e.parentElement] : []].find(shows);
 // Inside a video the focus is on one of the browser's own buttons.
-if (!shows(e) && !(video && (shows(e.parentElement) || !e.matches(':focus-visible')))) wrong.push('does not show the focus');
-return {name: name(e), known, same, wrong, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
+if (!ring && !(media && !e.matches(':focus-visible'))) wrong.push('does not show the focus');
+if (ring) ring.dataset.ring = '';
+// Half of a ring one pixel wide, around the part that is on the screen.
+const long = (from, to, end) => Math.max(0, Math.min(to, end) - Math.max(from, 0));
+const enough = ring ? [...ring.getClientRects()].reduce((n, r) => n + long(r.left, r.right, innerWidth) + long(r.top, r.bottom, innerHeight), 0) : 0;
+const box = (ring ?? e).getBoundingClientRect(), around = [box.left + scrollX - 20, box.top + scrollY - 20, box.width + 40, box.height + 40];
+return {name: name(e), known, same, wrong, enough, around, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
+# Runs in the window of the browser, which may take pictures of the page: how many pixels stand out, 3 to 1 or more, from the picture before.
+PICTURE = """const [x, y, width, height, done] = arguments, canvas = window.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+window.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.drawSnapshot(new window.DOMRect(x, y, width, height), 1, 'white').then(image => {
+  canvas.width = image.width; canvas.height = image.height;
+  const draw = canvas.getContext('2d'); draw.drawImage(image, 0, 0);
+  const now = draw.getImageData(0, 0, image.width, image.height).data, before = window.walkPicture;
+  window.walkPicture = now;
+  const line = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  const light = (d, i) => 0.2126 * line(d[i]) + 0.7152 * line(d[i + 1]) + 0.0722 * line(d[i + 2]) + 0.05;
+  let count = 0;
+  for (let i = 0; before && i < now.length; i += 4) {
+    if (now[i] === before[i] && now[i + 1] === before[i + 1] && now[i + 2] === before[i + 2]) continue;
+    const a = light(now, i), b = light(before, i);
+    if (Math.max(a, b) >= 3 * Math.min(a, b)) count++;
+  }
+  done(count);
+}, error => done(String(error)));"""
 
 
 class Browser:
@@ -156,6 +178,18 @@ class Browser:
             time.sleep(0.02)
         raise SystemExit(f"{address}: the zoom gave {now}, not {want}")
 
+    def outline_seen(self, around):
+        """How many pixels of the outline the reader can tell from the page. A style alone does not know what lies under it."""
+        self.call("Marionette:SetContext", value="chrome")
+        self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)
+        self.call("Marionette:SetContext", value="content")
+        self.js("const e = document.querySelector('[data-ring]'); e.dataset.style = e.getAttribute('style') ?? ''; e.style.setProperty('outline', 'none', 'important');")
+        self.call("Marionette:SetContext", value="chrome")
+        seen = self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)["value"]
+        self.call("Marionette:SetContext", value="content")
+        self.js("const e = document.querySelector('[data-ring]'); e.setAttribute('style', e.dataset.style); delete e.dataset.style; delete e.dataset.ring;")
+        return seen
+
     def chrome(self, code):
         self.call("Marionette:SetContext", value="chrome")
         self.js("const {ZoomManager} = window; " + code)
@@ -185,8 +219,8 @@ def on_paper(browser):
     return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 
-def walk(browser, back):
-    """Go through the page on the screen. Returns the number of stops and what is wrong."""
+def walk(browser, back, look):
+    """Go through the page on the screen. Returns the number of stops and what is wrong. Looks at the outlines if asked to: they are the same on every way."""
     wrong, stops, on_same = [], 0, 0
     browser.js(OUTLINE + "for (const e of document.querySelectorAll('body *')) e.dataset.bare = outline(e);")
     if back:
@@ -207,6 +241,8 @@ def walk(browser, back):
         if not stop or stop["known"]:
             break
         stops, on_same = stops + 1, 0
+        if look and stop["enough"] and browser.outline_seen(stop["around"]) < stop["enough"]:
+            stop["wrong"].append("does not show the focus")
         wrong += [f"{stop['name']!r} {w}" for w in stop["wrong"]]
         if stop["folded"]:
             browser.press(ENTER)
@@ -241,7 +277,7 @@ def main(site, pages):
                     for back in (False, True):
                         size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
                         paper = [] if back else on_paper(browser)  # before the walk opens a part
-                        stops, wrong = walk(browser, back)
+                        stops, wrong = walk(browser, back, not back and height == SIZES[0][1])
                         wrong += paper
                         if not browser.js("return document.querySelector('main')?.innerText.trim()"):
                             wrong.append("has no main part, or nothing in it")

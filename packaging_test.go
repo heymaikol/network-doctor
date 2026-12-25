@@ -258,6 +258,8 @@ func TestReleaseWorkflowDoesNotBuildCOPRAutomatically(t *testing.T) {
 func linuxInstallProblems(page string) (problems []string) {
 	_, linux, _ := strings.Cut(page, `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
 	linux, _, _ = strings.Cut(linux, "\n</details>")
+	_, alpine, _ := strings.Cut(page, "\n**Alpine**\n")
+	alpine, _, _ = strings.Cut(alpine, "\n</details>")
 	step := func(from, to string) string {
 		_, text, _ := strings.Cut(linux, "\n"+from)
 		text, _, _ = strings.Cut(text, "\n"+to)
@@ -275,6 +277,7 @@ func linuxInstallProblems(page string) (problems []string) {
 		{install, "**`dnf` will not update it:** the package adds no update repository.", "nobody may wait for dnf to update it"},
 		{install, "**Installed from COPR before?** That repository is no longer updated. Your version may be old.", "a copy from COPR may be old"},
 		{linux, "The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", "the package does not need Go"},
+		{alpine, "\n| `apk --print-arch` prints | Pick on the ", "uname names the kernel, and a 32-bit Alpine can run on a 64-bit one"},
 	} {
 		if !strings.Contains(want.step, want.text) {
 			problems = append(problems, want.problem)
@@ -303,6 +306,7 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 		"no word on the file name":    {"Write the full name of your file and keep the `./`. ", ""},
 		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
 		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
+		"uname on Alpine":             {"`apk --print-arch` prints", "`uname -m` prints"},
 		"no sudo":                     {"sudo dnf install", "dnf install"},
 		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
 		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},

@@ -223,8 +223,11 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	}
 
 	if goos == "windows" {
-		tools = append(tools,
-			boundTool(quote, "t", "trace the path", "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20"))
+		// tracert waits for one hop after the other, three tries each, so a
+		// path of silent routers alone takes two minutes.
+		tr := boundTool(quote, "t", "trace the path", "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20")
+		tr.Timeout = 150 * time.Second
+		tools = append(tools, tr)
 		// pathping's full run takes ~30–60 s; give it its own budget.
 		// Unlike ping and tracert, pathping's -i IPaddress carries no family
 		// restriction.
@@ -238,10 +241,11 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// against a distant host regularly passes 12s, so it gets its own.
 		mt := boundTool(quote, "m", "path quality", "mtr", b.named("-I", "-a"), host, "--report", "--report-cycles", "5")
 		mt.Timeout = 45 * time.Second
-		tools = append(tools,
-			// Both Linux and BSD traceroute take -i device and -s src_addr.
-			boundTool(quote, "t", "trace the path", trace, traceBind, host, traceArgs...),
-			mt)
+		// Both Linux and BSD traceroute take -i device and -s src_addr. The BSD
+		// one waits for one hop after the other: 40 s if all are silent.
+		tr := boundTool(quote, "t", "trace the path", trace, traceBind, host, traceArgs...)
+		tr.Timeout = time.Minute
+		tools = append(tools, tr, mt)
 	}
 
 	// Targeted nmap actively scans the host, so it is gated behind a shown-command

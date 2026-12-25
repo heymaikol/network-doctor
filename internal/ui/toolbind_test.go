@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -368,6 +369,20 @@ func TestToolsForAnIPv6Address(t *testing.T) {
 		tgt := mustTarget(t, "2001:db8::1")
 		if _, _, display := toolByKey(t, toolsFor(tgt, goos, toolBind{}), "I").Build(tgt, nil); display != want {
 			t.Errorf("%s route table = %q, want %q", goos, display, want)
+		}
+	}
+}
+
+// Most paths have routers that never answer. A trace has to outlast them all,
+// or it is cut off before it reaches the host.
+func TestTraceOutlastsSilentRouters(t *testing.T) {
+	for goos, silent := range map[string]time.Duration{
+		"linux":   20 * 2 * time.Second,
+		"darwin":  20 * 2 * time.Second,
+		"windows": 20 * 3 * 2 * time.Second, // tracert always tries three times
+	} {
+		if tool := toolByKey(t, toolsFor(mustTarget(t, "example.com"), goos, toolBind{}), "t"); tool.Timeout <= silent {
+			t.Errorf("%s: %s stops after %v, 20 silent routers take %v", goos, tool.Bin, tool.Timeout, silent)
 		}
 	}
 }

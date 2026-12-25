@@ -253,9 +253,9 @@ func TestReleaseWorkflowDoesNotBuildCOPRAutomatically(t *testing.T) {
 	}
 }
 
-// fedoraInstallProblems names what a Fedora user would do wrong with this page. It
+// linuxInstallProblems names what a Linux user would do wrong with this page. It
 // looks at the step a person follows, so the same words elsewhere do not count.
-func fedoraInstallProblems(page string) (problems []string) {
+func linuxInstallProblems(page string) (problems []string) {
 	_, linux, _ := strings.Cut(page, `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
 	linux, _, _ = strings.Cut(linux, "\n</details>")
 	step := func(from, to string) string {
@@ -266,6 +266,7 @@ func fedoraInstallProblems(page string) (problems []string) {
 	download, install := step("1. **Download the package**", "2. "), step("3. **Install it**", "4. ")
 	for _, want := range []struct{ step, text, problem string }{
 		{download, "\n   | Fedora, RHEL, Rocky, Alma | Pick |\n   | --- | --- |\n   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |\n   | `aarch64` (ARM) | `…_arm64.rpm` |\n\n", "each processor needs its own .rpm"},
+		{download, "`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported.", "uname names the kernel, and a 32-bit Debian often runs a 64-bit one"},
 		{download, "Anything else: **stop**, not supported.", "another processor has to stop here"},
 		{download, "does not end in `.sbom.json`", "the .sbom.json beside the package is not the package"},
 		{install, "Write the full name of your file and keep the `./`.", "the command needs the full name of the file"},
@@ -288,7 +289,7 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := strings.ReplaceAll(string(data), "\r\n", "\n")
-	for _, problem := range fedoraInstallProblems(page) {
+	for _, problem := range linuxInstallProblems(page) {
 		t.Error("docs/installation.md: " + problem)
 	}
 	command := "   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n"
@@ -298,6 +299,7 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 		"a wildcard":                  {"_linux_ARCH.rpm", "_*.rpm"},
 		"no word on the file name":    {"Write the full name of your file and keep the `./`. ", ""},
 		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
+		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
 		"no sudo":                     {"sudo dnf install", "dnf install"},
 		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
 		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
@@ -311,7 +313,7 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 			}
 			broken = strings.ReplaceAll(broken, edit[i], edit[i+1])
 		}
-		if len(fedoraInstallProblems(broken)) == 0 {
+		if len(linuxInstallProblems(broken)) == 0 {
 			t.Errorf("%s: a page broken like this passes", name)
 		}
 	}

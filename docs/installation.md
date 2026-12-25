@@ -105,15 +105,15 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
 
    | Debian, Ubuntu, Mint | Pick |
    | --- | --- |
-   | `x86_64` (Intel, AMD) | `…_amd64.deb` |
-   | `aarch64` (ARM) | `…_arm64.deb` |
+   | `amd64` (Intel, AMD) | `…_amd64.deb` |
+   | `arm64` (ARM) | `…_arm64.deb` |
 
    | Fedora, RHEL, Rocky, Alma | Pick |
    | --- | --- |
    | `x86_64` (Intel, AMD) | `…_amd64.rpm` |
    | `aarch64` (ARM) | `…_arm64.rpm` |
 
-   Not sure? `uname -m` in a terminal prints it. Anything else: **stop**, not supported. The name starts with `network-doctor_` and does not end in `.sbom.json`.
+   Not sure? A terminal tells you: `dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported. The name starts with `network-doctor_` and does not end in `.sbom.json`.
 
    [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
 

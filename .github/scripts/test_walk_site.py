@@ -42,15 +42,19 @@ def walk(files, prefs=""):
 class WalkTest(unittest.TestCase):
     def test_forms(self):
         lost = """<a href="#">First</a><{0} aria-label="lost" onfocus="document.querySelector('a').focus()"></{0}>"""
+        trap = """<input aria-label="trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">"""
         found = walk({
             "form": page("""<label>Name <input></label> <select><option>One</select> <textarea></textarea>
               <input type="date"> <label><input type="radio" name="r"> A</label> <label><input type="radio" name="r"> B</label>
               <input type="hidden"> <fieldset disabled><input></fieldset> <div inert><input></div> <button>Send</button>"""),
             **{tag: page(lost.format(tag)) for tag in ("input", "select", "textarea")},
-            "trap": page("""<input onkeydown="if (event.key === 'Tab') event.preventDefault()"> <a href="#">After</a>"""),
+            "trap": page(trap + '<a href="#">After</a>'),
+            "last-trap": page('<a href="#">Before</a>' + trap),
         })
         self.assertEqual(found.pop("form"), [])
-        self.assertIn("'After' is not reached", found.pop("trap"))
+        self.assertIn("'After' is not reached", found["trap"])
+        for name in ("trap", "last-trap"):
+            self.assertIn("'trap' does not let the focus go", found.pop(name), name)
         for tag, wrong in found.items():
             self.assertIn("'lost' is not reached", wrong, tag)
 

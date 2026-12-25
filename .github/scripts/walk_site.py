@@ -196,9 +196,12 @@ def walk(browser, back):
         if back and not stops:
             browser.js("document.getElementById('walk-end')?.remove()")
         stop = browser.js(NAME + OUTLINE + FOCUS)
-        if stop and stop["same"] and on_same < 20:
+        if stop and stop["same"]:
             on_same += 1  # a video or a date has parts of its own, and keeps the focus while they are walked
-            continue
+            if on_same <= 20:
+                continue
+            wrong.append(f"{stop['name']!r} does not let the focus go")
+            break
         if not stop or stop["known"]:
             break
         stops, on_same = stops + 1, 0

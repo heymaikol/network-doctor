@@ -1766,6 +1766,18 @@ If you see **Connection refused**, check the address and port number first. The 
 
 The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the sentences on what it means yield first and the headline and the first step stay. While the technical account is open there, its own action takes the place of the first step. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
 
+### The path picture
+
+A finished run that did not go well draws the way from this computer to the target. Without a target it draws the internet and name lookup, the one in trouble first. A screen with room for it gets one box for each place:
+
+| Line | Meaning |
+| --- | --- |
+| `━━━` | something came back from the place it leads to, even if it was a refusal |
+| `╌?╌` | nothing usable came back, and the picture does not claim to know where it was lost |
+| `╌╌╌` | no check tried it |
+
+A check that does not apply has no box, such as name lookup for an IP address. Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
+
 ## Diagnostic snapshots
 
 `--save file` runs the checks headless and writes a **diagnostic snapshot** of the finished run, conventionally with a `.ndoc` extension:

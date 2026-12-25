@@ -122,7 +122,8 @@ class Browser:
     """The few commands needed of Marionette, the remote control inside Firefox."""
 
     def __init__(self, profile, address):
-        self.profile, self.address, self.process = profile, address, None
+        self.profile, self.address = profile, address
+        self.process = self.socket = self.answers = None
 
     def __enter__(self):
         with socket.socket() as free:
@@ -134,23 +135,27 @@ class Browser:
             ["firefox", "--headless", "--no-remote", "--profile", self.profile, "--marionette"],
             env=os.environ | {"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},  # for the zoom, which is no part of a page
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(120):
-            try:
-                self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
-                break
-            except OSError:
-                time.sleep(0.25)
-        else:
-            self.process.kill()
-            raise SystemExit("Firefox did not start")
-        self.answers, self.number = self.socket.makefile("rb"), 0
-        self._read()
-        self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+        try:
+            for _ in range(120):
+                try:
+                    self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
+                    break
+                except OSError:
+                    time.sleep(0.25)
+            else:
+                raise SystemExit("Firefox did not start")
+            self.answers, self.number = self.socket.makefile("rb"), 0
+            self._read()
+            self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+        except BaseException:  # __exit__ runs only after a start that worked
+            self.__exit__()
+            raise
         return self
 
     def __exit__(self, *_):
-        self.answers.close()
-        self.socket.close()
+        for end in (self.answers, self.socket):
+            if end:
+                end.close()
         self.process.kill()
         self.process.wait()
 

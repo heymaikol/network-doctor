@@ -202,6 +202,13 @@ class WalkTest(unittest.TestCase):
             server.shutdown()
         self.assertEqual((found, asked), ({"asks": []}, []))
 
+    def test_start_that_fails(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            browser = walk_site.Browser(profile, "http://127.0.0.1/")
+            with patch.object(browser, "_read", side_effect=SystemExit("no greeting")), self.assertRaises(SystemExit):
+                browser.__enter__()
+            self.assertIsNotNone(browser.process.returncode)
+
     def test_names_what_it_leaves_out(self):
         for name, says in (("google", "google.html"), ("page", "nothing")):
             with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out:

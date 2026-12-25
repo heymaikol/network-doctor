@@ -166,14 +166,15 @@ func watchTicksIn(t *testing.T, cmd tea.Cmd) []watchMsg {
 func watchModel(t *testing.T) model {
 	t.Helper()
 	return NewWithSelection(mustTarget(t, "example.com:443"), nil, false, true, "", "test",
-		diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{}).(model)
+		diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{},
+		func(m *model) { m.height = 200 }).(model) // nothing opens in a window of unknown size
 }
 
 func watchModelOn(t *testing.T, clock *fakeWatchClock) model {
 	t.Helper()
 	return NewWithSelection(mustTarget(t, "example.com:443"), nil, false, true, "", "test",
 		diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{},
-		func(m *model) { m.now = clock.Now }).(model)
+		func(m *model) { m.now, m.height = clock.Now, 200 }).(model)
 }
 
 func tuiWatchSetup(t *testing.T, clock *fakeWatchClock, link *tuiLink) model {

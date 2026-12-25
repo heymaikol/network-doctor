@@ -4068,10 +4068,16 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string) string 
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
 	lines := make([]string, 0, 8)
-	lines = append(lines, m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline))
+	headline := m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)
 	// The verdict is from the last completed pass while paused, so the note sits
-	// under the headline where it qualifies that verdict in every layout.
-	if note := watchVerdictNote(w); note != "" {
+	// under the headline where it qualifies that verdict in every layout. Where a
+	// long name fills the screen, the way back goes first: two rows hold it.
+	note := watchVerdictNote(w)
+	if back, rest, ok := strings.Cut(note, ". "); ok && m.height > 0 && strings.Count(m.answerWrap(headline), "\n")+3 > m.height {
+		lines, note = append(lines, "  "+m.pausedText(w, back+".")), rest
+	}
+	lines = append(lines, headline)
+	if note != "" {
 		lines = append(lines, "  "+m.pausedText(w, note))
 	}
 	if elaborate {

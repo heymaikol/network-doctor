@@ -865,6 +865,29 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 	}
 }
 
+// TestALongAnswerLeavesTheWayBack: a name that fills the screen does not push the key
+// that ends the pause off it.
+func TestALongAnswerLeavesTheWayBack(t *testing.T) {
+	host := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + ".example.com"
+	for _, size := range [][2]int{{24, 4}, {24, 6}, {24, 7}, {24, 8}, {28, 6}, {32, 5}, {40, 5}, {40, 8}, {80, 24}} {
+		clock := newFakeWatchClock()
+		m := NewWithSelection(mustTarget(t, host+":443"), nil, false, true, "", "test", diagnostic.DefaultPublicDNS, true,
+			diagnostic.ProbeSelection{}, func(m *model) { m.now = clock.Now }).(model)
+		m.width, m.height = size[0], size[1]
+		m = watchRun(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+		for name, m := range map[string]model{"result": togglePause(t, m), "queued pass": togglePause(t, asModel(t, u))} {
+			view := ansi.Strip(m.View())
+			if strings.Count(strings.Join(strings.Fields(view), " "), "until you press p.") != 1 {
+				t.Errorf("%v: the %s does not name the key once:\n%s", size, name, view)
+			}
+			if !strings.Contains(view, "aaaa") {
+				t.Errorf("%v: the %s has no answer:\n%s", size, name, view)
+			}
+		}
+	}
+}
+
 // TestTheResumeKeyStandsOut: the sentence that names the key is quiet, the key is not.
 func TestTheResumeKeyStandsOut(t *testing.T) {
 	orig := lipgloss.ColorProfile()

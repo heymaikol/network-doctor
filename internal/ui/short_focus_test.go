@@ -437,3 +437,67 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		}
 	})
 }
+
+// TestAToolShowsItsOutputByItself: where the output has no room under the result it
+// opens in full, says how the tool ended, and one key leads back to the same result.
+func TestAToolShowsItsOutputByItself(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	run := func(m model, end JobStatus) model {
+		m.tools = []Tool{{Key: "z", Name: "slow tool", Bin: os.Args[0], Available: true,
+			Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) {
+				return []string{"-test.run=TestHelperProcess"},
+					append(os.Environ(), "GO_HELPER=1", "GO_HELPER_MODE=lines", "GO_HELPER_N=2"), "slow"
+			}}}
+		m = sendKey(t, m, "z")
+		lines, done := drain(t, m.cur.active.ch)
+		for _, line := range lines {
+			m = asModel(t, must(m.Update(ToolOutputMsg{JobID: done.JobID, Generation: done.Generation, Line: line})))
+		}
+		done.Status = end
+		return asModel(t, must(m.Update(done)))
+	}
+	for _, sc := range answerScenarios(t) {
+		for _, size := range [][2]int{{20, 5}, {28, 6}, {24, 12}, {40, 8}, {60, 10}, {80, 12}, {80, 40}, {120, 40}} {
+			m := sc.build(t)
+			m.width, m.height = size[0], size[1]
+			before := m.View()
+			for end, glyph := range map[JobStatus]string{JobDone: "✓", JobFailed: "✗"} {
+				got := run(m, end)
+				view := ansi.Strip(got.View())
+				if last := got.cur.lines[len(got.cur.lines)-1]; !strings.Contains(view, last) {
+					t.Errorf("%s at %v: the last line %q is out of sight:\n%s", sc.name, size, last, view)
+				}
+				if !got.viewing {
+					continue
+				}
+				if first, _, _ := strings.Cut(view, "\n"); size[1] < 9 && !strings.HasPrefix(first, glyph+" $ slow") {
+					t.Errorf("%s at %v: %s: the title does not say how it ended: %q", sc.name, size, jobStatusNames[end], first)
+				}
+				if back := sendKey(t, got, "esc"); back.viewing || back.selected != m.selected || back.View() == "" {
+					t.Errorf("%s at %v: esc does not lead back", sc.name, size)
+				}
+			}
+			if m.View() != before {
+				t.Errorf("%s at %v: the result changed", sc.name, size)
+			}
+			for reason, tool := range map[string]Tool{
+				"not found": {Key: "z", Name: "slow tool", Bin: "slow"},
+				"executable": {Key: "z", Name: "slow tool", Bin: "no-such-tool", Available: true,
+					Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) { return nil, nil, "slow" }},
+			} {
+				got := m
+				got.tools = []Tool{tool}
+				got = sendKey(t, got, "z")
+				view := strings.Join(strings.Fields(ansi.Strip(got.View())), " ")
+				if got.cur.status != JobFailed || !strings.Contains(view, reason) {
+					t.Errorf("%s at %v: nothing says why the tool did not start (%s):\n%s", sc.name, size, reason, view)
+				}
+			}
+		}
+	}
+	wide := answerScenarios(t)[1].build(t)
+	wide.width, wide.height = 120, 40
+	if run(wide, JobDone).viewing {
+		t.Error("the output opens although it has room under the result")
+	}
+}

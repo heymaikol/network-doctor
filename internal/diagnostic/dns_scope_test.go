@@ -253,3 +253,98 @@ func TestWatchPublicDNSNamePolicy(t *testing.T) {
 		})
 	}
 }
+
+// Without a target the name is Network Doctor's own. Every lookup asks for it as
+// an absolute name, so a dead name server is not taken for a missing name.
+func TestDeadNameServerWithoutATarget(t *testing.T) {
+	var asked []string
+	o := &netops{
+		lookupIP: func(_ context.Context, host string) ([]net.IP, []string, error) {
+			asked = append(asked, host)
+			return nil, []string{"192.0.2.53:53"}, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+		},
+		lookupPublicIP: func(_ context.Context, host, _ string) ([]net.IP, []string, error) {
+			asked = append(asked, host)
+			return []net.IP{net.ParseIP("192.0.2.80")}, []string{"8.8.8.8:53"}, nil
+		},
+	}
+	got := map[ProbeID]ProbeResult{}
+	for _, p := range o.buildProbeGraph(nil, DefaultPublicDNS, true) {
+		if p.ID == ProbeDNS || p.ID == ProbeDNSPublic || p.ID == ProbeQUIC {
+			got[p.ID] = p.Run(t.Context(), nil)
+		}
+	}
+	for _, name := range asked {
+		if name != ConnectivityProbeName {
+			t.Errorf("asked for %q, a name that search suffixes can change", name)
+		}
+	}
+	order := planOrder(t, nil)
+	if d := Interpret(nil, order, settle(t, nil, order, got)); len(d.Findings) != 1 || d.Findings[0].ID != DiagnosisSystemDNSFailure {
+		t.Errorf("diagnosis %+v, want %s", d.Findings, DiagnosisSystemDNSFailure)
+	}
+}
+
+// Nobody typed the test name, and it exists: advice about its spelling or about
+// publishing it leads nowhere.
+func TestAdviceForTheTestName(t *testing.T) {
+	missing := func(_ context.Context, host string) ([]net.IP, []string, error) {
+		return nil, []string{"192.0.2.53:53"}, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	for want, public := range map[DiagnosisID]func(context.Context, string, string) ([]net.IP, []string, error){
+		DiagnosisDNSNameNotFound: func(ctx context.Context, host, _ string) ([]net.IP, []string, error) { return missing(ctx, host) },
+		DiagnosisDNSFailure: func(context.Context, string, string) ([]net.IP, []string, error) {
+			return nil, []string{"8.8.8.8:53"}, context.DeadlineExceeded
+		},
+	} {
+		order, got := planOrder(t, nil), map[ProbeID]ProbeResult{}
+		for _, p := range (&netops{lookupIP: missing, lookupPublicIP: public}).buildProbeGraph(nil, DefaultPublicDNS, true) {
+			if p.ID == ProbeDNS || p.ID == ProbeDNSPublic {
+				got[p.ID] = p.Run(t.Context(), nil)
+			}
+		}
+		res := settle(t, nil, order, got)
+		d := Interpret(nil, order, res)
+		if len(d.Findings) != 1 || d.Findings[0].ID != want {
+			t.Fatalf("diagnosis %+v, want %s", d.Findings, want)
+		}
+		r, ok := Remediate(d, res, "linux")
+		if !ok || r.ID != RemedyCheckResolution || r.CommandLine() == "" {
+			t.Errorf("%s: remediation = %+v", want, r)
+		}
+		advice := strings.Join(append(r.Steps, r.Action, r.Why, res[ProbeDNS].Fix), " ")
+		for _, wrong := range []string{"spelling", "hostname", "publish", "the name itself", "nothing here is broken"} {
+			if strings.Contains(advice, wrong) {
+				t.Errorf("%s: advice speaks of %q: %s", want, wrong, advice)
+			}
+		}
+	}
+}
+
+// The same name typed as a target is the reader's own: its spelling is theirs
+// to check.
+func TestTypedTestNameKeepsHostnameAdvice(t *testing.T) {
+	for _, typed := range []string{ConnectivityProbeHost, ConnectivityProbeName} {
+		target, err := ParseTarget(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := func(_ context.Context, host string) ([]net.IP, []string, error) {
+			return nil, []string{"192.0.2.53:53"}, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		}
+		o := &netops{lookupIP: missing, lookupPublicIP: func(ctx context.Context, host, _ string) ([]net.IP, []string, error) { return missing(ctx, host) }}
+		order, got := planOrder(t, target), map[ProbeID]ProbeResult{}
+		for _, p := range o.buildProbeGraph(target, DefaultPublicDNS, true) {
+			if p.ID == ProbeDNS || p.ID == ProbeDNSPublic {
+				got[p.ID] = p.Run(t.Context(), nil)
+			}
+		}
+		res := settle(t, target, order, got)
+		if fix := res[ProbeDNS].Fix; !strings.Contains(fix, "hostname") {
+			t.Errorf("%s: advice on the row = %q", typed, fix)
+		}
+		if r, _ := Remediate(Interpret(target, order, res), res, "linux"); r.Why == testNameNotFound.why {
+			t.Errorf("%s: called Network Doctor's own name", typed)
+		}
+	}
+}

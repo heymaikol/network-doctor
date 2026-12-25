@@ -16,6 +16,7 @@ const (
 	procARPTable   = "/proc/net/arp"
 	routeFlagUp    = 0x1
 	routeFlagGW    = 0x2
+	routeFlagNo    = 0x200 // RTF_REJECT
 )
 
 func routeFailureCause(destination net.IP) string {
@@ -25,7 +26,7 @@ func routeFailureCause(destination net.IP) string {
 			return ""
 		}
 		arp, _ := os.ReadFile(procARPTable)
-		return routeFailureCauseFrom(routes, arp)
+		return unlessCovered(routeFailureCauseFrom(routes, arp), coveredIPv4(routes, destination))
 	}
 	if destination.To16() == nil {
 		return ""
@@ -34,7 +35,59 @@ func routeFailureCause(destination net.IP) string {
 	if err != nil {
 		return ""
 	}
-	return routeFailureCauseIPv6From(routes)
+	return unlessCovered(routeFailureCauseIPv6From(routes), coveredIPv6(routes, destination))
+}
+
+// unlessCovered withdraws a missing default where a more specific route leads to
+// the destination: a VPN can cover every address with two halves and leave no
+// default. The kernel's own lookup does not say how specific its choice was, so
+// the tables are read for it.
+func unlessCovered(cause string, covered bool) string {
+	if cause == RouteCauseNoDefaultRoute && covered {
+		return ""
+	}
+	return cause
+}
+
+// The most specific entry decides: a rejected part of a usable half is no way.
+func coveredIPv4(raw []byte, dst net.IP) bool {
+	longest, usable := 0, false
+	for line := range strings.Lines(string(raw)) {
+		f := strings.Fields(line)
+		if len(f) < 8 {
+			continue
+		}
+		network, mask := parseProcIPv4(f[1]), parseProcIPv4(f[7])
+		flags, err := strconv.ParseUint(f[3], 16, 32)
+		if err != nil || network == nil || mask == nil || flags&routeFlagUp == 0 || !dst.Mask(net.IPMask(mask.To4())).Equal(network) {
+			continue
+		}
+		if bits, _ := net.IPMask(mask.To4()).Size(); bits > longest {
+			longest, usable = bits, f[0] != "*" && flags&routeFlagNo == 0
+		}
+	}
+	return usable
+}
+
+func coveredIPv6(raw []byte, dst net.IP) bool {
+	longest, usable := 0, false
+	for line := range strings.Lines(string(raw)) {
+		f := strings.Fields(line)
+		if len(f) < 10 || f[3] != "00" {
+			continue
+		}
+		network, addrErr := hex.DecodeString(f[0])
+		size, bitsErr := strconv.ParseUint(f[1], 16, 8)
+		flags, flagsErr := strconv.ParseUint(f[8], 16, 32)
+		if addrErr != nil || bitsErr != nil || flagsErr != nil || flags&(routeFlagUp|routeFlagNo) == 0 ||
+			!dst.Mask(net.CIDRMask(int(size), 128)).Equal(net.IP(network)) {
+			continue
+		}
+		if bits := int(size); bits > longest {
+			longest, usable = bits, flags&routeFlagNo == 0
+		}
+	}
+	return usable
 }
 
 func routeFailureCauseFrom(routeData, arpData []byte) string {

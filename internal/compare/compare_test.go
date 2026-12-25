@@ -520,6 +520,38 @@ func TestConnectionAttemptErrorChange(t *testing.T) {
 	}
 }
 
+// "unreachable" and "quic_handshake" stand for every failure without a name of
+// its own, so there the reason in the text decides. The local port before it is
+// a new one in every run.
+func TestUnnamedConnectionFailureIsComparedByItsReason(t *testing.T) {
+	for cause, texts := range map[string][3]string{
+		"unreachable": {
+			"dial tcp 192.0.2.5:40001->192.0.2.1:443: connect: no route to host",
+			"dial tcp 192.0.2.5:40002->192.0.2.1:443: connect: no route to host",
+			"dial tcp 192.0.2.1:443: connect: operation not permitted",
+		},
+		"quic_handshake": {
+			"CRYPTO_ERROR 0x178 (remote): tls: no application protocol",
+			"CRYPTO_ERROR 0x178 (remote): tls: no application protocol",
+			"CRYPTO_ERROR 0x128 (remote): tls: handshake failure",
+		},
+	} {
+		for n := 1; n <= 2; n++ {
+			before, after := fixture(t), fixture(t)
+			same := snapshot.Attempt{IP: "192.0.2.1", Error: texts[0], Cause: cause}
+			other := same
+			other.Error = texts[1]
+			check(t, &before, "target_tcp").Observed.Attempts = slices.Repeat([]snapshot.Attempt{same}, n)
+			check(t, &after, "target_tcp").Observed.Attempts = slices.Repeat([]snapshot.Attempt{other}, n)
+			mustNotChange(t, Snapshots(before, after), cause+" for the same reason")
+			check(t, &after, "target_tcp").Observed.Attempts[0].Error = texts[2]
+			if Snapshots(before, after).Same() {
+				t.Errorf("%s, %d attempts: another reason is no change", cause, n)
+			}
+		}
+	}
+}
+
 // The selection is applied as a set, so writing the same probes in another
 // order is the same run.
 func TestProbeSelectionOrderIsNotADifference(t *testing.T) {

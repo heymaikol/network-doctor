@@ -1214,9 +1214,7 @@ func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
 		spelling := b[0].IP
 		attemptPath := path + "attempts." + spelling
 		if len(b) == 1 && len(a) == 1 {
-			// The error text names a random local port and whichever system
-			// call noticed the failure. One cause on both sides is one failure.
-			if b[0].Cause == "" || b[0].Cause != a[0].Cause {
+			if attemptFailure(b[0]) != attemptFailure(a[0]) {
 				d.field(SectionCheck, id, attemptPath+".error", id+" connection attempt to "+spelling, b[0].Error, a[0].Error)
 			}
 			d.field(SectionCheck, id, attemptPath+".cause", id+" connection cause for "+spelling, b[0].Cause, a[0].Cause)
@@ -1270,6 +1268,19 @@ func attemptIPs(attempts []snapshot.Attempt) []string {
 	return ips
 }
 
+// attemptFailure is what failed, without the words that differ between two runs
+// of one failure: a random local port, and which system call noticed it. A cause
+// that names its failure stands for the text. The others, "unreachable" above
+// all, cover many failures, and the end of the text says which.
+func attemptFailure(a snapshot.Attempt) string {
+	switch a.Cause {
+	case "timeout", "canceled", "connection_refused":
+		return a.Cause
+	}
+	parts := strings.Split(a.Error, ": ")
+	return parts[len(parts)-1]
+}
+
 func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {
 	byIP := make(map[string][]snapshot.Attempt, len(attempts))
 	for _, a := range attempts {
@@ -1282,11 +1293,7 @@ func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {
 func attemptOutcomes(attempts []snapshot.Attempt) string {
 	out := make([]string, 0, len(attempts))
 	for _, a := range attempts {
-		outcome := "cause=" + strconv.Quote(a.Cause)
-		if a.Cause == "" {
-			outcome = "error=" + strconv.Quote(a.Error)
-		}
-		out = append(out, outcome+", aborted="+strconv.FormatBool(a.Aborted))
+		out = append(out, "error="+strconv.Quote(attemptFailure(a))+", cause="+strconv.Quote(a.Cause)+", aborted="+strconv.FormatBool(a.Aborted))
 	}
 	slices.Sort(out)
 	return strings.Join(slices.Compact(out), "; ")

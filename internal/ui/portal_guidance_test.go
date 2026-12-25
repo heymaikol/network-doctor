@@ -39,7 +39,7 @@ func TestPortalAdviceKeepsTrustAheadOfSignIn(t *testing.T) {
 				t.Fatalf("raw reference evidence changed: %+v", got)
 			}
 			at := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-			paused := m.verdictBanner(true, watchPause{paused: true, lastPassAt: at, pausedAt: at.Add(time.Minute)}, "")
+			paused := m.verdictBanner(true, watchPause{paused: true, lastPassAt: at, pausedAt: at.Add(time.Minute)}, "", accountBeside)
 			if !strings.Contains(paused, "This is the result from") || !strings.Contains(paused, "nothing is observed now.") {
 				t.Fatalf("paused context was lost: %s", paused)
 			}
@@ -53,6 +53,7 @@ func TestPortalAdviceDoesNotTreatOrdinaryEgressFailureAsPortal(t *testing.T) {
 		diagnostic.ProbeInternet: {Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: observation},
 	}}).build(t)
 	model.width, model.height = 80, 24
+	model.reasons = true
 	text := ansi.Strip(model.View())
 	if strings.Contains(text, "trusted network") || strings.Contains(text, "sign-in prompt") ||
 		!strings.Contains(text, observation) {

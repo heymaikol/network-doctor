@@ -230,9 +230,10 @@ var (
 		"windows": {"ipconfig", "/all"},
 	}
 	showClock = map[string][]string{
-		"":        {"timedatectl", "status"},
-		"darwin":  {"date"},
-		"windows": {"w32tm", "/query", "/status"},
+		"":       {"timedatectl", "status"},
+		"darwin": {"date"},
+		// Not "w32tm /query /status": it fails while the time service is stopped.
+		"windows": {"powershell", "Get-Date"},
 	}
 	showMTU = map[string][]string{
 		"":        {"ip", "link"},

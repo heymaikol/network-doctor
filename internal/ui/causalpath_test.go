@@ -185,21 +185,21 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
-			want:   "✓ This computer → [✗ Name lookup] → ⊘ example.com → ⊘ Security → ⊘ Website",
+			want:   "✓ This computer → [✗ Name lookup] → ○ example.com → ○ Security → ○ Website",
 			focus:  diagnostic.ProbeDNS,
 		},
 		{
 			name:   "a refused connect is blamed on the connect",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
-			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] → ⊘ Security → ⊘ Website",
+			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] → ○ Security → ○ Website",
 			focus:  diagnostic.ProbeTargetTCP,
 		},
 		{
 			name:   "a handshake failure is blamed on the handshake",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTLS: diagnostic.StatusFail},
-			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security] → ⊘ Website",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security] → ○ Website",
 			focus:  diagnostic.ProbeTLS,
 		},
 		{
@@ -230,7 +230,7 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 				diagnostic.ProbeDNS: diagnostic.StatusNA,
 				diagnostic.ProbeTLS: diagnostic.StatusFail,
 			},
-			want:  "✓ This computer → – Name lookup → ✓ 192.0.2.1 → [✗ Security] → ⊘ Website",
+			want:  "✓ This computer → – Name lookup → ✓ 192.0.2.1 → [✗ Security] → ○ Website",
 			focus: diagnostic.ProbeTLS,
 		},
 	} {
@@ -422,7 +422,7 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	}
 	m.target.Host = strings.Repeat("long", 20) + ".example"
 	m.width = 80
-	if line := pathLine(m); !strings.Contains(line, "→ ⊘ longlonglonglonglonglon… → ⊘ Security") {
+	if line := pathLine(m); !strings.Contains(line, "→ ○ longlonglonglonglonglon… → ○ Security") {
 		t.Errorf("a long host must be shortened, not lost:\n%s", line)
 	}
 	m.width = 10

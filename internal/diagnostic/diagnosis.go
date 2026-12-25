@@ -597,7 +597,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 					notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
 					notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
 					notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
-				return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
+				return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
 			case localPathObserved(res[ProbeInternet].Cause):
 				// The routing tables observed the break, so nothing this
 				// machine sends is arriving anywhere and the device has not
@@ -672,7 +672,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
 				notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
 				notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
-			return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
+			return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
 		}
 		// The egress row, not the target row: both sentences below are about
 		// this machine's path off the network, and the target connect is what

@@ -45,7 +45,7 @@ const (
 )
 
 var (
-	errInvalidPairing   = errors.New("invalid peer pairing string")
+	errInvalidPairing   = errors.New("invalid peer pairing string; paste the whole line that starts with ndp1.")
 	errExpiredPairing   = errors.New("peer pairing string has expired")
 	errVersionMismatch  = errors.New("incompatible peer protocol version")
 	errInvalidMessage   = errors.New("invalid peer protocol message")

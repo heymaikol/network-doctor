@@ -92,7 +92,7 @@ func winningAttempt(attempts []Attempt, ip net.IP) []Attempt {
 // problem, a TLS alert, or a deadline. Only these justify a fresh connection.
 func deadSocket(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, net.ErrClosed) || isConnectionReset(err)
+		errors.Is(err, net.ErrClosed) || isConnectionReset(err) || isConnectionAborted(err)
 }
 
 // take removes the stored connection, or returns nil when there is none.

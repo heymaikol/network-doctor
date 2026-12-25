@@ -6,6 +6,7 @@ package ui
 import (
 	"net"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -338,4 +339,28 @@ func optValue(args []string, flag string) string {
 		}
 	}
 	return ""
+}
+
+// macOS ping and traceroute answer "Unknown host" to an IPv6 address.
+func TestMacToolsForAnIPv6Address(t *testing.T) {
+	for _, tt := range []struct {
+		target, key string
+		b           toolBind
+		want        string
+	}{
+		{"2001:db8::1", "p", toolBind{}, "ping6 -c 4 2001:db8::1"},
+		{"2001:db8::1", "p", dual, "ping6 -c 4 -B wg0 2001:db8::1"},
+		{"2001:db8::1", "p", toolBind{v6: src6}, "ping6 -c 4 -S fd00::2 2001:db8::1"},
+		{"2001:db8::1", "t", toolBind{}, "traceroute6 -w 2 -q 1 -m 20 2001:db8::1"},
+		{"2001:db8::1", "t", dual, "traceroute6 -w 2 -q 1 -m 20 -s fd00::2 2001:db8::1"},
+		{"192.0.2.1", "p", dual, "ping -c 4 -b wg0 192.0.2.1"},
+		{"192.0.2.1", "t", dual, "traceroute -w 2 -q 1 -m 20 -i wg0 192.0.2.1"},
+	} {
+		tgt := mustTarget(t, tt.target)
+		tool := toolByKey(t, toolsFor(tgt, "darwin", tt.b), tt.key)
+		_, _, display := tool.Build(tgt, nil)
+		if display != tt.want || !strings.HasPrefix(tt.want, tool.Bin+" ") {
+			t.Errorf("%s %s = %q (%s), want %q", tt.target, tt.key, display, tool.Bin, tt.want)
+		}
+	}
 }

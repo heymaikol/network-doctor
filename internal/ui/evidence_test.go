@@ -44,7 +44,7 @@ func containsRow(rows []string, want string) bool {
 func glyphCount(row string) int {
 	n := 0
 	for _, r := range row {
-		if strings.ContainsRune("✓!✗⊘–", r) {
+		if strings.ContainsRune("✓!✗○–", r) {
 			n++
 		}
 	}

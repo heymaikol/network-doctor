@@ -706,7 +706,7 @@ func (m model) verifyView() string {
 				if i > 0 {
 					name = textsafe.Clean(p.profiles[i-1])
 				}
-				marker := "▹ "
+				marker := "  "
 				if (i == 0 && p.profile == "") || (i > 0 && p.profile == p.profiles[i-1]) {
 					marker = "✓ "
 				}
@@ -755,7 +755,7 @@ func (m model) verifyView() string {
 			start := min(max(0, p.keyIdx-visible/2), max(0, len(p.keys)-visible))
 			for i := start; i < min(start+visible, len(p.keys)); i++ {
 				name := keyPickerPathLabel(p.keys[i], max(w-9, 12))
-				marker := "▹ "
+				marker := "  "
 				if p.keyChosen && i == p.keyIdx {
 					marker = "✓ "
 				} else if p.row == vrKey && i == p.keyIdx {
@@ -779,7 +779,7 @@ func (m model) verifyView() string {
 			for i := start; i < min(start+visible, len(p.agentKeys)); i++ {
 				k := p.agentKeys[i]
 				name := agentPickerKeyLabel(k, max(w-9, 12))
-				marker := "▹ "
+				marker := "  "
 				if p.agentChosen && i == p.agentIdx {
 					marker = "✓ "
 				} else if p.row == vrAgent && i == p.agentIdx {

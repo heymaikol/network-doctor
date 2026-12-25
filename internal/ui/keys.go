@@ -16,6 +16,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
@@ -61,6 +62,26 @@ func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 		return actNone, false
 	}
 	return act, ok
+}
+
+// workingKey is a key that runs act in ctx, and "" when other actions took all
+// of its keys. A key bound twice runs one action, and a sequence whose first
+// key runs something is never finished.
+func (m *model) workingKey(ctx keyContext, act keyAction) string {
+	for _, seq := range m.keys.keysFor(ctx, act) {
+		got, _ := m.lookupSeq(ctx, seq)
+		for i := 1; got == act && i < len(seq); i++ {
+			if seq[i] == ' ' {
+				if first, ok := m.lookupSeq(ctx, seq[:i]); ok {
+					got = first
+				}
+			}
+		}
+		if got == act {
+			return seq
+		}
+	}
+	return ""
 }
 
 // quit is the stop-everything path, reached by its binding and by the second
@@ -803,7 +824,7 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 		still.selected = next.selected
 		shown = next.View() != still.View()
 	}
-	if shown {
+	if shown && next.showsWholeReasons() {
 		return next, nil
 	}
 	if row < 0 {
@@ -814,6 +835,30 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	next.selected, next.explaining = row, true
 	next.openDetailsViewer()
 	return next, nil
+}
+
+// showsWholeReasons says whether the reasons beside the checks, where they stand
+// there, end on the screen. The column is cut at the bottom without a word.
+func (m *model) showsWholeReasons() bool {
+	if m.whyRows() == nil {
+		return true
+	}
+	var plan bodyLayout
+	shown, hidden := m.compactRows()
+	plan.init(m, false, shown, hidden)
+	view := strings.Split(ansi.Strip(m.View()), "\n")
+	at := -1
+	for _, line := range plan.fitRightLines(0) {
+		line = strings.TrimSpace(ansi.Strip(line))
+		if at < 0 {
+			at = slices.IndexFunc(view, func(row string) bool { return strings.Contains(row, line) })
+		}
+		if at < 0 || at >= len(view) || !strings.Contains(view[at], line) {
+			return false
+		}
+		at++
+	}
+	return true
 }
 
 func (m *model) closeDetailsViewer() {

@@ -447,18 +447,6 @@ func (m *model) answerWrap(block string) string {
 	return b.String()
 }
 
-// Keep the full answer when the reader cannot expand it or inspect the evidence.
-func (m *model) briefRefusal() bool {
-	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
-		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.reasons || m.actionsOpen ||
-		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
-		return false
-	}
-	a := m.currentAnalysis()
-	return len(a.diagnosis.Findings) == 1 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisTCPConnectionRefused &&
-		a.explanation.Unexplained == 0 && m.keys.bound(ctxList, actCheckDetails) && m.actionAvailable(actExpand)
-}
-
 // answerBlock is the whole primary block: the verdict, the remedy under it and
 // the diagnosis's next action, wrapped so every one of those lines keeps its
 // indent. It is the answer to "what is wrong" and "what do I do", and the
@@ -473,16 +461,6 @@ func (m *model) briefRefusal() bool {
 func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
 func (m *model) answerBlockFor(elaborate bool) string {
-	if m.briefRefusal() {
-		keys := []string{"[" + m.keys.label(ctxList, actExpand) + "]", "checks and advice"}
-		if retest := m.keys.label(ctxList, actRetest); retest != "" {
-			keys = append(keys, "["+retest+"]", "retest")
-		}
-		return m.answerWrap(m.st.renderStatusBold(diagnostic.StatusFail, "✗ Connection refused") +
-			"\n  " + m.st.renderPanelTitle("Next step:") + " Check the address and port number (" + strconv.Itoa(m.target.Port) + ")." +
-			"\n  This test can't tell which device refused the connection." +
-			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
-	}
 	keys, account := "", m.account()
 	if elaborate || account == accountClosed {
 		keys = m.stepKeys(account)
@@ -514,33 +492,63 @@ func (m *model) reportHelps() bool {
 	return verdict != diagnostic.VerdictOK
 }
 
+// goodKeys is the line under a result with nothing to fix: what else there is
+// to check. The general checks do not cover the one site a reader may have come
+// for, or a device on this network. There is room here, so a narrow screen
+// wraps the keys and loses none.
+func (m *model) goodKeys() string {
+	keys := make([]string, 0, 6)
+	add := func(act keyAction, does string) {
+		if m.keys.bound(ctxList, act) {
+			keys = append(keys, "["+m.keys.label(ctxList, act)+"]", does)
+		}
+	}
+	if !m.paused {
+		if m.target == nil {
+			add(actRestart, "check one website")
+		} else {
+			add(actRestart, "another address")
+		}
+	}
+	if m.offersLocalDevices() {
+		add(actNetworkMap, "find a device")
+	}
+	if !m.paused {
+		add(actRetest, "retest")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	return strings.ReplaceAll(renderHelpKeys(&m.st, m.width-2, keys...), "\n", "\n  ")
+}
+
 // stepKeys is the line under the plain first step: how to ask again once it is
 // done, what the answer rests on, and whom to turn to when it did not help.
 // Empty when none has a key that works now: a paused run refuses a retest.
 func (m *model) stepKeys(account techAccount) string {
-	line, before := "", "Press "
-	add := func(act keyAction, does string) {
-		line += m.st.renderFaint(before) + m.st.renderSel(m.keys.label(ctxList, act)) + m.st.renderFaint(does)
-		before = ", "
-	}
-	report := m.reportHelps()
-	if m.keys.bound(ctxList, actRetest) && !m.paused {
-		add(actRetest, " to retest")
-	}
-	if line != "" && !report {
-		before = ", or "
-	}
+	keys := make([]string, 0, 6)
+	add := func(act keyAction, does string) { keys = append(keys, "["+m.keys.label(ctxList, act)+"]", does) }
 	switch account {
 	case accountOpen:
-		add(actExplain, " to hide why")
+		add(actExplain, "hide why")
 	case accountClosed:
-		add(actExplain, " to see why")
+		add(actExplain, "why")
 	}
-	if report {
-		if line != "" {
-			before = ", or "
-		}
-		add(actSave, " to save a report for someone technical")
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
+		add(actRetest, "retest")
+	}
+	if m.reportHelps() {
+		add(actSave, "save a report")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	// One row: on a narrow screen the last keys give way before the meaning does.
+	// The Actions menu has them too.
+	line := renderHelpKeys(&m.st, m.width-2, keys...)
+	for len(keys) > 2 && strings.Contains(line, "\n") {
+		keys = keys[:len(keys)-2]
+		line = renderHelpKeys(&m.st, m.width-2, keys...)
 	}
 	return line
 }
@@ -551,7 +559,7 @@ type techAccount int
 const (
 	accountBeside techAccount = iota // shown: the run is expanded, or no key opens it
 	accountClosed
-	accountOpen // in place of the plain meaning
+	accountOpen
 )
 
 func (m *model) account() techAccount {
@@ -712,11 +720,18 @@ func (m *model) screen() string {
 	// it shows.
 	elaborate := !m.actionsOpen && !m.summaryOnScreen()
 	// If elaboration was already off, retrying would render the same layout.
-	if out, bodyKept := m.layout(elaborate); bodyKept || !elaborate {
+	out, bodyKept := m.layout(elaborate)
+	if bodyKept || !elaborate {
 		return out
 	}
-	out, _ := m.layout(false)
-	return out
+	short, bodyKept := m.layout(false)
+	// Where even the short answer leaves no room for the checks, the line on what
+	// the result means stays if the target, the checks' one row and the keys still
+	// fit under it.
+	if !bodyKept && m.allDone() && m.account() == accountClosed && lipgloss.Height(m.answerBlockFor(true))+3 <= m.height {
+		return out
+	}
+	return short
 }
 
 type shortDNSFields struct{ subject, details, actions string }
@@ -817,16 +832,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	deferred := m.toolbox && !m.chainRan()
 
 	var shown []int
-	var hiddenPass, hiddenNA int
+	var hidden hiddenRows
 	if !m.networkMap {
-		shown, hiddenPass, hiddenNA = m.compactRows()
+		shown, hidden = m.compactRows()
 	}
 
 	// shrink re-renders the selected supporting region inside a row budget.
 	// Both regions follow their existing cursor, so moving through a short
 	// window never leaves the selection outside it.
 	var bodyPlan bodyLayout
-	shrink := func(rows int) string { return bodyPlan.render(m, deferred, rows, shown, hiddenPass, hiddenNA) }
+	shrink := func(rows int) string { return bodyPlan.render(m, deferred, rows, shown, hidden) }
 	bodyFloor := bodyMinRows
 	if m.networkMap {
 		shrink = m.networkMapViewRows
@@ -950,7 +965,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 		} else {
 			n := len(shown)
-			if hiddenPass+hiddenNA > 0 {
+			if hidden != (hiddenRows{}) {
 				n++
 			}
 			minFull = 2 + n
@@ -983,7 +998,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// The picture may take rows from the text beside the list, which Check
 		// details has in full, but never a check.
 		readable := func() bool {
-			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			bodyPlan.init(m, deferred, shown, hidden)
 			return bodyPlan.readable(m, maxBody())
 		}
 		if path != strip && overflows() && !readable() {
@@ -1337,9 +1352,9 @@ func (m *model) headerView() string {
 // Neither section is padded out to the other's height: each is as tall as its
 // own content, and the block is as tall as the taller of the two.
 func (m *model) bodyView(deferred bool, rows int) string {
-	shown, hiddenPass, hiddenNA := m.compactRows()
+	shown, hidden := m.compactRows()
 	var plan bodyLayout
-	return plan.render(m, deferred, rows, shown, hiddenPass, hiddenNA)
+	return plan.render(m, deferred, rows, shown, hidden)
 }
 
 // bodyLayout memoizes budget-independent body computations across the one or
@@ -1373,7 +1388,7 @@ type bodyLayout struct {
 	rightWrapped int
 }
 
-func (p *bodyLayout) init(m *model, deferred bool, shown []int, hiddenPass, hiddenNA int) {
+func (p *bodyLayout) init(m *model, deferred bool, shown []int, hidden hiddenRows) {
 	if p.initDone {
 		return
 	}
@@ -1387,9 +1402,9 @@ func (p *bodyLayout) init(m *model, deferred bool, shown []int, hiddenPass, hidd
 	p.bothLabels = p.changed + "  " + p.consequence
 	p.selMarker = m.st.renderSel("› ")
 	p.collateralGlyph = m.st.renderFaint(probeGlyph(diagnostic.StatusFail))
-	p.hasCollapsed = hiddenPass+hiddenNA > 0
+	p.hasCollapsed = hidden != hiddenRows{}
 	if p.hasCollapsed {
-		p.collapsedRow = m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
+		p.collapsedRow = m.renderCollapsedChecksRow(hidden)
 	}
 	p.totalItems = len(shown)
 	if p.hasCollapsed {
@@ -1621,8 +1636,8 @@ func (p *bodyLayout) readable(m *model, rows int) bool {
 		(len(p.rightRows) == 0 || p.fitRightLines(rows) != nil)
 }
 
-func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
-	p.init(m, deferred, shown, hiddenPass, hiddenNA)
+func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hidden hiddenRows) string {
+	p.init(m, deferred, shown, hidden)
 	if p.stacked {
 		w := p.leftW
 		stack := func(left []string, rightLines []string) string {
@@ -1813,6 +1828,14 @@ func (m *model) detailRows(deferred bool, width int) []string {
 			rows = append(rows, part)
 		}
 	}
+	// The full screen has the room to say which part is which, where there is
+	// more than one.
+	parts := false
+	heading := func(title string) {
+		if m.detailsViewing {
+			rows, parts = append(rows, "", m.st.renderPanelTitle(title)), true
+		}
+	}
 	if r, ok := m.results[probe.ID]; ok {
 		// Outcome first, always: the status word and the finding it belongs to
 		// are what the reader came for, and everything under them is read in
@@ -1824,10 +1847,6 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
 		appendRow(m.outcomeLine(r))
-		if probe.ID == diagnostic.ProbeTargetTCP && m.briefRefusal() {
-			// The inline outcome is enough here. D opens the full observations and advice.
-			return rows
-		}
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -1841,9 +1860,23 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// The answered row keeps its hint here whenever the answer block gave
 		// the diagnosis's action instead of it, which is the one thing the
 		// quote above did leave out.
+		//
+		// On that row the hint, the remediation and the measurements belong to the
+		// technical account. While it is closed the plain next step is the advice
+		// on screen, and Check details has the rest.
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
-		if (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != "" {
+		quiet := answered && !m.detailsViewing && m.account() == accountClosed
+		if quiet { // an answer without a first step, such as a sign-in page, closes nothing
+			plain, _, _ := m.verdictWords(m.watchPauseState())
+			quiet = plain.TryFirst != ""
+		}
+		advised = advised && answered && !quiet
+		fix := !quiet && (!answered || advised) && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn || r.ConnectCleartext) && r.Fix != ""
+		if fix || advised {
+			heading("What to do")
+		}
+		if fix {
 			appendRow(m.st.renderSkip("Fix: ") + r.Fix)
 		}
 		// The remediation belongs to the diagnosis rather than to any one row,
@@ -1852,8 +1885,8 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// whatever row the reader happened to land on. It goes here, above the
 		// per-attempt evidence, because a run with sixteen connection attempts
 		// must not push the one actionable block off the section.
-		if answered && advised {
-			if rem.Why != "" {
+		if advised {
+			if rem.Why != "" && !m.detailsViewing {
 				appendRow(m.st.renderFaint(rem.Why))
 			}
 			for _, step := range rem.Steps {
@@ -1873,6 +1906,10 @@ func (m *model) detailRows(deferred bool, width int) []string {
 				}
 			}
 		}
+		if advised && rem.Why != "" && m.detailsViewing {
+			heading("Why")
+			appendRow(rem.Why)
+		}
 		// The mechanics last, under a word that says what they are. Nothing is
 		// dropped: measurements a probe reported the same outcome for are said
 		// once with a count and the list of everything that had it, which is a
@@ -1880,9 +1917,19 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// and labelled so that the interpretation above them is the part a
 		// reader meets first, and so that a row with sixteen connection
 		// attempts still reads as one block of measurements rather than as the
-		// section itself.
-		for _, line := range observedLines(r, width) {
-			appendRow(m.st.renderFaint(line))
+		// section itself. They wait in Check details too while the account is
+		// closed, and so do those of a check that found nothing wrong, unless an
+		// earlier Watch pass measured it, which its result line does not say.
+		_, reused := r.ReusedFrom()
+		fine := r.Status == diagnostic.StatusPass && !reused && !m.detailsViewing && !m.expanded && m.keys.bound(ctxList, actCheckDetails) && m.allDone()
+		if !quiet && !fine {
+			for _, line := range observedLines(r, width) {
+				if line == observedTitle && parts {
+					heading(observedTitle)
+					continue
+				}
+				appendRow(m.st.renderFaint(line))
+			}
 		}
 	} else if m.started[probe.ID] {
 		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
@@ -4102,22 +4149,32 @@ func (m *model) detailsContent() string {
 		// and advises stands here with the reasons.
 		_, summary, portal := m.verdictWords(m.watchPauseState())
 		account := []string{m.st.renderFaint("Technical: " + summary)}
-		if _, advised := m.remediation(); advised {
-			for _, line := range m.answerRemediation(false) {
-				account = append(account, strings.TrimPrefix(line, "  "))
-			}
-		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
-			account = append(account, m.st.renderFaint("Fix: "+fix))
-		}
-		if exit, _ := m.overlayExit(); exit != "" && !portal {
-			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
-				account = append(account, "Next: "+exit+", then "+next) // the key does nothing in here
-			}
-		}
 		if detail := m.results[m.probes[m.selected].ID].Detail; !strings.Contains(ansi.Strip(strings.Join(m.whyRows(), "\n")), detail) {
 			account = append(account, m.st.renderFaint("Evidence: "+detail)) // whole, because this view scrolls
 		}
-		rows = append(account, rows...)
+		var advice []string
+		if _, advised := m.remediation(); advised {
+			for _, line := range m.answerRemediation(false) {
+				advice = append(advice, strings.TrimPrefix(line, "  "))
+			}
+		} else if fix := m.results[m.probes[m.selected].ID].Fix; fix != "" {
+			advice = append(advice, m.st.renderFaint("Fix: "+fix))
+		}
+		if exit, _ := m.overlayExit(); exit != "" && !portal {
+			if next, ok := strings.CutPrefix(m.nextStep(m.probes[m.selected].ID), "Next: "); ok {
+				advice = append(advice, "Next: "+exit+", then "+next) // the key does nothing in here
+			}
+		}
+		if len(advice) > 0 {
+			account = append(append(account, "", m.st.renderPanelTitle("What to do")), advice...)
+		}
+		for _, row := range rows {
+			if !strings.HasPrefix(row, " ") { // a title: Confidence, Evidence, Ruled out
+				account, row = append(account, ""), m.st.renderPanelTitle(row)
+			}
+			account = append(account, row)
+		}
+		rows = account
 	}
 	// Use the same reading as the inline section, including any rows the
 	// compact result deferred to this viewer.
@@ -4336,11 +4393,12 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	if note != "" {
 		lines = append(lines, "  "+m.pausedText(w, note))
 	}
+	step := plain.TryFirst != "" && (elaborate || account == accountClosed)
+	if step {
+		lines = append(lines, "  "+m.st.renderPanelTitle("Next step:")+" "+plain.TryFirst)
+	}
 	if elaborate {
 		meaning := plain.Meaning
-		if account == accountOpen && plain.TryFirst != "" {
-			meaning = ""
-		}
 		switch n := plain.Unexplained; {
 		case n == 1:
 			meaning += " 1 other failed check, marked ✗ below, is not explained by this."
@@ -4350,28 +4408,26 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 		if meaning != "" {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
 		}
-		// The general checks do not cover the one site a reader may have come for.
-		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
-			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
+		if keys := m.goodKeys(); keys != "" && !step && m.answerRow() < 0 {
+			lines = append(lines, "  "+keys)
 		}
 	}
-	if plain.TryFirst != "" && (elaborate || account == accountClosed) {
-		lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
-		// The keys that go on from the step stand next to it, and a gap
-		// parts what a beginner acts on from the technical account.
-		if keys != "" {
-			lines = append(lines, "  "+keys)
-			if account == accountClosed {
-				return strings.Join(lines, "\n")
-			}
-			lines = append(lines, "")
+	// A gap parts what a beginner acts on from the technical account.
+	if step && keys != "" {
+		lines = append(lines, "  "+keys)
+		if account == accountClosed {
+			return strings.Join(lines, "\n")
 		}
+		lines = append(lines, "")
 	}
 	// The endpoint is already on the short context row. Retain the limit of a
 	// successful header-only check instead of the duplicate healthy summary.
 	if !elaborate && verdict == diagnostic.VerdictOK && m.compactReplyLimit() {
 		lines = append(lines, "  The page and sign-in were not tested.")
-	} else {
+	} else if verdict != diagnostic.VerdictOK || summary != m.diagnosis().Summary || len(m.probes) == 0 || m.expanded || !m.keys.bound(ctxList, actExpand) {
+		// The diagnosis of a good result only says again what the marks show, so it
+		// waits for the expanded run. What an answer's status leaves open is no
+		// repetition, and stays.
 		lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
 	}
 	// All three lines under the verdict follow the row the diagnosis blames
@@ -4381,11 +4437,6 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// two ways at once.
 	i := m.answerRow()
 	if i < 0 {
-		// Nothing to fix and nothing to chase, which is the one moment there
-		// is room to say what else netdoc can be pointed at.
-		if hint := m.localDeviceHint(); hint != "" {
-			lines = append(lines, "  "+hint)
-		}
 		return strings.Join(lines, "\n")
 	}
 	blamed := m.probes[i].ID
@@ -4454,20 +4505,18 @@ func (m *model) activity() string {
 	return ""
 }
 
-// localDeviceHint is the way into the local-device workflow for a reader with
+// offersLocalDevices opens the local-device workflow to a reader with
 // no failure to chase. A finished targetless run on a private network has
 // nothing else to suggest, and finding another device is the part of netdoc
-// least likely to be stumbled upon. Empty everywhere else, including on a
+// least likely to be stumbled upon. False everywhere else, including on a
 // machine with no private IPv4 network to sweep, where the key would only
 // answer that there is nothing to map.
-func (m *model) localDeviceHint() string {
-	if m.target != nil || m.networkMap || !m.keys.bound(ctxList, actNetworkMap) {
-		return ""
+func (m *model) offersLocalDevices() bool {
+	if m.target != nil || m.networkMap {
+		return false
 	}
-	if _, cidr := m.discoveryNetwork(); cidr == "" {
-		return ""
-	}
-	return "Next: press " + m.st.sel.Render(m.keys.label(ctxList, actNetworkMap)) + " to find a device on your network and diagnose it"
+	_, cidr := m.discoveryNetwork()
+	return cidr != ""
 }
 
 // evidenceLine is the answer block's quote of a probe's finding, clipped to one
@@ -4634,15 +4683,18 @@ func (m *model) focusTarget() int {
 }
 
 // compactRows is the Checks panel's default row set: of the probes that have a
-// row at all (see checkRows), the indices worth reading, and how many passing
-// and not-applicable rows that left behind. A finished run keeps every Fail,
-// Warn and Skip, the row the diagnosis blames
+// row at all (see checkRows), the indices worth reading, and how many rows
+// that left behind. A finished run keeps every Fail and Warn, every Skip that
+// no other row explains, the row the diagnosis blames
 // (a path MTU black hole rests on a Warn, so severity alone would drop the one
 // row the verdict sends the reader to), and the cursor row (the Details panel
 // is showing it, and a panel describing a row the list does not offer is worse
 // than the row it costs). Everything else is one summary line. Nothing is
 // hidden while the run is still going, while the reader has expanded the list,
 // or when the expand action has no key to reach it by.
+//
+// A check that could not run because its prerequisite failed says nothing the
+// failed row does not say, and one failed name lookup skips six of them.
 //
 // N/A rows collapse alongside the passing ones: an unset proxy or an
 // unreachable second-opinion resolver is not something to act on, and the
@@ -4655,10 +4707,10 @@ func (m *model) focusTarget() int {
 // also a Warn, so that clause currently keeps nothing the severity test would
 // have dropped; it stays because the row worth reading is the diagnosis's
 // call, not a severity comparison made over here.
-func (m *model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
+func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 	all := m.checkRows()
-	if m.expanded || !m.allDone() || !m.keys.bound(ctxList, actExpand) {
-		return all, 0, 0
+	if m.expanded || !m.allDone() || m.workingKey(ctxList, actExpand) == "" {
+		return all, hidden
 	}
 	blamed := m.focusRow()
 	for _, i := range all {
@@ -4672,16 +4724,30 @@ func (m *model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
 			shown = append(shown, i)
 			continue
 		}
-		switch m.results[probe.ID].Status {
-		case diagnostic.StatusPass:
-			hiddenPass++
-		case diagnostic.StatusNA:
-			hiddenNA++
+		switch status := m.results[probe.ID].Status; {
+		case status == diagnostic.StatusPass:
+			hidden.pass++
+		case status == diagnostic.StatusNA:
+			hidden.na++
+		case status == diagnostic.StatusSkip && m.prerequisiteFailed(probe):
+			hidden.skip++
 		default:
 			shown = append(shown, i)
 		}
 	}
-	return shown, hiddenPass, hiddenNA
+	return shown, hidden
+}
+
+// hiddenRows counts the rows compactRows left out, by what they say.
+type hiddenRows struct{ pass, na, skip int }
+
+// prerequisiteFailed says whether a check could not run because of another
+// row: a failed one, which always has its row, or one skipped itself.
+func (m *model) prerequisiteFailed(p diagnostic.Probe) bool {
+	return slices.ContainsFunc(p.Deps, func(id diagnostic.ProbeID) bool {
+		s := m.results[id].Status
+		return s == diagnostic.StatusFail || s == diagnostic.StatusSkip
+	})
 }
 
 // hasCheckRow reports whether a probe is worth a row in the Checks panel.
@@ -4724,38 +4790,44 @@ func (m *model) checkMoveKeys() string {
 	return ""
 }
 
-// collapsedChecksRow is the one line the hidden passing and not-applicable
-// rows are worth. It counts what compactRows actually hid, never how many rows
-// passed: the blamed row and the cursor row pass too and are still on screen.
-// The two counts are named apart, because "passed" is a claim about the
-// network and "N/A" is a claim about the question having no answer here.
+// collapsedChecksRow is the one line the hidden rows are worth. It counts what
+// compactRows actually hid, never how many rows passed: the blamed row and the
+// cursor row pass too and are still on screen. The counts are named apart,
+// because "passed" is a claim about the network, "skipped" says that a check
+// did not run, and "N/A" that the question has no answer here.
 //
 // It sits in the marker column rather than indented with the probe rows,
 // which is also what keeps it inside the columns the Checks section has:
 // a row that wraps costs the section a second display row, and the block has
 // a row budget to stay inside. That budget is why the mixed wording is the
 // terse one and why "N/A" is not spelled out.
-func (m model) collapsedChecksRow(hiddenPass, hiddenNA int) string {
-	return m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
+func (m model) collapsedChecksRow(hidden hiddenRows) string {
+	return m.renderCollapsedChecksRow(hidden)
 }
 
-func (m *model) renderCollapsedChecksRow(hiddenPass, hiddenNA int) string {
-	checks := func(n int) string {
-		if n == 1 {
-			return "check"
+func (m *model) renderCollapsedChecksRow(hidden hiddenRows) string {
+	passed := "passed"
+	if hidden.skip > 0 && hidden.pass > 0 && hidden.na > 0 {
+		passed = "ok" // three counts have to fit the row
+	}
+	var parts []string
+	add := func(n int, what string) {
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, what))
 		}
-		return "checks"
 	}
-	var summary string
-	switch {
-	case hiddenNA == 0:
-		summary = fmt.Sprintf("%d other %s passed", hiddenPass, checks(hiddenPass))
-	case hiddenPass == 0:
-		summary = fmt.Sprintf("%d other %s N/A", hiddenNA, checks(hiddenNA))
-	default:
-		summary = fmt.Sprintf("%d passed, %d N/A", hiddenPass, hiddenNA)
+	add(hidden.skip, "skipped")
+	add(hidden.pass, passed)
+	add(hidden.na, "N/A")
+	summary := strings.Join(parts, ", ")
+	if len(parts) == 1 {
+		other := " other checks "
+		if strings.HasPrefix(summary, "1 ") {
+			other = " other check "
+		}
+		summary = strings.Replace(summary, " ", other, 1)
 	}
-	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
+	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, displaySeq(m.workingKey(ctxList, actExpand))))
 }
 
 // probeNextTool maps a blamed probe to the tool hotkey that best

@@ -880,7 +880,15 @@ func TestPathBoxesNeverCostACheck(t *testing.T) {
 			}
 			return strings.Join(lines[:max(lineWith(lines, box)-1, 0)], "\n"), list, body
 		}
-		for _, width := range []int{80, 120} {
+		// With a key for the reasons one paragraph stands beside the list, and
+		// there is nothing to shorten. Without one the advice stands there too.
+		noKey := clonePreset(defaultPreset)
+		noKey[ctxList][actExplain] = nil
+		for _, width := range []int{80, 120, -80, -120} {
+			advice := width < 0
+			if advice {
+				width, m.keys = -width, newKeymap(noKey)
+			}
 			m.width, m.height = width, 200
 			whole := m.View()
 			wantTop, wantList, wantBody := parts(whole)
@@ -900,12 +908,12 @@ func TestPathBoxesNeverCostACheck(t *testing.T) {
 				if body < wantBody {
 					shorter++
 				}
-				if strips > 0 || top != wantTop || !slices.Equal(list, wantList) || lineWith(viewLines(v), "Checks  ") > h-boxesBodyMin || !strings.Contains(v, ": seen") || !strings.Contains(v, " details") {
+				if strips > 0 || top != wantTop || !slices.Equal(list, wantList) || body < wantBody && lineWith(viewLines(v), "Checks  ") > h-boxesBodyMin || !strings.Contains(v, ": seen") || !strings.Contains(v, " details") {
 					t.Errorf("%q at %dx%d: the boxes cost more than text beside the list:\n%s", tc.target, width, h, v)
 				}
 			}
-			if boxes == 0 || strips == 0 || shorter == 0 {
-				t.Errorf("%q, %d columns: %d heights with boxes, %d of them with less text, %d without; want some of each", tc.target, width, boxes, shorter, strips)
+			if boxes == 0 || strips == 0 || advice && shorter == 0 {
+				t.Errorf("%q, %d columns, advice %v: %d heights with boxes, %d of them with less text, %d without; want some of each", tc.target, width, advice, boxes, shorter, strips)
 			}
 		}
 	}
@@ -926,5 +934,110 @@ func TestPathBoxesColorOnlyWhatWentWrong(t *testing.T) {
 	}
 	if !strings.Contains(boxes, fail) || !strings.Contains(boxes, m.st.faint.Render("┝")) {
 		t.Errorf("want the failed box in the failure colour and the others faint:\n%q", boxes)
+	}
+}
+
+// TestPathBoxesFillInDuringTheRun: the boxes stand from the start, claim nothing
+// before a check has answered, and a run that went well keeps them.
+func TestPathBoxesFillInDuringTheRun(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	type step struct {
+		done []diagnostic.ProbeID
+		want string
+	}
+	for spec, steps := range map[string][]step{
+		"example.com:443": {
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │╌╌╌│ example.com │
+╰────── · ──────╯   ╰───── · ─────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS, diagnostic.ProbeTargetTCP}, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── · ─────╯`},
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── ✓ ─────╯`},
+		},
+		// An address is not looked up, so no frame has a box for it.
+		"192.0.2.1:443": {
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer │╌╌╌│ 192.0.2.1 │
+╰────── · ──────╯   ╰──── · ────╯`},
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer ┝━━━┥ 192.0.2.1 │
+╰────── ✓ ──────╯   ╰──── ✓ ────╯`},
+		},
+		"": {
+			{nil, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet check │   │ Name lookup │
+╰────── · ──────╯   ╰────── · ───────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS}, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet check │   │ Name lookup │
+╰────── ✓ ──────╯   ╰────── · ───────╯   ╰───── ✓ ─────╯`},
+			{nil, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Internet check │   │ Name lookup │
+╰────── ✓ ──────╯   ╰────── ✓ ───────╯   ╰───── ✓ ─────╯`},
+		},
+	} {
+		m := newModel(nil, false)
+		if spec != "" {
+			m = newModel(mustTarget(t, spec), false)
+		}
+		m.width = 80
+		if got := m.pathBoxes(); got != "" {
+			t.Errorf("%q: a run nobody started has boxes:\n%s", spec, got)
+		}
+		m.begun = true
+		for i, step := range steps {
+			for _, id := range step.done {
+				m.results[id] = diagnostic.ProbeResult{ID: id}
+			}
+			if i == len(steps)-1 {
+				finishedRun(&m, nil)
+			}
+			if got := ansi.Strip(m.pathBoxes()); got != step.want[1:] {
+				t.Errorf("%q, step %d:\n%s\nwant:\n%s", spec, i, got, step.want[1:])
+			}
+		}
+		if spec != "example.com:443" {
+			continue
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusNA}
+		if got := ansi.Strip(m.pathBoxes()); strings.Contains(got, "Name lookup") || !strings.Contains(got, "This computer ┝━━━┥ example.com") {
+			t.Errorf("a lookup that did not apply has a box:\n%s", got)
+		}
+	}
+}
+
+// TestPathBoxesOfOnlyANameLookupAreJoined: with no internet check in the plan
+// the lookup is the way itself, not a check beside it.
+func TestPathBoxesOfOnlyANameLookupAreJoined(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	m := newModel(nil, false)
+	m.probes = slices.DeleteFunc(m.probes, func(p diagnostic.Probe) bool {
+		return p.ID != diagnostic.ProbeIface && p.ID != diagnostic.ProbeDNS
+	})
+	m.width, m.begun = 80, true
+	const waiting = `
+╭───────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │
+╰────── · ──────╯   ╰───── · ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != waiting[1:] {
+		t.Errorf("first frame:\n%s", got)
+	}
+	finishedRun(&m, nil)
+	const good = `
+╭───────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != good[1:] {
+		t.Errorf("finished:\n%s", got)
 	}
 }

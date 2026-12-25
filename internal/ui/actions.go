@@ -162,7 +162,10 @@ func (m *model) actionAvailable(act keyAction) bool {
 		// Offered once there is a finished run to rerun. Before that the chain
 		// is either already running or waiting on the restart key, and a second
 		// way to start it would only be a second name for restart.
-		return m.allDone() && m.chainRan()
+		return m.allDone() && m.chainRan() && !m.paused
+	case actRestart:
+		// No run starts while paused: the key only answers with what to do first.
+		return !m.paused
 	case actRescanNetwork:
 		j, _ := m.newestJob(lanDiscoveryName)
 		return j != nil && j.active == nil
@@ -176,7 +179,7 @@ func (m *model) actionAvailable(act keyAction) bool {
 		return hidden != hiddenRows{}
 	case actVerifySSH:
 		return m.target != nil && m.sshDetected()
-	case actNetworkMap, actRestart, actActions, actTheme, actHelp, actQuit:
+	case actNetworkMap, actActions, actTheme, actHelp, actQuit:
 		return true
 	}
 	return false

@@ -1044,6 +1044,10 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 
 A finished `p` says in its status line how many pings were answered, for example "3 of 4 pings answered". The number is ping's own closing count. No answer is no fault by itself, because many devices ignore pings. On Windows the line stays away where a router's "unreachable" was counted as an answer.
 
+A finished `t` says there whether it reached the address and in how many steps, or which step answered last. A trace that ends early does not show where a fault is: many routers and firewalls stay silent on purpose. Nothing is added when one row has a form Network Doctor does not know.
+
+A finished `d` with `dig` says there how many addresses the DNS server gave, that it knows no such name, or that it gave an error or no answer. `nslookup` on Windows answers in the system's language, so nothing is added to it.
+
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 
 The `c` slot is protocol-aware: HTTP(S) and unknown-port targets get `curl`, while SSH (port 22) and SMTP (ports 25/587) targets get a protocol-appropriate handshake probe rather than an HTTPS-oriented `curl` line. The SSH check uses a throwaway known-hosts file (no prompts, no writes) and disables authentication with `PreferredAuthentications=none`, stopping after the banner and key exchange.

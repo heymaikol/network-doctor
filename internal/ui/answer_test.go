@@ -523,8 +523,14 @@ func TestAnswerRemediationSplitAndTextReport(t *testing.T) {
 			t.Errorf("answer missing %q:\n%s", want, answer)
 		}
 	}
+	beside := ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n"))
+	m.detailsViewing = true
 	details := ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n"))
+	m.detailsViewing = false
 	for _, want := range []string{rem.Why, rem.Steps[0], rem.Expect} {
+		if strings.Contains(beside, want) {
+			t.Errorf("the closed technical account shows beside the checks: %q", want)
+		}
 		if !strings.Contains(details, want) {
 			t.Errorf("Details missing %q", want)
 		}
@@ -719,7 +725,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 
 		// Watch recovery pass clears prior failing answer.
 		w := s.build(t)
-		w.watch = true
+		w.watch, w.reasons = true, true // the open technical account has the remedy
 		for _, p := range w.probes {
 			w.runHistory[p.ID] = []diagnostic.Status{w.results[p.ID].Status}
 		}

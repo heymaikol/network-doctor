@@ -400,6 +400,11 @@ const tlsRecordHeader = "\x16\x03\x01\x40\x00"
 // connectivity probes.
 const ConnectivityProbeHost = "connectivitycheck.gstatic.com"
 
+// ConnectivityProbeName is that host as an absolute name. The final dot keeps
+// this machine's search suffixes out of the question, so the answers of the
+// system and of the public resolver are about one name and can be compared.
+const ConnectivityProbeName = ConnectivityProbeHost + "."
+
 // quicProbePort is separate from the target port: this Internet-health probe
 // always asks the fixed connectivity endpoint whether QUIC works on UDP/443.
 const quicProbePort = 443
@@ -804,10 +809,10 @@ func (o *netops) buildProbeGraph(t *Target, publicDNS string, publicDNSAuto bool
 	if t == nil {
 		// Egress, proxy egress, system DNS, and public DNS are siblings: each
 		// depends only on the interface, so one failure never hides another.
-		dns := Probe{ID: ProbeDNS, Name: "DNS", Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(ConnectivityProbeHost, nil)}
+		dns := Probe{ID: ProbeDNS, Name: "DNS", Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(ConnectivityProbeName, nil)}
 		probes := []Probe{iface, internet, quicProbe, proxy, dns}
 		if len(publicDNSResolvers) > 0 {
-			probes = append(probes, Probe{ID: ProbeDNSPublic, Name: publicDNSRowName(publicDNS, publicDNSAuto), Deps: []ProbeID{ProbeIface}, Run: o.publicDNSProbe(ConnectivityProbeHost, nil, publicDNSResolvers)})
+			probes = append(probes, Probe{ID: ProbeDNSPublic, Name: publicDNSRowName(publicDNS, publicDNSAuto), Deps: []ProbeID{ProbeIface}, Run: o.publicDNSProbe(ConnectivityProbeName, nil, publicDNSResolvers)})
 		}
 		probes = append(probes, encryptedDNS)
 		return append(probes, network)

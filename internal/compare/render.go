@@ -18,6 +18,7 @@ func (c Comparison) Text() string {
 	b.WriteString("Network Doctor snapshot comparison\n\n")
 	switch {
 	case c.SameTarget:
+		b.WriteString(c.answer() + "\n\n")
 	case c.targetsNotComparable():
 		// The pair that cannot answer the question says so in those words. It
 		// is not the sentence below: claiming two different endpoints here
@@ -76,6 +77,51 @@ func (c Comparison) Text() string {
 	b.WriteString("\n" + strconv.Itoa(len(c.Changes)) + " " + plural(len(c.Changes), "change") + ".\n")
 	writeCaveats(&b, c.Caveats)
 	return b.String()
+}
+
+// answer is the first line for two readings of one target: which checks got
+// worse, which got better, and how many moved to or from an outcome that has no
+// order. The overall result comes first when it moved, because a check that
+// went from SKIP to FAIL has no order of its own. Two different targets get no
+// such line, because neither of them got better or worse.
+func (c Comparison) answer() string {
+	if len(c.Changes) == 0 {
+		return "Nothing changed."
+	}
+	var worse, better []string
+	switch {
+	case c.Before.OK && !c.After.OK:
+		worse = append(worse, "overall result")
+	case !c.Before.OK && c.After.OK:
+		better = append(better, "overall result")
+	}
+	other := 0
+	for _, row := range c.Checks {
+		switch {
+		case row.Direction == DirectionWorse:
+			worse = append(worse, clean(row.ID))
+		case row.Direction == DirectionBetter:
+			better = append(better, clean(row.ID))
+		case row.Kind != KindUnchanged:
+			other++
+		}
+	}
+	var parts []string
+	if len(worse) > 0 {
+		parts = append(parts, "Worse: "+strings.Join(worse, ", ")+".")
+	}
+	if len(better) > 0 {
+		parts = append(parts, "Better: "+strings.Join(better, ", ")+".")
+	}
+	switch {
+	case len(parts) == 0 && other == 0:
+		return "Every check has the same result. " + strconv.Itoa(len(c.Changes)) + " " + plural(len(c.Changes), "detail") + " changed."
+	case len(parts) == 0:
+		return "Neither better nor worse. " + strconv.Itoa(other) + " " + plural(other, "check") + " changed."
+	case other > 0:
+		parts = append(parts, strconv.Itoa(other)+" other "+plural(other, "check")+" changed.")
+	}
+	return strings.Join(parts, " ")
 }
 
 // writeCaveats prints what the rows above are worth, last, where the two-sided

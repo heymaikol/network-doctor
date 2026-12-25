@@ -134,7 +134,7 @@ func TestLayoutPersistentConclusionScrollAndResize(t *testing.T) {
 			nm, _ := sized(t, m, sz[0], sz[1])
 			v := nm.View()
 			assertViewFits(t, nm)
-			if unclosedPanels(v) != 0 || !strings.Contains(v, "Larger transfers") {
+			if unclosedPanels(v) != 0 || !strings.Contains(v, "Large transfers") {
 				t.Errorf("%dx%d jobs=%v failed clean degradation", sz[0], sz[1], withJobs)
 			}
 		}

@@ -21,7 +21,7 @@ func TestPrivatePortalAdviceGatesTrustWithoutChangingEvidence(t *testing.T) {
 			t.Fatalf("remedy or action authority changed: %+v", h)
 		}
 		if !strings.Contains(e.TryFirst, "trust this network") ||
-			!strings.Contains(e.TryFirst, "network with its operator") ||
+			!strings.Contains(e.TryFirst, "ask who runs it") ||
 			!strings.Contains(strings.Join(h.Steps, " "), "network with its operator") {
 			t.Fatalf("missing trust condition or safe alternative: %+v %+v", e, h)
 		}

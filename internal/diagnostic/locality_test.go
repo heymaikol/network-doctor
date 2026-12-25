@@ -103,6 +103,8 @@ func TestTargetLocalityPredicates(t *testing.T) {
 		{"endpoint failed", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail, SelectedIP: net.ParseIP("93.184.216.34")}}, false},
 		{"public address answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34")}}, true},
 		{"public address answered slowly", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusWarn, SelectedIP: net.ParseIP("93.184.216.34")}}, true},
+		{"this machine's own public address", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.IPv4(93, 184, 216, 34).To4()}}, false},
+		{"public address answered this machine", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35")}}, true},
 		{"local address answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("192.168.1.5")}}, false},
 		{"shared address space answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("100.100.100.100")}}, false},
 		// A split-horizon name whose LAN address is the one that answered. The

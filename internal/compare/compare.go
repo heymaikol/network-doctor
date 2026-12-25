@@ -17,6 +17,7 @@ package compare
 
 import (
 	"encoding/json"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -1073,14 +1074,11 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 			diffRoutes(d, id, obsPath(""), before.Routes, after.Routes)
 		}
 	}
-	// A clock reading is a measurement, and its milliseconds drift between two
-	// runs of a correct clock. Compared at whole-second resolution: that keeps
-	// the sign and the magnitude the diagnosis reasons about, and drops the
-	// jitter that is not a change in anything.
-	if before.ClockOffsetMs != after.ClockOffsetMs {
-		if bc, ac := clockOffset(before.ClockOffsetMs), clockOffset(after.ClockOffsetMs); bc != ac {
-			d.field(SectionCheck, id, obsPath("clock_offset_ms"), id+" clock offset", bc, ac)
-		}
+	// A clock reading is taken from a Date header, which has whole seconds only.
+	// Two readings less than a second apart cannot be told apart, on whichever
+	// side of a rounding step they fall.
+	if b, a := before.ClockOffsetMs, after.ClockOffsetMs; b == nil || a == nil || math.Abs(float64(*b)-float64(*a)) >= 1000 {
+		d.field(SectionCheck, id, obsPath("clock_offset_ms"), id+" clock offset", clockOffset(b), clockOffset(a))
 	}
 	if before.Timeout != after.Timeout {
 		d.field(SectionCheck, id, obsPath("timeout"), id+" failed by timing out",

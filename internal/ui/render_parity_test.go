@@ -472,9 +472,9 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		minAvail = 5
 	}
 	if path != strip && avail() < minAvail {
-		shown, pass, na := m.compactRows()
+		shown, hidden := m.compactRows()
 		var plan bodyLayout
-		plan.init(m, deferred, shown, pass, na)
+		plan.init(m, deferred, shown, hidden)
 		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
 			path = strip
 		}

@@ -319,7 +319,7 @@ The TUI's default key bindings:
 |-----|--------|
 | `space` | the Actions menu: everything the run can do right now, with shortcuts where available; `↑`/`↓` select, `enter` runs, `esc` closes |
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
-| `a` | expand the checks a finished run collapsed, and collapse them again |
+| `a` | expand the checks a finished run collapsed (passed, N/A, or skipped because another check failed), and collapse them again |
 | `e` | show the technical account of the result and the checks it rests on, and hide them again |
 | `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |

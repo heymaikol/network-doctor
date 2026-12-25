@@ -299,6 +299,27 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 	}
 }
 
+func TestPingIsNotSuggestedForANameWithoutAnAddress(t *testing.T) {
+	for _, c := range []struct {
+		target string
+		dns    diagnostic.Status
+		want   bool
+	}{
+		{"example.com:443", diagnostic.StatusFail, false},
+		{"example.com:443", diagnostic.StatusPass, true},
+		{"192.0.2.7:443", diagnostic.StatusNA, true},
+	} {
+		m := newModel(mustTarget(t, c.target), false)
+		for i := range m.tools {
+			m.tools[i].Available = true
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: c.dns}
+		if got := m.nextStep(diagnostic.ProbeInternet) != ""; got != c.want {
+			t.Errorf("%s with DNS %v: ping suggested = %v", c.target, c.dns, got)
+		}
+	}
+}
+
 func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {

@@ -264,7 +264,12 @@ incident each time. The first later working or degraded pass closes it as a
 recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
-latest incident, left/right to select another retained incident, and `w` there
+latest incident. A timeline comes first: the last full check that passed, what failed
+and for how long, a move to another network interface seen in the same run, stretches
+in which Watch was paused, and the first run that passed again. Passed does not
+mean that a website is healthy: one that answers with an error page has answered. The technical
+record with every recorded change follows below it.
+Press left/right to select another retained incident, and `w` there
 to save the selected incident as `.ndoc`. Press `Esc` to return to the results
 without stopping Watch Mode. With the default keys, press `q` on the results
 screen to stop Watch Mode. A target restart clears the incident

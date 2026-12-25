@@ -508,7 +508,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	}
 	out := answer + gap + header + path + inline + bodyBlock() + job + tail
 	if m.height > 0 {
-		out = clipLines(out, m.height)
+		out = clipFrame(out, tail, m.height, m.networkMap && body == "")
 	}
 	return out, bodyKept
 }

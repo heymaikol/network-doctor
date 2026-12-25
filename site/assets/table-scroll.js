@@ -7,7 +7,7 @@ for (const table of tables) {
     continue;
   }
   let heading = table.previousElementSibling;
-  while (heading && !heading.matches("h2, h3, h4, h5, h6")) {
+  while (heading && !heading.matches("summary, h2, h3, h4, h5, h6")) {
     heading = heading.previousElementSibling;
   }
   const section = heading?.textContent.trim();
@@ -16,7 +16,8 @@ for (const table of tables) {
 const labelCounts = new Map();
 for (const label of labels.values()) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
 const markScrollable = (table) => {
-  if (table.scrollWidth > table.clientWidth) {
+  // A closed part is narrower than an open one, so its tables wait until it opens.
+  if (!table.closest("details:not([open])") && table.scrollWidth > table.clientWidth) {
     table.tabIndex = 0;
     table.setAttribute("role", "group");
     const label = labels.get(table);
@@ -37,4 +38,7 @@ if (typeof ResizeObserver === "function") {
     markScrollable(table);
     observer.observe(table);
   }
+  addEventListener("toggle", (e) => {
+    for (const table of e.target.querySelectorAll?.(".table-wrap") ?? []) markScrollable(table);
+  }, true);
 }

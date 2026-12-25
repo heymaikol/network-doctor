@@ -132,8 +132,8 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 
 main { min-width: 0; max-width: var(--max); }
 @media (width > 52rem) {
-  .prose > p, .prose blockquote > p { max-inline-size: 65ch; }
-  .prose > :is(ul, ol) > li:not(:has(pre, table, ul, ol, img, video)) {
+  :is(.prose, .part) > p, .prose blockquote > p { max-inline-size: 65ch; }
+  :is(.prose, .part) > :is(ul, ol) > li:not(:has(pre, table, ul, ol, img, video)) {
     max-inline-size: 65ch;
   }
 }

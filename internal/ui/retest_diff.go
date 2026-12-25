@@ -235,23 +235,18 @@ func isTargetEndpoint(id string) bool {
 	return false
 }
 
-// volatileChange names the differences a healthy repeat produces with no change
-// in the network, all on one row's observation:
-//   - which resolved address a row dialed, and which of them it tried. A target
-//     that load-balances answers with several addresses, so two runs that see
-//     the same answers can dial different ones. This applies only where the row
-//     passed in both runs, and only to a selection between resolved addresses or
-//     a tried address that was added or removed. A failing row keeps its attempts.
-//   - the clock offset, which comes from a Date header with one-second resolution.
-//     Two offsets less than a second apart cannot be told apart.
+// volatileChange names the difference a healthy repeat produces with no change
+// in the network: which resolved address a row dialed, and which of them it
+// tried. A target that load-balances answers with several addresses, so two runs
+// that see the same answers can dial different ones. This applies only where the
+// row passed in both runs, and only to a selection between resolved addresses or
+// a tried address that was added or removed. A failing row keeps its attempts.
 func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[string]bool) bool {
 	if c.Section != compare.SectionCheck {
 		return false
 	}
 	prefix := "checks." + c.Check + ".observed."
 	switch {
-	case c.Path == prefix+"clock_offset_ms":
-		return offsetsClose(before, after, c.Check)
 	case !isTargetEndpoint(c.Check) || !bothPassed(before, after, c.Check):
 		return false
 	case !rowKeepsFamily(before, after, c.Check):
@@ -311,21 +306,6 @@ func sameFamily(a, b string) bool {
 	x, errA := netip.ParseAddr(a)
 	y, errB := netip.ParseAddr(b)
 	return errA == nil && errB == nil && x.Unmap().Is4() == y.Unmap().Is4()
-}
-
-// offsetsClose reports whether one check's clock offset is the same to within a
-// second in both runs, where both runs recorded one.
-func offsetsClose(before, after ndoc.Snapshot, id string) bool {
-	b, okB := checkByID(before, id)
-	a, okA := checkByID(after, id)
-	if !okB || !okA || b.Observed == nil || a.Observed == nil || b.Observed.ClockOffsetMs == nil || a.Observed.ClockOffsetMs == nil {
-		return false
-	}
-	d := *a.Observed.ClockOffsetMs - *b.Observed.ClockOffsetMs
-	if d < 0 {
-		d = -d
-	}
-	return d < 1000
 }
 
 // bothPassed reports whether a check passed in both runs.

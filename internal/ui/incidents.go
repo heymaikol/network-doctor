@@ -115,7 +115,8 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	m.fitIncidentViewport(m.incidentFooter())
 	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
 		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
-	m.incidentVP.SetContent(wrapText(report, width))
+	m.incidentVP.SetContent(m.incidentTimeline(selected, width) + "\n\n" +
+		m.st.renderPanelTitle("Technical record") + "\n" + wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
 	} else {
@@ -145,13 +146,22 @@ func (m model) incidentView() string {
 	// the clock each frame, does not. Rebuilding it here keeps the two in
 	// step. m is View's copy, so the stored scroll offset and selection are
 	// untouched; a recovered incident's report is fixed and stays cached.
-	if selected, ok := m.selectedIncident(); ok && selected.Active() {
+	selected, ok := m.selectedIncident()
+	if ok && selected.Active() {
 		m.refreshIncidentViewport(false)
 	}
 	footer := m.incidentFooter()
 	m.fitIncidentViewport(footer)
 	total := len(m.incidents.Incidents())
-	header := m.st.renderTitle(fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total))
+	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
+	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
+		// Up here, because a short window scrolls the pause itself out of sight.
+		title += " · unwatched time"
+		if m.width > 0 && textWidth(title) > m.width {
+			title = strings.TrimPrefix(title, "Watch incidents  ")
+		}
+	}
+	header := m.st.renderTitle(title)
 	if dropped := m.incidents.Dropped(); dropped > 0 {
 		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
 	}
@@ -191,14 +201,19 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		m.incidentVP.ScrollUp(1)
 	case "down", "j":
+		// A running incident's duration can take a row more than at the last
+		// pass, so the keys that lead to the end count its rows again first.
+		m.refreshIncidentViewport(false)
 		m.incidentVP.ScrollDown(1)
 	case "pgup":
 		m.incidentVP.PageUp()
 	case "pgdown":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.PageDown()
 	case "home":
 		m.incidentVP.GotoTop()
 	case "end":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
 	case "y":
 		selected, _ := m.selectedIncident()

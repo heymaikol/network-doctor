@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
 	"github.com/heymaikol/network-doctor/v2/internal/textsafe"
@@ -785,6 +786,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.detailsViewing {
 			m.refreshDetailsViewport(false)
+		}
+		if len(m.pendingKeys) > 0 && !strings.Contains(ansi.Strip(m.View()), displaySeq(strings.Join(m.pendingKeys, " "))+"…") {
+			m.pendingKeys = nil // nobody finishes a sequence that is out of sight
+			m.refitView()
 		}
 		return m, nil
 

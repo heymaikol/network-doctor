@@ -341,8 +341,9 @@ func optValue(args []string, flag string) string {
 	return ""
 }
 
-// macOS ping and traceroute answer "Unknown host" to an IPv6 address.
-func TestMacToolsForAnIPv6Address(t *testing.T) {
+// The plain commands know only IPv4: macOS ping and traceroute answer "Unknown
+// host" to an IPv6 address, and the Linux and Windows route tables leave it out.
+func TestToolsForAnIPv6Address(t *testing.T) {
 	for _, tt := range []struct {
 		target, key string
 		b           toolBind
@@ -361,6 +362,12 @@ func TestMacToolsForAnIPv6Address(t *testing.T) {
 		_, _, display := tool.Build(tgt, nil)
 		if display != tt.want || !strings.HasPrefix(tt.want, tool.Bin+" ") {
 			t.Errorf("%s %s = %q (%s), want %q", tt.target, tt.key, display, tool.Bin, tt.want)
+		}
+	}
+	for goos, want := range map[string]string{"linux": "ip -6 route", "windows": "route print -6", "darwin": "netstat -rn"} {
+		tgt := mustTarget(t, "2001:db8::1")
+		if _, _, display := toolByKey(t, toolsFor(tgt, goos, toolBind{}), "I").Build(tgt, nil); display != want {
+			t.Errorf("%s route table = %q, want %q", goos, display, want)
 		}
 	}
 }

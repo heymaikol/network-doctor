@@ -7,8 +7,9 @@ import (
 )
 
 // httpAnswer qualifies an otherwise-green connection answer without changing
-// the verdict. Watch labels each answer by freshness, not as an application
-// health transition. A one-shot run only calls out fresh server errors.
+// the verdict. Only a fresh server error is called out, until a Watch session
+// has measured one: from then on Watch labels each answer by freshness, so that
+// a later or reused one does not read as an application health transition.
 // When HTTPS is selected, its companion HTTP probe is
 // not evidence of an error at the HTTPS endpoint. If only that companion is
 // selected, name the port it actually measures.
@@ -33,10 +34,10 @@ func (m *model) httpAnswer(verdict string) (label string, code int, reused bool)
 		return "", 0, false
 	}
 	r := m.results[id]
-	if code, fresh := r.FreshHTTPResponseCode(); fresh && (m.watch || code >= 500) {
+	if code, fresh := r.FreshHTTPResponseCode(); fresh && (m.serverErrorSeen || code >= 500) {
 		return label, code, false
 	}
-	if _, reused := r.ReusedFrom(); m.watch && reused && r.Dur == 0 && r.Status == diagnostic.StatusPass &&
+	if _, reused := r.ReusedFrom(); m.serverErrorSeen && reused && r.Dur == 0 && r.Status == diagnostic.StatusPass &&
 		r.HTTPStatusCode >= 100 && r.HTTPStatusCode <= 599 {
 		return label, r.HTTPStatusCode, true
 	}

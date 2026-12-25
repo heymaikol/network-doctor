@@ -406,11 +406,15 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet),
 				contradicts(DiagnosisQUICUnavailable, ProbeDNSPublic, ObservationStatusWarn))
 			return withEvidence(DiagnosisDNSDisagreement, ProbeDNSPublic, quicOnDisagreementSummary, gv, evidence)
-		case ip && dn && prxDown:
+		case directOK() && dn && prxDown:
 			// Over QUIC and encrypted DNS: without those two, ordinary connections
 			// and lookups still work. Programs that use this proxy may not. Under
 			// the disagreement above, which can explain more than one failed row.
-			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
+			online := "Online directly"
+			if warn(ProbeInternet) {
+				online += " (degraded)"
+			}
+			return blame(DiagnosisProxyFailure, ProbeProxy, online+", but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicFamilyUnreferenced():
 			// "TCP works and QUIC does not" compares two things, and the TCP
 			// half is the egress row. With every QUIC attempt in a family
@@ -759,7 +763,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		return blame(DiagnosisServiceBannerMissing, bannerRow(res, warn), hp+" accepts TCP but sent no service banner.", VerdictDegraded, ProbeTargetTCP)
 	case targetOK && prxDown && directOK():
 		// Over QUIC and encrypted DNS, for the same reason as the generic arm.
-		return blame(DiagnosisProxyFailure, ProbeProxy, "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
+		works := "The target and direct egress work"
+		if warn(ProbeInternet) {
+			works = "The target works and direct egress works (degraded)"
+		}
+		return blame(DiagnosisProxyFailure, ProbeProxy, works+", but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && has(ProbeQUIC) && fail(ProbeQUIC) && directOK() && quicFamilyUnreferenced():
 		// The same comparison as the generic arm, and the working target does
 		// not change it: the QUIC row dials its own endpoint.

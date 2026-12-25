@@ -237,6 +237,15 @@ func diagnosisMatrix() []matrixCase {
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
 		{
+			name: "generic proxy failed on a degraded connection without QUIC", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
+			},
+			summary: "Online directly (degraded), but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
 			name: "generic proxy failed, QUIC used a disputed answer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSPublic},
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail),
@@ -872,6 +881,15 @@ func diagnosisMatrix() []matrixCase {
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
 			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed on a degraded connection", target: tls, order: append(slices.Clone(webOrder), ProbeProxy),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusWarn), ProbeProxy: ok(StatusFail),
+			}),
+			summary: "The target works and direct egress works (degraded), but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},

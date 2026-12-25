@@ -1,0 +1,36 @@
+name: evidence faults
+
+on:
+  push:
+    branches: [evidence/real-faults]
+
+permissions:
+  contents: read
+
+jobs:
+  faults:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o netdoc.exe ./cmd/netdoc
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./evidence/faults.ps1
+      - if: runner.os == 'macOS'
+        run: bash evidence/faults.sh
+      - if: always()
+        shell: bash
+        run: cat out.txt

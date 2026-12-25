@@ -273,7 +273,7 @@ For the binary package, use `network-doctor-bin` in the first two lines. More in
 
 **Alpine**
 
-| `uname -m` prints | Pick on the [download page](https://github.com/heymaikol/network-doctor/releases/latest) |
+| `apk --print-arch` prints | Pick on the [download page](https://github.com/heymaikol/network-doctor/releases/latest) |
 | --- | --- |
 | `x86_64` | <code>network-doctor_…_<wbr>linux_amd64.apk</code> |
 | `aarch64` | <code>network-doctor_…_<wbr>linux_arm64.apk</code> |

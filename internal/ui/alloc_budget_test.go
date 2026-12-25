@@ -11,7 +11,9 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -43,24 +45,110 @@ func pinBudgetTools(m model) model {
 // Callers must stay sequential (never t.Parallel) while reading global MemStats.
 func measureAllocsAndBytes(t *testing.T, name string, runs uint64, maxAllocs float64, fn func()) (allocs, bytes float64) {
 	t.Helper()
-	prev := runtime.GOMAXPROCS(1)
-	defer runtime.GOMAXPROCS(prev)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	// A collection in the middle would empty the pools that fn draws from.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	defer func(rate int) { runtime.MemProfileRate = rate }(runtime.MemProfileRate)
+	runtime.MemProfileRate = 1 // record every allocation, with its stack
+	bytesBefore := bytesOfDraws()
 	fn() // warm up one-time lazy initializers before counting
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	for range runs {
-		fn()
-	}
+	drawAll(runs, fn)
 	runtime.ReadMemStats(&after)
 	// Match testing.AllocsPerRun's integer division so a single stray runtime
 	// or background allocation cannot turn a 0-alloc check into 0.02 > 0.
 	allocs = float64((after.Mallocs - before.Mallocs) / runs)
-	bytes = float64((after.TotalAlloc - before.TotalAlloc) / runs)
+	// A stray one of 300 bytes would still be 6 B/op, so bytes count by origin.
+	bytes = math.Floor(float64(bytesOfDraws()-bytesBefore) / float64(runs))
 	t.Logf("%s: %.0f allocs/op, %.0f B/op (budget <= %.0f allocs/op)", name, allocs, bytes, maxAllocs)
 	if allocs > maxAllocs {
 		t.Errorf("%s allocated %.0f times/op, over budget %.0f", name, allocs, maxAllocs)
 	}
 	return allocs, bytes
+}
+
+// drawAll is the mark in a stack by which bytesOfDraws knows the measured draws.
+func drawAll(runs uint64, fn func()) {
+	for range runs {
+		fn()
+	}
+}
+
+// bytesOfDraws returns the bytes allocated under drawAll so far. A stack that
+// was cut off counts as well. The profile leaves out an allocation of less than
+// 16 bytes that fits into a block already begun; the allocation count has it.
+func bytesOfDraws() (bytes int64) {
+	runtime.GC() // the profile shows an allocation
+	runtime.GC() // after the second collection
+	var records []runtime.MemProfileRecord
+	n, ok := runtime.MemProfile(nil, true)
+	for !ok {
+		records = make([]runtime.MemProfileRecord, n+100)
+		n, ok = runtime.MemProfile(records, true)
+	}
+	for _, record := range records[:n] {
+		stack := record.Stack()
+		drawn := len(stack) == len(record.Stack0)
+		frames := runtime.CallersFrames(stack)
+		for more := true; more && !drawn; {
+			var frame runtime.Frame
+			frame, more = frames.Next()
+			drawn = strings.HasSuffix(frame.Function, "/ui.drawAll")
+		}
+		if drawn {
+			bytes += record.AllocBytes
+		}
+	}
+	return bytes
+}
+
+var allocControlSink []byte
+
+// What a draw allocates has to show, even if only the first one does. Both
+// numbers are rounded down per draw, so less than a byte per draw does not. What
+// another goroutine allocates in the meantime must not be blamed on the draws.
+func TestMeasuredBytesAreThoseOfTheDraws(t *testing.T) {
+	allocate := func() { allocControlSink = make([]byte, 320) }
+	ask, done := make(chan bool), make(chan bool)
+	defer close(ask)
+	go func() {
+		for stray := range ask {
+			if stray {
+				allocate()
+			}
+			done <- true
+		}
+	}()
+	never := func(int) bool { return false }
+	first := func(draw int) bool { return draw == 1 }
+	always := func(int) bool { return true }
+	for _, tc := range []struct {
+		name          string
+		drawn, stray  func(draw int) bool
+		allocs, bytes float64
+	}{
+		{"nothing", never, never, 0, 0},
+		{"first draw", first, never, 0, 320 / 50},
+		{"two of three draws", func(draw int) bool { return draw%3 != 0 }, never, 0, 34 * 320 / 50},
+		{"every draw", always, never, 1, 320},
+		{"one stray", never, first, 0, 0},
+		{"stray in every draw", never, always, 1, 0},
+		{"first draw and one stray", first, first, 0, 320 / 50},
+	} {
+		draw := 0 // the warm-up
+		allocs, bytes := measureAllocsAndBytes(t, tc.name, 50, 1, func() {
+			ask <- tc.stray(draw)
+			<-done
+			if tc.drawn(draw) {
+				allocate()
+			}
+			draw++
+		})
+		if allocs != tc.allocs || bytes != tc.bytes {
+			t.Errorf("%s: %.0f allocs/op, %.0f B/op, want %.0f and %.0f", tc.name, allocs, bytes, tc.allocs, tc.bytes)
+		}
+	}
 }
 
 // assertScalingBytes enforces a TotalAlloc bytes/op delta on non-race runs.

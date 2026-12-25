@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -52,7 +53,90 @@ func hostRouteLookup(t *testing.T, dst netip.Addr) (hostRoute, bool) {
 	if err != nil {
 		t.Fatalf("parse route -n get %s: %v\n%s", dst, err, out)
 	}
+	if got.WasCloned {
+		table, err := exec.CommandContext(ctx, "/usr/sbin/netstat", "-rn", "-f", strings.TrimPrefix(family, "-")).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run netstat for %s: %v\n%s", dst, err, table)
+		}
+		if got.ClonedFrom = darwinCoveringEntry(dst, got.Iface, string(table)); !got.ClonedFrom.IsValid() {
+			t.Fatalf("netstat shows no entry on %s that covers %s:\n%s", got.Iface, dst, table)
+		}
+	}
 	return got, true
+}
+
+// darwinCoveringEntry is the narrowest entry of a netstat table, other than a
+// host route, that covers dst on iface.
+func darwinCoveringEntry(dst netip.Addr, iface, table string) netip.Prefix {
+	var found netip.Prefix
+	for _, line := range strings.Split(table, "\n") {
+		// Destination, Gateway, Flags, Netif and sometimes Expire.
+		f := strings.Fields(line)
+		if len(f) < 4 || f[3] != iface || strings.Contains(f[2], "H") {
+			continue
+		}
+		if p := netstatPrefix(f[0], dst); p.IsValid() && p.Contains(dst) && p.Bits() > found.Bits() {
+			found = p
+		}
+	}
+	return found
+}
+
+// netstatPrefix reads a destination the way netstat shortens it: "default", and
+// for IPv4 no trailing zero octets, nor a length that the octets already say.
+func netstatPrefix(raw string, dst netip.Addr) netip.Prefix {
+	if raw == "default" {
+		return netip.PrefixFrom(dst, 0).Masked()
+	}
+	name, length, hasLength := strings.Cut(raw, "/")
+	name, _, _ = strings.Cut(name, "%")
+	if dst.Is4() {
+		octets := strings.Count(name, ".") + 1
+		if !hasLength {
+			length = strconv.Itoa(8 * octets)
+		}
+		name += strings.Repeat(".0", max(4-octets, 0))
+	}
+	p, err := netip.ParsePrefix(name + "/" + length)
+	if err != nil {
+		return netip.Prefix{}
+	}
+	return p.Masked()
+}
+
+func TestNativeDarwinCoveringEntry(t *testing.T) {
+	const table = `Routing tables
+
+Internet:
+Destination        Gateway            Flags               Netif Expire
+0/1                10.8.0.1           UGScg               utun4
+default            192.0.2.1          UGScg                 en0
+127                127.0.0.1          UCS                   lo0
+169.254            link#7             UCS                   en0      !
+198.51.100         link#7             UCS                   en0      !
+198.51.100.9       192.0.2.1          UGHWIig               en0
+
+Internet6:
+Destination        Gateway            Flags               Netif Expire
+default            fe80::1%en0        UGcg                  en0
+2001:db8::/64      link#7             UC                    en0
+fe80::%en0/64      link#7             UCI                   en0
+`
+	for _, c := range []struct{ dst, iface, want string }{
+		{"1.1.1.1", "en0", "0.0.0.0/0"},
+		{"1.1.1.1", "utun4", "0.0.0.0/1"},
+		{"198.51.100.9", "en0", "198.51.100.0/24"},
+		{"169.254.7.7", "en0", "169.254.0.0/16"},
+		{"2001:db8::7", "en0", "2001:db8::/64"},
+		{"2606:4700:4700::1111", "en0", "::/0"},
+	} {
+		if got := darwinCoveringEntry(netip.MustParseAddr(c.dst), c.iface, table); got.String() != c.want {
+			t.Errorf("%s on %s: %v, want %s", c.dst, c.iface, got, c.want)
+		}
+	}
+	if got := darwinCoveringEntry(netip.MustParseAddr("1.1.1.1"), "en9", table); got.IsValid() {
+		t.Errorf("an interface without an entry: %v", got)
+	}
 }
 
 func darwinNoRouteOutput(out []byte) bool {

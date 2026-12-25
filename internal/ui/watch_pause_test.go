@@ -745,11 +745,12 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 		}
 
 		internetDown := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail}
-		wBanner := ansi.Strip(watchRun(t, watchModelOn(t, newFakeWatchClock()), internetDown).banner())
+		reasons := func(m model) string { m.reasons = true; return ansi.Strip(m.banner()) }
+		wBanner := reasons(watchRun(t, watchModelOn(t, newFakeWatchClock()), internetDown))
 		if !strings.Contains(wBanner, "Actions menu, then run ping the host (ping)") || strings.Contains(wBanner, "press p ") {
 			t.Errorf("watch failing banner should point to Actions menu, not p:\n%s", wBanner)
 		}
-		oBanner := ansi.Strip(watchRun(t, newModel(mustTarget(t, "example.com:443"), false), internetDown).banner())
+		oBanner := reasons(watchRun(t, newModel(mustTarget(t, "example.com:443"), false), internetDown))
 		if !strings.Contains(oBanner, "Next: press p for ping the host (ping)") {
 			t.Errorf("one-shot failing banner lost direct ping hint:\n%s", oBanner)
 		}
@@ -829,6 +830,12 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			if view := ansi.Strip(m.View()); strings.Contains(view, "Paused") {
 				t.Errorf("%v: a running Watch offers to resume:\n%s", size, view)
 			}
+			// The next pass has begun, and none of its checks yet.
+			u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+			queued := togglePause(t, asModel(t, u))
+			if queued.allDone() || queued.watchPauseState().finishing || !queued.confirmedPlan() {
+				t.Fatal("the pass is not queued")
+			}
 			m = togglePause(t, m)
 			view := ansi.Strip(m.View())
 			flat := strings.Join(strings.Fields(view), " ")
@@ -850,7 +857,7 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 			setLANHosts(&onMap, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
 			onDevice := onMap
 			onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
-			for name, m := range map[string]model{"result": m, "map": onMap, "device": onDevice} {
+			for name, m := range map[string]model{"result": m, "queued pass": queued, "map": onMap, "device": onDevice} {
 				m, _ = sized(t, m, size[0], size[1])
 				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), "until you press "+key+".") != 1 {
 					t.Errorf("%v: the %s does not name %s once:\n%s", size, name, key, view)
@@ -858,6 +865,29 @@ func TestPausedWatchNamesTheWayBack(t *testing.T) {
 				if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {
 					t.Errorf("%v: %s did not resume on the %s", size, key, name)
 				}
+			}
+		}
+	}
+}
+
+// TestALongAnswerLeavesTheWayBack: a name that fills the screen does not push the key
+// that ends the pause off it.
+func TestALongAnswerLeavesTheWayBack(t *testing.T) {
+	host := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + ".example.com"
+	for _, size := range [][2]int{{24, 4}, {24, 6}, {24, 7}, {24, 8}, {28, 6}, {32, 5}, {40, 5}, {40, 8}, {80, 24}} {
+		clock := newFakeWatchClock()
+		m := NewWithSelection(mustTarget(t, host+":443"), nil, false, true, "", "test", diagnostic.DefaultPublicDNS, true,
+			diagnostic.ProbeSelection{}, func(m *model) { m.now = clock.Now }).(model)
+		m.width, m.height = size[0], size[1]
+		m = watchRun(t, m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		u, _ := m.Update(watchMsg{gen: m.generation, seq: m.tickSeq})
+		for name, m := range map[string]model{"result": togglePause(t, m), "queued pass": togglePause(t, asModel(t, u))} {
+			view := ansi.Strip(m.View())
+			if strings.Count(strings.Join(strings.Fields(view), " "), "until you press p.") != 1 {
+				t.Errorf("%v: the %s does not name the key once:\n%s", size, name, view)
+			}
+			if !strings.Contains(view, "aaaa") {
+				t.Errorf("%v: the %s has no answer:\n%s", size, name, view)
 			}
 		}
 	}

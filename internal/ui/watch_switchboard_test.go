@@ -281,9 +281,9 @@ func TestWatchSwitchboardFallsBackRatherThanCuttingVerdict(t *testing.T) {
 	m.graph = func(t *diagnostic.Target) []diagnostic.Probe {
 		rows := tuiFakeProbes(t, link)
 		for i := range rows {
-			if rows[i].ID == diagnostic.ProbeTLS {
+			if rows[i].ID == diagnostic.ProbeTargetTCP {
 				rows[i].Run = func(context.Context, map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
-					return diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: "synthetic TLS failure"}
+					return diagnostic.ProbeResult{Status: diagnostic.StatusFail, Dur: time.Millisecond, Detail: "synthetic connection failure"}
 				}
 			}
 		}
@@ -299,7 +299,7 @@ func TestWatchSwitchboardFallsBackRatherThanCuttingVerdict(t *testing.T) {
 	m = resumeWatchPass(t, asModel(t, next), command)
 	m.width, m.height = 80, 8
 	plainTop, _, _ := strings.Cut(m.bannerFor(false), "\n")
-	if textWidth(plainTop) <= m.width || !strings.Contains(ansi.Strip(plainTop), "failed") {
+	if textWidth(plainTop) <= m.width || !strings.Contains(ansi.Strip(plainTop), "did not answer") {
 		t.Fatal("fixture missing the long complete verdict", plainTop)
 	}
 	if v, ok := m.watchObservationSwitchboard(); ok {

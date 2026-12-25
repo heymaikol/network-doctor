@@ -331,7 +331,7 @@ func TestTargetAttemptCoverageDiagnosis(t *testing.T) {
 					t.Fatalf("incomplete evidence must keep a broad network verdict: %+v", d)
 				}
 				assertNoOverclaim(t, d.Summary)
-				if e := Explain(target, order, res); e.Headline != "Target reachability is unknown" {
+				if e := Explain(target, order, res); e.Headline != "Result unclear" {
 					t.Fatalf("incomplete failure was misrepresented: %+v", e)
 				}
 			}

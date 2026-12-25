@@ -1047,6 +1047,8 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 | `n` | `nmap -sT -Pn --host-timeout 110s` (the explicit target port, else nmap's default top 1000) | same | same |
 {: aria-label="Drill-down tools by operating system" }
 
+A finished `p` says in its status line how many pings were answered, for example "3 of 4 pings answered". The number is ping's own closing count. No answer is no fault by itself, because many devices ignore pings. On Windows the line stays away where a router's "unreachable" was counted as an answer.
+
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 
 The `c` slot is protocol-aware: HTTP(S) and unknown-port targets get `curl`, while SSH (port 22) and SMTP (ports 25/587) targets get a protocol-appropriate handshake probe rather than an HTTPS-oriented `curl` line. The SSH check uses a throwaway known-hosts file (no prompts, no writes) and disables authentication with `PreferredAuthentications=none`, stopping after the banner and key exchange.

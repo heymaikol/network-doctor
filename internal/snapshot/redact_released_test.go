@@ -36,6 +36,11 @@ func TestSupportHidesWhatTheReleaseHid(t *testing.T) {
 		"cookie:malformed HTTP status code \"\n\"\tzqab",
 		"Authorization: x malformed HTTP status code \"a\r\nb\", -----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY----- zqab",
 		"Cookie: Unique\nName zqab",
+		"(-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----\\zqab",
+		"password=-----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----=\\\"a b\\\", zqab",
+		"6@zqab/h zqab/zqabC",
+		"zqab.x://9",
+		"session zqAbCdEfGhIjKlMnOpQr refused",
 		"Cookie: a=1; b=Unique\nName, malformed HTTP status code \"\n\" Unique\nName zqab",
 	} {
 		s := supportFixture()
@@ -54,6 +59,7 @@ func TestSupportKeepsWhatFollowsAKeyBlock(t *testing.T) {
 		"-----BEGIN PRIVATE KEY-----\ncookie: a\n-----END PRIVATE KEY----- was refused":        "<private-key-redacted> was refused",
 		"[ -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----]refused in /srv/x and /srv/y": "[ <private-key-redacted>]refused in path-1 and path-2",
 		"user: a, -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----)refused":               "user=user-2, <private-key-redacted>)refused",
+		"user: -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----=\\\"a b\\\" unreachable":  "user=<redacted> unreachable",
 		"see -----BEGIN PRIVATE KEY-----x-----END PRIVATE KEY-----'s owner, who isn't here":    "see <private-key-redacted> owner, who isn't here",
 	} {
 		s := supportFixture()

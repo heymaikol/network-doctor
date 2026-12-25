@@ -521,7 +521,7 @@ func TestSharedHTTP2ResponseBreaksAfterHeadersStaysInvalid(t *testing.T) {
 // deadSocket separates a connection that ended from an answer the server gave.
 // Only the first kind justifies a fresh connection.
 func TestDeadSocketSeparatesEndedConnectionsFromAnswers(t *testing.T) {
-	ended := []error{io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, tlsHandshakeError{io.EOF}}
+	ended := []error{io.EOF, io.ErrUnexpectedEOF, net.ErrClosed, tlsHandshakeError{io.EOF}, connectionResetErrno, connectionAbortedErrno}
 	answered := []error{x509.UnknownAuthorityError{}, context.DeadlineExceeded, tlsHandshakeError{x509.UnknownAuthorityError{}}}
 	for _, err := range ended {
 		if !deadSocket(err) {

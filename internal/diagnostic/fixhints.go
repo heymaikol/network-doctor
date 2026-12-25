@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"time"
 )
 
 // Per-GOOS fix hints for failures whose remedy is OS-specific. goos is a
@@ -62,6 +63,8 @@ func tlsFix(err error) string {
 		return "the port answered but not with TLS: plaintext service or wrong port?"
 	case timeoutError(err):
 		return "TLS check timed out; read the Path MTU row: it says whether full-size packets are reaching the far end (VPN, PPPoE, or tunnel)"
+	case tlsFailureCause(err, time.Now()) == TLSCauseConnectionClosed, isConnectionAborted(err):
+		return "the connection was cut during TLS: plaintext service, refused TLS version, or a firewall or proxy in between?"
 	}
 	return "TLS broken: clock skew, bad/expired cert, or MITM proxy?"
 }

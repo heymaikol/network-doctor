@@ -32,7 +32,7 @@ to reproduce every CI environment locally.
 ## The complete gate
 
 The core Go checks run directly, and external validation tools use pinned
-`go run` commands, so a Go toolchain is the only prerequisite:
+`go run` commands, so a Go toolchain and a Git checkout are all you need:
 
 ```sh
 go vet ./...
@@ -46,19 +46,7 @@ go test -tags netns_integration -count=1 -v -run '^Test(RouteEvents|RouteNetlink
 go test -race -tags netns_integration -count=1 -v ./contrib/frr-correlation/supervisor ./contrib/frr-correlation/capture
 go test -race ./...
 go test -race -tags integration ./internal/app ./internal/diagnostic ./internal/peer ./internal/simulation
-go test -run='^$' -fuzz=FuzzSanitize -fuzztime=10s ./internal/textsafe
-go test -run='^$' -fuzz=FuzzEncryptedDNSResponseVerifier -fuzztime=10s ./internal/diagnostic
-go test -run='^$' -fuzz=FuzzParseTarget -fuzztime=10s ./internal/diagnostic
-go test -run='^$' -fuzz=FuzzParseNetlinkReply -fuzztime=10s ./internal/diagnostic
-go test -run='^$' -fuzz=FuzzCredentialValue -fuzztime=10s ./internal/snapshot
-go test -run='^$' -fuzz=FuzzDecodeMessage -fuzztime=10s ./internal/peer
-go test -run='^$' -fuzz=FuzzDecodeManifest -fuzztime=10s ./internal/frrospf
-go test -run='^$' -fuzz=FuzzDecodeLSDB -fuzztime=10s ./internal/frrospf
-go test -run='^$' -fuzz=FuzzImportInterfaceFacts -fuzztime=10s ./internal/frrospf
-go test -run='^$' -fuzz=FuzzDecodeSummary -fuzztime=10s ./internal/frrbgp
-go test -run='^$' -fuzz=FuzzDecodeRouteCapture -fuzztime=10s ./internal/frrbgp
-go test -run='^$' -fuzz=FuzzPolicyChange -fuzztime=10s ./internal/routepath
-go test -run='^$' -fuzz=FuzzGenerateHuntCase -fuzztime=10s ./internal/simulation
+./scripts/fuzz.sh
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 ./...
 go run github.com/goreleaser/goreleaser/v2@v2.17.1 check
@@ -104,12 +92,13 @@ The `.golangci.yml` configuration sets no build tags, so CI lint does not see
 those files. Lint them locally with `golangci-lint run --build-tags
 netns_integration ./contrib/frr-correlation/...`.
 
-`-run='^$'` on the fuzz commands matches no ordinary test, so each one builds
-the package and starts fuzzing rather than replaying that package's whole unit
-suite first, which `go test ./...` above already ran. It does not skip the seed
-corpus: `go test -fuzz` runs every seed and cached corpus entry to gather the
-coverage baseline before it generates input, and a failing seed still fails the
-command.
+`scripts/fuzz.sh` finds every fuzz target and runs each for ten seconds;
+`./scripts/fuzz.sh 1m` runs them longer. On macOS and Windows it
+skips the targets that are not built there; on Linux a skipped target is a failure. For a single target, use the command it
+runs: `go test -run='^$' -fuzz='^FuzzSanitize$' -fuzztime=10s ./internal/textsafe`.
+`-run='^$'` matches no ordinary test, so fuzzing starts without replaying the
+package's unit suite. The seed corpus still runs first, and a failing seed still
+fails the command.
 
 CI splits this Linux work across parallel shards, so its ordinary race lane
 leaves out the integration-tagged packages that its race-integration lane

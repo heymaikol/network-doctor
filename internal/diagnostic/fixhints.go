@@ -26,7 +26,7 @@ func ifaceFix(goos string) string {
 func dnsFix(goos string) string {
 	switch goos {
 	case "darwin":
-		return "name resolution failing: check DNS in System Settings → Network (`networksetup -getdnsservers Wi-Fi`)"
+		return "name resolution failing: check DNS in System Settings → Network (`scutil --dns`)"
 	case "windows":
 		return "name resolution failing: check DNS in `ipconfig /all` or Settings → Network & internet"
 	default:

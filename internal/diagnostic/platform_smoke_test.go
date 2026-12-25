@@ -33,6 +33,11 @@ func TestFixHintsPerGOOS(t *testing.T) {
 			t.Errorf("empty fix hint for %s", goos)
 		}
 	}
+	// "networksetup -getdnsservers" lists only servers typed in by hand, so on
+	// most networks it says there are none.
+	if fix := dnsFix("darwin"); !strings.Contains(fix, "`scutil --dns`") {
+		t.Errorf("macOS DNS hint = %q, want the command that lists the servers in use", fix)
+	}
 	if ifaceFix("darwin") == ifaceFix("windows") {
 		t.Error("darwin and windows iface hints should differ")
 	}

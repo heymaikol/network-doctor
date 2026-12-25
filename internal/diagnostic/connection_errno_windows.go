@@ -19,6 +19,10 @@ func isConnectionReset(err error) bool {
 	return errors.Is(err, windows.WSAECONNRESET) || errors.Is(err, windows.WSAECONNABORTED)
 }
 
+// isBlockedHere reports a connection this machine itself refused to start,
+// which is what a rule of Windows Firewall or a security program looks like.
+func isBlockedHere(err error) bool { return errors.Is(err, windows.WSAEACCES) }
+
 // isUnreachable reports a dial that found no way to the network or the host.
 func isUnreachable(err error) bool {
 	return errors.Is(err, windows.WSAENETUNREACH) || errors.Is(err, windows.WSAEHOSTUNREACH)

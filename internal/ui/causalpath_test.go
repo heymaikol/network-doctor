@@ -937,3 +937,108 @@ func TestPathBoxesColorOnlyWhatWentWrong(t *testing.T) {
 		t.Errorf("want the failed box in the failure colour and the others faint:\n%q", boxes)
 	}
 }
+
+// TestPathBoxesFillInDuringTheRun: the boxes stand from the start, claim nothing
+// before a check has answered, and a run that went well keeps them.
+func TestPathBoxesFillInDuringTheRun(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	type step struct {
+		done []diagnostic.ProbeID
+		want string
+	}
+	for spec, steps := range map[string][]step{
+		"example.com:443": {
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │╌╌╌│ example.com │
+╰────── · ──────╯   ╰───── · ─────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS, diagnostic.ProbeTargetTCP}, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── · ─────╯`},
+			{nil, `
+╭───────────────╮   ╭─────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup ┝━━━┥ example.com │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯   ╰───── ✓ ─────╯`},
+		},
+		// An address is not looked up, so no frame has a box for it.
+		"192.0.2.1:443": {
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer │╌╌╌│ 192.0.2.1 │
+╰────── · ──────╯   ╰──── · ────╯`},
+			{nil, `
+╭───────────────╮   ╭───────────╮
+│ This computer ┝━━━┥ 192.0.2.1 │
+╰────── ✓ ──────╯   ╰──── ✓ ────╯`},
+		},
+		"": {
+			{nil, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet check │   │ Name lookup │
+╰────── · ──────╯   ╰────── · ───────╯   ╰───── · ─────╯`},
+			{[]diagnostic.ProbeID{diagnostic.ProbeIface, diagnostic.ProbeDNS}, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Internet check │   │ Name lookup │
+╰────── ✓ ──────╯   ╰────── · ───────╯   ╰───── ✓ ─────╯`},
+			{nil, `
+╭───────────────╮   ╭────────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Internet check │   │ Name lookup │
+╰────── ✓ ──────╯   ╰────── ✓ ───────╯   ╰───── ✓ ─────╯`},
+		},
+	} {
+		m := newModel(nil, false)
+		if spec != "" {
+			m = newModel(mustTarget(t, spec), false)
+		}
+		m.width = 80
+		if got := m.pathBoxes(); got != "" {
+			t.Errorf("%q: a run nobody started has boxes:\n%s", spec, got)
+		}
+		m.begun = true
+		for i, step := range steps {
+			for _, id := range step.done {
+				m.results[id] = diagnostic.ProbeResult{ID: id}
+			}
+			if i == len(steps)-1 {
+				finishedRun(&m, nil)
+			}
+			if got := ansi.Strip(m.pathBoxes()); got != step.want[1:] {
+				t.Errorf("%q, step %d:\n%s\nwant:\n%s", spec, i, got, step.want[1:])
+			}
+		}
+		if spec != "example.com:443" {
+			continue
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusNA}
+		if got := ansi.Strip(m.pathBoxes()); strings.Contains(got, "Name lookup") || !strings.Contains(got, "This computer ┝━━━┥ example.com") {
+			t.Errorf("a lookup that did not apply has a box:\n%s", got)
+		}
+	}
+}
+
+// TestPathBoxesOfOnlyANameLookupAreJoined: with no internet check in the plan
+// the lookup is the way itself, not a check beside it.
+func TestPathBoxesOfOnlyANameLookupAreJoined(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	m := newModel(nil, false)
+	m.probes = slices.DeleteFunc(m.probes, func(p diagnostic.Probe) bool {
+		return p.ID != diagnostic.ProbeIface && p.ID != diagnostic.ProbeDNS
+	})
+	m.width, m.begun = 80, true
+	const waiting = `
+╭───────────────╮   ╭─────────────╮
+│ This computer │╌╌╌│ Name lookup │
+╰────── · ──────╯   ╰───── · ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != waiting[1:] {
+		t.Errorf("first frame:\n%s", got)
+	}
+	finishedRun(&m, nil)
+	const good = `
+╭───────────────╮   ╭─────────────╮
+│ This computer ┝━━━┥ Name lookup │
+╰────── ✓ ──────╯   ╰───── ✓ ─────╯`
+	if got := ansi.Strip(m.pathBoxes()); got != good[1:] {
+		t.Errorf("finished:\n%s", got)
+	}
+}

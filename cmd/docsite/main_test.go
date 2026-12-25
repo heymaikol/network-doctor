@@ -794,7 +794,12 @@ func TestEveryNavigationPageHasUniqueMetaDescription(t *testing.T) {
 }
 
 func TestStagedDocImageUsesThePreviewAsset(t *testing.T) {
-	for _, tc := range []struct{ name, base string }{{"root", ""}, {"project", "/network-doctor"}} {
+	const local, raw = "../site/assets/", "https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/"
+	for _, tc := range []struct{ name, base, section, prefix, other string }{
+		{"root", "", "docs", local, raw},
+		{"project", "/network-doctor", "docs", local, raw},
+		{"wiki", "", "wiki", raw, local},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := t.TempDir()
 			root, err := os.OpenRoot(d)
@@ -804,14 +809,15 @@ func TestStagedDocImageUsesThePreviewAsset(t *testing.T) {
 			defer func() { _ = root.Close() }()
 			src, dst := filepath.Join(d, "source.md"), filepath.Join(d, "staged.md")
 			body := "<details>\n<summary>Recovery</summary>\n" +
-				"<img src=\"../site/assets/recovery-image.svg\" width=\"300\" height=\"136\" alt=\"\" loading=\"lazy\">\n" +
+				"<img src=\"" + tc.prefix + "recovery-image.svg\" width=\"300\" height=\"136\" alt=\"\" loading=\"lazy\">\n" +
+				"<img src=\"" + tc.other + "recovery-image.svg\" alt=\"An address that only works elsewhere\">\n" +
 				"<img src=\"https://example.invalid/assets/unrelated.svg\" alt=\"An outside figure\">\n" +
 				"<img src=\"../other/assets/unrelated.svg\" alt=\"A repository-specific figure\">\n</details>\n"
 			if err := root.WriteFile("source.md", []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			gen := stager{baseurl: tc.base}
-			if err := gen.stage("docs", src, dst, repoURL+"/blob/main/docs/source.md"); err != nil {
+			if err := gen.stage(tc.section, src, dst, repoURL+"/blob/main/docs/source.md"); err != nil {
 				t.Fatal(err)
 			}
 			data, err := root.ReadFile("staged.md")
@@ -819,7 +825,7 @@ func TestStagedDocImageUsesThePreviewAsset(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, content, found := strings.Cut(string(data), "\n---\n\n")
-			if want := strings.Replace(body, "../site/assets/recovery-image.svg", tc.base+"/assets/recovery-image.svg", 1); !found || content != want {
+			if want := strings.Replace(body, tc.prefix+"recovery-image.svg", tc.base+"/assets/recovery-image.svg", 1); !found || content != want {
 				t.Fatalf("only the GitHub-local asset should change:\n got %q\nwant %q", content, want)
 			}
 			output := filepath.Join(d, "output")

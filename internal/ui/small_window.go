@@ -257,6 +257,15 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return next, nil
 	}
 	view := next.draw()
+	if next.jobSeq != m.jobSeq && !next.networkMap && !next.showsOutput() {
+		// Without room under the result the output opens by itself, and so does
+		// the reason a tool did not start. The map is the output of its scan.
+		full := next
+		full.openOutput()
+		if full.overlayFits() {
+			return full, cmd
+		}
+	}
 	if next.cur.active != nil && next.cur.active != m.cur.active {
 		// Other hints under the result do not say that something runs.
 		if pane, _, _ := strings.Cut(next.jobTitle(), "\n"); !strings.Contains(view, pane) {
@@ -283,6 +292,13 @@ func (m *model) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.frame.keep(m, before)
 	return *m, cmd
+}
+
+// showsOutput says whether a line the tool writes would be on the screen.
+func (m model) showsOutput() bool {
+	const line = "\uE000" // no text of ours or of a tool's has it
+	m.cur.lines = []string{line}
+	return strings.Contains(m.draw(), line)
 }
 
 // tooSmall is the refusal, with the rest of the sentence where it fits a line.

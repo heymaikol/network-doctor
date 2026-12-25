@@ -183,6 +183,21 @@ func TestLostIPv6LooksAtIPv6Routes(t *testing.T) {
 	}
 }
 
+// A certificate outside its dates sends the reader to the clock, on each system
+// with a command that answers there and runs nothing of the user's own.
+func TestRemediationPicksTheClockCommand(t *testing.T) {
+	for goos, want := range map[string]string{
+		"linux": "timedatectl status", "darwin": "date", "windows": "powershell -NoProfile Get-Date",
+	} {
+		for _, id := range []DiagnosisID{DiagnosisTLSCertificateExpired, DiagnosisTLSCertificateNotYetValid, DiagnosisTLSClockSkew} {
+			rem, ok := Remediate(Diagnosis{Findings: []DiagnosisFinding{{ID: id, Focus: ProbeTLS}}}, nil, goos)
+			if got := rem.CommandLine(); !ok || got != want {
+				t.Errorf("%s on %s suggests %q, want %q", id, goos, got, want)
+			}
+		}
+	}
+}
+
 // TestRemediationWithoutACommand pins the other half of the contract: prose
 // alone where nothing local is worth inspecting. A command invented to fill
 // the field would be one more thing for a reader to run for no reason.
@@ -213,7 +228,7 @@ func TestRemediationWithoutACommand(t *testing.T) {
 func TestRemediationCommandsAreSafe(t *testing.T) {
 	// Read-only inspection commands only. Adding a binary here is a decision
 	// to be made deliberately, which is the point of the list.
-	readOnly := []string{"ip", "ifconfig", "netstat", "arp", "route", "netsh", "cat", "scutil", "ipconfig", "timedatectl", "date", "w32tm"}
+	readOnly := []string{"ip", "ifconfig", "netstat", "arp", "route", "netsh", "cat", "scutil", "ipconfig", "timedatectl", "date"}
 	escalation := []string{"sudo", "doas", "su", "runas", "pkexec", "gsudo"}
 	// The subcommands that turn a read-only binary into a writing one. "ip
 	// route" reads; "ip route add" does not.
@@ -224,6 +239,9 @@ func TestRemediationCommandsAreSafe(t *testing.T) {
 			if len(args) == 0 {
 				t.Errorf("%s: empty command", what)
 				continue
+			}
+			if slices.Equal(args, []string{"powershell", "-NoProfile", "Get-Date"}) {
+				continue // a shell, so only this one command of it
 			}
 			if !slices.Contains(readOnly, args[0]) {
 				t.Errorf("%s: %q is not a known read-only command", what, args[0])

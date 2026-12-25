@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -283,6 +284,7 @@ func (control *controlClient) channel() ChannelObservation {
 }
 
 func connectControl(ctx context.Context, p pairing, offer wireOffer, sources map[string]netip.Addr, options Options) (*controlClient, error) {
+	var tried []Observation
 	for _, endpoint := range p.Endpoints {
 		source, available := sources[endpoint.Family]
 		if options.Sources != nil && !available {
@@ -294,6 +296,8 @@ func connectControl(ctx context.Context, p pairing, offer wireOffer, sources map
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			observation.Destination = endpoint.Address
+			tried = append(tried, observation)
 			continue
 		}
 		nonce, nonceErr := randomEncoded(nonceSize)
@@ -308,6 +312,7 @@ func connectControl(ctx context.Context, p pairing, offer wireOffer, sources map
 		}
 		if err := writeMessage(ctx, conn, options.Timeout, hello); err != nil {
 			markApplicationFailure(&observation, err)
+			tried = append(tried, observation)
 			_ = conn.Close()
 			continue
 		}
@@ -318,6 +323,7 @@ func connectControl(ctx context.Context, p pairing, offer wireOffer, sources map
 		}
 		if err != nil || response.Type != "hello_ok" || response.Nonce != nonce || response.Challenge != challenge {
 			markApplicationFailure(&observation, err)
+			tried = append(tried, observation)
 			_ = conn.Close()
 			continue
 		}
@@ -325,7 +331,35 @@ func connectControl(ctx context.Context, p pairing, offer wireOffer, sources map
 		observation.Ms = sessionMs(started)
 		return &controlClient{conn: conn, family: endpoint.Family, peerName: cleanName(response.Name), ms: observation.Ms}, nil
 	}
-	return nil, errors.New("could not establish the authenticated peer channel")
+	return nil, notConnected(tried)
+}
+
+// notConnected says what each address of the other computer did, and what to
+// look at there. The addresses are the ones that computer printed.
+func notConnected(tried []Observation) error {
+	outcomes := make([]string, 0, len(tried))
+	own := len(tried) > 0
+	for _, observation := range tried {
+		outcome := "the exchange broke off"
+		switch observation.Cause {
+		case diagnostic.ConnectionCauseRefused:
+			outcome = "connection refused"
+		case diagnostic.ConnectionCauseUnreachable:
+			outcome = "not reachable from here"
+		case diagnostic.ConnectionCauseTimeout:
+			outcome = "no answer"
+		case CauseTLSAuthenticationFailed:
+			outcome = "the answer was not from this session"
+		}
+		outcomes = append(outcomes, observation.Destination+": "+outcome)
+		address, ok := endpointAddr(observation.Destination)
+		own = own && ok && address.IsLoopback()
+	}
+	advice := "Check that netdoc is still waiting there, and that the firewall there lets the port through"
+	if own {
+		advice = "That address always means the computer itself. Start --peer-listen with the address the other computer has on the network"
+	}
+	return fmt.Errorf("could not connect to the other computer (%s). %s", strings.Join(outcomes, "; "), advice)
 }
 
 func probeOffer(ctx context.Context, endpoints []wireEndpoint, pin [sha256.Size]byte, token [tokenSize]byte, sources, observed map[string]netip.Addr, timeout time.Duration, direction string) []Observation {
@@ -783,7 +817,7 @@ func connectorBinds(ctx context.Context, endpoints []wireEndpoint, sources *diag
 		binds = append(binds, bind)
 	}
 	if len(binds) == 0 {
-		return nil, errors.New("cannot choose a local address for the reverse peer listener")
+		return nil, fmt.Errorf("this computer has no way to %s. Check its network connection, and --iface if you set it", strings.Join(endpointAddresses(endpoints), " or "))
 	}
 	return binds, nil
 }

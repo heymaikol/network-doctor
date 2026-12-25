@@ -1,0 +1,52 @@
+# Evidence, never to be merged: the full local check of revisions that are about to be published, one job each.
+name: checks
+on:
+  push:
+    branches: [evidence/checks]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.r.pr }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        r:
+          - {pr: '813', sha: c05b43d9c48dc154a018ba985c861833b0d47671}
+          - {pr: '842', sha: 17a64ed1fd9e7fbd00c3fc40d0426fb9645b4ece}
+          - {pr: '844', sha: 8466968378397859677d27f31b299bbb6c7f4bf8}
+          - {pr: '845', sha: 27ec88dacfc839928e20225a881ac3a62bd2999b}
+          - {pr: '846', sha: e36663d294e1fcf7867779e8cb32cb5136115fee}
+          - {pr: '847', sha: 4017544f1e4c531ee2d38fa05740b6d66fbfc279}
+          - {pr: '849', sha: 61d71ecc6525d206f60317d083ab8bd633109e36}
+          - {pr: '853', sha: de8cf52c69c4b974031eae0144cc30d708785009}
+          - {pr: '873', sha: eec3df87fdb7ed1e558b7c9069e4e8e25449c10b}
+          - {pr: '820', sha: 1787ef491b6c32965776cf86c1e19832ee0c2a19}
+          - {pr: '854', sha: 6ccc0aedd80fcceff160b3e7c0caa6d5f34b9dab}
+          - {pr: '878', sha: 6974d2ad41a2474b9eb5d6831a09a8add4a24764}
+          - {pr: '888', sha: 796bd38a1e6d0ff76ff42e334027206917f66be0}
+          - {pr: '889', sha: cb35f40e19325558534878bac41a1803320dafce}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.r.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - name: Name the revision
+        run: git log -1 --format='revision %H tree %T'
+      - name: check.sh
+        run: ./scripts/check.sh
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        if: always()
+        with:
+          version: v2.14.0
+      - name: GoHawk
+        if: always()
+        run: |
+          go -C tools build -o "$RUNNER_TEMP/gohawk" github.com/kojah/gohawk
+          "$RUNNER_TEMP/gohawk" ./...

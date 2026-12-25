@@ -1,0 +1,35 @@
+name: evidence commands
+
+on:
+  push:
+    branches: [evidence/commands-two]
+
+permissions:
+  contents: read
+
+jobs:
+  commands:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: toolbox
+        shell: bash
+        env: { EVIDENCE: "1", CGO_ENABLED: "0" }
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export EVIDENCE_IFACE="Loopback Pseudo-Interface 1" EVIDENCE_GATEWAY="$(powershell -c "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).NextHop" | tr -d '\r')"
+          else
+            sw_vers; scutil --dns | head -8; for s in Ethernet Wi-Fi; do echo "$s: $(networksetup -getdnsservers $s)"; done
+            export EVIDENCE_IFACE=lo0 EVIDENCE_GATEWAY=$(route -n get default | awk '/gateway/{print $2}')
+          fi
+          one() { echo "### $*"; r=0; "$@" 2>&1 || r=$?; echo "=> exit $r"; echo; }
+          one ping -c 4 ::1; one traceroute -w 2 -q 1 -m 20 ::1; one traceroute6 -w 2 -q 1 -m 20 ::1
+          go test -count=1 -v -timeout 20m -run TestEvidenceTools ./internal/ui

@@ -261,7 +261,7 @@ func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
 					lineWith(lines, "Technical:") >= 0 || lineWith(lines, "Next: press") >= 0 {
 					t.Fatal(base)
 				}
-				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9) {
+				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9+4) { // four rows are the path picture
 					t.Fatal("checks displaced by repeated advice", lines)
 				}
 				details := openCheckDetails(t, m)

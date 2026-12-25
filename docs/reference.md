@@ -1705,7 +1705,7 @@ The advice is chosen from the finding's `id` and, where the focused check classi
 
 Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` points to the route the target needs without asking you to relax your lookup or egress restrictions.
 
-In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Try first:` step, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) appears in the Details section of the row the diagnosis focuses. `R` reruns the identical checks against the same target once you have acted on it.
+In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Try first:` step, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) is in Check details (`D`) of the row the diagnosis focuses, and beside the checks as well when the answer has no `Try first:` step. `R` reruns the identical checks against the same target once you have acted on it.
 
 | `id` | Next action |
 |---|---|

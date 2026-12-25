@@ -22,15 +22,15 @@ def page(body, style=STYLE):
     return f"<!doctype html><html lang=en><title>Page</title><style>{style}</style><main>{body}</main></html>"
 
 
-def walk(files, prefs=""):
+def walk(files, prefs="", sizes=walk_site.SIZES[:1]):
     """What the walk says about each page of a site."""
     with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out, \
-         patch.object(walk_site, "SIZES", walk_site.SIZES[:1]), patch.object(walk_site, "PREFS", walk_site.PREFS + prefs):
+         patch.object(walk_site, "SIZES", sizes), patch.object(walk_site, "PREFS", walk_site.PREFS + prefs):
         for name, text in files.items():
             Path(site, name + ".html").write_text(text)
         status = walk_site.main(site, [])
     found = {}
-    for line in out.getvalue().splitlines()[1:-1]:
+    for line in out.getvalue().splitlines()[2:-1]:
         if line.startswith("      "):
             found[name].append(line.strip())
         else:
@@ -72,20 +72,43 @@ class WalkTest(unittest.TestCase):
             "white-on-white": page(link, STYLE + "a:focus-visible { outline-color: white; }"),
             "faint": page(link, STYLE + "a:focus-visible { outline-color: rgb(0 85 204 / 0.1); }"),
             "cut-off-by-its-box": page(f'<div style="overflow: hidden; width: max-content">{link}</div>', STYLE + "a { display: block; }"),
-        })
+        }, sizes=walk_site.SIZES)
         self.assertEqual(found.pop("seen"), [])
         for name, wrong in found.items():
-            self.assertIn("'Link' does not show the focus", wrong, name)
+            self.assertEqual(wrong.count("'Link' does not show the focus"), 4, name)  # at both heights, forwards and backwards
+
+    def test_focus_that_only_some_walks_lose(self):
+        link, clear = '<a href="#">Link</a>', ":focus-visible { outline-color: transparent; }"
+        turn = """<script>addEventListener("keydown", e => { document.body.className = e.shiftKey ? "back" : "forth"; });</script>"""
+        found = walk({
+            "low": page(link, STYLE + f"@media (max-height: 430px) {{ {clear} }}"),
+            "tall": page(link, STYLE + f"@media (min-height: 430px) {{ {clear} }}"),
+            "forth": page(link + turn, STYLE + ".forth " + clear),
+            "back": page(link + turn, STYLE + ".back " + clear),
+            "seen": page(link + turn),
+        }, sizes=walk_site.SIZES)
+        self.assertEqual(found.pop("seen"), [])
+        for name, wrong in found.items():
+            self.assertEqual(wrong, ["'Link' does not show the focus"] * 2, name)
 
     def test_controls_for_a_mouse_only(self):
-        link = '<a href="#">Link</a>'
+        link, box = '<a href="#">Link</a>', '<div onclick="{}"><button aria-label="Mouse">Mouse</button></div>'
+        passes_on = "if (event.target.matches('button')) this.className = 'used'"
         found = walk({
             "link": page(link + '<a href="#" tabindex="-1">Mouse</a>'),
             "button": page(link + '<button tabindex="-1">Mouse</button>'),
             "text": page(link + '<span onclick="history.back()">Mouse</span>'),
+            "box": page(link + box.format("this.className = 'used'")),
+            "box-but-not-its-button": page(link + box.format("if (!event.target.closest('button')) this.className = 'used'")),
+            "box-that-leaves": page(link + box.format("if (!event.target.closest('button')) location.href = 'link.html'")),
+            "box-that-goes-back": page(link + box.format("if (event.target === this) history.back()")),
+            "box-with-a-lost-button": page(link + box.format(passes_on).replace("<button", '<button tabindex="-1"')),
+            "passes-on": page(link + box.format(passes_on) + box.format(passes_on)),
             "heading": page(link + '<h2 tabindex="-1">A place a link can point at</h2>'),
         })
         self.assertEqual(found.pop("heading"), [])
+        self.assertEqual(found.pop("passes-on"), [])
+        self.assertEqual(len(found["box-with-a-lost-button"]), 4)  # the box and the button, on both walks
         for name, wrong in found.items():
             self.assertEqual({"'Mouse' is not reached"}, set(wrong), name)
 
@@ -121,13 +144,25 @@ class WalkTest(unittest.TestCase):
             "empty-main": page("").replace("<main>", link + "<main>"),
             "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
             "nothing": "",
-            "redirect": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=whole.html"></html>',
+            "redirect-to-nothing": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=nothing.html"></html>',
+            "about-redirects": page(link + '<code>http-equiv="refresh"</code>').replace("main>", "div>"),
+            "about-google": page(link).replace("<main>", "google-site-verification: <main>"),
             "google": "google-site-verification: google.html",
+            "google-other": "google-site-verification: google.html",
         })
         self.assertEqual(found.pop("whole"), [])
-        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing"})
+        self.assertEqual(found.pop("about-google"), [])
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
+
+    def test_names_what_it_leaves_out(self):
+        for name, says in (("google", "google.html"), ("page", "nothing")):
+            with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out:
+                Path(site, "index.html").write_text(page('<a href="#">Link</a>'))
+                Path(site, name + ".html").write_text("google-site-verification: google.html")
+                walk_site.main(site, [])
+            self.assertEqual(out.getvalue().splitlines()[0], "left out, not a page: " + says)
 
 
 if __name__ == "__main__":

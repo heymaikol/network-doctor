@@ -510,7 +510,9 @@ func TestConnectionAttemptErrorChange(t *testing.T) {
 	before, after := fixture(t), fixture(t)
 	attempts := check(t, &after, "target_tcp").Observed.Attempts
 	attempts[0].Error = "connect: connection timed out"
+	mustNotChange(t, Snapshots(before, after), "another text for the same recorded cause")
 
+	attempts[0].Cause = ""
 	c := Snapshots(before, after)
 	got := changeAt(t, c, "checks.target_tcp.observed.attempts."+attempts[0].IP+".error")
 	if got.Kind != KindChanged || !strings.Contains(got.After, "timed out") {
@@ -596,8 +598,8 @@ func TestVolatileMetadataIsNotADifference(t *testing.T) {
 }
 
 // A clock offset is a measurement, and its milliseconds wander on a machine
-// whose clock is fine. Whole seconds is the resolution the comparison keeps.
-func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
+// whose clock is fine. Less than a second apart is the same offset.
+func TestClockOffsetsWithinASecondAreEqual(t *testing.T) {
 	offset := func(ms int64) *int64 { return &ms }
 	tests := []struct {
 		name           string
@@ -607,6 +609,8 @@ func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
 		wantAfterValue string
 	}{
 		{"millisecond jitter", offset(3000), offset(3400), false, "", ""},
+		{"jitter across a rounding step", offset(361), offset(552), false, "", ""},
+		{"a second apart", offset(361), offset(1361), true, "0s", "1s"},
 		{"a real move", offset(3000), offset(7200000), true, "3s", "2h0m0s"},
 		{"a reading appearing", nil, offset(7200000), true, "", "2h0m0s"},
 		{"a reading disappearing", offset(3000), nil, true, "3s", ""},
@@ -1355,8 +1359,8 @@ func TestRepeatedAddressAttemptsRetainVerificationEvidence(t *testing.T) {
 	original := snapshot.Attempt{IP: ip, Error: "canceled", Cause: "canceled", Aborted: true}
 	verified := snapshot.Attempt{IP: ip, Error: "deadline exceeded", Cause: "timeout"}
 	check(t, &before, "target_tcp").Observed.Attempts = []snapshot.Attempt{original, verified}
-	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{verified, original}
-	mustNotChange(t, Snapshots(before, after), "reordering a canceled attempt and its verification")
+	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{{IP: ip, Error: "i/o timeout", Cause: "timeout"}, original}
+	mustNotChange(t, Snapshots(before, after), "another order, and another text for the same cause")
 	check(t, &after, "target_tcp").Observed.Attempts[0].Aborted = true
 	got := changeAt(t, Snapshots(before, after), "checks.target_tcp.observed.attempts."+ip+".outcomes")
 	if got.Kind != KindChanged {

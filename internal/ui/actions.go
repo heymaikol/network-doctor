@@ -172,8 +172,8 @@ func (m *model) actionAvailable(act keyAction) bool {
 		if m.expanded {
 			return m.allDone()
 		}
-		_, hiddenPass, hiddenNA := m.compactRows()
-		return hiddenPass+hiddenNA > 0
+		_, hidden := m.compactRows()
+		return hidden != hiddenRows{}
 	case actVerifySSH:
 		return m.target != nil && m.sshDetected()
 	case actNetworkMap, actRestart, actActions, actTheme, actHelp, actQuit:

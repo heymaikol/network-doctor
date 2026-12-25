@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"slices"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -141,7 +142,7 @@ func (m *model) trimJobs() {
 // scan by name) go through here, so they can't disagree about the ring order.
 func (m *model) selectJob(i int) {
 	next := m.otherJobs[i]
-	m.otherJobs = append(m.otherJobs[:i], m.otherJobs[i+1:]...)
+	m.otherJobs = slices.Concat(m.otherJobs[:i], m.otherJobs[i+1:]) // a copy: the model before this key keeps its own
 	m.stashJob()
 	m.cur = next
 	m.mapSelected, m.svc = 0, serviceChoice{}

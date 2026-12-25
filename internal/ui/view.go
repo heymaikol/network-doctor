@@ -570,8 +570,13 @@ func (m *model) networkLine() string {
 }
 
 func (m model) View() string {
-	return ownColors(m.screen())
+	if view := m.kept(); view != "" {
+		return view
+	}
+	return m.draw()
 }
+
+func (m *model) draw() string { return ownColors(m.screen()) }
 
 // ownColors makes every line set its own colors. Bubble Tea repaints only the
 // lines that changed, so a line whose color is set in the line above it would
@@ -623,10 +628,13 @@ func ownColors(s string) string {
 	return b.String()
 }
 
-func (m model) screen() string {
+func (m *model) screen() string {
 	m.st.syncRenderer()
 	if !m.analysisReady {
 		m.refreshAnalysis()
+	}
+	if m.overlay() != "" && !m.overlayFits() {
+		return m.smallView()
 	}
 	if m.helping {
 		return m.helpOverlay()
@@ -645,9 +653,6 @@ func (m model) screen() string {
 	}
 	if m.actionsOpen {
 		if screen, restricted := m.compactActionsScreen(); restricted {
-			if m.height == 1 {
-				return screen // make the only available exit visible
-			}
 			verdict, _, _ := strings.Cut(m.wrap(m.banner()), "\n")
 			return verdict + "\n" + clipLines(screen, m.height-1)
 		}
@@ -1054,26 +1059,41 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	}
 	b.WriteString(job)
 	b.WriteString(tail)
-	out := b.String()
-	if m.height > 0 {
-		// Last resort: a terminal too short for the banner, the header and the
-		// help bar together. Clip from the bottom: losing the help bar beats
-		// the renderer eating the top of the screen, which is where the
-		// verdict and the guidance under it live.
-		out = clipFrame(out, tail, m.height, m.networkMap && body == "")
-	}
-	return out, bodyKept
+	return m.clipLayout(b.String(), tail), bodyKept
 }
 
-// clipFrame cuts a frame to rows from the bottom, because the verdict stands on
-// top. A folded map keeps its tail instead: the reader opened it, and that line
-// is the way back.
-func clipFrame(out, tail string, rows int, folded bool) string {
-	if n := strings.Count(tail, "\n"); folded && n < rows {
-		top := strings.TrimSuffix(strings.TrimSuffix(out, tail), "\n")
-		out = clipLines(top, rows-n) + "\n" + tail
+// clipLayout cuts a layout that ends in tail to the window.
+func (m *model) clipLayout(out, tail string) string {
+	if m.height <= 0 {
+		return out
 	}
-	return clipLines(out, rows)
+	// Last resort: a terminal too short for the banner, the header and the
+	// help bar together. The top stays, which is where the verdict and the
+	// guidance under it live. What was just opened, or what the last key
+	// answered, takes the rows it needs under them, because a prompt or a
+	// question nobody can see still owns the keyboard. Only the ordinary
+	// help bar goes.
+	answer := ""
+	switch {
+	case m.actionsOpen:
+	case len(m.pendingKeys) > 0:
+		answer = m.chordHint(truncateText("press the next key", max(m.width, 1), "…"))
+	case m.notice != "":
+		answer = m.noticeView()
+	}
+	opened := m.entering || m.confirmTool != nil || m.theming || m.verifying || m.actionsOpen || m.networkMap
+	if strings.Count(out, "\n") >= m.height && m.height > 1 && (opened || answer != "") {
+		foot := clipLines(strings.TrimSuffix(tail, "\n"), m.height-1)
+		if !opened {
+			foot = clipLines(answer, max(m.height/4, 1))
+		}
+		out = clipLines(strings.TrimSuffix(out, tail), m.height-lipgloss.Height(foot)) + "\n" + foot
+	}
+	out = clipLines(out, m.height)
+	if m.height == 1 && answer != "" {
+		out = clipLines(answer, 1) // for as long as it stands
+	}
+	return out
 }
 
 // bodyMinRows is the shortest useful results block: the Checks heading with
@@ -3086,15 +3106,17 @@ func renderHelpKeysFast(st *styles, width int, kv []string) (string, bool) {
 // confirmView replaces the help bar with the pending advanced tool's exact
 // command and a run/cancel gate, so the scan is always shown before it runs.
 func (m *model) confirmView() string {
+	return m.focusView(m.confirmText(), 0, min(fitPanelWidth(m.st.focusPanel, m.width), 76), askKeys...)
+}
+
+func (m *model) confirmText() string {
 	_, _, display := m.confirmTool.Build(m.target, m.selectedIP())
 	if m.confirmTool.Bin != "" {
 		display = "$ " + display
 	}
-	body := m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
+	return m.st.panelTitle.Render("Run "+m.confirmTool.Name+"?") + "\n" +
 		m.st.faint.Render("Actively probes the shown scope, and may trip intrusion detection.") + "\n" +
 		display
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + renderHelpKeys(&m.st, m.width, "y", "run", "esc", "cancel")
 }
 
 // Keep the cursor on the address row when the full prompt has already yielded.
@@ -3138,9 +3160,7 @@ func (m *model) promptView(withForms bool) string {
 	if m.inputErr != "" {
 		body += "\n" + m.st.fail.Render("✗ "+m.inputErr)
 	}
-	w := min(fitPanelWidth(m.st.focusPanel, m.width), 76)
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "↑/↓", "history", "enter", "run", "esc", "back"))
-	return m.st.focusPanel.Width(w).Render(body) + "\n" + footer
+	return m.focusView(body, 1, min(fitPanelWidth(m.st.focusPanel, m.width), 76), promptKeys...)
 }
 
 // promptForms says what to type. It names the forms most people need; --help
@@ -3168,9 +3188,7 @@ func (m *model) themeView() string {
 		pad := strings.Repeat(" ", names-lipgloss.Width(t.Name)+2)
 		b.WriteString(marker + name + pad + m.st.faint.Render(t.About) + "\n")
 	}
-	w := fitPanelWidth(m.st.focusPanel, m.width)
-	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
-		m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "\u2191/\u2193", "preview", "enter", "keep", "esc", "cancel"))
+	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width), themeKeys...)
 }
 
 // menuHeadings is how many group labels the window items[first:first+n) draws:
@@ -3200,7 +3218,7 @@ func (m *model) actionsView(avail int) string {
 	for _, item := range items {
 		keyWidth = max(keyWidth, lipgloss.Width(item.key))
 	}
-	footer := m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close"))
+	footer := m.quitNoticeAbove(m.chordHint(renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxList, actUp, actDown), "select", "enter", "run", "esc", "close")))
 	// At a group boundary, use following rows of that group when they
 	// fit. Otherwise the extra heading can crowd out every label.
 	windowStart := func(n int) int {
@@ -3523,11 +3541,13 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if short {
 			help = m.shortMapLine(back, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
-		if chord := m.chordHint(""); m.width > 0 && textWidth(chord+help) > m.width && chord != "" {
-			// A half-typed chord does not push the way out off the line.
-			help = m.shortLabel(back, m.width-textWidth(" back"+chord)) + " back" + sep + strings.TrimSuffix(chord, m.st.renderFaint("  ·  "))
-		} else {
-			help = chord + help
+		if len(m.pendingKeys) > 0 {
+			// A half-typed chord takes the place of a message, not of the way out.
+			line := m.chordHint(help)
+			if m.width > 0 && (strings.Contains(line, "\n") || textWidth(line) > m.width) {
+				line = m.chordHint(m.shortLabel(back, m.width-textWidth(" back")) + " back")
+			}
+			return line
 		}
 		notice := m.noticeView()
 		if m.width > 0 {
@@ -3570,11 +3590,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		}
 		context = truncateText(context, room, "…")
 	}
-	help := joinChips(m.width, sep, []string{m.st.renderFaint(context), nav})
+	help := m.chordHint(joinChips(m.width, sep, []string{m.st.renderFaint(context), nav}))
 	if notice := m.noticeView(); notice != "" {
 		return notice + "\n" + help
 	}
-	return m.chordHint(help)
+	return help
 }
 
 // narrowMapSelection offers an alternate orientation row when the smallest
@@ -3631,7 +3651,12 @@ func (m *model) chordHint(help string) string {
 	if len(m.pendingKeys) == 0 {
 		return help
 	}
-	return m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " "))+"…") + m.st.renderFaint("  ·  ") + help
+	began := m.st.renderKey(displaySeq(strings.Join(m.pendingKeys, " ")) + "…")
+	first, _, _ := strings.Cut(help, "\n")
+	if m.width > 0 && textWidth(began)+5+textWidth(first) > m.width {
+		return truncateText(began, m.width, "…") + "\n" + help // never at the cost of a key
+	}
+	return began + m.st.renderFaint("  ·  ") + help
 }
 
 type helpCacheKey struct {
@@ -3920,7 +3945,11 @@ func (m *model) refreshHelpViewport(reset bool) {
 	offset := m.helpVP.YOffset
 	foot := m.helpScrollFooter()
 	m.helpVP.Width = max(m.width, 1)
-	m.helpVP.Height = max(m.height-1-(strings.Count(foot, "\n")+1), 1)
+	m.helpVP.Height = m.height - 1 - lipgloss.Height(foot)
+	if m.helpVP.Height < viewMinRows-2 {
+		foot = truncateText(renderHelpKeys(&m.st, m.width, "other key", "close"), max(m.width, 1), "…")
+		m.helpVP.Height = max(m.height-1, 1)
+	}
 	m.helpVP.SetContent(content)
 	if reset {
 		m.helpVP.GotoTop()
@@ -3948,16 +3977,22 @@ func (m model) helpOverlay() string {
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
 	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
+	// The first key of two that waits may take a row of the sheet.
+	foot := m.chordHint(m.help.scrollFoot)
+	rows := m.height - lipgloss.Height(foot)
+	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
+		return clipLines(m.helpVP.View(), rows) + "\n" + foot
+	}
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return m.helpVP.View() + "\n" + m.st.renderFaint(context) + "\n" + m.help.scrollFoot
+	return clipLines(m.helpVP.View(), rows-1) + "\n" + m.st.renderFaint(context) + "\n" + foot
 }
 
 func (m *model) detailsHeader() string {
 	if m.bluetooth != nil {
-		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
+		return m.st.panelTitle.Render("Bluetooth adapters · local snapshot")
 	}
 	rows := m.checkRows()
 	name, at, total := "selected check", 0, len(rows)
@@ -3965,7 +4000,7 @@ func (m *model) detailsHeader() string {
 		name = m.probes[m.selected].Name
 		at = slices.Index(rows, m.selected) + 1
 	}
-	return m.wrap(m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total)))
+	return m.st.panelTitle.Render(fmt.Sprintf("%s: %s · check %d of %d", detailsTitle, name, at, total))
 }
 
 func (m *model) detailsContent() string {
@@ -4001,11 +4036,7 @@ func (m *model) detailsFooter() string {
 func (m *model) refreshDetailsViewport(reset bool) {
 	offset := m.detailsVP.YOffset
 	m.detailsVP.Width = max(m.width, 1)
-	height := 20
-	if m.height > 0 {
-		height = max(m.height-lipgloss.Height(m.detailsHeader())-1-lipgloss.Height(m.detailsFooter()), 1)
-	}
-	m.detailsVP.Height = height
+	m.fitDetailsViewport()
 	m.detailsVP.SetContent(m.detailsContent())
 	if reset {
 		m.detailsVP.GotoTop()
@@ -4014,7 +4045,22 @@ func (m *model) refreshDetailsViewport(reset bool) {
 	}
 }
 
+func (m *model) detailsChrome() (string, string, bool) {
+	return m.viewChrome(m.wrap(m.detailsHeader()), m.quitNoticeAbove(m.detailsFooter()), m.detailsHeader())
+}
+
+// fitDetailsViewport gives the text the rows that the title, the keys and a
+// message leave.
+func (m *model) fitDetailsViewport() {
+	rows := 20
+	if m.height > 0 {
+		rows = m.viewRows(m.detailsChrome())
+	}
+	m.detailsVP.fit(rows)
+}
+
 func (m *model) detailsView() string {
+	m.fitDetailsViewport() // a started key can take a row as well
 	total := m.detailsVP.TotalLineCount()
 	top := min(m.detailsVP.YOffset+1, total)
 	bottom := min(m.detailsVP.YOffset+m.detailsVP.Height, total)
@@ -4029,8 +4075,8 @@ func (m *model) detailsView() string {
 			context = labelRight(context, hint, m.width)
 		}
 	}
-	return m.detailsHeader() + "\n" + m.detailsVP.View() + "\n" +
-		context + "\n" + m.quitNoticeFooter(m.detailsFooter())
+	header, footer, full := m.detailsChrome()
+	return m.viewFrame(header, m.detailsVP.View(), context, footer, full)
 }
 
 func (m *model) noticeView() string {
@@ -4049,11 +4095,18 @@ func (m *model) noticeView() string {
 	return m.st.fail.Render("✗ " + m.notice)
 }
 
-// quitNoticeFooter swaps a panel's own footer for the armed-quit notice. The
-// overlays draw their footer where the help bar goes, and that footer must not
-// be the reason an armed Ctrl+C goes unseen: the next one quits the whole
-// program. Only the Ctrl+C notice takes the slot, so an overlay's keys are
-// still on screen for every other notice, and they come back as it clears.
+// quitNoticeAbove puts the armed-quit notice over the keys of what has the
+// keyboard. They still work, so they stay on screen.
+func (m *model) quitNoticeAbove(footer string) string {
+	if m.notice == ctrlCNotice {
+		return m.wrap(m.noticeView()) + "\n" + footer
+	}
+	return footer
+}
+
+// quitNoticeFooter shows the armed-quit notice in place of the keys, where the
+// rows are counted and there is none to spare: the next Ctrl+C quits the whole
+// program, and that must not go unseen. The keys come back as it clears.
 func (m *model) quitNoticeFooter(footer string) string {
 	if m.notice == ctrlCNotice {
 		return m.wrap(m.noticeView())
@@ -4730,26 +4783,29 @@ func (m *model) viewerHeader() string {
 
 // outputView is the full-screen scrollable output viewer (Enter).
 func (m *model) outputView() string {
-	var b strings.Builder
-	b.WriteString(m.viewerHeader() + "\n")
-	b.WriteString(m.vp.View() + "\n")
+	header, footer, full := m.outputChrome()
+	if m.height > 0 {
+		m.fitViewport(m.viewRows(header, footer, full))
+	}
 	// The context line is budgeted at exactly one row, so trim it rather than
 	// wrap it, since a long filter is the usual way it outgrows the terminal.
 	ctx := m.vpContext()
 	if m.width > 0 {
 		ctx = truncateText(ctx, m.width, "")
 	}
-	b.WriteString(m.st.renderFaint(ctx) + "\n")
-	b.WriteString(m.viewerFooter())
-	return b.String()
+	return m.viewFrame(header, m.vp.View(), m.st.renderFaint(ctx), footer, full)
+}
+
+func (m *model) outputChrome() (string, string, bool) {
+	return m.viewChrome(m.viewerHeader(), m.viewerFooter(), m.st.renderTitle("$ "+m.cur.display))
 }
 
 func (m *model) viewerFooter() string {
 	if m.filtering {
-		return m.filterInput.View() + "\n" + m.quitNoticeFooter(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
+		return m.filterInput.View() + "\n" + m.quitNoticeAbove(renderHelpKeys(&m.st, m.width, "enter", "apply", "esc", "clear"))
 	}
-	if notice := m.noticeView(); notice != "" {
-		return notice
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	var kv []string
 	add := func(label, desc string) {
@@ -4820,6 +4876,11 @@ func (m *model) vpContext() string {
 	return s
 }
 
+// jobTitle is the command in the job pane.
+func (m *model) jobTitle() string {
+	return m.wrap(m.st.renderTitle("$ " + m.cur.display))
+}
+
 // jobView renders the job pane with an adaptive tail: avail is the screen
 // height left over for this pane; unknown height falls back to jobTailLines.
 func (m *model) jobView(avail int) string {
@@ -4829,7 +4890,7 @@ func (m *model) jobView(avail int) string {
 	if m.height > 0 && avail < 5 {
 		return "" // not even rule+title+status+note fit, so drop the pane
 	}
-	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
+	title := m.jobTitle()
 	status := m.wrap(m.jobStrip())
 	tailN := jobTailLines
 	if m.height > 0 {

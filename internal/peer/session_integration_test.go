@@ -317,3 +317,17 @@ func TestConnectNamesTheAddressThatRefused(t *testing.T) {
 		t.Fatalf("got %v, want the refused address %s", err, address)
 	}
 }
+
+func TestListenerSaysThatNobodyConnectedInTime(t *testing.T) {
+	listener, err := NewListener(context.Background(), []string{"127.0.0.1:0"}, Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.expires = time.Now()
+	if err := listener.Close(); err != nil { // what the expiry timer does
+		t.Fatal(err)
+	}
+	if _, err := listener.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "no computer connected within 5 minutes") {
+		t.Fatalf("got %v", err)
+	}
+}

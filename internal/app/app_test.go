@@ -283,6 +283,17 @@ func TestPeerModeRejectsConflictingOrdinaryOptions(t *testing.T) {
 	}
 }
 
+func TestPeerFailureNamesAnInterruptedRun(t *testing.T) {
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for ctx, want := range map[context.Context]string{canceled: "netdoc: the run was interrupted\n", t.Context(): "netdoc: no answer\n"} {
+		var stderr bytes.Buffer
+		if code := peerFailed(ctx, errors.New("no answer"), &stderr); code != 1 || stderr.String() != want {
+			t.Errorf("exit %d, %q, want %q", code, stderr.String(), want)
+		}
+	}
+}
+
 func TestPeerListenFlagAllowsOneAddressPerFamily(t *testing.T) {
 	var addresses peerListenList
 	if err := addresses.Set("127.0.0.1:0"); err != nil {

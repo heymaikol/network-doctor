@@ -59,8 +59,9 @@ type ToolDoneMsg struct {
 
 const (
 	// toolTimeout is the default job budget; genuinely slow tools (pathping,
-	// nmap) bring their own via Tool.Timeout.
-	toolTimeout = 12 * time.Second
+	// nmap) bring their own via Tool.Timeout. With dead name servers the system
+	// takes up to 16 s before a tool can say that it did not find the host.
+	toolTimeout = 30 * time.Second
 	// chanBuf absorbs output bursts between Update reads. A tool that
 	// out-talks the UI anyway gets its excess dropped and counted (Dropped);
 	// the UI never blocks to spare a chatty subprocess's feelings.

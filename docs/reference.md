@@ -1775,15 +1775,15 @@ The plain-language answer changes only what you see in the terminal. JSON, saved
 
 ### The path picture
 
-A finished run that did not go well draws the way from this computer to the target. Without a target it draws the internet and name lookup, the one in trouble first. A screen with room for it gets one box for each place:
+The screen draws the way from this computer to the target. Without a target it draws the internet and name lookup, the one in trouble first. With room for it there is one box for each place from the start of the run. A box shows `·` until its checks finish, then their result:
 
 | Line | Meaning |
 | --- | --- |
 | `━━━` | something came back from the place it leads to, even if it was a refusal |
 | `╌?╌` | nothing usable came back, and the picture does not claim to know where it was lost |
-| `╌╌╌` | no check tried it |
+| `╌╌╌` | no check of it has finished, or none tried it |
 
-A check that does not apply has no box, such as name lookup for an IP address. Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
+A check that does not apply has no box, such as name lookup for an IP address. Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row once a run did not go well, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
 
 ## Diagnostic snapshots
 

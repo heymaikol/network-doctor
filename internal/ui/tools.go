@@ -192,7 +192,10 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", "ping the host", ping, pingBind, host, "-c", "4"))
+		pt := boundTool(quote, "p", "ping the host", ping, pingBind, host, "-c", "4")
+		// It waits ten more seconds for the last answer before it counts.
+		pt.Timeout = 20 * time.Second
+		tools = append(tools, pt)
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.

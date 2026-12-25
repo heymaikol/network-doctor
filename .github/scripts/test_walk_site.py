@@ -44,7 +44,11 @@ class WalkTest(unittest.TestCase):
     def test_forms(self):
         lost = """<a href="#">First</a><{0} aria-label="lost" onfocus="document.querySelector('a').focus()"></{0}>"""
         trap = """<input aria-label="trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">"""
+        # Each of the two hands the focus to the other one.
+        pair = "".join(f"""<button id="{a}" onkeydown="if (event.key === 'Tab') {{ event.preventDefault(); {b}.focus() }}">{a}</button>""" for a, b in ("xy", "yx"))
         found = walk({
+            "pair": page('<a href="#">Before</a>' + pair + '<a href="#">After</a>'),
+            "last-pair": page('<a href="#">Before</a>' + pair),
             "form": page("""<label>Name <input></label> <select><option>One</select> <textarea></textarea>
               <input type="date"> <label><input type="radio" name="r"> A</label> <label><input type="radio" name="r"> B</label>
               <input type="hidden"> <fieldset disabled><input></fieldset> <div inert><input></div> <button>Send</button>"""),
@@ -54,6 +58,9 @@ class WalkTest(unittest.TestCase):
         })
         self.assertEqual(found.pop("form"), [])
         self.assertIn("'After' is not reached", found["trap"])
+        self.assertIn("'After' is not reached", found["pair"])
+        for name in ("pair", "last-pair"):  # forwards and backwards
+            self.assertEqual({w for w in found.pop(name) if "goes back" in w}, {f"the focus goes back to {b!r}, not out of the page" for b in "xy"}, name)
         for name in ("trap", "last-trap"):
             self.assertIn("'trap' does not let the focus go", found.pop(name), name)
         for tag, wrong in found.items():

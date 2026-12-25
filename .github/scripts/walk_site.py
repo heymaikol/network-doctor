@@ -248,7 +248,10 @@ def walk(browser, back):
                 continue
             wrong.append(f"{stop['name']!r} does not let the focus go")
             break
-        if not stop or stop["known"]:
+        if not stop:
+            break  # out of the page, into the browser's own controls
+        if stop["known"]:
+            wrong.append(f"the focus goes back to {stop['name']!r}, not out of the page")
             break
         stops, on_same = stops + 1, 0
         if stop["enough"] and browser.outline_seen(stop["around"]) < stop["enough"]:

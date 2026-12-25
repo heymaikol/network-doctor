@@ -933,6 +933,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			tailLines = strings.Count(tail, "\n")
 			tryFull()
 		}
+		// Without a site the path only sums up the Checks list, so it never costs
+		// the list a row or the footer its keys.
+		if path != "" && m.target == nil && overflows() {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			tryFull()
+		}
 		// Short-terminal degradation contract: the answer and essential target
 		// context stay pinned; full help chrome compacts first; substantial regions
 		// window around their cursor; the causal strip and visual separator yield
@@ -955,13 +962,6 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
-		}
-		// Without a site the path only sums up the Checks list, so it never costs
-		// the list a row.
-		if path != "" && m.target == nil && needsBodyFit() {
-			topLines -= strings.Count(path, "\n")
-			path = ""
-			tryFull()
 		}
 		if pathLater && path != "" {
 			path = m.pathView() + "\n"

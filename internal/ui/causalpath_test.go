@@ -527,6 +527,16 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 			t.Errorf("width %d: the strip was never drawn", width)
 		}
 	}
+	// A strip that gives way takes no key hint with it. These are the heights one
+	// row below the first one that has room for the strip.
+	for width, height := range map[int]int{40: 28, 80: 24, 120: 23} {
+		m := newModel(nil, false)
+		finishedRun(&m, offline)
+		m.width, m.height = width, height
+		if v := ansi.Strip(m.View()); strings.Contains(v, "✓ This computer") || !strings.Contains(v, "quit") {
+			t.Errorf("%dx%d: want no strip and every key hint:\n%s", width, height, v)
+		}
+	}
 	for width := 12; width <= 120; width++ {
 		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
 		m.width = width

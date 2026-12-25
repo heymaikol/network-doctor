@@ -175,3 +175,35 @@ func TestPeerNameIsSanitizedAndBounded(t *testing.T) {
 		t.Fatalf("cleanName = %q", got)
 	}
 }
+
+func TestAFailedConnectionSaysWhatEachAddressDid(t *testing.T) {
+	at := func(address, cause string) Observation { return Observation{Destination: address, Cause: cause} }
+	for want, tried := range map[string][]Observation{
+		"(192.0.2.7:4242: no answer). Check that netdoc is still waiting there": {at("192.0.2.7:4242", CauseConnectionTimeout)},
+		"(192.0.2.7:4242: connection refused; [2001:db8::7]:4242: not reachable from here). Check": {
+			at("192.0.2.7:4242", diagnostic.ConnectionCauseRefused), at("[2001:db8::7]:4242", CauseConnectionUnreachable)},
+		"(192.0.2.7:4242: the answer was not from this session). Check":                {at("192.0.2.7:4242", CauseTLSAuthenticationFailed)},
+		"(192.0.2.7:4242: the exchange broke off). Check":                              {at("192.0.2.7:4242", CauseApplicationTrafficFailed)},
+		"(127.0.0.1:4242: connection refused). That address always means the computer": {at("127.0.0.1:4242", diagnostic.ConnectionCauseRefused)},
+	} {
+		if err := notConnected(tried); !strings.Contains(err.Error(), want) {
+			t.Errorf("got %q, want %q", err, want)
+		}
+	}
+}
+
+func TestADifferentConnectorAddressIsNamedAsTranslation(t *testing.T) {
+	listener := EndpointIdentity{Role: RoleListener, ListenAddresses: []string{"192.0.2.7:1"}}
+	connector := EndpointIdentity{Role: RoleConnector, ListenAddresses: []string{"10.0.0.9:2"}}
+	const translation = "address translation between the two: the connector is 10.0.0.9, the listener sees 192.0.2.1"
+	for _, cause := range []string{diagnostic.ConnectionCauseRefused, CauseConnectionTimeout} {
+		for seen, want := range map[string]bool{"192.0.2.1:2": true, "10.0.0.9:2": false} {
+			reverse := fail(DirectionListenerToConnector, FamilyIPv4, cause)
+			reverse.Destination = seen
+			got := Analyze(listener, connector, []Observation{reverse, pass(DirectionConnectorToListener, FamilyIPv4)})
+			if got.ID != DiagnosisDirectionalFailure || (got.Alternatives[0] == translation) != want {
+				t.Errorf("%s at %s: %+v", cause, seen, got)
+			}
+		}
+	}
+}

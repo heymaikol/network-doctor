@@ -30,6 +30,6 @@ jobs:
             sw_vers; scutil --dns | head -8; for s in Ethernet Wi-Fi; do echo "$s: $(networksetup -getdnsservers $s)"; done
             export EVIDENCE_IFACE=lo0 EVIDENCE_GATEWAY=$(route -n get default | awk '/gateway/{print $2}')
           fi
-          one() { echo "### $*"; "$@" 2>&1; echo "=> exit $?"; echo; }
+          one() { echo "### $*"; r=0; "$@" 2>&1 || r=$?; echo "=> exit $r"; echo; }
           one ping -c 4 ::1; one traceroute -w 2 -q 1 -m 20 ::1; one traceroute6 -w 2 -q 1 -m 20 ::1
           go test -count=1 -v -timeout 20m -run TestEvidenceTools ./internal/ui

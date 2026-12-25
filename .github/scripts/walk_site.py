@@ -14,7 +14,6 @@ import functools
 import http.server
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -265,9 +264,12 @@ def walk(browser, back):
 
 def main(site, pages):
     root = Path(site).resolve()
-    # Not a page: a redirect, and the line of text by which Google knows the site.
-    pages = pages or sorted(str(p.relative_to(root)).removesuffix("index.html") for p in root.rglob("*.html")
-                            if not (text := p.read_text()).startswith("google-site-verification:") and not re.search(r'http-equiv="refresh"', text))
+    if not pages:
+        files = sorted(root.rglob("*.html"))
+        # Not a page, only the line by which Google knows the site. A redirect is no exception: the browser follows it, and walks what it leads to.
+        left_out = [p for p in files if p.read_text().strip() == f"google-site-verification: {p.name}"]
+        print("left out, not a page:", ", ".join(str(p.relative_to(root)) for p in left_out) or "nothing")
+        pages = [str(p.relative_to(root)).removesuffix("index.html") for p in files if p not in left_out]
     if not pages:
         raise SystemExit(f"no pages in {site}")
     if not shutil.which("firefox"):

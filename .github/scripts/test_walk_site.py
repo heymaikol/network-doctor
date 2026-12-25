@@ -30,7 +30,7 @@ def walk(files, prefs="", sizes=walk_site.SIZES[:1]):
             Path(site, name + ".html").write_text(text)
         status = walk_site.main(site, [])
     found = {}
-    for line in out.getvalue().splitlines()[1:-1]:
+    for line in out.getvalue().splitlines()[2:-1]:
         if line.startswith("      "):
             found[name].append(line.strip())
         else:
@@ -144,13 +144,25 @@ class WalkTest(unittest.TestCase):
             "empty-main": page("").replace("<main>", link + "<main>"),
             "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
             "nothing": "",
-            "redirect": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=whole.html"></html>',
+            "redirect-to-nothing": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=nothing.html"></html>',
+            "about-redirects": page(link + '<code>http-equiv="refresh"</code>').replace("main>", "div>"),
+            "about-google": page(link).replace("<main>", "google-site-verification: <main>"),
             "google": "google-site-verification: google.html",
+            "google-other": "google-site-verification: google.html",
         })
         self.assertEqual(found.pop("whole"), [])
-        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing"})
+        self.assertEqual(found.pop("about-google"), [])
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
+
+    def test_names_what_it_leaves_out(self):
+        for name, says in (("google", "google.html"), ("page", "nothing")):
+            with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out:
+                Path(site, "index.html").write_text(page('<a href="#">Link</a>'))
+                Path(site, name + ".html").write_text("google-site-verification: google.html")
+                walk_site.main(site, [])
+            self.assertEqual(out.getvalue().splitlines()[0], "left out, not a page: " + says)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -104,6 +103,7 @@ func newRedactor() *redactor {
 		originalIPs:       map[string]bool{},
 		recordedIPs:       map[string]bool{},
 		originalPrefix:    map[string]bool{},
+		networks:          map[netip.Prefix]bool{},
 		prefixIPCounts:    map[string]uint32{},
 		aliasCounters:     map[string]int{},
 		ipCounters:        map[string]uint32{},
@@ -114,7 +114,16 @@ func newRedactor() *redactor {
 }
 
 func (r *redactor) finishCollection() {
-	sort.SliceStable(r.prefixOrder, func(i, j int) bool { return r.prefixOrder[i].Bits() > r.prefixOrder[j].Bits() })
+	slices.SortFunc(r.prefixOrder, func(a, b netip.Prefix) int {
+		return cmp.Or(cmp.Compare(b.Bits(), a.Bits()), a.Addr().Compare(b.Addr()))
+	})
+	r.prefixOrder = slices.Compact(r.prefixOrder)
+	for _, prefix := range r.prefixOrder {
+		r.networks[prefix] = true
+		if n := len(r.prefixWidths); n == 0 || r.prefixWidths[n-1] != prefix.Bits() {
+			r.prefixWidths = append(r.prefixWidths, prefix.Bits())
+		}
+	}
 	r.collecting = false
 	// Allocation waits until here, in the order the values were collected, so
 	// every alias is chosen knowing every original in every alias namespace.
@@ -248,7 +257,11 @@ type redactor struct {
 	recordedIPs       map[string]bool
 	originalPrefix    map[string]bool
 	prefixOrder       []netip.Prefix
-	prefixIPCounts    map[string]uint32
+	// networks holds prefixOrder and prefixWidths its widths, narrowest first,
+	// so an address is looked up once for each width, not for each network.
+	networks       map[netip.Prefix]bool
+	prefixWidths   []int
+	prefixIPCounts map[string]uint32
 	// replacements is aliases and ips as the sorted table knownSpans scans.
 	// It is nil until built and again after any write to either mapping, which
 	// is why every such write goes through mapAlias or mapIP.
@@ -334,7 +347,7 @@ func (r *redactor) collectSnapshot(s Snapshot) {
 				// into the IPv4 network it names, which would widen what
 				// prefix-aware address pseudonyms follow.
 				if parsed, err := netip.ParsePrefix(route.Prefix); err == nil && !parsed.Addr().Is4In6() {
-					if prefix := supportPrefix(parsed); prefix.Bits() != 0 && !slices.Contains(r.prefixOrder, prefix) {
+					if prefix := supportPrefix(parsed); prefix.Bits() != 0 {
 						r.prefixOrder = append(r.prefixOrder, prefix)
 					}
 				}
@@ -810,29 +823,9 @@ func (r *redactor) address(value string) string {
 	// so an unbounded search there spins forever. Falling through to the
 	// family-wide pseudonym loses a prefix relationship. If that search also
 	// exhausts, support-v1 erases the address rather than publishing a collision.
-	for _, originalPrefix := range r.prefixOrder {
-		if !originalPrefix.Contains(address) {
-			continue
-		}
-		mappedPrefix, err := netip.ParsePrefix(r.prefix(originalPrefix.String()))
-		if err != nil {
-			break
-		}
-		// Pseudonym prefixes stay within one address class, but a broad
-		// original prefix can span several. Individual class takes priority
-		// over containment when the prefix's namespace is incompatible.
-		if addressKind(mappedPrefix.Addr()) != addressKind(address) {
-			break
-		}
-		for range aliasAttempts(mappedPrefix.Addr().BitLen() - mappedPrefix.Bits()) {
-			r.prefixIPCounts[originalPrefix.String()]++
-			alias := pseudonymWithin(mappedPrefix, r.prefixIPCounts[originalPrefix.String()]).String()
-			if !r.originalIPs[alias] && !r.issuedIPAliases[alias] {
-				r.mapIP(key, alias)
-				return alias
-			}
-		}
-		break
+	if alias := r.addressWithin(address); alias != "" {
+		r.mapIP(key, alias)
+		return alias
 	}
 	kind := addressKind(address)
 	namespace := pseudonymAddress(address, 0).String()
@@ -851,6 +844,41 @@ func (r *redactor) address(value string) string {
 	// sources reject it at publication instead of inventing endpoint evidence.
 	r.mapIP(key, redactedAddress)
 	return redactedAddress
+}
+
+// addressWithin returns a free pseudonym for address inside the pseudonym of
+// the narrowest recorded network that holds it, or "" when there is none.
+func (r *redactor) addressWithin(address netip.Addr) string {
+	network := ""
+	for _, bits := range r.prefixWidths {
+		if prefix := netip.PrefixFrom(address, bits).Masked(); r.networks[prefix] {
+			network = prefix.String()
+			break
+		}
+	}
+	if network == "" || r.exhaustedIPs[network] {
+		return ""
+	}
+	mappedPrefix, err := netip.ParsePrefix(r.prefix(network))
+	// Pseudonym prefixes stay within one address class, but a broad original
+	// prefix can span several. Individual class takes priority over containment
+	// when the prefix's namespace is incompatible.
+	if err != nil || addressKind(mappedPrefix.Addr()) != addressKind(address) {
+		return ""
+	}
+	hosts := mappedPrefix.Addr().BitLen() - mappedPrefix.Bits()
+	for range aliasAttempts(hosts) {
+		r.prefixIPCounts[network]++
+		alias := pseudonymWithin(mappedPrefix, r.prefixIPCounts[network]).String()
+		if !r.originalIPs[alias] && !r.issuedIPAliases[alias] {
+			return alias
+		}
+	}
+	// A network with none left is not searched again for each address in it.
+	if hosts < 32 && r.prefixIPCounts[network] >= 1<<hosts {
+		r.exhaustedIPs[network] = true
+	}
+	return ""
 }
 
 func (r *redactor) collectResolverTarget(target string, retain bool) {

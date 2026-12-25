@@ -47,3 +47,25 @@ func TestSupportWorkGrowsWithTheNumberOfValues(t *testing.T) {
 		})
 	}
 }
+
+// Every pseudonym of a network can be the address of another recorded machine.
+// That is found out once and not for each address in it.
+func TestSupportSearchesAFullNetworkOnce(t *testing.T) {
+	pinLocalIdentity(t)
+	full := func(inside int) Snapshot {
+		o := Observed{Routes: []Route{{Prefix: "10.0.0.0/16"}}}
+		// 10.1.0.0 is free, or the network would get another pseudonym.
+		for i := 1; i < 1<<16; i++ {
+			o.Addresses = append(o.Addresses, fmt.Sprintf("10.1.%d.%d", i>>8, i&255))
+		}
+		for i := range inside {
+			o.Addresses = append(o.Addresses, fmt.Sprintf("10.0.%d.%d", i>>8, i&255))
+		}
+		return Snapshot{Checks: []Check{{Observed: &o}}}
+	}
+	alone, more := allocated(full(1)), allocated(full(512))
+	t.Logf("%d and %d bytes", alone, more)
+	if more > 2*alone {
+		t.Fatalf("511 more addresses take %d times the work of 65,536", more/alone)
+	}
+}

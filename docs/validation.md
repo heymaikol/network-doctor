@@ -176,7 +176,8 @@ The `acceptance` command has tests only on macOS and Windows, and CI runs it on
 both native hosts. It builds the release-shaped `netdoc` and holds its native
 route evidence to observations the binary did not produce: the source address
 the kernel selects for a connected datagram socket, and the platform's own route
-tool, `Find-NetRoute` on Windows and `/sbin/route` on macOS. It also exercises
+tool, `Find-NetRoute` on Windows and `/sbin/route` on macOS, where `netstat` names
+the entry behind a route the kernel copied. It also exercises
 loopback and the built-in route, socket, and ping drill-down commands. The route
 oracles send no application data: a route lookup and a connected UDP socket are
 local decisions, while the drill-down checks stay on loopback. It keeps

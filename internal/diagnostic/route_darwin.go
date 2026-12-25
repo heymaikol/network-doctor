@@ -100,7 +100,16 @@ func parseRouteGetReply(af int, msgs []route.Message, dst netip.Addr) (RouteDeci
 // destination and netmask the reply carries. A reply flagged RTF_HOST matched
 // a single address, and one with no usable netmask matched the default route,
 // which is how the kernel spells both.
+//
+// A reply flagged RTF_WASCLONED is a copy. The kernel makes one of the entry
+// that covers an address the first time something contacts that address, and
+// answers with the copy while it lasts. Nobody installed a route for the
+// address, so the entry it was copied from is the one to name.
 func darwinMatchedPrefix(af int, rm *route.RouteMessage, dst netip.Addr) netip.Prefix {
+	if rm.Flags&unix.RTF_WASCLONED != 0 {
+		entries, _ := fetchRIB(af, route.RIBTypeRoute, 0)
+		return darwinCopiedFrom(af, entries, rm.Index, dst)
+	}
 	if rm.Flags&unix.RTF_HOST != 0 {
 		return netip.PrefixFrom(dst, dst.BitLen())
 	}
@@ -113,6 +122,31 @@ func darwinMatchedPrefix(af int, rm *route.RouteMessage, dst netip.Addr) netip.P
 		return netip.Prefix{}
 	}
 	return prefix
+}
+
+// darwinCopiedFrom names the narrowest network entry that covers dst on the
+// interface the kernel chose. It is unknown when the table shows none, which
+// also covers a table that could not be read.
+func darwinCopiedFrom(af int, entries []route.Message, index int, dst netip.Addr) netip.Prefix {
+	var found netip.Prefix
+	for _, msg := range entries {
+		rm, ok := msg.(*route.RouteMessage)
+		if !ok || rm.Index != index || rm.Flags&unix.RTF_UP == 0 || rm.Flags&unix.RTF_HOST != 0 {
+			continue
+		}
+		var network netip.Addr
+		switch v := addrAt(rm.Addrs, unix.RTAX_DST).(type) {
+		case *route.Inet4Addr:
+			network = netip.AddrFrom4(v.IP)
+		case *route.Inet6Addr:
+			network = netip.AddrFrom16(v.IP)
+		}
+		ones, ok := maskBits(af, addrAt(rm.Addrs, unix.RTAX_NETMASK))
+		if p := netip.PrefixFrom(network, ones); ok && p.Contains(dst) && p.Bits() > found.Bits() {
+			found = p.Masked()
+		}
+	}
+	return found
 }
 
 // maskBits counts the leading one bits of a netmask sockaddr. A mask with a

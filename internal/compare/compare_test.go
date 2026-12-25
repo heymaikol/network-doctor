@@ -510,7 +510,9 @@ func TestConnectionAttemptErrorChange(t *testing.T) {
 	before, after := fixture(t), fixture(t)
 	attempts := check(t, &after, "target_tcp").Observed.Attempts
 	attempts[0].Error = "connect: connection timed out"
+	mustNotChange(t, Snapshots(before, after), "another text for the same recorded cause")
 
+	attempts[0].Cause = ""
 	c := Snapshots(before, after)
 	got := changeAt(t, c, "checks.target_tcp.observed.attempts."+attempts[0].IP+".error")
 	if got.Kind != KindChanged || !strings.Contains(got.After, "timed out") {
@@ -1363,8 +1365,8 @@ func TestRepeatedAddressAttemptsRetainVerificationEvidence(t *testing.T) {
 	original := snapshot.Attempt{IP: ip, Error: "canceled", Cause: "canceled", Aborted: true}
 	verified := snapshot.Attempt{IP: ip, Error: "deadline exceeded", Cause: "timeout"}
 	check(t, &before, "target_tcp").Observed.Attempts = []snapshot.Attempt{original, verified}
-	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{verified, original}
-	mustNotChange(t, Snapshots(before, after), "reordering a canceled attempt and its verification")
+	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{{IP: ip, Error: "i/o timeout", Cause: "timeout"}, original}
+	mustNotChange(t, Snapshots(before, after), "another order, and another text for the same cause")
 	check(t, &after, "target_tcp").Observed.Attempts[0].Aborted = true
 	got := changeAt(t, Snapshots(before, after), "checks.target_tcp.observed.attempts."+ip+".outcomes")
 	if got.Kind != KindChanged {

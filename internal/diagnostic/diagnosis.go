@@ -536,10 +536,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// Ahead of the DNS rung: behind a portal every rung below is answering
 		// for the portal, so nothing further down the stack means what it says.
 		return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
-	case fail(ProbeInternet) && fail(ProbeDNS) && !publicResolves && !res[ProbeDNS].DNSNotFound:
+	case fail(ProbeInternet) && fail(ProbeDNS) && !res[ProbeDNS].DNSNotFound && !answeredFromOutside(res):
 		// As without a target: with no way out, a resolver that does not answer
-		// is a symptom of the outage. "There is no such name" is an answer, and
-		// so is an address from the second lookup, so both stay below.
+		// is a symptom of the outage. "There is no such name" is an answer, from
+		// either lookup, and so is anything that came from outside. Those stay
+		// below.
 		evidence := addEvidence(supportRows(ProbeInternet, ProbeDNS), notEvaluated(ProbeTargetTCP, NotEvaluatedPrerequisite))
 		return withEvidence(DiagnosisOffline, ProbeInternet, offlineSummary, VerdictNetwork, evidence)
 	case fail(ProbeDNS):
@@ -1031,6 +1032,16 @@ func certificateRejected(cause string) bool {
 func directEgressOK(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeInternet]
 	return ok && functional(r.Status) && !r.downgraded
+}
+
+// answeredFromOutside reports whether something beyond this network answered
+// although the egress check got nowhere. WARN counts as well: reconcileDNS puts
+// it on a public answer that differs from the system's.
+func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
+	return slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
+		r, ok := res[id]
+		return ok && functional(r.Status)
+	})
 }
 
 // The egress row is a sample, not an oracle. It dials a fixed pair of anycast

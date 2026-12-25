@@ -384,6 +384,22 @@ jobs:
         name: Run the fast local check contributors are asked to run
         run: ./scripts/check.sh
 
+      # The collector behind the published performance numbers. A skipped test
+      # fails too: without strace or /proc its evidence was not checked. The
+      # collector refuses a folder or a program below a folder that everybody can
+      # write to, and on this image /tmp and /opt, where Go lies, are such folders.
+      - if: matrix.shard == 'check'
+        name: Test the performance evidence collector
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          command -v strace || { sudo apt-get update && sudo apt-get install --no-install-recommends -y strace; }
+          cp -r "$(go env GOROOT)" "$RUNNER_TEMP/go"  # not -a, which would keep the open permissions
+          export PATH="$RUNNER_TEMP/go/bin:$PATH"
+          python3 -B -I -m unittest discover -s docs/performance -p 'test_bench_evidence.py' 2>&1 | tee "$RUNNER_TEMP/evidence.txt"
+          grep -qx OK "$RUNNER_TEMP/evidence.txt"
+
       # The OpenSSH lab and the -prereq check need an sshd at /usr/sbin/sshd, which the Ubuntu image
       # does not list (it lists only the client). Install the server, and create the directory sshd
       # refuses to run without. Repeating these commands is safe where they already hold.

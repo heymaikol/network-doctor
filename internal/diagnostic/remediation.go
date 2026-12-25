@@ -63,6 +63,7 @@ const (
 	RemedyBringUpLink          RemediationID = "bring_up_link"
 	RemedyVerifyInterfaceState RemediationID = "verify_interface_state"
 	RemedyCheckInterfaceSource RemediationID = "check_interface_source"
+	RemedyAllowThisProgram     RemediationID = "allow_this_program"
 	RemedySignInToPortal       RemediationID = "sign_in_to_portal"
 	RemedyCheckLocalPath       RemediationID = "check_local_path"
 	RemedyRestoreDefaultRoute  RemediationID = "restore_default_route"
@@ -351,6 +352,16 @@ var remedies = map[remedyKey]remedy{
 		why:    "The completed inventory did not match the requested source addresses in the inspected scope.",
 		steps:  []string{"Check the addresses assigned to the intended interface and confirm the --iface selection."},
 		expect: "The intended interface has the requested source addresses.",
+	},
+	{id: DiagnosisBlockedHere}: {
+		id:     RemedyAllowThisProgram,
+		action: "Allow netdoc in this computer's firewall or security program",
+		why:    "The operating system refused to start the connections, so nothing left this computer. The router and the network had no part in it, and other programs may be allowed.",
+		steps: []string{
+			"Look for an outbound rule for netdoc or for the port that failed in the firewall and in any security program.",
+			"On a managed computer, ask whoever manages it instead of changing the rule.",
+		},
+		expect: "The connections either succeed or fail outside this computer.",
 	},
 	{id: DiagnosisCaptivePortal}: {
 		id:     RemedySignInToPortal,

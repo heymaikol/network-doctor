@@ -149,6 +149,9 @@ func (o *netops) targetTCPProbe(port int, link *targetLink) func(context.Context
 		}
 		r.Detail = fmt.Sprintf("port %d unreachable on all %d address(es): %s", port, len(r.Attempts), joinIPs(tried))
 		r.Fix = fmt.Sprintf("port %d blocked/refused: firewall, wrong network, or VPN routing?", port)
+		if blockedHere(r.Attempts) {
+			r.Cause, r.Fix = ConnectionCauseBlockedHere, routeFix(ConnectionCauseBlockedHere)
+		}
 		return r
 	}
 }

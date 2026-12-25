@@ -353,6 +353,18 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	publicResolves := dnsNamesComparable(res) && has(ProbeDNSPublic) && len(res[ProbeDNSPublic].Addrs) > 0
 	bothNotFound := dnsNamesComparable(res) && has(ProbeDNS) && res[ProbeDNS].DNSNotFound && has(ProbeDNSPublic) && res[ProbeDNSPublic].DNSNotFound
 
+	// This machine stopped its own connections, so nothing beyond it was tested.
+	// A target that failed in a way of its own is not explained by that.
+	const blockedSummary = "This computer refused to start the connections: a rule in its own firewall or security program blocks them."
+	blocked := func(id ProbeID) bool { return fail(id) && res[id].Cause == ConnectionCauseBlockedHere }
+	noName := fail(ProbeDNS) && !publicResolves && !res[ProbeDNS].DNSNotFound
+	switch {
+	case blocked(ProbeInternet) && (t == nil || noName || blocked(ProbeTargetTCP)):
+		return blame(DiagnosisBlockedHere, ProbeInternet, blockedSummary, VerdictNetwork, ProbeDNS, ProbeTargetTCP)
+	case blocked(ProbeTargetTCP) && !prx:
+		return blame(DiagnosisBlockedHere, ProbeTargetTCP, blockedSummary, VerdictNetwork)
+	}
+
 	// Generic mode (no target): the verdict is a truth table over egress, DNS,
 	// and proxy state. Cases are ordered most-specific first because several
 	// overlap, and reordering them changes answers, so don't.

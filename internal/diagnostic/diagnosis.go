@@ -416,6 +416,10 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeDNS, ProbeInternet),
 				rulesOut(DiagnosisOffline, ProbeInternet, observation))
 			return withEvidence(DiagnosisDNSFailure, ProbeDNS, summary, gv, evidence)
+		case ip && dn && prxDown:
+			// Over QUIC and encrypted DNS: without those two, ordinary connections
+			// and lookups still work. Programs that use this proxy do not.
+			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicUsedDisagreeingAnswer(res):
 			// Above the QUIC rung and below the failed ones, for the same
 			// reason the plain disagreement sits where it does: this is a
@@ -451,8 +455,6 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			return blame(DiagnosisQUICUnavailable, ProbeQUIC, "Direct TCP/443 works, but the QUIC handshake over UDP/443 failed. Applications can fall back to TCP, which may feel slower.", VerdictDegraded, ProbeInternet)
 		case encryptedDNSBlocked(res):
 			return blame(DiagnosisEncryptedDNSUnavailable, ProbeDNSEncrypted, encryptedDNSSummary, VerdictDegraded, ProbeDNS, ProbeDNSPublic, ProbeInternet)
-		case ip && dn && prxDown:
-			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && dnsNamesComparable(res) && warn(ProbeDNSPublic) && has(ProbeDNS) && functional(res[ProbeDNS].Status):
 			// The sentence says the machine is online, so it is only ever
 			// reached where the direct path carried traffic. Without that the
@@ -790,6 +792,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		return blame(DiagnosisServiceBannerFailure, bannerRow(res, fail), hp+" accepts TCP but the service banner check failed.", VerdictService, ProbeTargetTCP)
 	case (has(ProbeSSH) && warn(ProbeSSH)) || (has(ProbeSMTP) && warn(ProbeSMTP)):
 		return blame(DiagnosisServiceBannerMissing, bannerRow(res, warn), hp+" accepts TCP but sent no service banner.", VerdictDegraded, ProbeTargetTCP)
+	case targetOK && prxDown && directOK():
+		// Over QUIC and encrypted DNS, for the same reason as the generic arm.
+		return blame(DiagnosisProxyFailure, ProbeProxy, "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && has(ProbeQUIC) && fail(ProbeQUIC) && directOK() && quicFamilyUnreferenced():
 		// The same comparison as the generic arm, and the working target does
 		// not change it: the QUIC row dials its own endpoint.
@@ -823,8 +828,6 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				VerdictDegraded, evidence)
 		}
 		return blame(DiagnosisDirectEgressBlocked, ProbeInternet, "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.", VerdictDegraded, endpoint...)
-	case targetOK && prxDown && directOK():
-		return blame(DiagnosisProxyFailure, ProbeProxy, "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && warn(ProbeInternet):
 		// The same split as the generic arm, for the same reason: the recorded
 		// cause is the run saying the reference dials all worked and one

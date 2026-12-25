@@ -227,6 +227,16 @@ func diagnosisMatrix() []matrixCase {
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
 		{
+			name: "generic proxy failed, QUIC and encrypted DNS blocked", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSEncrypted},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail),
+				ProbeDNS: ok(StatusPass), ProbeDNSEncrypted: ok(StatusFail),
+			},
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
 			name: "generic online", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusPass),
@@ -924,6 +934,15 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed, QUIC and encrypted DNS blocked", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC, ProbeProxy, ProbeDNSEncrypted),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNSEncrypted: ok(StatusFail),
+			}),
 			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},

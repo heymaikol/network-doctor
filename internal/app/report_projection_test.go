@@ -170,6 +170,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.answerComparison": {category: interpreted, why: "what reconcileDNS concluded when it " +
 		"compared two resolvers' answers. The document publishes the conclusion as the dns_disagreement finding " +
 		"and its counterfactual, and both rows' addrs are already there for a consumer that wants to compare them."},
+	"diagnostic.ProbeResult.testName": {category: interpreted, why: "whether the name was Network Doctor's own. It chooses the advice, " +
+		"and the document publishes that advice as the remediation and the row's fix."},
 	"diagnostic.ProbeResult.timedOut": {category: interpreted, why: "a private timeout observation Interpret uses for the path-MTU correlation. " +
 		"It means the probe's exchange began on its own connection and then timed out: the handshake for TLS, the request or its TLS handshake for HTTP/HTTPS. " +
 		"The document publishes the interpreted result as the probable_path_mtu_problem finding."},

@@ -573,6 +573,7 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			return r
 		}
 		start := time.Now()
+		r.testName = host == ConnectivityProbeName
 		ips, targets, err := o.lookupIPRetrying(ctx, host)
 		took := time.Since(start)
 		// "which server told me this" is the first question on a split-DNS or
@@ -599,6 +600,9 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			r.Status = StatusFail
 			r.DNSNotFound = true
 			r.Detail, r.Fix = "no A/AAAA records for "+host+note, "no address returned: check the hostname / DNS"
+			if r.testName {
+				r.Fix = dnsFix(runtime.GOOS)
+			}
 			r.Routes = routes
 			return r
 		}

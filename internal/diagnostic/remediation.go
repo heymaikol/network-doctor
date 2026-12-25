@@ -143,6 +143,9 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
 		}
 	}
+	if res[ProbeDNS].testName && (f.ID == DiagnosisDNSFailure || f.ID == DiagnosisDNSNameNotFound) {
+		r = testNameNotFound
+	}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		r.action = "Keep required VPN and DNS settings"
 		r.why = "The usual lookup found an address and the separate lookup did not. This does not establish that either lookup is wrong."
@@ -288,6 +291,17 @@ var (
 		},
 		command: showRoutes,
 		expect:  "A measured comparison showing whether either route carries traffic.",
+	}
+	testNameNotFound = remedy{
+		id:     RemedyCheckResolution,
+		action: "Check name resolution on this machine",
+		why:    "The name is Network Doctor's own test name, which normally exists. The configured resolver may be failing, or name lookups may be filtered on this network.",
+		steps: []string{
+			"Check which resolvers are configured, and whether they answer anything at all.",
+			"Keep required VPN and DNS settings. If other names fail too, ask the network administrator.",
+		},
+		command: showResolvers,
+		expect:  "An address for names that normally work on this network.",
 	}
 	noHTTPSResponse = remedy{
 		id:     RemedyCheckApplication,

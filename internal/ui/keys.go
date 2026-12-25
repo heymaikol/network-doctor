@@ -63,6 +63,26 @@ func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	return act, ok
 }
 
+// workingKey is a key that runs act in ctx, and "" when other actions took all
+// of its keys. A key bound twice runs one action, and a sequence whose first
+// key runs something is never finished.
+func (m *model) workingKey(ctx keyContext, act keyAction) string {
+	for _, seq := range m.keys.keysFor(ctx, act) {
+		got, _ := m.lookupSeq(ctx, seq)
+		for i := 1; got == act && i < len(seq); i++ {
+			if seq[i] == ' ' {
+				if first, ok := m.lookupSeq(ctx, seq[:i]); ok {
+					got = first
+				}
+			}
+		}
+		if got == act {
+			return seq
+		}
+	}
+	return ""
+}
+
 // quit is the stop-everything path, reached by its binding and by the second
 // Ctrl+C. Running jobs are cancelled first and the quit deferred until their
 // terminal events land.

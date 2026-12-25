@@ -561,7 +561,6 @@ func BenchmarkRenderLargeHistory(b *testing.B) {
 		}
 		m.now = func() time.Time { return start.Add(2 * time.Minute) }
 		m.openIncidentViewer()
-		m.incidentRecord = true
 		b.ReportAllocs()
 		for b.Loop() {
 			_ = m.View()

@@ -90,7 +90,8 @@ func runPeerListener(parent context.Context, addresses []string, options peer.Op
 	fmt.Fprintln(ready, "The connector must reach at least one direct endpoint. Waiting for one peer...")
 	result, err := listener.Run(ctx)
 	if err != nil {
-		return peerFailed(ctx, err, stderr)
+		fmt.Fprintln(stderr, "netdoc:", textsafe.Clean(err.Error()))
+		return 1
 	}
 	return emitPeerResult(result, jsonOut, stdout, stderr)
 }
@@ -109,20 +110,13 @@ func runPeerConnector(parent context.Context, options peer.Options, jsonOut bool
 	}
 	result, err := connectPeer(ctx, code, options)
 	if err != nil {
-		return peerFailed(ctx, err, stderr)
+		fmt.Fprintln(stderr, "netdoc:", textsafe.Clean(err.Error()))
+		if peer.IsPairingError(err) {
+			return 2
+		}
+		return 1
 	}
 	return emitPeerResult(result, jsonOut, stdout, stderr)
-}
-
-func peerFailed(ctx context.Context, err error, stderr io.Writer) int {
-	if ctx.Err() != nil {
-		err = errors.New("the run was interrupted")
-	}
-	fmt.Fprintln(stderr, "netdoc:", textsafe.Clean(err.Error()))
-	if peer.IsPairingError(err) {
-		return 2
-	}
-	return 1
 }
 
 func emitPeerResult(result peer.Result, jsonOut bool, stdout, stderr io.Writer) int {

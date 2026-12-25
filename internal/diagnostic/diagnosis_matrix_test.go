@@ -50,9 +50,9 @@ type matrixCase struct {
 func ok(s Status) ProbeResult { return ProbeResult{Status: s} }
 
 // reached is a successful endpoint connect, carrying the address that answered
-// and the way to it the way the probe records them.
+// the way the probe records it.
 func reached(ip string) ProbeResult {
-	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip), Source: homeIP, Routes: outThroughGateway(net.ParseIP(ip))}
+	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip)}
 }
 
 // disagreed is the independent DNS row as reconcileDNS leaves it when the two
@@ -227,16 +227,6 @@ func diagnosisMatrix() []matrixCase {
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
 		{
-			name: "generic proxy failed, QUIC and encrypted DNS blocked", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSEncrypted},
-			res: map[ProbeID]ProbeResult{
-				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail),
-				ProbeDNS: ok(StatusPass), ProbeDNSEncrypted: ok(StatusFail),
-			},
-			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
-			verdict: VerdictDegraded, focus: ProbeProxy,
-			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
-		},
-		{
 			name: "generic online", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusPass),
@@ -250,7 +240,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusWarn), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online, but some checks are degraded (see the ! rows for details).", verdict: VerdictDegraded,
+			summary: "Online: direct TCP egress and DNS both work.", verdict: VerdictDegraded,
 		},
 		{
 			name: "generic proxy-only network", order: []ProbeID{ProbeIface, ProbeInternet, ProbeProxy, ProbeDNS},
@@ -384,25 +374,11 @@ func diagnosisMatrix() []matrixCase {
 			id: "captive_portal", evidence: []ProbeID{ProbeInternet},
 		},
 		{
-			name: "targeted without egress or DNS", target: tls, order: webOrder,
+			name: "targeted DNS failure", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail)}),
-			summary: "Offline: neither the system resolver nor direct TCP to the egress check's reference endpoints is working.",
-			verdict: VerdictNetwork, focus: ProbeInternet,
-			id: "offline", evidence: []ProbeID{ProbeInternet, ProbeDNS},
-		},
-		{
-			name: "targeted name that does not exist without egress", target: tls, order: webOrder,
-			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: {Status: StatusFail, DNSNotFound: true}}),
 			summary: "Cannot resolve example.com: DNS failure.",
 			verdict: VerdictDNS, focus: ProbeDNS,
 			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet},
-		},
-		{
-			name: "targeted DNS failure without an egress check", target: tls, order: []ProbeID{ProbeDNS, ProbeTargetTCP},
-			res:     map[ProbeID]ProbeResult{ProbeDNS: ok(StatusFail), ProbeTargetTCP: ok(StatusSkip)},
-			summary: "Cannot resolve example.com: DNS failure.",
-			verdict: VerdictDNS, focus: ProbeDNS,
-			id: "dns_failure", evidence: []ProbeID{ProbeDNS},
 		},
 		{
 			name: "targeted DNS failure with working egress", target: tls, order: webOrder,
@@ -474,50 +450,6 @@ func diagnosisMatrix() []matrixCase {
 			summary: "A connection to one address for example.com fails, but another succeeds.",
 			verdict: VerdictDegraded, focus: ProbeTargetTCP,
 			id: "partial_endpoint_reachability", evidence: []ProbeID{ProbeTargetTCP, ProbeDNS},
-		},
-		{
-			name: "generic blocked on this computer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
-			res: map[ProbeID]ProbeResult{
-				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusPass),
-			},
-			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
-			verdict: VerdictNetwork, focus: ProbeInternet,
-			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS},
-		},
-		{
-			name: "targeted blocked on this computer without DNS", target: tls, order: webOrder,
-			res:     with(map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusFail)}),
-			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
-			verdict: VerdictNetwork, focus: ProbeInternet,
-			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP},
-		},
-		{
-			name: "targeted blocked on this computer", target: tls, order: webOrder,
-			res: with(map[ProbeID]ProbeResult{
-				ProbeInternet:  {Status: StatusFail, Cause: ConnectionCauseBlockedHere},
-				ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseBlockedHere},
-			}),
-			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
-			verdict: VerdictNetwork, focus: ProbeInternet,
-			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP},
-		},
-		{
-			name: "one port blocked on this computer", target: tls, order: webOrder,
-			res:     with(map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}}),
-			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
-			verdict: VerdictNetwork, focus: ProbeTargetTCP,
-			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeTargetTCP},
-		},
-		{
-			name: "local device refuses while this computer blocks the internet", target: local,
-			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
-			res: map[ProbeID]ProbeResult{
-				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusNA),
-				ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseRefused},
-			},
-			summary: "Every TCP connection attempt to 192.168.1.10:9100 was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.",
-			verdict: VerdictService, focus: ProbeTargetTCP,
-			id: "tcp_connection_refused", evidence: []ProbeID{ProbeTargetTCP},
 		},
 		{
 			name: "local device refuses the port", target: local,
@@ -915,34 +847,8 @@ func diagnosisMatrix() []matrixCase {
 			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
 		},
 		{
-			// And with a public address that is only next door: the interface
-			// of general traffic reaches it without the gateway, so it never
-			// left this network either.
-			name: "neighbor's public address works, direct egress blocked", target: tcp,
-			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
-			res: map[ProbeID]ProbeResult{
-				ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{
-					Destination: net.ParseIP("1.1.1.1"), Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("93.184.216.33"), Tunnel: TunnelDirect}}},
-				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusPass),
-				ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35"), Routes: []RouteDecision{{
-					Destination: net.ParseIP("93.184.216.34"), Family: "ipv4", Iface: "eth0", Tunnel: TunnelDirect, Reason: RouteReasonOnLink}}},
-			},
-			summary: "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.",
-			verdict: VerdictDegraded, focus: ProbeInternet,
-			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
-		},
-		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
-			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
-			verdict: VerdictDegraded, focus: ProbeProxy,
-			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
-		},
-		{
-			name: "targeted proxy failed, QUIC and encrypted DNS blocked", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC, ProbeProxy, ProbeDNSEncrypted),
-			res: with(map[ProbeID]ProbeResult{
-				ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNSEncrypted: ok(StatusFail),
-			}),
 			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
@@ -1271,10 +1177,10 @@ func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
 				}
 			}
 			e := Explain(c.target, c.order, c.res)
-			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "can't tell where the attempt stopped") {
-				t.Fatalf("meaning = %q, want no claim about where the attempt stopped", e.Meaning)
+			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "The separate TLS check") {
+				t.Fatalf("meaning = %q, want the separate TLS result scoped to its own check", e.Meaning)
 			}
-			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "Unreadable reply") {
+			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "got an unreadable reply") {
 				t.Fatalf("headline = %q, want the observed reply without identifying an actor", e.Headline)
 			}
 			r, ok := Remediate(d, c.res, "linux")

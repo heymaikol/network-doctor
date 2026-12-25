@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/netip"
 	"strings"
 	"testing"
 
@@ -67,7 +66,7 @@ func TestReachedTargetRefutesABlockedEgressVerdict(t *testing.T) {
 				Fix:    egressFix,
 			},
 			ProbeDNS:       {Status: StatusPass, Addrs: []net.IP{net.ParseIP("93.184.216.34")}},
-			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: homeIP, Routes: outThroughGateway(net.ParseIP("93.184.216.34"))},
+			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34")},
 			ProbeTLS:       {Status: StatusPass},
 			ProbeHTTP:      {Status: StatusPass},
 			ProbeHTTPS:     {Status: StatusPass},
@@ -383,14 +382,6 @@ func TestPolicyRoutedReferenceDoesNotBlameMissingDefault(t *testing.T) {
 		want      DiagnosisID
 	}{
 		{"usable policy table route", func(d RouteDecision) RouteDecision { return d }, true, "", DiagnosisReachabilityUnlocalized},
-		{"half of all addresses goes to a VPN", func(d RouteDecision) RouteDecision {
-			d.Table, d.Iface, d.Prefix = "", "wg0", netip.MustParsePrefix("0.0.0.0/1")
-			return d
-		}, true, "", DiagnosisReachabilityUnlocalized},
-		{"half of all addresses is rejected", func(d RouteDecision) RouteDecision {
-			d.Table, d.Prefix, d.Unreachable = "", netip.MustParsePrefix("0.0.0.0/1"), true
-			return d
-		}, true, RouteCauseNoDefaultRoute, DiagnosisLocalEgressFailure},
 		{"main table route", func(d RouteDecision) RouteDecision { d.Table = ""; return d }, true, RouteCauseNoDefaultRoute, DiagnosisLocalEgressFailure},
 		{"unknown table provenance", func(d RouteDecision) RouteDecision { d.Table, d.TableKnown = "", false; return d }, true, RouteCauseNoDefaultRoute, DiagnosisLocalEgressFailure},
 		{"policy table says unreachable", func(d RouteDecision) RouteDecision { d.Unreachable = true; return d }, true, RouteCauseNoDefaultRoute, DiagnosisLocalEgressFailure},

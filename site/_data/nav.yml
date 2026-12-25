@@ -8,7 +8,7 @@
   items:
     - title: Getting Started
       url: /wiki/Getting-Started/
-    - title: Install Network Doctor
+    - title: Installation details
       url: /docs/installation/
     - title: Understanding Your Diagnosis
       url: /wiki/Understanding-Your-Diagnosis/

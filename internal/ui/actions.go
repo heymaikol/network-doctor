@@ -162,10 +162,7 @@ func (m *model) actionAvailable(act keyAction) bool {
 		// Offered once there is a finished run to rerun. Before that the chain
 		// is either already running or waiting on the restart key, and a second
 		// way to start it would only be a second name for restart.
-		return m.allDone() && m.chainRan() && !m.paused
-	case actRestart:
-		// No run starts while paused: the key only answers with what to do first.
-		return !m.paused
+		return m.allDone() && m.chainRan()
 	case actRescanNetwork:
 		j, _ := m.newestJob(lanDiscoveryName)
 		return j != nil && j.active == nil
@@ -175,11 +172,11 @@ func (m *model) actionAvailable(act keyAction) bool {
 		if m.expanded {
 			return m.allDone()
 		}
-		_, hidden := m.compactRows()
-		return hidden != hiddenRows{}
+		_, hiddenPass, hiddenNA := m.compactRows()
+		return hiddenPass+hiddenNA > 0
 	case actVerifySSH:
 		return m.target != nil && m.sshDetected()
-	case actNetworkMap, actActions, actTheme, actHelp, actQuit:
+	case actNetworkMap, actRestart, actActions, actTheme, actHelp, actQuit:
 		return true
 	}
 	return false
@@ -370,17 +367,7 @@ func (m *model) actionsCompact() bool {
 
 // Compact labels are never clipped into ambiguity. If the minimum surface
 // cannot fit, the same restricted state governs both rendering and input.
-func (m *model) compactActionFooter(keys string) string {
-	move := m.keys.pairLabel(ctxList, actUp, actDown)
-	if both := move + "  " + keys; move != "" && (m.width <= 0 || textWidth(both) <= m.width) {
-		keys = both
-	}
-	foot := m.chordHint(keys)
-	if !strings.Contains(foot, "\n") {
-		foot = "\n" + foot // the row a long first key of two takes
-	}
-	return foot
-}
+const compactActionFooter = "Up/Down  enter run  esc close"
 
 func (m *model) actionsCompactSelectionExpired() bool {
 	if m.actionsCompactRetired {
@@ -404,9 +391,8 @@ func (m *model) retireCompactAction(force bool) {
 }
 
 func (m *model) compactActionsCanFit() bool {
-	return m.height >= viewMinRows && m.width >= 29
+	return (m.height <= 0 || m.height >= 5) && (m.width <= 0 || m.width >= 29)
 }
-
 func (m *model) compactActionRow(item actionItem) (string, bool) {
 	name := "› " + item.name
 	return name, m.width <= 0 || textWidth(name) <= m.width
@@ -417,8 +403,14 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 		return "", false
 	}
 	if m.notice == ctrlCNotice {
+		if m.height > 0 && m.height < 3 {
+			return m.truncateShortActions("Ctrl+C or esc"), true
+		}
 		budget := m.height - 2 // first verdict and final exit hint
 		return clipLines(m.wrap(m.noticeView()), budget) + "\nesc close", true
+	}
+	if !m.compactActionsCanFit() {
+		return m.truncateShortActions("esc close"), true
 	}
 	items := m.actionItems()
 	sel := m.actionsRow(items)
@@ -427,16 +419,23 @@ func (m *model) compactActionsScreen() (view string, restricted bool) {
 		return out + "\nNo actions available\n\nesc close", true
 	}
 	if m.actionsCompactRetired || items[sel].id() != m.actionsSelID {
-		return out + "\nAction changed. Select again.\n" + m.compactActionFooter("esc close"), true
+		return out + "\nAction changed. Select again.\n\nUp/Down  esc close", true
 	}
 	out += "  " + strconv.Itoa(sel+1) + " of " + strconv.Itoa(len(items))
 	row, fit := m.compactActionRow(items[sel])
-	keys := "enter run  esc close"
+	f := compactActionFooter
 	if !fit {
 		row = "› Selected action is too wide"
-		keys = "esc close"
+		f = "Up/Down  esc close"
 	}
-	return out + "\n" + row + "\n" + m.compactActionFooter(keys), true
+	return out + "\n" + row + "\n\n" + f, true
+}
+
+func (m *model) truncateShortActions(s string) string {
+	if m.width <= 0 {
+		return s
+	}
+	return truncateText(s, m.width, "")
 }
 
 func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -444,6 +443,7 @@ func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	act, pending := m.resolveKey(ctxList, msg.String())
+	m.pendingKeys = pending
 	if msg.Type == tea.KeyEsc || act == actActions || act == actQuit {
 		m.pendingKeys = nil
 		m.closeActions()
@@ -452,10 +452,9 @@ func (m model) handleCompactActionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.notice == ctrlCNotice {
-		return m, nil // its keys are not on screen
+	if !m.compactActionsCanFit() || m.notice == ctrlCNotice {
+		return m, nil
 	}
-	m.pendingKeys = pending
 	items := m.actionItems()
 	if len(items) == 0 {
 		return m, nil

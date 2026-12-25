@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -68,79 +67,20 @@ func (r *resolverTargetRecorder) snapshot() []string {
 func lookupIPWithDial(ctx context.Context, host string, dial func(context.Context, string, string) (net.Conn, error)) ([]net.IP, []string, error) {
 	var targets resolverTargetRecorder
 	var responses dnsResponses
-	lookupCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	ips, err := pastSilentResolvers(targets.snapshot, func(silent []string) ([]net.IP, error) {
-		r := net.Resolver{
-			PreferGo: true,
-			Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				if slices.Contains(silent, addr) {
-					return nil, errSilentResolver
-				}
-				targets.add(addr)
-				return responses.observe(dial(ctx, network, addr))
-			},
-		}
-		return r.LookupIP(lookupCtx, "ip", host)
-	})
+	r := net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			targets.add(addr)
+			return responses.observe(dial(ctx, network, addr))
+		},
+	}
+	ips, err := r.LookupIP(ctx, "ip", host)
 	if err != nil {
 		if kept := responses.replay(ctx, host); len(kept) > 0 {
 			ips, err = kept, nil
 		}
 	}
 	return ips, targets.snapshot(), err
-}
-
-// silentResolverWait is how long a name server may be silent before the next
-// configured one is asked too. Windows waits about as long. Go waits five
-// seconds, which is more than a probe has, so a dead first server would make
-// this machine look as if it could not resolve names at all.
-const silentResolverWait = DefaultProbeTimeout / 4
-
-// maxFurtherResolvers is how many servers past the first fit into a probe.
-const maxFurtherResolvers = 3
-
-var errSilentResolver = errors.New("an earlier query is still waiting for this name server")
-
-// pastSilentResolvers runs lookup, and while that waits, runs it again without
-// the servers that were asked and have not answered. The first lookup keeps its
-// full time, so a slow server is still heard. With a single server the further
-// lookups have nobody to ask and fail at once.
-//
-// Only an address ends the wait early. "No such name" from a later server may
-// just mean that the first one, slow but alive, is the one that knows the name.
-func pastSilentResolvers(asked func() []string, lookup func(silent []string) ([]net.IP, error)) ([]net.IP, error) {
-	first := make(chan dnsAnswer, 1)
-	further := make(chan dnsAnswer, maxFurtherResolvers)
-	ask := func(answers chan<- dnsAnswer, silent []string) {
-		ips, err := lookup(silent)
-		answers <- dnsAnswer{ips: ips, err: err}
-	}
-	go ask(first, nil)
-	next := time.NewTicker(silentResolverWait)
-	defer next.Stop()
-	var conclusive error
-	for started := 0; ; {
-		select {
-		case <-next.C:
-			if started < maxFurtherResolvers {
-				started++
-				go ask(further, asked())
-			}
-		case answer := <-further:
-			if answer.err == nil {
-				return answer.ips, nil
-			}
-			if !retryableDNS(answer.err) {
-				conclusive = answer.err
-			}
-		case answer := <-first:
-			if conclusive != nil && retryableDNS(answer.err) {
-				return nil, conclusive
-			}
-			return answer.ips, answer.err
-		}
-	}
 }
 
 // errNoDNSAllowed refuses every dial answeredWithoutDNS makes, which is how
@@ -572,9 +512,7 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 			r.Detail = "literal IP " + litIP.String() + ", no DNS needed"
 			return r
 		}
-		start := time.Now()
 		ips, targets, err := o.lookupIPRetrying(ctx, host)
-		took := time.Since(start)
 		// "which server told me this" is the first question on a split-DNS or
 		// router-vs-Pi-hole setup, and often the whole answer, so every target
 		// the run dialed is recorded, and the path to each one with it: a
@@ -604,11 +542,6 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 		}
 		r.Status, r.Addrs, r.Routes = StatusPass, ips, routes
 		r.Detail = host + " → " + joinIPs(ips) + note
-		if took >= warnLookup {
-			r.Status = StatusWarn
-			r.Detail += fmt.Sprintf("; warning: slow answer (%dms)", took.Milliseconds())
-			r.Fix = "if only name lookups are slow: restart the router, or try another DNS server"
-		}
 		return r
 	}
 }

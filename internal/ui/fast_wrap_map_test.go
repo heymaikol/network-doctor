@@ -102,14 +102,8 @@ func pathViewRef(m *model) string {
 	if !m.allDone() {
 		return ""
 	}
-	path, beside := m.pathStops(servicePathRef(m.probes))
-	if len(path) < 2 {
-		return ""
-	}
-	if beside != "" {
-		path = append(path, beside)
-	}
-	if !pathImpaired(m.results, path) {
+	path := servicePathRef(m.probes)
+	if len(path) < 2 || !pathImpaired(m.results, path) {
 		return ""
 	}
 	root := pathRoot(m.diagnosis(), m.results, path)
@@ -125,19 +119,10 @@ func pathViewRef(m *model) string {
 			chips[i] = m.st.renderStatusBold(diagnostic.StatusFail, "[✗ "+label+"]")
 		}
 		if i > 0 {
-			link := arrow
-			if id == beside {
-				link = m.st.renderFaint("· ")
-			}
-			chips[i] = link + chips[i]
+			chips[i] = arrow + chips[i]
 		}
 	}
 	strip := joinChips(m.width, " ", chips)
-	if beside != "" && beside != root { // it gets no row of its own
-		if way := joinChips(m.width, " ", chips[:len(chips)-1]); lipgloss.Height(strip) > lipgloss.Height(way) {
-			strip = way
-		}
-	}
 	if lipgloss.Height(strip) > pathMaxRows || lipgloss.Width(strip) > m.width {
 		return ""
 	}
@@ -147,9 +132,9 @@ func pathViewRef(m *model) string {
 func TestWrapTextFastMatchesReferenceRandomized(t *testing.T) {
 	narrowRunes := []string{
 		"\u00a0", "·", "–", "…", "›",
-		"←", "↑", "→", "↓", "⊘",
+		"←", "↑", "→", "↓",
 		"─", "│", "├", "└", "╭", "╮", "╰", "╯",
-		"▸", "▹", "◆", "○", "●", "✓", "✗",
+		"▸", "◆", "○", "●", "✓", "✗",
 		"\u2800", "\u280b", "\u28ff",
 	}
 	csiSeqs := []string{

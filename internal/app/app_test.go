@@ -17,7 +17,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,10 +95,6 @@ func TestRunVersion(t *testing.T) {
 		err  string
 	}{
 		{"alone", []string{"--version"}, 0, "netdoc dev\n", ""},
-		{"as a word", []string{"version"}, 0, "netdoc dev\n", ""},
-		{"help as a word", []string{"help"}, 0, "Usage", ""},
-		{"word as a host", []string{"version:0"}, 2, "", "netdoc: invalid port"},
-		{"word with a flag stays a target", []string{"--version", "help"}, 2, "", conflict},
 		{"explicit true", []string{"--version=true"}, 0, "netdoc dev\n", ""},
 		{"empty end of options", []string{"--version", "--"}, 0, "netdoc dev\n", ""},
 		{"with compare", []string{"--version", "--compare", "a.ndoc", "b.ndoc"}, 2, "", conflict},
@@ -122,46 +117,6 @@ func TestRunVersion(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", got, tt.err)
 			}
 		})
-	}
-}
-
-// The words answer exactly what the flags answer, without a probe. Behind "--"
-// they stay what they were before: the names of two hosts.
-func TestHelpAndVersionAsWordsAndAsHosts(t *testing.T) {
-	var probed []string
-	orig := runAll
-	t.Cleanup(func() { runAll = orig })
-	runAll = func(_ context.Context, probes []diagnostic.Probe, _ time.Duration) map[diagnostic.ProbeID]diagnostic.ProbeResult {
-		results := make(map[diagnostic.ProbeID]diagnostic.ProbeResult, len(probes))
-		for _, p := range probes {
-			probed = append(probed, string(p.ID)+" "+p.Name)
-			results[p.ID] = diagnostic.ProbeResult{ID: p.ID, Status: diagnostic.StatusPass}
-		}
-		return results
-	}
-	for word, flag := range map[string]string{"help": "-h", "version": "--version"} {
-		var byWord, byFlag, stderr bytes.Buffer
-		if a, b := run([]string{word}, &byWord, &stderr), run([]string{flag}, &byFlag, &stderr); a != 0 || b != 0 || byWord.String() != byFlag.String() || stderr.Len() != 0 || len(probed) != 0 {
-			t.Errorf("%q: exit %d, %s: exit %d, same output %v, stderr %q, probes %q", word, a, flag, b, byWord.String() == byFlag.String(), stderr.String(), probed)
-		}
-		// A word beside a flag was never touched, so it shows how a host is checked.
-		probed = nil
-		var host, before bytes.Buffer
-		got, want := run([]string{"--json", "--", word}, &host, &stderr), run([]string{"--json", word}, &before, &stderr)
-		if got != 0 || want != 0 || host.String() != before.String() || !strings.Contains(host.String(), word+":443") {
-			t.Errorf("--json -- %s: exit %d, %s\nwant exit %d, %s", word, got, host.String(), want, before.String())
-		}
-		if half := len(probed) / 2; half == 0 || !slices.Equal(probed[:half], probed[half:]) {
-			t.Errorf("-- %s ran the checks %q, want the same twice", word, probed)
-		}
-		// Alone it is treated like any other host.
-		var alone bytes.Buffer
-		got, want = run([]string{"--", word}, &alone, &stderr), run([]string{"--", "example.com"}, io.Discard, &stderr)
-		if got != want || alone.String() == byFlag.String() {
-			t.Errorf("-- %s: exit %d, want %d and not the answer of %s:\n%s", word, got, want, flag, alone.String())
-		}
-		stderr.Reset()
-		probed = nil
 	}
 }
 
@@ -324,17 +279,6 @@ func TestPeerModeRejectsConflictingOrdinaryOptions(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, &stdout, &stderr); code != 2 {
 			t.Errorf("run(%q) = %d, want 2; stderr: %s", args, code, stderr.String())
-		}
-	}
-}
-
-func TestPeerFailureNamesAnInterruptedRun(t *testing.T) {
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	for ctx, want := range map[context.Context]string{canceled: "netdoc: the run was interrupted\n", t.Context(): "netdoc: no answer\n"} {
-		var stderr bytes.Buffer
-		if code := peerFailed(ctx, errors.New("no answer"), &stderr); code != 1 || stderr.String() != want {
-			t.Errorf("exit %d, %q, want %q", code, stderr.String(), want)
 		}
 	}
 }
@@ -1390,50 +1334,10 @@ func TestReportJSONContract(t *testing.T) {
 	}
 }
 
-// Without a terminal there is no screen to draw, but there is a result: a pipe or
-// a file gets the finished report as text, with the exit code of any other run.
-func TestRunWithoutATerminalWritesTheResult(t *testing.T) {
-	orig := runAll
-	t.Cleanup(func() { runAll = orig })
-	for _, tt := range []struct {
-		name   string
-		args   []string
-		status diagnostic.Status
-		code   int
-		want   []string
-	}{
-		{"all pass", nil, diagnostic.StatusPass, 0, []string{"target: none (general connection check)\n", "verdict: PASS: ", "\nchecks:\n  [PASS] "}},
-		{"one fails", []string{"example.com"}, diagnostic.StatusFail, 1, []string{"target: example.com:443 (", "verdict: FAIL: ", "\nnext action: ", "  [FAIL] "}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			runAll = func(_ context.Context, probes []diagnostic.Probe, _ time.Duration) map[diagnostic.ProbeID]diagnostic.ProbeResult {
-				res := map[diagnostic.ProbeID]diagnostic.ProbeResult{}
-				for _, p := range probes {
-					res[p.ID] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
-				}
-				res[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: tt.status}
-				return res
-			}
-			var stdout, stderr bytes.Buffer
-			if code := run(tt.args, &stdout, &stderr); code != tt.code {
-				t.Errorf("run(%q) = %d, want %d", tt.args, code, tt.code)
-			}
-			for _, want := range tt.want {
-				if !strings.Contains(stdout.String(), want) {
-					t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
-				}
-			}
-			if stderr.Len() > 0 {
-				t.Errorf("stderr = %q, want nothing", stderr.String())
-			}
-		})
-	}
-}
-
-// Watch and the Toolbox live on the screen, so without a terminal they have
-// nowhere to draw. Bubble Tea would fail on its own with a /dev/tty message and
-// exit 1, which callers cannot tell apart from a failed diagnosis; the guard
-// names the supported non-interactive path and exits 2 instead.
+// The TUI renders to stdout, so without a terminal there it has nowhere to
+// draw. Bubble Tea would fail on its own with a /dev/tty message and exit 1,
+// which callers cannot tell apart from a failed diagnosis; the guard names the
+// supported non-interactive path and exits 2 instead.
 func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 	orig := runAll
 	t.Cleanup(func() { runAll = orig })
@@ -1447,6 +1351,8 @@ func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 		args []string
 		want string
 	}{
+		{nil, fallback},
+		{[]string{"example.com"}, fallback},
 		{[]string{"-toolbox"}, toolbox},
 		{[]string{"-watch"}, fallback},
 	} {
@@ -1728,89 +1634,6 @@ func TestRunSaveWritesSnapshot(t *testing.T) {
 	}
 	if s.Redaction != nil {
 		t.Errorf("ordinary -save snapshot has redaction metadata: %+v", s.Redaction)
-	}
-}
-
-// A run that only writes a file says which one, on stderr, wherever the run
-// came from. The path is not quoted, so a Windows path can be copied.
-func TestSavingSaysWhichFileWasWritten(t *testing.T) {
-	fixedNow(t, "2026-03-04T05:06:07Z")
-	stubPassingRun(t)
-	stubRemote(t, remoteAnswer(true), nil)
-	for _, tt := range []struct {
-		flag string
-		args []string
-		want string
-	}{
-		{"--save", []string{"example.com"}, "Snapshot written to "},
-		{"--support", []string{"example.com"}, "Sanitized support snapshot written to "},
-		{"--save", []string{"--via", "server", "example.com"}, "Snapshot written to "},
-		{"--support", []string{"--via", "server", "example.com"}, "Sanitized support snapshot written to "},
-		{"--save", []string{"--profile", "ssh", "example.com"}, "Profile snapshot written to "},
-		{"--support", []string{"--profile", "ssh", "example.com"}, "Sanitized support profile snapshot written to "},
-	} {
-		path := filepath.Join(t.TempDir(), "run.ndoc")
-		var stdout, stderr bytes.Buffer
-		if got := run(append([]string{tt.flag, path}, tt.args...), &stdout, &stderr); got != 0 {
-			t.Fatalf("%s %q: exit = %d, want 0; stderr: %s", tt.flag, tt.args, got, stderr.String())
-		}
-		if stdout.Len() != 0 || !strings.HasSuffix("\n"+stderr.String(), "\n"+tt.want+path+"\n") {
-			t.Errorf("%s %q: stdout %q, stderr %q, want %q as the last line of stderr", tt.flag, tt.args, stdout.String(), stderr.String(), tt.want+path)
-		}
-	}
-}
-
-// The line must name the one file that was written. So a name the terminal
-// cannot show is quoted, and so is a name that already looks like a quoted one.
-func TestSavedPathNamesOneFile(t *testing.T) {
-	fixedNow(t, "2026-03-04T05:06:07Z")
-	stubPassingRun(t)
-	t.Chdir(t.TempDir())
-	names := map[string]string{} // by the line that names them
-	for _, tt := range []struct {
-		name   string
-		quoted bool
-	}{
-		{"run.ndoc", false},
-		{"my run.ndoc", false},
-		{`C:\Users\ada\run.ndoc`, false},
-		{`a\tb.ndoc`, false},
-		{"a\tb.ndoc", true},
-		{`"a\tb.ndoc"`, true},
-		{"a\u200db.ndoc", true},
-		{`"a\u200db.ndoc"`, true},
-		{"ab.ndoc", false},
-		{"run.ndoc ", true},
-	} {
-		var stderr bytes.Buffer
-		announceSaved(&stderr, headless{save: tt.name}, "snapshot")
-		shown, ok := strings.CutPrefix(strings.TrimSuffix(stderr.String(), "\n"), "Snapshot written to ")
-		if !ok || (shown != tt.name) != tt.quoted {
-			t.Errorf("%q is shown as %s, want quoted %v", tt.name, shown, tt.quoted)
-		}
-		if other, taken := names[shown]; taken {
-			t.Errorf("%q and %q are both shown as %s", other, tt.name, shown)
-		}
-		names[shown] = tt.name
-		if runtime.GOOS == "windows" {
-			continue // its files cannot have most of these names
-		}
-		// The way back: what the line shows leads to the file that is there.
-		if got := run([]string{"--save", tt.name, "example.com"}, io.Discard, &stderr); got != 0 {
-			t.Fatalf("saving %q: exit %d: %s", tt.name, got, stderr.String())
-		}
-		if tt.quoted {
-			var err error
-			if shown, err = strconv.Unquote(shown); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := os.Remove(shown); err != nil {
-			t.Errorf("%q: the line leads to no file: %v", tt.name, err)
-		}
-		if left, _ := os.ReadDir("."); len(left) != 0 {
-			t.Errorf("%q: another file was written: %v", tt.name, left)
-		}
 	}
 }
 

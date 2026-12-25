@@ -248,30 +248,6 @@ func TestCompactViewKeepsFailingRow(t *testing.T) {
 	}
 }
 
-// TestAWarningNobodyIsBlamedForIsSelected: the answer says "with some
-// warnings", so the row beside it has to be one, not the first that passed.
-func TestAWarningNobodyIsBlamedForIsSelected(t *testing.T) {
-	m := newModel(mustTarget(t, "example.com:443"), false)
-	doneResults(&m, "")
-	if row := m.focusTarget(); row != -1 {
-		t.Fatalf("a run without a warning moves the cursor to row %d", row)
-	}
-	m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusWarn, Detail: "slow answer"}
-	m.refreshAnalysis()
-	if m.focusRow() != -1 {
-		t.Fatal("the diagnosis blames a row, so this no longer tests a warning on its own")
-	}
-	if row := m.focusTarget(); row < 0 || m.probes[row].ID != diagnostic.ProbeDNS {
-		t.Errorf("the cursor goes to row %d, want the DNS row with the warning", row)
-	}
-	// What the diagnosis blames still comes first.
-	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail}
-	m.refreshAnalysis()
-	if row := m.focusTarget(); row != m.focusRow() || row < 0 {
-		t.Errorf("the cursor goes to row %d, want the blamed row %d", row, m.focusRow())
-	}
-}
-
 // TestCompactViewKeepsWarnRow: a warning is not a pass, whether or not the
 // verdict rests on it. This one does not: nothing blames the QUIC row.
 func TestCompactViewKeepsWarnRow(t *testing.T) {
@@ -386,80 +362,6 @@ func TestCompactViewKeepsRowsThatDidNotPass(t *testing.T) {
 	}
 	if hidden := passingRowsOffScreen(m, v); !strings.Contains(collapsedRow(v), fmt.Sprintf("%d other checks passed", hidden)) {
 		t.Errorf("skipped rows leaked into the passed count: summary = %q, hidden = %d", collapsedRow(v), hidden)
-	}
-}
-
-// TestCompactViewFoldsWhatAFailureStopped: one failed check stops the checks
-// that need it. They are counted in the summary, and the failure keeps its row.
-func TestCompactViewFoldsWhatAFailureStopped(t *testing.T) {
-	for _, tc := range []struct {
-		failed diagnostic.ProbeID
-		want   string
-	}{
-		{diagnostic.ProbeDNS, "· 5 skipped, 5 passed (a expand)"},
-		{diagnostic.ProbeTargetTCP, "· 3 skipped, 7 passed (a expand)"},
-		{diagnostic.ProbeTLS, "· 1 skipped, 9 passed (a expand)"},
-	} {
-		m, v := renderAt(t, pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{tc.failed: diagnostic.StatusFail}))
-		if got := strings.TrimSpace(collapsedRow(v)); got != tc.want || !hasRow(v, probeName(t, m, tc.failed)) {
-			t.Errorf("%s failed: summary %q, want %q, and a row for the failure:\n%s", tc.failed, got, tc.want, v)
-		}
-		_, open := renderAt(t, press(t, m, "a"))
-		for _, i := range m.checkRows() {
-			name := m.probes[i].Name
-			if m.results[m.probes[i].ID].Status == diagnostic.StatusSkip && (hasRow(v, name) || !hasRow(open, name)) {
-				t.Errorf("%s failed: %q is one of the folded rows, and `a` has to show it:\n%s\n%s", tc.failed, name, v, open)
-			}
-		}
-	}
-}
-
-// TestChecksFoldOnlyBehindAKeyThatOpensThem: the line of the folded checks
-// names a key, and pressing that key has to show them. Where another action
-// takes the key, or its first part, every check keeps its row.
-func TestChecksFoldOnlyBehindAKeyThatOpensThem(t *testing.T) {
-	for name, tc := range map[string]struct {
-		expand, theme, top []string
-		key                string
-	}{
-		"own key":                      {[]string{"a"}, []string{"T"}, []string{"g"}, "a"},
-		"own sequence":                 {[]string{"z a"}, []string{"T"}, []string{"g"}, "z a"},
-		"sequence beside a sequence":   {[]string{"g a"}, []string{"T"}, []string{"g g"}, "g a"},
-		"key of another action":        {[]string{"x"}, []string{"x"}, []string{"g"}, ""},
-		"sequence of another action":   {[]string{"z a"}, []string{"z a"}, []string{"g"}, ""},
-		"first part runs an action":    {[]string{"g a"}, []string{"T"}, []string{"g"}, ""},
-		"only the second key is free":  {[]string{"x", "z"}, []string{"x"}, []string{"g"}, "z"},
-		"only the sequence is blocked": {[]string{"g a", "z"}, []string{"T"}, []string{"g"}, "z"},
-		"no key":                       {nil, []string{"T"}, []string{"g"}, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail})
-			keys := clonePreset(defaultPreset)
-			keys[ctxList][actExpand], keys[ctxList][actTheme], keys[ctxList][actTop] = tc.expand, tc.theme, tc.top
-			m.keys = newKeymap(keys)
-			// Wide, narrow enough to wrap the line, and wide again.
-			for _, width := range []int{100, 24, 100} {
-				m, _ = sized(t, m, width, 90)
-				v := ansi.Strip(m.View())
-				words := strings.Join(strings.Fields(v), " ")
-				if tc.key == "" {
-					if _, hidden := m.compactRows(); hidden != (hiddenRows{}) || strings.Contains(words, "expand)") {
-						t.Fatalf("%d columns: no key opens the folded checks, but %+v are folded:\n%s", width, hidden, v)
-					}
-					continue
-				}
-				if !strings.Contains(words, "5 skipped, 5 passed ("+displaySeq(tc.key)+" expand)") {
-					t.Fatalf("%d columns: the line does not name the key %q:\n%s", width, tc.key, v)
-				}
-				open := m
-				for _, key := range strings.Fields(tc.key) {
-					open = press(t, open, key)
-				}
-				if shown, _ := open.compactRows(); len(shown) != len(open.checkRows()) {
-					t.Fatalf("%d columns: %q shows %d of %d checks:\n%s", width, tc.key, len(shown), len(open.checkRows()), ansi.Strip(open.View()))
-				}
-			}
-		})
 	}
 }
 
@@ -728,10 +630,10 @@ func TestCollapsedRowCountsPassedAndNAApart(t *testing.T) {
 // TestCollapsedRowFitsThePanel: the summary sits in a 36-column panel, and a
 // row that wraps costs the block a second display row no row count saw coming.
 func TestCollapsedRowFitsThePanel(t *testing.T) {
-	for _, tc := range []struct{ pass, na, skip int }{{13, 0, 0}, {0, 13, 0}, {13, 13, 0}, {1, 1, 0}, {0, 0, 13}, {13, 0, 9}, {0, 13, 9}, {9, 9, 9}, {10, 2, 2}} {
-		row := ansi.Strip(healthyModel(t).collapsedChecksRow(hiddenRows{pass: tc.pass, na: tc.na, skip: tc.skip}))
+	for _, tc := range []struct{ pass, na int }{{13, 0}, {0, 13}, {13, 13}, {1, 1}} {
+		row := ansi.Strip(healthyModel(t).collapsedChecksRow(tc.pass, tc.na))
 		if w := lipgloss.Width(row); w > 36 {
-			t.Errorf("collapsedChecksRow(%+v) = %q, %d columns wide, want at most 36", tc, row, w)
+			t.Errorf("collapsedChecksRow(%d, %d) = %q, %d columns wide, want at most 36", tc.pass, tc.na, row, w)
 		}
 	}
 }

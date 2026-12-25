@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"os"
 	"strings"
 	"testing"
 )
@@ -90,40 +89,6 @@ func TestInternetProbeSurfacesRouteCauseAsFix(t *testing.T) {
 	}
 }
 
-// A dial this machine refused itself never left it, so no route is to blame. A
-// single attempt that failed any other way did leave it.
-func TestProbesNameABlockOnThisComputer(t *testing.T) {
-	ops := func(second error) *netops {
-		return &netops{
-			dialContext: func(_ context.Context, network, address string) (net.Conn, error) {
-				err := blockedHereErrno
-				if network == "tcp6" {
-					err = hostUnreachableErrno
-				} else if strings.HasPrefix(address, "8.8.8.8") {
-					err = second
-				}
-				return nil, &net.OpError{Op: "dial", Net: network, Err: os.NewSyscallError("connect", err)}
-			},
-			interfaces: func() ([]net.Interface, error) { return nil, nil },
-			routeCause: func(net.IP) string { return RouteCauseSelectedPathFailed },
-		}
-	}
-	addrs := map[ProbeID]ProbeResult{ProbeDNS: {Status: StatusPass, Addrs: []net.IP{net.ParseIP("1.1.1.1"), net.ParseIP("8.8.8.8"), net.ParseIP("2001:db8::1")}}}
-	both := func(second error) (internet, target ProbeResult) {
-		return ops(second).internetProbe(context.Background(), nil), ops(second).targetTCPProbe(443, nil)(context.Background(), addrs)
-	}
-	internet, target := both(blockedHereErrno)
-	for _, r := range []ProbeResult{internet, target} {
-		if r.Status != StatusFail || r.Cause != ConnectionCauseBlockedHere || r.Fix != routeFix(ConnectionCauseBlockedHere) {
-			t.Errorf("every dial blocked here: %+v", r)
-		}
-	}
-	internet, target = both(connectionRefusedErrno)
-	if internet.Cause != RouteCauseSelectedPathFailed || target.Cause != "" {
-		t.Errorf("one dial was answered from outside, causes %q and %q", internet.Cause, target.Cause)
-	}
-}
-
 // A proxy-only network is healthy, not a broken routing table. It legitimately
 // has no default route, so the route hint must not survive the downgrade and
 // tell a working machine to repair a route it does not need. The cause stays
@@ -141,7 +106,7 @@ func TestDowngradedEgressDropsRouteRepairAdvice(t *testing.T) {
 		{"another path works", map[ProbeID]ProbeResult{
 			ProbeInternet:  {Status: StatusFail, Cause: RouteCauseSelectedPathFailed, Fix: routeFix(RouteCauseSelectedPathFailed)},
 			ProbeDNS:       {Status: StatusPass},
-			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: homeIP, Routes: outThroughGateway(net.ParseIP("93.184.216.34"))},
+			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34")},
 		}},
 	} {
 		Finalize(c.res)

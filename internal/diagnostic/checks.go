@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
@@ -59,11 +58,6 @@ const (
 	ConnectionCauseLANBinding     = "lan_binding_unavailable"
 	ConnectionCauseCanceled       = "canceled"
 )
-
-// ConnectionCauseBlockedHere records that this machine refused to start every
-// connection of a row it had a route for. No packet left, so neither the router
-// nor the network had a part in it.
-const ConnectionCauseBlockedHere = "blocked_on_this_computer"
 
 // RouteCausePreferredPathAlternateReachable requires failed reference dials
 // and a successful target connection through a lower-preference default path.
@@ -283,14 +277,6 @@ func (r ProbeResult) ReusedFrom() (time.Time, bool) {
 	return r.reusedFrom, !r.reusedFrom.IsZero()
 }
 
-// Downgraded reports whether this check failed and only counts as a warning
-// because another path carried traffic. What it observed is still a failure.
-func (r ProbeResult) Downgraded() bool { return r.downgraded }
-
-// NotConnected reports whether every interface was seen without a link. No other
-// failure of the interface check shows that.
-func (r ProbeResult) NotConnected() bool { return r.Cause == ifaceNoUsableLink }
-
 // FreshHTTPResponseCode returns only a response observed on this pass.
 // Reused checks and historical results without this field cannot supply it.
 func (r ProbeResult) FreshHTTPResponseCode() (int, bool) {
@@ -351,11 +337,6 @@ const (
 	// warnRTT is the connect latency above which a successful dial is reported
 	// as degraded rather than a clean pass.
 	warnRTT = 500 * time.Millisecond
-
-	// warnLookup is the same for a name lookup, from the first question to the
-	// answer. It lies above half of DefaultProbeTimeout, where the question is
-	// asked again: one that was only lost once is not a slow name server.
-	warnLookup = 3 * time.Second
 )
 
 // Proxy failure causes. Detail and Fix remain the user-facing explanation;
@@ -793,12 +774,6 @@ func (o *netops) buildProbes(t *Target, publicDNS string, publicDNSAuto bool, ex
 	return probes
 }
 
-// onThisComputer reports a target reached without any network interface.
-func onThisComputer(t *Target) bool {
-	name := strings.ToLower(strings.TrimSuffix(t.Host, "."))
-	return t.IP.IsLoopback() || name == "localhost" || strings.HasSuffix(name, ".localhost")
-}
-
 // buildProbeGraph assembles the DAG. publicDNS is the second-opinion resolver;
 // "" leaves the row out entirely rather than emitting a skipped one, and
 // publicDNSAuto lets an unnamed one cross to the other address family.
@@ -842,11 +817,6 @@ func (o *netops) buildProbeGraph(t *Target, publicDNS string, publicDNSAuto bool
 	target, bind := o.forTarget(t)
 	hp := net.JoinHostPort(host, strconv.Itoa(port)) // brackets IPv6 literals
 	dns := Probe{ID: ProbeDNS, Name: "DNS " + host, Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(host, t.IP)}
-	// A service on this computer answers without any network, so nothing about
-	// it waits for one. A run bound to an interface still checks that first.
-	if o.sources == nil && onThisComputer(t) {
-		dns.Deps = nil
-	}
 	// Only a target with a TLS and HTTPS chain shares its socket. Every other
 	// shape keeps each row dialing for itself.
 	var link *targetLink

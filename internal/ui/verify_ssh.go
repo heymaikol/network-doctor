@@ -706,7 +706,7 @@ func (m model) verifyView() string {
 				if i > 0 {
 					name = textsafe.Clean(p.profiles[i-1])
 				}
-				marker := "▹ "
+				marker := "  "
 				if (i == 0 && p.profile == "") || (i > 0 && p.profile == p.profiles[i-1]) {
 					marker = "✓ "
 				}
@@ -755,7 +755,16 @@ func (m model) verifyView() string {
 			start := min(max(0, p.keyIdx-visible/2), max(0, len(p.keys)-visible))
 			for i := start; i < min(start+visible, len(p.keys)); i++ {
 				name := keyPickerPathLabel(p.keys[i], max(w-9, 12))
-				line := m.pickerRow(name, i == p.keyIdx, p.row == vrKey, p.keyChosen)
+				marker := "  "
+				if p.keyChosen && i == p.keyIdx {
+					marker = "✓ "
+				} else if p.row == vrKey && i == p.keyIdx {
+					marker = "▸ "
+				}
+				line := marker + name
+				if i == p.keyIdx && (p.keyChosen || p.row == vrKey) {
+					line = m.st.sel.Render(line)
+				}
 				b.WriteString("    " + line + "\n")
 			}
 			b.WriteString("\n    " + m.st.faint.Render("choose with arrows, press enter to select") + "\n")
@@ -770,7 +779,16 @@ func (m model) verifyView() string {
 			for i := start; i < min(start+visible, len(p.agentKeys)); i++ {
 				k := p.agentKeys[i]
 				name := agentPickerKeyLabel(k, max(w-9, 12))
-				line := m.pickerRow(name, i == p.agentIdx, p.row == vrAgent, p.agentChosen)
+				marker := "  "
+				if p.agentChosen && i == p.agentIdx {
+					marker = "✓ "
+				} else if p.row == vrAgent && i == p.agentIdx {
+					marker = "▸ "
+				}
+				line := marker + name
+				if i == p.agentIdx && (p.agentChosen || p.row == vrAgent) {
+					line = m.st.sel.Render(line)
+				}
 				b.WriteString("    " + line + "\n")
 			}
 			b.WriteString("\n    " + m.st.faint.Render("choose with arrows, press enter to select") + "\n")
@@ -788,27 +806,12 @@ func (m model) verifyView() string {
 	if p.note != "" {
 		b.WriteString("\n" + m.st.warn.Render(textsafe.Clean(p.note)))
 	}
-	keys := []string{"↑/↓", "navigate", "tab", "next", "enter", "run", "esc", "close"}
+	keys := []string{"↑/↓", "navigate", "enter", "run", "tab", "next", "esc", "close"}
 	if p.row == vrProfile || (p.row == vrKey && verifyMethods[p.method] == sshverify.MethodKey) || (p.row == vrAgent && verifyMethods[p.method] == sshverify.MethodAgent) {
-		keys = []string{"↑/↓", "choose/move", "tab", "next", "enter", "select", "esc", "close"}
+		keys = []string{"↑/↓", "choose/move", "enter", "select", "tab", "next", "esc", "close"}
 	}
-	body := strings.TrimRight(b.String(), "\n")
-	before, _, _ := strings.Cut(body, "▸ ")
-	return m.focusView(body, strings.Count(before, "\n"), w, keys...)
-}
-
-// pickerRow is one key in a list. Where the arrows move in the list, the row
-// says so, also when it holds the chosen key: the short form keeps that row.
-func (m model) pickerRow(name string, current, focused, chosen bool) string {
-	switch {
-	case current && focused && chosen:
-		return m.st.sel.Render("▸ " + name + " ✓")
-	case current && focused:
-		return m.st.sel.Render("▸ " + name)
-	case current && chosen:
-		return m.st.sel.Render("✓ " + name)
-	}
-	return "▹ " + name
+	return m.st.focusPanel.Width(w).Render(strings.TrimRight(b.String(), "\n")) + "\n" +
+		m.quitNoticeFooter(helpKeys(m.st, m.width, keys...))
 }
 
 // Leave the verification buttons reachable when the terminal is short. The

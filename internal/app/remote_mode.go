@@ -134,7 +134,9 @@ func runVia(parent context.Context, h headless, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "netdoc:", flagName+":", textsafe.Clean(err.Error()))
 			return 2
 		}
-		announceSaved(stderr, h, "snapshot")
+		if h.support {
+			fmt.Fprintf(stderr, "Sanitized support snapshot written to %q\n", textsafe.Clean(h.save))
+		}
 	}
 	if rep.OK {
 		return 0

@@ -270,7 +270,7 @@ func TestDisconnectAfterAuthenticationEndsSessionCleanly(t *testing.T) {
 	_ = conn.Close()
 	select {
 	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "read connector evidence: the other computer ended the session") {
+		if err == nil || !strings.Contains(err.Error(), "read connector evidence") {
 			t.Fatalf("disconnect error = %v", err)
 		}
 	case <-time.After(2 * time.Second):

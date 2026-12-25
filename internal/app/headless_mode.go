@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -76,9 +74,6 @@ type headless struct {
 	// json asks for the report on stdout. It is independent of save: a run can
 	// want the artifact, the report, or both.
 	json bool
-	// text asks for the same report in words, for a local run whose output is
-	// not a terminal.
-	text bool
 	// save is the .ndoc destination, empty when no snapshot was asked for.
 	save    string
 	support bool
@@ -228,12 +223,6 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 				return 1
 			}
 		}
-		if h.text {
-			if _, err := fmt.Fprint(stdout, reportText(rep)); err != nil {
-				fmt.Fprintln(stderr, "netdoc:", err)
-				return 1
-			}
-		}
 		// The snapshot is written after the report, so a save that fails leaves
 		// the stdout contract already honored: the run's answer reaches a pipe
 		// either way, and only the exit code says the artifact is missing.
@@ -246,7 +235,9 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 				fmt.Fprintln(stderr, "netdoc:", flagName+":", textsafe.Clean(err.Error()))
 				return 2
 			}
-			announceSaved(stderr, h, "snapshot")
+			if h.support {
+				fmt.Fprintf(stderr, "Sanitized support snapshot written to %q\n", textsafe.Clean(h.save))
+			}
 		}
 		if !h.watch {
 			return code
@@ -257,26 +248,6 @@ func runHeadless(ctx context.Context, h headless, stdout, stderr io.Writer) int 
 		case <-watchAfter(h.pause()):
 		}
 	}
-}
-
-// announceSaved says where the artifact went. It goes to stderr, because stdout
-// is empty or holds the report. The path is printed as it is and not quoted: a
-// quoted Windows path has every backslash twice and cannot be copied. Only a
-// path the terminal cannot show as it is gets quoted, and one that would look
-// quoted itself: no two files may share a line. The file is there already, so a
-// stderr that nobody reads must neither end the program nor change its exit code.
-func announceSaved(stderr io.Writer, h headless, what string) {
-	if h.support {
-		what = "sanitized support " + what
-	}
-	path := h.save
-	if textsafe.Clean(path) != path || strings.TrimSpace(path) != path || strings.HasPrefix(path, `"`) {
-		path = strconv.Quote(path)
-	}
-	_ = withVerifyReportWriter(stderr, func(out io.Writer) error {
-		_, err := fmt.Fprintln(out, strings.ToUpper(what[:1])+what[1:], "written to", path)
-		return err
-	})
 }
 
 type diagnosisOutput struct {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net"
 	"strings"
-	"time"
 )
 
 // Per-GOOS fix hints for failures whose remedy is OS-specific. goos is a
@@ -63,8 +62,6 @@ func tlsFix(err error) string {
 		return "the port answered but not with TLS: plaintext service or wrong port?"
 	case timeoutError(err):
 		return "TLS check timed out; read the Path MTU row: it says whether full-size packets are reaching the far end (VPN, PPPoE, or tunnel)"
-	case tlsFailureCause(err, time.Now()) == TLSCauseConnectionClosed:
-		return "the connection was cut during TLS: plaintext service, refused TLS version, or a firewall or proxy in between?"
 	}
 	return "TLS broken: clock skew, bad/expired cert, or MITM proxy?"
 }
@@ -128,8 +125,6 @@ const egressFix = "no egress to the reference endpoints during this run: proxy-o
 // unrecognized cause keeps the generic hint rather than guessing.
 func routeFix(cause string) string {
 	switch cause {
-	case ConnectionCauseBlockedHere:
-		return "this computer refused to start these connections: look for a rule in its own firewall or security program"
 	case RouteCauseNoDefaultRoute:
 		return "no default route: nothing in the routing table leads off this network, check DHCP, the VPN, or a static route"
 	case RouteCauseGatewayUnreachable:

@@ -51,16 +51,6 @@ func versionString(injected, module string) string {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	// The word alone is a question, not a host to check. For a machine with that
-	// name write "netdoc -- help".
-	if len(args) == 1 {
-		switch args[0] {
-		case "help":
-			args = []string{"-h"}
-		case "version":
-			args = []string{"--version"}
-		}
-	}
 	// The far end of --via, checked before the flag set exists. It is not a
 	// flag: it never appears in --help, on a man page, or in a completion,
 	// because it is one netdoc talking to another and there is nothing for a
@@ -598,21 +588,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runHeadless(context.Background(), h, stdout, stderr)
 	}
 
-	// With no terminal on stdout the TUI has nowhere to draw. A finished run is
-	// written out as text instead, so a pipe or a file gets the result. The
-	// modes that only exist live name the fix and exit 2: the environment is
-	// wrong, not the network, and exit 1 already means "a check failed".
+	// With no terminal on stdout the TUI has nowhere to draw: bubbletea would
+	// fail on its own with a /dev/tty message that reads like a bug, and it
+	// would spend exit 1, which is already "a check failed". Name the fix and
+	// exit 2 instead: the environment is wrong, not the network.
 	if !stdoutIsTerminal(stdout) {
 		if *toolbox {
 			fmt.Fprintln(stderr, "netdoc: --toolbox needs an interactive terminal on stdout")
 			return 2
 		}
-		if *watch || *casePreview {
-			fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
-			return 2
-		}
-		h.text = true
-		return runHeadless(context.Background(), h, stdout, stderr)
+		fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
+		return 2
 	}
 
 	// No mouse tracking: terminals translate the wheel to arrow keys in the

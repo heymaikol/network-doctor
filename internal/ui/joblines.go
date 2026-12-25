@@ -201,14 +201,9 @@ func (m *model) vpHeight() int {
 		return 20
 	}
 	// header above, one context line below, then the footer
-	return m.viewRows(m.outputChrome())
-}
-
-// fitViewport is for what changes the rows of the output without changing its
-// lines: a filter that was applied, a started key.
-func (m *model) fitViewport(rows int) {
-	m.vp.fit(rows)
-	if m.follow {
-		m.vp.GotoBottom()
+	h := m.height - lipgloss.Height(m.viewerHeader()) - 1 - lipgloss.Height(m.viewerFooter())
+	if h < 3 {
+		h = 3
 	}
+	return h
 }

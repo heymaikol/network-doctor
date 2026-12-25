@@ -172,7 +172,7 @@ func (silentConn) SetReadDeadline(time.Time) error { return nil }
 type resetConn struct{ fakeConn }
 
 func (resetConn) Read([]byte) (int, error) {
-	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionResetErrno}}
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}
 }
 func (resetConn) Write(p []byte) (int, error)     { return len(p), nil }
 func (resetConn) SetReadDeadline(time.Time) error { return nil }
@@ -265,7 +265,7 @@ func TestTargetTCPProbeClassifiesOnlyWrappedSocketRefusal(t *testing.T) {
 	}{
 		{"connection refused", wrappedConnectError(connectionRefusedErrno), ConnectionCauseRefused},
 		{"timeout", wrappedConnectError(os.ErrDeadlineExceeded), ""},
-		{"connection reset", wrappedConnectError(connectionResetErrno), ""},
+		{"connection reset", wrappedConnectError(syscall.ECONNRESET), ""},
 		{"EOF", io.EOF, ""},
 		{"closed connection", net.ErrClosed, ""},
 		{"network unreachable", wrappedConnectError(syscall.ENETUNREACH), ""},
@@ -562,64 +562,6 @@ func TestDNSProbeResamplesWithoutCuttingTheFirstQuery(t *testing.T) {
 				t.Errorf("status = %v (%s) after %d lookups, want PASS", r.Status, r.Detail, attempts.Load())
 			}
 		})
-	}
-}
-
-// An answer that takes seconds is an answer, and the wait before every page all
-// the same: the row says so instead of reading like a resolver that is well.
-func TestDNSProbeWarnsAboutASlowAnswer(t *testing.T) {
-	for took, want := range map[time.Duration]Status{warnLookup - time.Millisecond: StatusPass, warnLookup: StatusWarn} {
-		synctest.Test(t, func(t *testing.T) {
-			ops := &netops{lookupIP: func(context.Context, string) ([]net.IP, []string, error) {
-				time.Sleep(took)
-				return []net.IP{net.ParseIP("192.0.2.1")}, nil, nil
-			}}
-			r := ops.dnsProbe("example.com", nil)(t.Context(), nil)
-			if r.Status != want || strings.Contains(r.Detail, "slow answer (3000ms)") != (want == StatusWarn) || (r.Fix != "") != (want == StatusWarn) {
-				t.Errorf("after %v: %v, %q, fix %q; want %v", took, r.Status, r.Detail, r.Fix, want)
-			}
-			if len(r.Addrs) != 1 {
-				t.Errorf("after %v: addresses %v, want the one that was answered", took, r.Addrs)
-			}
-			time.Sleep(took) // the second question ends before the clock does
-		})
-	}
-	// Only the first question was lost. The resolver answers at once.
-	synctest.Test(t, func(t *testing.T) {
-		start := time.Now()
-		ops := &netops{lookupIP: func(ctx context.Context, _ string) ([]net.IP, []string, error) {
-			if time.Since(start) == 0 {
-				<-ctx.Done()
-				return nil, nil, ctx.Err()
-			}
-			return []net.IP{net.ParseIP("192.0.2.1")}, nil, nil
-		}}
-		if r := ops.dnsProbe("example.com", nil)(t.Context(), nil); r.Status != StatusPass || time.Since(start) != DefaultProbeTimeout/2 {
-			t.Errorf("a lost question: %v, %q after %v; want PASS with the second one", r.Status, r.Detail, time.Since(start))
-		}
-	})
-}
-
-// A slow resolver is an impaired rung and nothing else: no failure is claimed,
-// with or without a target.
-func TestASlowNameLookupIsDegradedNotBroken(t *testing.T) {
-	ip := []net.IP{net.ParseIP("192.0.2.1")}
-	res := map[ProbeID]ProbeResult{
-		ProbeInternet:  {Status: StatusPass},
-		ProbeDNS:       {Status: StatusWarn, Addrs: ip},
-		ProbeTargetTCP: {Status: StatusPass, SelectedIP: ip[0]},
-	}
-	for _, tc := range []struct {
-		target *Target
-		order  []ProbeID
-		want   string
-	}{
-		{nil, []ProbeID{ProbeInternet, ProbeDNS}, "Online, but some checks are degraded (see the ! rows for details)."},
-		{&Target{Host: "example.com", Port: 443}, []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP}, "The target works, but some checks are degraded (see the ! rows for details)."},
-	} {
-		if d := Interpret(tc.target, tc.order, res); d.Verdict != VerdictDegraded || len(d.Findings) != 0 || d.Summary != tc.want {
-			t.Errorf("target %v: verdict %q, summary %q, findings %v", tc.target, d.Verdict, d.Summary, d.Findings)
-		}
 	}
 }
 
@@ -1480,9 +1422,8 @@ func TestTLSProbeClassifiesStructuredFailures(t *testing.T) {
 		{"unknown issuer", x509.UnknownAuthorityError{Cert: leaf}, TLSCauseUntrustedIssuer},
 		{"timeout", context.DeadlineExceeded, TLSCauseTimeout},
 		{"closed", io.ErrUnexpectedEOF, TLSCauseConnectionClosed},
-		{"reset", connectionResetErrno, TLSCauseConnectionClosed},
-		{"refused", connectionRefusedErrno, TLSCauseTCPUnreachable},
-		{"no route", hostUnreachableErrno, TLSCauseTCPUnreachable},
+		{"reset", syscall.ECONNRESET, TLSCauseConnectionClosed},
+		{"refused", syscall.ECONNREFUSED, TLSCauseTCPUnreachable},
 		{"protocol", tls.RecordHeaderError{Msg: "not TLS"}, TLSCauseHandshake},
 	}
 	for _, tc := range tests {
@@ -3846,7 +3787,7 @@ type eofResetConn struct{ net.Conn }
 func (c eofResetConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if errors.Is(err, io.EOF) {
-		err = &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionResetErrno}}
+		err = &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}
 	}
 	return n, err
 }
@@ -4223,7 +4164,7 @@ func TestTLSTimeoutJoinsPathMTUCorrelationOnlyAfterConnecting(t *testing.T) {
 			return client, nil
 		}, cause: TLSCauseTimeout, stalled: true, withPMTU: DiagnosisProbablePathMTU, withoutPMTU: DiagnosisTLSTimeout},
 		{name: "dial refused", dial: func(context.Context, string, string) (net.Conn, error) {
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", connectionRefusedErrno)}
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
 		}, cause: TLSCauseTCPUnreachable, withPMTU: DiagnosisTLSTCPUnreachable, withoutPMTU: DiagnosisTLSTCPUnreachable},
 		// The far end answering by closing is an answer, never a stall.
 		{name: "closed during handshake", dial: func(context.Context, string, string) (net.Conn, error) {

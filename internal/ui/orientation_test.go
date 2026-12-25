@@ -254,14 +254,13 @@ func TestOrientationYieldsBeforeTheDiagnosis(t *testing.T) {
 	for _, size := range [][2]int{{120, 40}, {100, 30}, {80, 24}, {70, 20}, {80, 14}, {80, 10}, {80, 8}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := jobModel(t, size[0], size[1])
-			m.reasons = true
 			m.cur.active = &job{}
 			m.cur.status, m.cur.start = JobRunning, time.Now()
 			view := ansi.Strip(m.View())
 			if !strings.Contains(view, "Cannot resolve example.com") {
 				t.Errorf("the verdict must survive:\n%s", view)
 			}
-			if !strings.Contains(strings.ToLower(view), "press r to retest") && !strings.Contains(view, "[R] retest") {
+			if !strings.Contains(strings.ToLower(view), "press r to retest") {
 				t.Errorf("the remediation must survive:\n%s", view)
 			}
 			// The heading rides on the rule the pane already drew, so it is

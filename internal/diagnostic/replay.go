@@ -17,39 +17,21 @@ var errReplayedAttempt = errors.New("recorded connection attempt failed")
 // constructing or running probes. The diagnosis stored in s is historical and
 // is deliberately ignored.
 func ReplaySnapshot(s snapshot.Snapshot) (Diagnosis, error) {
-	target, order, results, err := replayEvidence(s)
-	if err != nil {
-		return Diagnosis{}, err
-	}
-	return Interpret(target, order, results), nil
-}
-
-// ExplainSnapshot is Explain for one ordinary snapshot, from the same evidence.
-func ExplainSnapshot(s snapshot.Snapshot) (Explanation, error) {
-	target, order, results, err := replayEvidence(s)
-	if err != nil {
-		return Explanation{}, err
-	}
-	return Explain(target, order, results), nil
-}
-
-// replayEvidence reads back what the checks of a snapshot found.
-func replayEvidence(s snapshot.Snapshot) (*Target, []ProbeID, map[ProbeID]ProbeResult, error) {
 	if s.Schema != snapshot.Schema && s.Schema != snapshot.SupportSnapshotSchemaV2 {
-		return nil, nil, nil, fmt.Errorf("replay snapshot schema %q, want %q", s.Schema, snapshot.Schema)
+		return Diagnosis{}, fmt.Errorf("replay snapshot schema %q, want %q", s.Schema, snapshot.Schema)
 	}
 	if s.Schema == snapshot.SupportSnapshotSchemaV2 {
 		if err := snapshot.Validate(s); err != nil {
-			return nil, nil, nil, fmt.Errorf("replay snapshot schema %q: %w", s.Schema, err)
+			return Diagnosis{}, fmt.Errorf("replay snapshot schema %q: %w", s.Schema, err)
 		}
 	}
 	if s.Incident != nil {
-		return nil, nil, nil, errors.New("replay requires an ordinary snapshot, not a watch incident")
+		return Diagnosis{}, errors.New("replay requires an ordinary snapshot, not a watch incident")
 	}
 
 	target, err := replayTarget(s.Target)
 	if err != nil {
-		return nil, nil, nil, err
+		return Diagnosis{}, err
 	}
 	order := make([]ProbeID, 0, len(s.Checks))
 	results := make(map[ProbeID]ProbeResult, len(s.Checks))
@@ -57,10 +39,10 @@ func replayEvidence(s snapshot.Snapshot) (*Target, []ProbeID, map[ProbeID]ProbeR
 	for _, check := range s.Checks {
 		id := ProbeID(check.ID)
 		if !replayProbeID(id) {
-			return nil, nil, nil, fmt.Errorf("replay snapshot has unsupported check %q", check.ID)
+			return Diagnosis{}, fmt.Errorf("replay snapshot has unsupported check %q", check.ID)
 		}
 		if seen[id] {
-			return nil, nil, nil, fmt.Errorf("replay snapshot repeats check %q", check.ID)
+			return Diagnosis{}, fmt.Errorf("replay snapshot repeats check %q", check.ID)
 		}
 		seen[id] = true
 		order = append(order, id)
@@ -69,11 +51,11 @@ func replayEvidence(s snapshot.Snapshot) (*Target, []ProbeID, map[ProbeID]ProbeR
 		}
 		status, err := replayStatus(check.Status)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("replay check %q: %w", check.ID, err)
+			return Diagnosis{}, fmt.Errorf("replay check %q: %w", check.ID, err)
 		}
 		result, err := replayResult(id, status, check)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("replay check %q: %w", check.ID, err)
+			return Diagnosis{}, fmt.Errorf("replay check %q: %w", check.ID, err)
 		}
 		results[id] = result
 	}
@@ -92,7 +74,7 @@ func replayEvidence(s snapshot.Snapshot) (*Target, []ProbeID, map[ProbeID]ProbeR
 			results[ProbeDNSPublic] = public
 		}
 	}
-	return target, order, results, nil
+	return Interpret(target, order, results), nil
 }
 
 func replayTarget(in *snapshot.Target) (*Target, error) {

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -149,9 +150,6 @@ func (o *netops) targetTCPProbe(port int, link *targetLink) func(context.Context
 		}
 		r.Detail = fmt.Sprintf("port %d unreachable on all %d address(es): %s", port, len(r.Attempts), joinIPs(tried))
 		r.Fix = fmt.Sprintf("port %d blocked/refused: firewall, wrong network, or VPN routing?", port)
-		if blockedHere(r.Attempts) {
-			r.Cause, r.Fix = ConnectionCauseBlockedHere, routeFix(ConnectionCauseBlockedHere)
-		}
 		return r
 	}
 }
@@ -369,9 +367,10 @@ func tlsFailureCause(err error, now time.Time) string {
 		return TLSCauseUntrustedIssuer
 	case timeoutError(err):
 		return TLSCauseTimeout
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed), isConnectionReset(err):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed),
+		errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
 		return TLSCauseConnectionClosed
-	case isConnectionRefused(err), isUnreachable(err):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
 		return TLSCauseTCPUnreachable
 	default:
 		return TLSCauseHandshake
@@ -528,7 +527,8 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 				} else {
 					r.Fix = "the endpoint answered, but not with a readable " + protocol + " response: another service on this port, or a broken server or intermediary?"
 				}
-			case isConnectionReset(err):
+			case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+				// EPIPE is a write to a connection the peer already reset.
 				r.Cause = ConnectionCauseReset
 				r.Detail = tried + " reset the connection before any " + protocol + " response: " + err.Error()
 				r.Fix = "the endpoint aborted the request: another service on this port, or a server or intermediary rejecting it?"
@@ -676,7 +676,7 @@ func (o *netops) bannerProbe(id ProbeID, label, tlsHost string, port int) Probe 
 			shown = first
 		}
 		r.SelectedIP = ip
-		if first == "" && isConnectionReset(readErr) {
+		if first == "" && errors.Is(readErr, syscall.ECONNRESET) {
 			r.Status, r.Cause = StatusFail, ConnectionCauseReset
 			r.Detail = "peer accepted the connection and reset it before sending a banner"
 		} else if first == "" {

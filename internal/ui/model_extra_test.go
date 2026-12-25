@@ -148,7 +148,7 @@ func TestGlyph(t *testing.T) {
 		{diagnostic.StatusPass, '✓'},
 		{diagnostic.StatusWarn, '!'},
 		{diagnostic.StatusFail, '✗'},
-		{diagnostic.StatusSkip, '⊘'},
+		{diagnostic.StatusSkip, '○'},
 		{diagnostic.StatusNA, '–'},
 		{diagnostic.Status(255), '?'},
 	}
@@ -1132,7 +1132,6 @@ func TestEmptyHistoryPathNeitherLoadsNorWrites(t *testing.T) {
 	if got := strings.Join(m.history, ","); got != "one.test" {
 		t.Fatalf("history = %q, want the launch target alone", got)
 	}
-	m.height = 40
 	u, _ := m.Update(keyMsg("r"))
 	m = asModel(t, u)
 	m.input.SetValue("two.test")

@@ -10,16 +10,10 @@
 package ui
 
 import (
-	"fmt"
-	"math"
 	"runtime"
-	"runtime/debug"
-	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/muesli/termenv"
 )
 
@@ -45,110 +39,24 @@ func pinBudgetTools(m model) model {
 // Callers must stay sequential (never t.Parallel) while reading global MemStats.
 func measureAllocsAndBytes(t *testing.T, name string, runs uint64, maxAllocs float64, fn func()) (allocs, bytes float64) {
 	t.Helper()
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	// A collection in the middle would empty the pools that fn draws from.
-	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-	defer func(rate int) { runtime.MemProfileRate = rate }(runtime.MemProfileRate)
-	runtime.MemProfileRate = 1 // record every allocation, with its stack
-	bytesBefore := bytesOfDraws()
+	prev := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prev)
 	fn() // warm up one-time lazy initializers before counting
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	drawAll(runs, fn)
+	for range runs {
+		fn()
+	}
 	runtime.ReadMemStats(&after)
 	// Match testing.AllocsPerRun's integer division so a single stray runtime
 	// or background allocation cannot turn a 0-alloc check into 0.02 > 0.
 	allocs = float64((after.Mallocs - before.Mallocs) / runs)
-	// A stray one of 300 bytes would still be 6 B/op, so bytes count by origin.
-	bytes = math.Floor(float64(bytesOfDraws()-bytesBefore) / float64(runs))
+	bytes = float64((after.TotalAlloc - before.TotalAlloc) / runs)
 	t.Logf("%s: %.0f allocs/op, %.0f B/op (budget <= %.0f allocs/op)", name, allocs, bytes, maxAllocs)
 	if allocs > maxAllocs {
 		t.Errorf("%s allocated %.0f times/op, over budget %.0f", name, allocs, maxAllocs)
 	}
 	return allocs, bytes
-}
-
-// drawAll is the mark in a stack by which bytesOfDraws knows the measured draws.
-func drawAll(runs uint64, fn func()) {
-	for range runs {
-		fn()
-	}
-}
-
-// bytesOfDraws returns the bytes allocated under drawAll so far. A stack that
-// was cut off counts as well. The profile leaves out an allocation of less than
-// 16 bytes that fits into a block already begun; the allocation count has it.
-func bytesOfDraws() (bytes int64) {
-	runtime.GC() // the profile shows an allocation
-	runtime.GC() // after the second collection
-	var records []runtime.MemProfileRecord
-	n, ok := runtime.MemProfile(nil, true)
-	for !ok {
-		records = make([]runtime.MemProfileRecord, n+100)
-		n, ok = runtime.MemProfile(records, true)
-	}
-	for _, record := range records[:n] {
-		stack := record.Stack()
-		drawn := len(stack) == len(record.Stack0)
-		frames := runtime.CallersFrames(stack)
-		for more := true; more && !drawn; {
-			var frame runtime.Frame
-			frame, more = frames.Next()
-			drawn = strings.HasSuffix(frame.Function, "/ui.drawAll")
-		}
-		if drawn {
-			bytes += record.AllocBytes
-		}
-	}
-	return bytes
-}
-
-var allocControlSink []byte
-
-// What a draw allocates has to show, even if only the first one does. Both
-// numbers are rounded down per draw, so less than a byte per draw does not. What
-// another goroutine allocates in the meantime must not be blamed on the draws.
-func TestMeasuredBytesAreThoseOfTheDraws(t *testing.T) {
-	allocate := func() { allocControlSink = make([]byte, 320) }
-	ask, done := make(chan bool), make(chan bool)
-	defer close(ask)
-	go func() {
-		for stray := range ask {
-			if stray {
-				allocate()
-			}
-			done <- true
-		}
-	}()
-	never := func(int) bool { return false }
-	first := func(draw int) bool { return draw == 1 }
-	always := func(int) bool { return true }
-	for _, tc := range []struct {
-		name          string
-		drawn, stray  func(draw int) bool
-		allocs, bytes float64
-	}{
-		{"nothing", never, never, 0, 0},
-		{"first draw", first, never, 0, 320 / 50},
-		{"two of three draws", func(draw int) bool { return draw%3 != 0 }, never, 0, 34 * 320 / 50},
-		{"every draw", always, never, 1, 320},
-		{"one stray", never, first, 0, 0},
-		{"stray in every draw", never, always, 1, 0},
-		{"first draw and one stray", first, first, 0, 320 / 50},
-	} {
-		draw := 0 // the warm-up
-		allocs, bytes := measureAllocsAndBytes(t, tc.name, 50, 1, func() {
-			ask <- tc.stray(draw)
-			<-done
-			if tc.drawn(draw) {
-				allocate()
-			}
-			draw++
-		})
-		if allocs != tc.allocs || bytes != tc.bytes {
-			t.Errorf("%s: %.0f allocs/op, %.0f B/op, want %.0f and %.0f", tc.name, allocs, bytes, tc.allocs, tc.bytes)
-		}
-	}
 }
 
 // assertScalingBytes enforces a TotalAlloc bytes/op delta on non-race runs.
@@ -166,9 +74,6 @@ func assertScalingBytes(t *testing.T, label string, smallBytes, largeBytes, maxD
 	}
 }
 
-// TestRenderAllocBudgets bounds the cost of a frame. The smaller size of each
-// scaling pair already fills the 40 rows of the screen, so both sizes show as
-// many rows and only the cost of what is not shown can differ.
 func TestRenderAllocBudgets(t *testing.T) {
 	withTestRenderer(t, termenv.TrueColor, true)
 
@@ -194,50 +99,12 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 	})
 
-	// Without a site the path strip gives way on a short screen. Then it must
-	// not have been drawn either: that takes 5 allocations or more. A frame takes
-	// the same number each time, so the limit stays below what a frame with a strip
-	// drawn in vain takes. A race build takes up to 8 percent more: it keeps fewer
-	// values on the stack, and its sync.Pool drops one printer in four. There the
-	// limit is a tenth more, and only the normal build notices a single strip.
-	for _, tc := range []struct {
-		name                  string
-		failed                diagnostic.ProbeID
-		width, height, allocs int
-	}{
-		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 81},
-		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 147},
-		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 81},
-		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 149},
-	} {
-		t.Run(fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", tc.name, tc.width, tc.height), func(t *testing.T) {
-			m := pinBudgetTools(newModel(nil, false))
-			finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{tc.failed: diagnostic.StatusFail})
-			m.refreshAnalysis()
-			m.width, m.height = tc.width, tc.height
-			if v := ansi.Strip(m.View()); strings.Contains(v, "→ ") {
-				t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
-			}
-			drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
-			planned := testing.AllocsPerRun(50, func() { m.drawPath(nil) })
-			t.Logf("strip drawn %.0f, only planned %.0f", drawn, planned)
-			if planned > 0 {
-				t.Errorf("planning the strip takes %.0f allocations", planned)
-			}
-			budget := float64(tc.allocs + 3)
-			if raceDetectorEnabled {
-				budget = float64(tc.allocs + tc.allocs/10)
-			}
-			measureAllocsAndBytes(t, t.Name(), 50, budget, func() { allocBudgetSink = m.View() })
-		})
-	}
-
 	t.Run("NetworkMapVisibleScaling", func(t *testing.T) {
 		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.
-		m40 := pinBudgetTools(renderBenchModel(t))
-		setLANBenchN(&m40, 40)
-		a40, b40 := measureAllocsAndBytes(t, "NetworkMap/40hosts", 50, 160, func() {
-			allocBudgetSink = m40.View()
+		m24 := pinBudgetTools(renderBenchModel(t))
+		setLANBenchN(&m24, 24)
+		a24, b24 := measureAllocsAndBytes(t, "NetworkMap/24hosts", 50, 160, func() {
+			allocBudgetSink = m24.View()
 		})
 
 		m254 := pinBudgetTools(renderBenchModel(t))
@@ -247,11 +114,11 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 10
-		if delta := a254 - a40; delta > maxScalingAllocs {
-			t.Errorf("NetworkMap allocs grew by %.1f from 40 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
-				delta, a40, a254, maxScalingAllocs)
+		if delta := a254 - a24; delta > maxScalingAllocs {
+			t.Errorf("NetworkMap allocs grew by %.1f from 24 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
+				delta, a24, a254, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "NetworkMap (40 -> 254 hosts)", b40, b254, 4096)
+		assertScalingBytes(t, "NetworkMap (24 -> 254 hosts)", b24, b254, 4096)
 	})
 
 	t.Run("HelpOverlay", func(t *testing.T) {
@@ -314,9 +181,8 @@ func TestRenderAllocBudgets(t *testing.T) {
 	})
 
 	t.Run("JobPaneVisibleScaling", func(t *testing.T) {
-		const smallJob = 40
-		mSmall := pinBudgetTools(benchJobPaneModel(t, smallJob, true))
-		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/40lines", 50, 200, func() {
+		mSmall := pinBudgetTools(benchJobPaneModel(t, jobTailLines, true))
+		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/14lines", 50, 200, func() {
 			allocBudgetSink = mSmall.View()
 		})
 
@@ -328,15 +194,15 @@ func TestRenderAllocBudgets(t *testing.T) {
 		const maxScalingAllocs = 15
 		if delta := aStress - aSmall; delta > maxScalingAllocs {
 			t.Errorf("JobPane allocs grew by %.1f from %d lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
-				delta, smallJob, aSmall, maxJobLines, aStress, maxScalingAllocs)
+				delta, jobTailLines, aSmall, maxJobLines, aStress, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "JobPane (40 -> 5000 lines)", bSmall, bStress, 4096)
+		assertScalingBytes(t, "JobPane (14 -> 5000 lines)", bSmall, bStress, 4096)
 	})
 
 	t.Run("WatchChecksVisibleScaling", func(t *testing.T) {
-		m40 := pinBudgetTools(benchWatchChecksModel(t, 40))
-		a40, b40 := measureAllocsAndBytes(t, "WatchChecks/40rows", 30, 380, func() {
-			allocBudgetSink = m40.View()
+		m20 := pinBudgetTools(benchWatchChecksModel(t, 20))
+		a20, b20 := measureAllocsAndBytes(t, "WatchChecks/20rows", 30, 380, func() {
+			allocBudgetSink = m20.View()
 		})
 
 		m100 := pinBudgetTools(benchWatchChecksModel(t, 100))
@@ -345,10 +211,10 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 20
-		if delta := a100 - a40; delta > maxScalingAllocs {
-			t.Errorf("WatchChecks allocs grew by %.1f from 40 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
-				delta, a40, a100, maxScalingAllocs)
+		if delta := a100 - a20; delta > maxScalingAllocs {
+			t.Errorf("WatchChecks allocs grew by %.1f from 20 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
+				delta, a20, a100, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "WatchChecks (40 -> 100 rows)", b40, b100, 8192)
+		assertScalingBytes(t, "WatchChecks (20 -> 100 rows)", b20, b100, 8192)
 	})
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -175,57 +174,6 @@ func TestDockerfileShipsTheSameBinariesAsTheLinuxPackages(t *testing.T) {
 	}
 }
 
-// TestEveryDependencyFileIsWatched: a module without an entry gets no scheduled
-// updates, and nothing says so.
-func TestEveryDependencyFileIsWatched(t *testing.T) {
-	data, err := os.ReadFile(".github/dependabot.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var config struct {
-		Updates []struct {
-			Ecosystem   string `yaml:"package-ecosystem"`
-			Directory   string
-			Directories []string
-			Schedule    struct{ Interval string }
-			Limit       *int `yaml:"open-pull-requests-limit"`
-		}
-	}
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		t.Fatal(err)
-	}
-	var watched []string
-	for _, update := range config.Updates {
-		if update.Schedule.Interval == "" || update.Limit != nil && *update.Limit == 0 {
-			continue // an entry without a schedule is invalid, and a limit of 0 switches it off
-		}
-		for _, dir := range append(update.Directories, update.Directory) {
-			watched = append(watched, update.Ecosystem+" "+dir)
-		}
-	}
-	if _, err := os.Stat(".git"); errors.Is(err, os.ErrNotExist) && os.Getenv("CI") == "" {
-		t.Skip("a source archive has no list of tracked files")
-	}
-	out, err := exec.Command("git", "ls-files", "-z").Output()
-	if err != nil {
-		t.Fatalf("list the tracked files: %v", err)
-	}
-	found := 0
-	for file := range strings.SplitSeq(string(out), "\x00") {
-		ecosystem := map[string]string{"go.mod": "gomod", "Cargo.toml": "cargo", "Dockerfile": "docker"}[path.Base(file)]
-		if ecosystem == "" {
-			continue
-		}
-		found++
-		if want := ecosystem + " " + path.Join("/", path.Dir(file)); !slices.Contains(watched, want) {
-			t.Errorf("%s: .github/dependabot.yml has no entry for %q", file, want)
-		}
-	}
-	if found < 4 {
-		t.Errorf("found %d dependency files, want at least go.mod, tools/go.mod, Dockerfile and contrib/gui/Cargo.toml", found)
-	}
-}
-
 func TestPackagingToolchainsMeetGoModRequirement(t *testing.T) {
 	moduleVersion := goModVersion(t)
 
@@ -305,75 +253,24 @@ func TestReleaseWorkflowDoesNotBuildCOPRAutomatically(t *testing.T) {
 	}
 }
 
-// linuxInstallProblems names what a Linux user would do wrong with this page. It
-// looks at the step a person follows, so the same words elsewhere do not count.
-func linuxInstallProblems(page string) (problems []string) {
-	_, linux, _ := strings.Cut(page, `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
-	linux, _, _ = strings.Cut(linux, "\n</details>")
-	step := func(from, to string) string {
-		_, text, _ := strings.Cut(linux, "\n"+from)
-		text, _, _ = strings.Cut(text, "\n"+to)
-		return text
-	}
-	download, install := step("1. **Download the package**", "2. "), step("3. **Install it**", "4. ")
-	for _, want := range []struct{ step, text, problem string }{
-		{download, "\n   | Fedora, RHEL, Rocky, Alma | Pick |\n   | --- | --- |\n   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |\n   | `aarch64` (ARM) | `…_arm64.rpm` |\n\n", "each processor needs its own .rpm"},
-		{download, "`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported.", "uname names the kernel, and a 32-bit Debian often runs a 64-bit one"},
-		{download, "Anything else: **stop**, not supported.", "another processor has to stop here"},
-		{download, "does not end in `.sbom.json`", "the .sbom.json beside the package is not the package"},
-		{install, "Write the full name of your file and keep the `./`.", "the command needs the full name of the file"},
-		{install, "you need to be an administrator", "the command needs an administrator"},
-		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n", "the install step needs the command for the downloaded .rpm"},
-		{install, "**`dnf` will not update it:** the package adds no update repository.", "nobody may wait for dnf to update it"},
-		{install, "**Installed from COPR before?** That repository is no longer updated. Your version may be old.", "a copy from COPR may be old"},
-		{linux, "The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", "the package does not need Go"},
-	} {
-		if !strings.Contains(want.step, want.text) {
-			problems = append(problems, want.problem)
-		}
-	}
-	if strings.Contains(page, "copr enable") {
-		problems = append(problems, "the COPR repository is retired")
-	}
-	return problems
-}
-
 func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	data, err := os.ReadFile("docs/installation.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := strings.ReplaceAll(string(data), "\r\n", "\n")
-	for _, problem := range linuxInstallProblems(page) {
-		t.Error("docs/installation.md: " + problem)
+	_, fedora, ok := strings.Cut(string(data), "\n### Fedora (stable and Rawhide): prebuilt release RPM\n")
+	if !ok {
+		t.Fatal("installation guide has no Fedora section")
 	}
-	command := "   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n"
-	for name, edit := range map[string][]string{
-		"swapped processors":          {"`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`", "`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`"},
-		"a .deb for Fedora":           {"`…_arm64.rpm`", "`…_arm64.deb`"},
-		"a wildcard":                  {"_linux_ARCH.rpm", "_*.rpm"},
-		"no word on the file name":    {"Write the full name of your file and keep the `./`. ", ""},
-		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
-		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
-		"no sudo":                     {"sudo dnf install", "dnf install"},
-		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
-		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
-		"no word on an administrator": {" `sudo` asks for your password: you need to be an administrator.", ""},
-		"COPR":                        {"**Installed from COPR before?**", "`sudo dnf copr enable x/y` **Installed from COPR before?**"},
-		"no word on updates":          {"**`dnf` will not update it:** the package adds no update repository.", ""},
-		"no word on an old COPR copy": {" That repository is no longer updated. Your version may be old.", ""},
-		"no word on Go":               {"The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", ""},
-	} {
-		broken := page
-		for i := 0; i < len(edit); i += 2 {
-			if !strings.Contains(broken, edit[i]) {
-				t.Errorf("%s: the page no longer has %q to change", name, edit[i])
-			}
-			broken = strings.ReplaceAll(broken, edit[i], edit[i+1])
-		}
-		if len(linuxInstallProblems(broken)) == 0 {
-			t.Errorf("%s: a page broken like this passes", name)
-		}
+	fedora, _, ok = strings.Cut(fedora, "\n### ")
+	if !ok {
+		t.Fatal("installation guide's Fedora section never ends")
+	}
+	if !strings.Contains(fedora, "dnf install ./network-doctor_") {
+		t.Error("Fedora installation guide must document the prebuilt release RPM")
+	}
+	if strings.Contains(fedora, "dnf copr enable") {
+		t.Error("Fedora installation guide must not recommend the retired COPR channel")
 	}
 }
 

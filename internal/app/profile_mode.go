@@ -91,7 +91,9 @@ func runProfile(parent context.Context, base headless, plan profile.Plan, stdout
 				fmt.Fprintln(stderr, "netdoc:", flagName+":", textsafe.Clean(err.Error()))
 				return 2
 			}
-			announceSaved(stderr, base, "profile snapshot")
+			if base.support {
+				fmt.Fprintf(stderr, "Sanitized support profile snapshot written to %q\n", textsafe.Clean(base.save))
+			}
 		}
 		if !base.watch {
 			return code

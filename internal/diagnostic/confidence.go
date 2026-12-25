@@ -104,7 +104,6 @@ var diagnosisConfidence = map[DiagnosisID]confidenceClass{
 	DiagnosisNoUsableInterface:         classObserved,
 	DiagnosisInterfaceStateUnknown:     classUnresolved,
 	DiagnosisInterfaceSourceUnassigned: classObserved,
-	DiagnosisBlockedHere:               classObserved,
 	DiagnosisCaptivePortal:             classObserved,
 	DiagnosisOffline:                   classInferred,
 	DiagnosisDirectEgressBlocked:       classInferred,

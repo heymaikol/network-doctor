@@ -25,12 +25,10 @@ jobs:
       - shell: bash
         env:
           CGO_ENABLED: "0"
-        run: go build -o netdoc.exe ./cmd/netdoc && go build -o glyphs.exe ./evidence/glyphs
+        run: git fetch -q --depth 1 origin main && git worktree add -q ../main FETCH_HEAD && go build -o after.exe ./cmd/netdoc && (cd ../main && go build -o ../network-doctor/before.exe ./cmd/netdoc)
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: ./evidence/screens.ps1
-      - if: runner.os == 'macOS'
-        run: bash evidence/screens.sh
+        run: ./evidence/ba.ps1
       - shell: bash
         env:
           OS: ${{ matrix.os }}

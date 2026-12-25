@@ -44,7 +44,7 @@ func containsRow(rows []string, want string) bool {
 func glyphCount(row string) int {
 	n := 0
 	for _, r := range row {
-		if strings.ContainsRune("✓!✗⊘–", r) {
+		if strings.ContainsRune("✓!✗○–", r) {
 			n++
 		}
 	}
@@ -76,7 +76,6 @@ func evidenceModel(t *testing.T) model {
 	}
 	m.results[diagnostic.ProbeDNS] = r
 	m.selected = probeIndex(t, m, diagnostic.ProbeDNS)
-	m.reasons = true // measurements belong to the open technical account
 	return m
 }
 

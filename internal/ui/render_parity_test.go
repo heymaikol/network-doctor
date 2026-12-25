@@ -21,7 +21,7 @@ func TestTextWidthMatchesLipgloss(t *testing.T) {
 		"hello world",
 		"line1\nlonger line 2\n3",
 		"\n\n",
-		"  ·  │  ›  ✓  ✗  ⊘  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ▹  ─  ├  └  ╭  ╮  ╰  ╯",
+		"  ·  │  ›  ✓  ✗  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ─  ├  └  ╭  ╮  ╰  ╯",
 		"15:04:05\u00a0UTC",
 		"\x1b[32m✓\x1b[0m \x1b[1;36mDNS\x1b[0m",
 		"\x1b[38;2;95;215;164mharbor\x1b[0m\n\x1b[2mfaint\x1b[0m",
@@ -414,10 +414,9 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if h := m.headerView(); h != "" {
 		header = h + "\n"
 	}
-	path, strip := "", ""
+	path := ""
 	if p := m.pathView(); p != "" {
 		path = p + "\n"
-		strip = path
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -447,12 +446,6 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.actionsOpen {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
-	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
-		if boxes := m.pathBoxes(); boxes != "" {
-			path = "\n" + boxes + "\n"
-		}
-	}
 	bodyBlock := func() string {
 		if body == "" {
 			return ""
@@ -471,14 +464,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
 		tail = m.promptView(false) + "\n"
 	}
-	if path != strip && avail() < minAvail {
-		shown, hidden := m.compactRows()
-		var plan bodyLayout
-		plan.init(m, deferred, shown, hidden)
-		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
-			path = strip
-		}
-	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
 	if m.height > 0 && ordinaryHelp && avail() < minAvail {
 		tail = m.compactHelpView(deferred) + "\n"
 	}
@@ -521,7 +507,10 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		job = ""
 	}
 	out := answer + gap + header + path + inline + bodyBlock() + job + tail
-	return m.clipLayout(out, tail), bodyKept
+	if m.height > 0 {
+		out = clipLines(out, m.height)
+	}
+	return out, bodyKept
 }
 
 func parityChecksModel(t *testing.T, rows int) model {

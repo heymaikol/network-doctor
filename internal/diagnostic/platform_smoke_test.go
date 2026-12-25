@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -59,10 +58,7 @@ func TestTLSFix(t *testing.T) {
 		{"not TLS", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "not with TLS"},
 		{"timeout", context.DeadlineExceeded, "read the Path MTU row"},
 		{"wrapped", fmt.Errorf("tls: %w", x509.UnknownAuthorityError{Cert: leaf}), "unknown CA"},
-		// Neither the clock nor the certificate makes the other end hang up.
-		{"closed", io.EOF, "cut during TLS"},
-		{"reset", connectionResetErrno, "cut during TLS"},
-		{"other", errors.New("handshake failure"), "TLS broken"},
+		{"other", errors.New("connection reset by peer"), "TLS broken"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

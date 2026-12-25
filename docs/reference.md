@@ -1,9 +1,21 @@
 # Network Doctor reference
 
-Every check, flag, and output format. Where another page differs, this one counts. New here?
-[Understand a result](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis) first.
+<nav class="reference-tasks" aria-label="Common reference tasks">
+  <ul>
+    <li><a class="reference-primary" href="#usage-details">Find a command or flag</a></li>
+    <li><a href="#support-snapshots">Support reports</a></li>
+    <li><a href="#comparing-two-snapshots">Compare snapshots</a></li>
+    <li><a href="#route-path-explanation">Explain a route</a></li>
+    <li><a href="#remote-diagnosis-over-ssh">Diagnose over SSH</a></li>
+  </ul>
+</nav>
 
-**Most used:** [commands and flags](#usage-details) · [exit codes](#exit-codes) · [JSON output](#json-output)
+This file is the authoritative reference for `netdoc`'s probes, flags, and
+output contracts, the detail that changes in the same commit as the code
+beside it. [README.md](../README.md) is the landing page; the wiki's
+[How Network Doctor Works](https://github.com/heymaikol/network-doctor/wiki/How-Network-Doctor-Works)
+and [Understanding Your Diagnosis](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis)
+explain why these probes are built this way and what a result means for you.
 
 ## How it diagnoses
 
@@ -49,7 +61,7 @@ Only explicitly absolute inputs support comparisons with system resolution.
 <p>System resolution keeps its normal search and hosts-file behavior. Local overrides are never credited as public DNS answers. Even matching name scope does not prove identical wire questions or which system resolver or local source supplied an address.</p>
 </details>
 
-Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, a slow name lookup, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
+Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **○ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
 
 <p class="probe-ledger-hint">On narrow screens, scroll the table to read the probe notes.</p>
 
@@ -207,8 +219,6 @@ For command examples, jump to [reports and Watch Mode](#reports-snapshots-and-wa
 
 ### Reports, snapshots, and Watch Mode
 
-- **Keep the result as text, for example to send it (review it first):**<br />
-  `netdoc host > result.txt`
 - **Print one JSON report for scripts, CI, or bug reports:**<br />
   `netdoc --json host`
 - **Save the finished command-line run as a snapshot:**<br />
@@ -264,12 +274,7 @@ incident each time. The first later working or degraded pass closes it as a
 recovery. The existing per-check strip retains the last 20 outcomes. Incident
 reconstruction separately retains at most 10 incidents and at most eight state
 changes inside one incident. Press `i` to inspect the
-latest incident. A timeline comes first: the last full check that passed, what failed
-and for how long, a move to another network interface seen in the same run, stretches
-in which Watch was paused, and the first run that passed again. Passed does not
-mean that a website is healthy: one that answers with an error page has answered. Press `e` for
-the technical record with every recorded change.
-Press left/right to select another retained incident, and `w` there
+latest incident, left/right to select another retained incident, and `w` there
 to save the selected incident as `.ndoc`. Press `Esc` to return to the results
 without stopping Watch Mode. With the default keys, press `q` on the results
 screen to stop Watch Mode. A target restart clears the incident
@@ -289,7 +294,7 @@ it never invents a recovery that was not observed.
 
 `--check` accepts comma-separated stable probe IDs and limits the run to those probes plus the prerequisite closure from the existing DAG. `--skip` removes IDs and any dependent probes whose prerequisites are then unavailable. Both flags are repeatable and combine by union; their argument order never changes row order. Unknown or empty IDs are rejected with exit `2`, before diagnostics start, and the error lists every valid stable ID. A known ID that does not apply to the current target is harmless: `--check` may select no rows, while `--skip` changes nothing. Omitted probes do not run and do not appear in the TUI or JSON. The same selection policy is retained by `--watch`, TUI restarts, and target changes.
 
-`--list-checks` prints every stable probe ID accepted by `--check` and `--skip`, followed by its human-readable base name, and exits `0` without running probes. The order is the same deterministic inventory order used to validate selections. The command cannot be combined with a target or another operational flag; such a combination exits `2` instead of silently ignoring the extra argument. `-h` prints the most used commands on one screen, `--help` prints every flag and mode, and both exit `0`. `netdoc help` and `netdoc version` do the same as `-h` and `--version`; for a host with such a name write `netdoc -- help`. Run `netdoc --version` by itself to print the version; combining it with a target or other flags exits `2`.
+`--list-checks` prints every stable probe ID accepted by `--check` and `--skip`, followed by its human-readable base name, and exits `0` without running probes. The order is the same deterministic inventory order used to validate selections. The command cannot be combined with a target or another operational flag; such a combination exits `2` instead of silently ignoring the extra argument. `-h` prints the most used commands on one screen, `--help` prints every flag and mode, and both exit `0`. Run `netdoc --version` by itself to print the version; combining it with a target or other flags exits `2`.
 
 `--update-check` asks GitHub for the latest stable Network Doctor release and reports whether it is newer than this build, then exits `0`. It is the only request an update check makes: a `GET` of `https://api.github.com/repos/heymaikol/network-doctor/releases/latest` with no query, no body, no credential, and a generic user agent that does not name the installed version. GitHub receives the public IP address the request originates from, which may be a proxy's address, as it does for any HTTPS request. Nothing else from a target, a report, or the machine is sent. The answer is cached for 24 hours in the `netdoc` configuration directory (`update-check`), and a failed attempt is cached the same way, so automatic checks cause no repeated requests while offline or after a bad answer. A rate limit (HTTP `429`, or a `403` carrying GitHub's rate-limit headers) and an automatic check that the view closed before GitHub answered are asked again after one hour, so neither holds the next notice for a day. `--update-check` asks again whenever the cached attempt did not succeed, so it never reports an old failure as current; a cached success is still reused for 24 hours. Development builds and prerelease builds never make a request and never produce a notice. `--json` prints one object that conforms to `schema/netdoc-update-check-v1.schema.json`. `--no-reference-egress` reports `disabled` and makes no request. The interactive view checks once when it opens, in a background command that never delays a probe, and only when no opt-out applies: `--no-update-check`, the environment variable `NETDOC_NO_UPDATE_CHECK=1` (a persistent opt-out to set in a shell profile), `--no-reference-egress`, or a build that is not a stable release. `--update-check` answers when asked even under the environment opt-out, but never under `--no-reference-egress`. The command cannot be combined with a target or another operational flag, apart from `--json` and `--no-reference-egress`; such a combination exits `2` before any request.
 
@@ -319,10 +324,10 @@ The TUI's default key bindings:
 |-----|--------|
 | `space` | the Actions menu: everything the run can do right now, with shortcuts where available; `↑`/`↓` select, `enter` runs, `esc` closes |
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
-| `a` | expand the checks a finished run collapsed (passed, N/A, or skipped because another check failed), and collapse them again |
-| `e` | show the technical account of the result and the checks it rests on, and hide them again |
-| `D` | open the selected check's complete evidence, in parts: what was found, what to do, why, and what was measured. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
-| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
+| `a` | expand the checks a finished run collapsed, and collapse them again |
+| `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
+| `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
+| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
 | `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |
@@ -476,7 +481,7 @@ Both treat a status moving between PASS, WARN and FAIL as having a direction, an
 | `--import-frr-bgp`: every capture valid; this is not a health result, and an Active or Idle peer is reported as observed | `0` |
 | `--import-frr-bgp`: an invalid manifest, a capture or transcript that cannot be used, a manifest that names another command, FRR version, VRF, or `source_node`, a flag that cannot be combined with it, a `--withdraw-bgp` selector that is malformed or that the node's route table does not describe, a `--fail-bgp-session` selector that is malformed or that names a peer neither capture of the node names, or output that cannot be written | `2` |
 | Quit before the chain finished | `1` |
-| Bad arguments, pairing-input reject, validation reject, or no terminal for `--toolbox` or for `--watch` without `--json` | `2` |
+| Bad arguments, pairing-input reject, validation reject, or no terminal for the TUI | `2` |
 | `--via`: SSH failed, no usable `netdoc` on the SSH host, a remote protocol mismatch, or an acquisition that outlasted its overall bound | `2` |
 
 The per-situation table for `--via` is [below, in the remote section](#exit-codes-1).
@@ -1016,13 +1021,10 @@ fields are unchanged.
 
 ## Drill-down tools
 
-Press `e` after a completed diagnosis to open its technical account and to replace
-the focused Details panel with its causal explanation. The panel opens with the [confidence](#diagnosis-confidence) in
+Press `e` after a completed diagnosis to replace the focused Details panel with
+its causal explanation. It opens with the [confidence](#diagnosis-confidence) in
 the answer, then separates observations supporting it, observations that rule
-out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details.
-On a screen without room for the whole answer, all of its reasons, and the key that closes it, `e` opens the same explanation full screen
-instead. `Esc` or `e` closes it and brings back the screen as it was. The explanation and the check details need at
-least 20 columns and 5 rows to open full screen. In a smaller window the key changes nothing and a message says why. The full key
+out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details. The full key
 cheatsheet behind `?` is generated from the same binding, so custom key presets
 cannot make dispatch and help disagree.
 
@@ -1044,12 +1046,6 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 | `m` | `mtr --report --report-cycles 5` | same (via brew) | `pathping -h 20 -q 5 -p 100 -w 500` (own 90 s budget) |
 | `n` | `nmap -sT -Pn --host-timeout 110s` (the explicit target port, else nmap's default top 1000) | same | same |
 {: aria-label="Drill-down tools by operating system" }
-
-A finished `p` says in its status line how many pings were answered, for example "3 of 4 pings answered". The number is ping's own closing count. No answer is no fault by itself, because many devices ignore pings. On Windows the line stays away where a router's "unreachable" was counted as an answer.
-
-A finished `t` says there whether it reached the address and in how many steps, or which step answered last. A trace that ends early does not show where a fault is: many routers and firewalls stay silent on purpose. Nothing is added when one row has a form Network Doctor does not know.
-
-A finished `d` with `dig` says there how many addresses the DNS server gave, that it knows no such name, or that it gave an error or no answer. `nslookup` on Windows answers in the system's language, so nothing is added to it.
 
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 
@@ -1201,7 +1197,7 @@ netdoc classifies the route the read establishes, and it connects only when the 
 - `GSSAPIKeyExchange` is set to `yes`. The key exchange would use your Kerberos credentials, which netdoc does not send, so verification refuses the route. This applies on a terminal and headless. A `--via` run is not refused for it: it starts your own `ssh`, which you have already configured to use that exchange.
 - `RevokedHostKeys` is set to a file. netdoc refuses the route as a conservative rule. OpenSSH applies the list during its host-key check and refuses a revoked key before any credential is sent, so the refusal is not the only protection. A listing that prints `none` means it is unset and is not refused, with any OpenSSH version. A listing that leaves the setting out is accepted as unset by policy from OpenSSH 10.0p2 onward. Real netdoc testing covered 10.0p2, 10.2p1, 10.5p1 and 10.6p2. Other releases, such as 10.1p1 and 11.0p1, are accepted by that version comparison alone, not by direct validation. An OpenSSH older than 10.0p2 is refused for such a listing, and so is a client whose version cannot be read or whose `ssh -V` line names no OpenSSH release. The refusal names the release when `ssh -V` reports one. When `ssh -V` prints a line that names no OpenSSH release, the refusal says the installed client does not name an OpenSSH release. When `ssh -V` cannot be run, the refusal says the installed OpenSSH version could not be read. This refuses a verification only: a `--via` run is not refused for it, because ssh applies its own revocation list there.
 - The client's diagnostic output is not in a form netdoc recognizes, is larger than 1 MiB, or is not complete when the read ends. The configuration is also refused if a file it names changes between the two reads netdoc makes.
-- The installed `ssh` fails the canary. netdoc checks the client once per program with fixed probes, each written with a positive control, which the client must show, and a negative control, which it must not. The probes check that `!canonical` runs an exec test and `canonical` does not, that a set `ProxyJump` is listed and `none` is not, that a `KnownHostsCommand` is listed and not run, that the canonical and include reports are as expected, and that a variable expands in `User` and stays literal in `HostName`, `IdentityFile` and a `Host` pattern. The probes run with HOME set to their own directory and without the `SSH_*` variables. A mismatch refuses the client, and the message names the probe that failed, so a difference in the installed OpenSSH can be told apart from a real risk. OpenSSH expands a variable in `User` since release 10.0, so an older client fails that probe. The message then begins with the installed release and says that it looks too old. Measured: OpenSSH 9.9p2 on macOS 15 and 8.9p1 on Ubuntu 22.04.
+- The installed `ssh` fails the canary. netdoc checks the client once per program with fixed probes, each written with a positive control, which the client must show, and a negative control, which it must not. The probes check that `!canonical` runs an exec test and `canonical` does not, that a set `ProxyJump` is listed and `none` is not, that a `KnownHostsCommand` is listed and not run, that the canonical and include reports are as expected, and that a variable expands in `User` and stays literal in `HostName`, `IdentityFile` and a `Host` pattern. The probes run with HOME set to their own directory and without the `SSH_*` variables. A mismatch refuses the client, and the message names the probe that failed, so a difference in the installed OpenSSH can be told apart from a real risk.
 
 A route with a proxy, `ProxyJump` or `ProxyCommand` that is not `none`, is a known proxied route. Verification refuses such a route: a terminal run reports it as unsupported, and a headless run refuses it before anything is sent. A `--via` run on a terminal sends it to the interactive transport, which runs the proxy as `ssh` does, and a headless run does not use it.
 
@@ -1376,7 +1372,7 @@ Those lines add a `ts` field (RFC 3339, UTC) saying when the pass ran; nothing e
 | `verdict` | Meaning |
 |---|---|
 | `ok` | Every check passed |
-| `degraded` | Everything asked for works, but some rung is impaired: high latency, a slow name lookup, a proxy-only network, direct egress failed during this run while the target is fine |
+| `degraded` | Everything asked for works, but some rung is impaired: high latency, a proxy-only network, direct egress failed during this run while the target is fine |
 | `dns` | The name did not resolve |
 | `network` | A connectivity prerequisite failed, or a check could not establish that the prerequisite was met. See `findings` for what the checks observed. |
 | `service` | The checks narrowed the failure to a specific connection or protocol step. A refusal alone does not identify the rejecting device or establish listener state. |
@@ -1539,11 +1535,10 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `no_usable_interface` | The completed interface check observed no up and running link in the inspected scope |
 | `interface_state_unknown` | The check failed without establishing the link state |
 | `interface_source_unassigned` | No interface in the completed inspected scope matched the selected source addresses |
-| `blocked_on_this_computer` | This computer refused to start its own connections, as a firewall or security program on it does |
 | `captive_portal` | Traffic is intercepted by a sign-in portal |
 | `offline` | Neither DNS nor direct egress to the reference endpoints is working |
-| `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run shows a public destination reached directly over a route that leaves this network |
-| `reference_egress_unreachable` | The reference endpoints are unreachable while a public endpoint under test answered a direct connection over a route that leaves this network, so egress itself works |
+| `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run reached a public destination directly |
+| `reference_egress_unreachable` | The reference endpoints are unreachable while the endpoint under test answered a direct connection, so egress itself works |
 | `direct_egress_degraded` | Direct egress carries traffic but is impaired |
 | `proxy_only_network` | Direct egress failed during this run and the environment proxy carried traffic |
 | `local_egress_failure` | Local routing state classified this machine's own path as broken, so nothing beyond it was fairly tested |
@@ -1559,7 +1554,7 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `target_unreachable` | The target does not answer though DNS and the internet work |
 | `local_device_unreachable` | A device on the local network is silent while this machine's network works |
 | `reachability_untested` | The target is silent and direct egress was not checked, so neither end can be blamed |
-| `reachability_unlocalized` | The target was silent, the reference endpoints were silent too or could not be tried, and nothing observed where the path breaks |
+| `reachability_unlocalized` | The target and the reference endpoints were both silent and nothing observed where the path breaks |
 | `family_reachability_unlocalized` | The target, or the QUIC check, was tried in one address family only, and the reference endpoints in that family were silent too while the other family carried traffic |
 | `ipv4_target_unreachable` | The target works over IPv6 while its IPv4 alternatives fail despite an independently proved IPv4 path |
 | `ipv6_target_unreachable` | The target works over IPv4 while its IPv6 alternatives fail despite an independently proved IPv6 path |
@@ -1700,20 +1695,19 @@ A finding says what is wrong. Its `remediation` says what to do about it, as dat
 
 `id` is a stable identity to branch on, from the table below. `action` is the next step in one line, `why` is what makes it the right one given the evidence this run collected, `steps` breaks it down in the order worth trying, and `expect` is what success looks like, so a script or a person knows whether a rerun is worth it yet. `why`, `steps`, `command` and `expect` are omitted when empty, as every other optional field is; `id` and `action` are always present.
 
-`command` is an **argv array, never a shell string, and netdoc never runs it**. It is offered for you to read and run yourself. Every command in the table is a read-only inspection of local state (routes, links, neighbors, resolvers, the clock, interface MTUs), chosen per OS: Linux gets `ip route`, macOS `netstat -rn`, Windows `route print -4`, and their IPv6 forms where IPv6 is what failed. None of them changes configuration, none escalates privilege, and none carries the target inside it, because investigating the target itself is what the [drill-down tools](#drill-down-tools) are for. A remediation with nothing local worth inspecting has no `command` at all.
+`command` is an **argv array, never a shell string, and netdoc never runs it**. It is offered for you to read and run yourself. Every command in the table is a read-only inspection of local state (routes, links, neighbors, resolvers, the clock, interface MTUs), chosen per OS: Linux gets `ip route`, macOS `netstat -rn`, Windows `route print -4`. None of them changes configuration, none escalates privilege, and none carries the target inside it, because investigating the target itself is what the [drill-down tools](#drill-down-tools) are for. A remediation with nothing local worth inspecting has no `command` at all.
 
 The advice is chosen from the finding's `id` and, where the focused check classified its failure further, that check's stable `cause`. So one conclusion can lead to several remediations: `offline` with `no_default_route` says to restore the route, with `gateway_unreachable` says to get the gateway answering, and with `selected_path_failed` suggests investigating the gateway and upstream without claiming where the break is. `preferred_route_failed` suggests measuring both paths before changing route preference. A cause netdoc does not have specific advice for keeps the conclusion's general answer rather than losing the remediation.
 
 Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` points to the route the target needs without asking you to relax your lookup or egress restrictions.
 
-In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Next step:`, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) and what the check measured are in Check details (`D`) of the row the diagnosis focuses, and beside the checks as well while the technical account is open. `R` reruns the identical checks against the same target once you have acted on it.
+In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. The rest of the remediation (`why`, `steps` and `expect`) appears in the Details section of the row the diagnosis focuses. `R` reruns the identical checks against the same target once you have acted on it.
 
 | `id` | Next action |
 |---|---|
 | `bring_up_link` | Bring a network interface up |
 | `verify_interface_state` | Verify interface state without assuming a link is down |
 | `check_interface_source` | Check the selected interface or source addresses |
-| `allow_this_program` | Allow netdoc in this computer's firewall or security program |
 | `sign_in_to_portal` | Sign in to the network |
 | `check_local_path` | Check this machine's own path off the network |
 | `restore_default_route` | Restore a default route |
@@ -1760,32 +1754,13 @@ In the TUI the action and its `command` appear in the answer block at the top of
 
 ### Plain-language answer
 
-The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary, in the same order for every result:
+The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest and save a report to send to someone who can help next to it. Below them, marked `Technical:`, is the diagnosis's own sentence, followed by the next tool, the evidence line, and the remediation. A failing run without a first step names both keys at the end.
 
-1. A headline that says what happened.
-2. `Next step:`, one thing to do, where the evidence supports one.
-3. One line on what it means, or on what the run cannot tell.
-4. The keys that show why, retest, and save a report to send to someone who can help.
+It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
 
-`e` opens the technical account under the plain lines: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a next step, or a keymap without a key for `explain`, shows the technical account at once, and so does the view that `a` expands. A good result keeps the diagnosis's sentence for that view too, and the measurements of a passing check stand in `D`.
+If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
 
-It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The next step is omitted where nothing is worth trying, such as a working fallback.
-
-If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. Press `D` on the failed check to see individual attempts and advice, or `a` to expand the checks and the technical answer. Press `a` again to return to the overview.
-
-The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the line on what it means yields first, and the headline and the next step stay. While the technical account is open there, its own action takes the place of the next step. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
-
-### The path picture
-
-The screen draws the way from this computer to the target. Without a target it draws the internet and name lookup, the one in trouble first. With room for it there is one box for each place from the start of the run. A box shows `·` until its checks finish, then their result:
-
-| Line | Meaning |
-| --- | --- |
-| `━━━` | something came back from the place it leads to, even if it was a refusal |
-| `╌?╌` | nothing usable came back, and the picture does not claim to know where it was lost |
-| `╌╌╌` | no check of it has finished, or none tried it |
-
-A check that does not apply has no box, such as name lookup for an IP address. Heavy edges mark the place the diagnosis is about. A smaller screen, Watch Mode and an open tool, menu or prompt get the same stops in one row once a run did not go well, with the place the diagnosis is about in brackets. The internet check connects to a server of its own and is no hop toward the target, so it stands beside the way and no line leads to it. It is drawn when the target was not reached, except for a target on this network.
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation.
 
 ## Diagnostic snapshots
 
@@ -1799,7 +1774,7 @@ netdoc --support support.ndoc github.com    # partially redacted; review before 
 
 A snapshot is one finished run, recorded so it can be reopened later without probing anything again: the target as you typed it and as netdoc parsed it, the run settings, every check with its status, timings and evidence, and the diagnosis that was drawn from them. It is meant for the failure you cannot reproduce on demand and for [comparing two runs](#comparing-two-snapshots). Use `--support` instead when preparing a file to share.
 
-`--save` implies headless operation, so it needs no terminal, and it is independent of `--json`: give both to get the usual report on stdout as well. The name of the written file goes to stderr. It cannot be combined with `--watch` (a snapshot is a finished run, and a watch never finishes) or with `--toolbox`. The snapshot never changes the diagnosis or the exit code: a run that fails still exits `1` and still saves. A destination whose directory does not exist is rejected with exit `2` before any probe runs, and a write that fails once attempted also exits `2`, since the artifact the run was for does not exist. The file is written through a temporary file in the same directory and renamed into place, so a failed write leaves any previous snapshot intact rather than a truncated one.
+`--save` implies headless operation, so it needs no terminal, and it is independent of `--json`: give both to get the usual report on stdout as well. It cannot be combined with `--watch` (a snapshot is a finished run, and a watch never finishes) or with `--toolbox`. The snapshot never changes the diagnosis or the exit code: a run that fails still exits `1` and still saves. A destination whose directory does not exist is rejected with exit `2` before any probe runs, and a write that fails once attempted also exits `2`, since the artifact the run was for does not exist. The file is written through a temporary file in the same directory and renamed into place, so a failed write leaves any previous snapshot intact rather than a truncated one.
 
 ### Snapshot format and versioning
 
@@ -2151,14 +2126,6 @@ Support snapshots still record whether a target was given, its port and protocol
 If any of those facts differ, `--compare` reports different targets. `--two-sided` rejects that pair. When they agree, the aliases alone cannot establish whether the targets are the same.
 
 ### Interpretation
-
-For two runs of one target, the report starts with the answer:
-
-```text
-Worse: overall result, dns. 4 other checks changed.
-```
-
-It says whether the overall result got better or worse, and names the checks that did. Checks that moved to or from an outcome without a rank are only counted. If no check moved, it says so and counts the changed details.
 
 The report states direct facts about the two readings and stops there. "The DNS resolver changed from X to Y", "the DNS check changed from PASS to FAIL", "traffic used wg0 instead of wlan0" are all statements about what the files say. `--compare` does not claim that one of them caused another. A status move between `PASS`, `WARN`, and `FAIL` is marked `better` or `worse`, which is a comparison of two outcomes and not a cause; `SKIP`, `N/A`, and `INCOMPLETE` have no rank, so a move to or from one of them carries no direction rather than a guessed one.
 

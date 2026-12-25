@@ -1,9 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories:
-      - /
-      - /tools # the version of GoHawk that CI runs
+    directory: /
     schedule:
       interval: daily
       time: "09:00"
@@ -48,25 +46,6 @@ updates:
     schedule:
       interval: daily
       time: "09:30"
-      timezone: America/Chicago
-    open-pull-requests-limit: 10
-    groups:
-      non-breaking:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-      security:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
-  - package-ecosystem: cargo
-    directory: /contrib/gui
-    schedule:
-      interval: daily
-      time: "09:45"
       timezone: America/Chicago
     open-pull-requests-limit: 10
     groups:

@@ -132,7 +132,7 @@ func (m *model) overlayExit() (key, does string) {
 		}
 	}
 	if m.why != nil {
-		for _, seq := range m.keys.keysFor(ctxList, actExplain) {
+		for _, seq := range m.explainSeqs() {
 			if !m.keys.takes(ctxViewer, splitSeq(seq)[0]) {
 				labels = append(labels, displaySeq(seq))
 			}
@@ -163,7 +163,7 @@ func (m *model) exitSeqs() (seqs []string) {
 		seqs = append(seqs, m.keys.keysFor(ctxViewer, act)...)
 	}
 	if m.why != nil {
-		seqs = append(seqs, m.keys.keysFor(ctxList, actExplain)...)
+		seqs = append(seqs, m.explainSeqs()...)
 	}
 	return seqs
 }

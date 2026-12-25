@@ -272,6 +272,7 @@ func PresetKeymap(name string) (Keymap, error) {
 type Keymap struct {
 	hash   uint64
 	keys   keyPreset
+	named  keyPreset // the keys that can run their action: what a screen may name
 	byKey  [numContexts]map[string]keyAction
 	prefix [numContexts]map[string]bool
 }
@@ -320,8 +321,9 @@ func hashKeyPreset(bindings keyPreset) uint64 {
 
 func newKeymap(bindings keyPreset) Keymap {
 	km := Keymap{
-		hash: hashKeyPreset(bindings),
-		keys: clonePreset(bindings),
+		hash:  hashKeyPreset(bindings),
+		keys:  clonePreset(bindings),
+		named: clonePreset(bindings),
 	}
 	for ctx := range numContexts {
 		km.byKey[ctx] = map[string]keyAction{}
@@ -336,6 +338,21 @@ func newKeymap(bindings keyPreset) Keymap {
 					km.prefix[ctx][strings.Join(parts[:i], " ")] = true
 				}
 			}
+		}
+	}
+	// A key bound twice runs one action, a sequence ends at the first key that
+	// runs something, and ctrl+c is taken before any of them.
+	for ctx, bindings := range km.named {
+		for act, seqs := range bindings {
+			bindings[act] = slices.DeleteFunc(slices.Clone(seqs), func(seq string) bool {
+				parts := splitSeq(seq)
+				for i := 1; i < len(parts); i++ {
+					if _, ends := km.byKey[ctx][strings.Join(parts[:i], " ")]; ends {
+						return true
+					}
+				}
+				return km.byKey[ctx][seq] != act || slices.Contains(parts, "ctrl+c") || strings.Join(parts, " ") != seq
+			})
 		}
 	}
 	return km
@@ -369,12 +386,12 @@ func (k Keymap) isPrefix(ctx keyContext, seq []string) bool {
 }
 
 func (k Keymap) keysFor(ctx keyContext, act keyAction) []string {
-	return k.resolved().keys[ctx][act]
+	return k.resolved().named[ctx][act]
 }
 
 // startsSeq reports whether keys begin a longer sequence for the action.
 func (k Keymap) startsSeq(ctx keyContext, act keyAction, keys []string) bool {
-	return len(keys) > 0 && slices.ContainsFunc(k.keysFor(ctx, act), func(seq string) bool {
+	return len(keys) > 0 && slices.ContainsFunc(k.resolved().keys[ctx][act], func(seq string) bool {
 		return strings.HasPrefix(seq, strings.Join(keys, " ")+" ")
 	})
 }

@@ -1,0 +1,28 @@
+name: evidence of the merge steps
+on:
+  push:
+    branches: [evidence/groups]
+permissions:
+  contents: read
+jobs:
+  step:
+    name: ${{ matrix.step }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {step: g13 with 791, sha: fbd956d77da050ed89d93ba4c406e9268f6dc040}
+          - {step: g13 with 791 and 814, sha: 14d8cdc50d362e75d70d8bc45c975bedebbb7257}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...

@@ -307,6 +307,16 @@ func TestWatchPauseRefusesRestartsAndDropsQueuedRestart(t *testing.T) {
 		t.Fatalf("r while paused: entering=%v targets=%d notice=%q", got.entering, link.targets.Load()-before, got.notice)
 	}
 
+	// So the menu does not offer them, and everything it offers does something.
+	for _, item := range paused.actionItems() {
+		if item.act == actRetest || item.act == actRestart {
+			t.Errorf("%q offered while paused, and refused when chosen", item.name)
+		}
+	}
+	if !m.actionAvailable(actRetest) || !m.actionAvailable(actRestart) {
+		t.Error("a retest or another address is not offered on a running watch")
+	}
+
 	// Open restart prompt before pause, commit same target and new target while paused: both refused, target and spans preserved.
 	for _, input := range []string{"example.com:443", "example.org:443"} {
 		openPrompt := asModel(t, must(m.Update(keyPress("r"))))

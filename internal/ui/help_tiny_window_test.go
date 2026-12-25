@@ -68,3 +68,42 @@ func TestHelpInATinyWindow(t *testing.T) {
 		}
 	}
 }
+
+// The next key belongs to a sequence only while the screen says that one began.
+func TestAResizeDropsASequenceItHides(t *testing.T) {
+	vim, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := [][2]int{{80, 24}, {80, 10}, {40, 5}, {20, 2}, {24, 1}, {120, 100}}
+	kept, dropped := 0, 0
+	for _, help := range []bool{true, false} {
+		for _, from := range sizes {
+			m := resolverExplanationModel(t)
+			m.keys, m.width, m.height = vim, from[0], from[1]
+			if help {
+				m = sendKey(t, m, "?")
+			}
+			m = sendKey(t, m, "g")
+			if len(m.pendingKeys) == 0 {
+				continue
+			}
+			for _, to := range sizes {
+				next, _ := m.Update(tea.WindowSizeMsg{Width: to[0], Height: to[1]})
+				small := asModel(t, next)
+				waits, shown := len(small.pendingKeys) > 0, strings.Contains(ansi.Strip(small.View()), "g…")
+				if waits != shown {
+					t.Errorf("help %v, %v to %v: waits %v, shown %v:\n%s", help, from, to, waits, shown, ansi.Strip(small.View()))
+				}
+				if waits {
+					kept++
+				} else {
+					dropped++
+				}
+			}
+		}
+	}
+	if kept == 0 || dropped == 0 {
+		t.Fatalf("kept %d, dropped %d: one side was not tried", kept, dropped)
+	}
+}

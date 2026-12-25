@@ -165,6 +165,11 @@ def on_paper(browser):
 
     Firefox before 143 does not know that style. There a script opens the parts for the print.
     """
+    # First, while every part is as the page has it: every Firefox runs that script. It closes the parts again, but not the one that the reader has open.
+    kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), first = open();"
+                      "if (parts.length > 1) parts[0].open = true; const was = open();"
+                      "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"
+                      "const same = open().every((o, i) => o === was[i]); parts.forEach((d, i) => { d.open = first[i]; }); return all && same")
     old = not browser.js("return CSS.supports('selector(::details-content)')")
     if old:
         browser.js("dispatchEvent(new Event('beforeprint'))")
@@ -175,11 +180,6 @@ def on_paper(browser):
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
     if old:
         browser.js("dispatchEvent(new Event('afterprint'))")
-    # Every Firefox runs that script. It closes the parts again, but not the one that the reader has open.
-    kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), first = open();"
-                      "if (parts.length > 1) parts[0].open = true; const was = open();"
-                      "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"
-                      "const same = open().every((o, i) => o === was[i]); parts.forEach((d, i) => { d.open = first[i]; }); return all && same")
     return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 

@@ -76,12 +76,13 @@ class WalkTest(unittest.TestCase):
     def test_closed_parts_on_paper(self):
         part = "<details><summary>Part</summary><p>Text</p></details>"
         pages = {"both": page(part + SCRIPT, STYLE + PRINT), "script": page(part + SCRIPT),
-                 "style": page(part, STYLE + PRINT), "neither": page(part)}
+                 "style": page(part, STYLE + PRINT), "neither": page(part),
+                 "stays-open": page(part + SCRIPT.replace("d.open = false", ""), STYLE + PRINT)}
         missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
         self.assertEqual(walk(pages), {
-            "both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script]})
+            "both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]})
         self.assertEqual(walk(pages, OLD_FIREFOX), {
-            "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script]})
+            "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script], "stays-open": [no_script]})
 
     def test_page_that_lost_its_content(self):
         link = '<a href="#">Link</a>'

@@ -1539,6 +1539,7 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `no_usable_interface` | The completed interface check observed no up and running link in the inspected scope |
 | `interface_state_unknown` | The check failed without establishing the link state |
 | `interface_source_unassigned` | No interface in the completed inspected scope matched the selected source addresses |
+| `blocked_on_this_computer` | This computer refused to start its own connections, as a firewall or security program on it does |
 | `captive_portal` | Traffic is intercepted by a sign-in portal |
 | `offline` | Neither DNS nor direct egress to the reference endpoints is working |
 | `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run shows a public destination reached directly over a route that leaves this network |
@@ -1712,6 +1713,7 @@ In the TUI the action and its `command` appear in the answer block at the top of
 | `bring_up_link` | Bring a network interface up |
 | `verify_interface_state` | Verify interface state without assuming a link is down |
 | `check_interface_source` | Check the selected interface or source addresses |
+| `allow_this_program` | Allow netdoc in this computer's firewall or security program |
 | `sign_in_to_portal` | Sign in to the network |
 | `check_local_path` | Check this machine's own path off the network |
 | `restore_default_route` | Restore a default route |

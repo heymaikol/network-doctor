@@ -92,6 +92,11 @@ var plainTexts = map[DiagnosisID]plainText{
 		"No checked connection uses that address. That does not mean one is down.",
 		"Check this computer's addresses and the --iface value.",
 	},
+	DiagnosisBlockedHere: {
+		"This computer is blocking Network Doctor",
+		"A firewall or security program on this computer stopped the test connections before they left it. Other programs may still be online.",
+		"Allow Network Doctor in the firewall or security program on this computer. On a work computer, ask the IT team.",
+	},
 	DiagnosisCaptivePortal: {
 		"This network may need sign-in",
 		"This test can't tell who sent the reply or whether websites work.",

@@ -13,6 +13,9 @@ import (
 // connectionResetErrno is this platform's reset errno, for tests that simulate one.
 var connectionResetErrno error = windows.WSAECONNRESET
 
+// blockedHereErrno is what this platform says when its own firewall stops a dial.
+var blockedHereErrno error = windows.WSAEACCES
+
 // hostUnreachableErrno is this platform's errno for a host without a route.
 var hostUnreachableErrno error = windows.WSAEHOSTUNREACH
 

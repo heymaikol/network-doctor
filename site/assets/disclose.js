@@ -50,5 +50,9 @@
     label();
     list.before(button);
   }
+  // Firefox stops scrolling as soon as a part of a control shows.
+  addEventListener("focusin", (e) => {
+    if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest" });
+  });
   target();
 })();

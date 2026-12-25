@@ -69,6 +69,7 @@ func TestTraceSaysHowFarItGot(t *testing.T) {
 		"Windows":            {"\nTracing route to shop.example [203.0.113.9]\nover a maximum of 20 hops:\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Request timed out.\n  3     9 ms     9 ms     9 ms  shop.example [203.0.113.9] \n\nTrace complete.", "reached in 3 steps"},
 		"Windows in German":  {"Routenverfolgung zu 203.0.113.9 über maximal 20 Hops\n\n  1    <1 ms    <1 ms    <1 ms  192.0.2.1 \n  2     *        *        *     Zeitüberschreitung der Anforderung.\n\nAblaufverfolgung beendet.", "step 1 answered last, many networks hide the rest"},
 		"Windows, a router":  {"Tracing route to 203.0.113.9 over a maximum of 20 hops\n\n  1  192.0.2.7  reports: Destination host unreachable.\n\nTrace complete.", "step 1 turned the trace away"},
+		"macOS, IPv6":        {"traceroute6 to shop.example (2001:db8::9) from 2001:db8::7, 20 hops max, 28 byte packets\n 1  router.example (2001:db8::1)  1.1 ms\n 2  shop.example (2001:db8::9)  9 ms", "reached in 2 steps"},
 		"steps ran out":      {linux + "19  *\n20  198.51.100.4 (198.51.100.4)  4 ms", "step 20 answered last, the trace ended there"},
 		"target, !H":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !H", "step 2 turned the trace away"},
 		"target, !X":         {linux + " 1  _gateway (192.0.2.1)  0.858 ms\n 2  shop.example (203.0.113.9)  9.1 ms !X", "step 2 turned the trace away"},

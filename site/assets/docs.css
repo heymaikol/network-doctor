@@ -224,14 +224,33 @@
 .docs-page .prose .map-run-scope > p + p { margin-block-start: 0.45rem; }
 .docs-page .prose .map-run-scope + .map-evidence-legend { margin-block-start: 0.75rem; }
 
+/* A long page is a list of closed parts until the reader opens one. */
+.docs-page .prose .parts { margin-block-start: 1.5rem; }
+.docs-page .prose .part { margin: 0; border-block-start: 1px solid var(--rule); }
+.docs-page .prose .part[open] { padding-block-end: 1rem; }
+.docs-page .prose .part > summary:hover { background: var(--doc-wash); }
+.docs-page .prose .open-all {
+  display: block;
+  min-block-size: 2.75rem;
+  margin-inline-start: auto;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.docs-page .prose .part .part { margin-inline-start: 1.1rem; }
+.docs-page .prose .heard { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* Installation: one row per system, and inside it numbered steps with a picture. */
-.docs-page .prose:has(.install-os) summary { min-block-size: 2.75rem; padding-block: .55rem; cursor: pointer; }
-.docs-page .prose:has(.install-os) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.docs-page .prose:has(.install-os) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
-.docs-page .prose:has(.install-os) summary h3 { font-size: 1em; }
-.docs-page .prose:has(.install-os) summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
-.docs-page .prose:has(.install-os) details { margin-block: .25rem; }
-.docs-page .prose:has(.install-os) details details { border-block-start: 1px solid var(--rule); }
+.docs-page .prose:has(summary :is(h2, h3)) summary { min-block-size: 2.75rem; padding-block: .55rem; cursor: pointer; }
+.docs-page .prose:has(summary :is(h2, h3)) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.docs-page .prose:has(summary :is(h2, h3)) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
+.docs-page .prose:has(summary :is(h2, h3)) summary h3 { font-size: 1em; }
+.docs-page .prose:has(summary :is(h2, h3)) summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
+.docs-page .prose:has(summary :is(h2, h3)) details { margin-block: .25rem; }
+.docs-page .prose:has(summary :is(h2, h3)) details details { border-block-start: 1px solid var(--rule); }
 .docs-page .prose .install-os {
   margin-block: .75rem;
   padding-inline: clamp(.75rem, 2.5vw, 1.35rem);

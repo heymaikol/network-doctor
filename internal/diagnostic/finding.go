@@ -26,6 +26,7 @@ const (
 	DiagnosisNoUsableInterface         DiagnosisID = "no_usable_interface"
 	DiagnosisInterfaceStateUnknown     DiagnosisID = "interface_state_unknown"
 	DiagnosisInterfaceSourceUnassigned DiagnosisID = "interface_source_unassigned"
+	DiagnosisBlockedHere               DiagnosisID = "blocked_on_this_computer"
 	DiagnosisCaptivePortal             DiagnosisID = "captive_portal"
 	DiagnosisOffline                   DiagnosisID = "offline"
 	DiagnosisDirectEgressBlocked       DiagnosisID = "direct_egress_blocked"

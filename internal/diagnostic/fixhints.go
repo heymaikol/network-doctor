@@ -128,6 +128,8 @@ const egressFix = "no egress to the reference endpoints during this run: proxy-o
 // unrecognized cause keeps the generic hint rather than guessing.
 func routeFix(cause string) string {
 	switch cause {
+	case ConnectionCauseBlockedHere:
+		return "this computer refused to start these connections: look for a rule in its own firewall or security program"
 	case RouteCauseNoDefaultRoute:
 		return "no default route: nothing in the routing table leads off this network, check DHCP, the VPN, or a static route"
 	case RouteCauseGatewayUnreachable:

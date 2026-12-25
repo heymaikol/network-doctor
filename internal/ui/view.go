@@ -4098,13 +4098,13 @@ func (m model) helpOverlay() string {
 	}
 	total := m.helpVP.TotalLineCount()
 	top := m.helpVP.YOffset + 1
-	bottom := min(m.helpVP.YOffset+m.helpVP.Height, total)
 	// The first key of two that waits may take a row of the sheet.
 	foot := m.chordHint(m.help.scrollFoot)
 	rows := m.height - lipgloss.Height(foot)
 	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
 		return clipLines(m.helpVP.View(), rows) + "\n" + foot
 	}
+	bottom := min(m.helpVP.YOffset+min(m.helpVP.Height, rows-1), total)
 	context := fmt.Sprintf("lines %d-%d of %d", min(top, bottom), bottom, total)
 	if m.width > 0 && len(context) > m.width {
 		context = ansi.Truncate(context, m.width, "")

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -444,5 +445,38 @@ func TestEachThemeShowsItsStatusColors(t *testing.T) {
 				t.Errorf("%v: %s shows %q, want %q in it", size, theme.Name, row, want)
 			}
 		}
+	}
+}
+
+// Enter and the arrows act on a theme only where the window names it.
+func TestThePickerActsOnlyOnWhatItShows(t *testing.T) {
+	kept, refused := 0, 0
+	for width := 4; width <= 60; width += 4 {
+		for height := 1; height <= 30; height++ {
+			m := resolverExplanationModel(t)
+			m.width, m.height = 100, 40
+			m = sendKey(t, sendKey(t, m, "T"), "down")
+			next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			m = asModel(t, next)
+			view := ansi.Strip(m.View())
+			shown := strings.Contains(view, "enter keep") && strings.Contains(view, themes[m.themeSel].Name)
+			if keeps := !sendKey(t, m, "enter").theming; keeps != shown {
+				t.Errorf("%dx%d: enter keeps %v, shown %v:\n%s", width, height, keeps, shown, view)
+			}
+			if moves := sendKey(t, m, "down").themeSel != m.themeSel; moves != shown {
+				t.Errorf("%dx%d: down moves %v, shown %v:\n%s", width, height, moves, shown, view)
+			}
+			if sendKey(t, m, "esc").theming {
+				t.Errorf("%dx%d: esc does not leave", width, height)
+			}
+			if shown {
+				kept++
+			} else {
+				refused++
+			}
+		}
+	}
+	if kept == 0 || refused == 0 {
+		t.Fatalf("kept %d, refused %d: one side was not tried", kept, refused)
 	}
 }

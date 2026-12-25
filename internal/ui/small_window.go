@@ -39,6 +39,8 @@ func (m *model) overlay() string {
 		return "incidents"
 	case m.retestView != nil:
 		return "the comparison"
+	case m.detailsViewing && m.why != nil:
+		return "the reasons"
 	case m.detailsViewing:
 		return "details"
 	case m.viewing:
@@ -127,6 +129,13 @@ func (m *model) overlayExit() (key, does string) {
 			labels = append(labels, displaySeq(seq))
 		}
 	}
+	if m.why != nil {
+		for _, seq := range m.keys.keysFor(ctxList, actExplain) {
+			if !m.keys.takes(ctxViewer, splitSeq(seq)[0]) {
+				labels = append(labels, displaySeq(seq))
+			}
+		}
+	}
 	for _, label := range labels {
 		if label != "" && (m.width <= 0 || textWidth(label+" back") <= m.width) {
 			return label, "back"
@@ -146,16 +155,25 @@ func (m *model) exitActs() []keyAction {
 	return []keyAction{actClearFilter, actBack}
 }
 
+// exitSeqs are the keys of those actions, and the key that opened the reasons.
+func (m *model) exitSeqs() (seqs []string) {
+	for _, act := range m.exitActs() {
+		seqs = append(seqs, m.keys.keysFor(ctxViewer, act)...)
+	}
+	if m.why != nil {
+		seqs = append(seqs, m.keys.keysFor(ctxList, actExplain)...)
+	}
+	return seqs
+}
+
 // exitRest is what is left to press of a way out whose first keys wait, or "".
 func (m *model) exitRest() string {
 	if len(m.pendingKeys) == 0 {
 		return ""
 	}
-	for _, act := range m.exitActs() {
-		for _, seq := range m.keys.keysFor(ctxViewer, act) {
-			if rest, ok := strings.CutPrefix(seq, strings.Join(m.pendingKeys, " ")+" "); ok {
-				return displaySeq(rest)
-			}
+	for _, seq := range m.exitSeqs() {
+		if rest, ok := strings.CutPrefix(seq, strings.Join(m.pendingKeys, " ")+" "); ok {
+			return displaySeq(rest)
 		}
 	}
 	return ""
@@ -176,12 +194,10 @@ func (m *model) leaves(msg tea.KeyMsg) bool {
 	if m.inOutput() && m.filtering {
 		return key == "esc"
 	}
-	act, pending := m.resolveKey(ctxViewer, key)
+	act, pending := m.resolveViewerKey(key)
 	// Of the keys that take two presses, only the first press of a way out counts.
 	begins := func(seq string) bool { return strings.HasPrefix(seq, strings.Join(pending, " ")+" ") }
-	return slices.ContainsFunc(m.exitActs(), func(exit keyAction) bool {
-		return act == exit || len(pending) > 0 && slices.ContainsFunc(m.keys.keysFor(ctxViewer, exit), begins)
-	})
+	return act == actExplain || slices.Contains(m.exitActs(), act) || len(pending) > 0 && slices.ContainsFunc(m.exitSeqs(), begins)
 }
 
 // handleKeyMsg gives a key to what owns the keyboard, under the rule above.

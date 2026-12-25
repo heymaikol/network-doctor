@@ -1118,7 +1118,11 @@ func clockOffset(ms *int64) string {
 	if ms == nil {
 		return ""
 	}
-	return (time.Duration(*ms) * time.Millisecond).Round(time.Second).String()
+	if ns := time.Duration(*ms) * time.Millisecond; ns.Milliseconds() == *ms {
+		return ns.Round(time.Second).String()
+	}
+	// Beyond 292 years, which an artifact may claim, nanoseconds overflow.
+	return strconv.FormatInt(*ms/1000, 10) + "s"
 }
 
 // diffSet compares two unordered collections of values and reports what joined

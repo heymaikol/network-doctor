@@ -638,6 +638,13 @@ func TestClockOffsetsWithinASecondAreEqual(t *testing.T) {
 	check(t, &before, "internet_tcp").Observed.ClockOffsetMs = offset(1 << 56)
 	check(t, &after, "internet_tcp").Observed.ClockOffsetMs = offset(1<<56 + 1000)
 	changeAt(t, Snapshots(before, after), "checks.internet_tcp.observed.clock_offset_ms")
+
+	// In nanoseconds, 1<<58 milliseconds wrap around to zero.
+	check(t, &before, "internet_tcp").Observed.ClockOffsetMs = offset(0)
+	check(t, &after, "internet_tcp").Observed.ClockOffsetMs = offset(1 << 58)
+	if got := changeAt(t, Snapshots(before, after), "checks.internet_tcp.observed.clock_offset_ms"); got.After != "288230376151711s" {
+		t.Errorf("change = %+v, want the whole offset", got)
+	}
 }
 
 // An inferred outcome and a measured one are not the same state, so the mark

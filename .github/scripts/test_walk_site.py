@@ -110,6 +110,7 @@ class WalkTest(unittest.TestCase):
             "text": page(link + '<span onclick="history.back()">Mouse</span>'),
             "box": page(link + box.format("this.className = 'used'")),
             "box-but-not-its-button": page(link + box.format("if (!event.target.closest('button')) this.className = 'used'")),
+            "box-that-asks-where": page(link + box.format("if (event.target === this && event.clientX > 0 && event.clientY > 0) this.className = 'used'")),
             "box-that-leaves": page(link + box.format("if (!event.target.closest('button')) location.href = 'link.html'")),
             "box-that-goes-back": page(link + box.format("if (event.target === this) history.back()")),
             "box-with-a-lost-button": page(link + box.format(passes_on).replace("<button", '<button tabindex="-1"')),

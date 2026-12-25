@@ -47,15 +47,16 @@ const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type ==
 const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
 """
 # A box around controls may only pass on the clicks on them. That one reads what was clicked, and a click on the box itself does nothing.
-# ponytail: sees a change of the page, its address or the focus within 0.1 s, not a sound or a later answer of a server.
+# ponytail: one click in a corner of the box, and only a change of the page, its address or the focus within 0.1 s counts, not a sound or a later answer of a server.
 MISSED = """const done = arguments[0], passes = e => /\\btarget\\b/.test(e.getAttribute('onclick')) && e.querySelector('[data-walked]');
 const wrong = missed.filter(e => !passes(e)).map(name), boxes = missed.filter(passes);
 const state = () => [document.documentElement.outerHTML, location, scrollX, scrollY, controls.indexOf(document.activeElement)].join();
 addEventListener('beforeunload', () => done([...wrong, ...boxes.map(name)]));  // the click left the page
 const next = () => {
   if (!boxes.length) return done(wrong);
-  const before = state();
-  boxes[0].dispatchEvent(new MouseEvent('click', {cancelable: true}));
+  boxes[0].scrollIntoView({block: 'nearest'});
+  const before = state(), r = boxes[0].getBoundingClientRect();
+  boxes[0].dispatchEvent(new MouseEvent('click', {cancelable: true, clientX: r.left + 1, clientY: r.top + 1}));
   setTimeout(() => { const box = boxes.shift(); if (state() !== before) wrong.push(name(box)); next(); }, 100);
 };
 next();"""

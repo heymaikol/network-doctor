@@ -291,6 +291,24 @@ func saysNothingAnswered(id DiagnosisID) bool {
 	return id == DiagnosisOffline || id == DiagnosisLocalEgressFailure || id == DiagnosisReachabilityUnlocalized
 }
 
+// egressNotTested names a silent target beside an internet check without a
+// result. Scripts already tell a check that was left out from one that could not
+// run, so each keeps its name. The words for both are those of the first.
+func egressNotTested(res map[ProbeID]ProbeResult) DiagnosisID {
+	if _, ran := res[ProbeInternet]; ran {
+		return DiagnosisReachabilityUnlocalized
+	}
+	return DiagnosisReachabilityUntested
+}
+
+// wordsFor is the finding whose sentences describe f.
+func wordsFor(f DiagnosisFinding) DiagnosisID {
+	if f.ID == DiagnosisReachabilityUnlocalized && f.Focus == ProbeTargetTCP {
+		return DiagnosisReachabilityUntested
+	}
+	return f.ID
+}
+
 // otherInternetTestAnswered reports whether a test that runs beside the test
 // connections got an answer.
 func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
@@ -327,7 +345,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		}
 	}
 	f := d.Findings[0]
-	text := plainTexts[f.ID]
+	text := plainTexts[wordsFor(f)]
 	// Without a way out of this network the router is not the first suspect.
 	noRoute := noWayOut(res[ProbeInternet])
 	if noRoute && f.ID == DiagnosisOffline {

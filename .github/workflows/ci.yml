@@ -547,43 +547,11 @@ jobs:
         run: |
           test "$(grep -c '^--- PASS: ' hunt-budget.log 2>/dev/null)" -eq 3
 
-      # Smoke-fuzz the parsers fed by input we do not control (terminal output,
-      # target arguments, encrypted-DNS responses, and peer frames) so regressions don't
-      # rely on contributors remembering to fuzz locally.
-      #
-      # -run='^$' matches no ordinary test, so each command builds the package
-      # and starts fuzzing instead of first replaying that package's whole unit
-      # suite, which the shards above already ran. It does not skip the seed
-      # corpus: go test runs every seed and cached corpus entry to gather the
-      # coverage baseline before it generates anything, and a seed that fails
-      # there still fails the command.
+      # Smoke-fuzz every fuzz target in the repository, so regressions don't rely
+      # on contributors remembering to fuzz locally. The script finds the targets
+      # and prints the input that broke one.
       - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzSanitize -fuzztime=10s ./internal/textsafe
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzEncryptedDNSResponseVerifier -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzParseTarget -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzParseNetlinkReply -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzCredentialValue -fuzztime=10s ./internal/snapshot
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeMessage -fuzztime=10s ./internal/peer
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeManifest -fuzztime=10s ./internal/frrospf
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeLSDB -fuzztime=10s ./internal/frrospf
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeSummary -fuzztime=10s ./internal/frrbgp
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeRouteCapture -fuzztime=10s ./internal/frrbgp
-      - name: Fuzz route policy evidence
-        if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzPolicyChange -fuzztime=10s ./internal/routepath
-      # The Challenge Mode generator builds every hunt case from a seed, so
-      # smoke-fuzz it too: a bad seed there produces an invalid scenario.
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzGenerateHuntCase -fuzztime=10s ./internal/simulation
+        run: ./scripts/fuzz.sh
 
   # Merges the coverage shards' profiles into go-coverage. It waits for every
   # linux shard, and covermerge fails on a missing or malformed profile.

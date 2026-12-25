@@ -1,0 +1,34 @@
+name: evidence clock
+
+on:
+  push:
+    branches: [evidence/clock]
+
+permissions:
+  contents: read
+
+jobs:
+  clock:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        run: |
+          $old = 'w32tm /query /status'; $new = 'w32tm /stripchart /computer:time.windows.com /samples:1 /dataonly'
+          function Both($what) {
+            "`n==== $what, clock says $(Get-Date -Format s)"
+            foreach ($c in $old, $new) { "### $c"; cmd /c "$c 2>&1" }
+            foreach ($c in $old, $new) { "### without administrator rights: $c"
+              Remove-Item C:\Users\Public\o.txt -ErrorAction SilentlyContinue
+              Set-Content C:\Users\Public\r.cmd "@echo off`r`nwhoami /groups | findstr /c:`"Mandatory Label`" > C:\Users\Public\o.txt`r`n$c >> C:\Users\Public\o.txt 2>&1`r`necho done >> C:\Users\Public\o.txt"
+              runas /trustlevel:0x20000 C:\Users\Public\r.cmd | Out-Null; Start-Sleep 8; Get-Content C:\Users\Public\o.txt -ErrorAction SilentlyContinue }
+          }
+          Both 'service running'
+          Stop-Service w32time; "service: $((Get-Service w32time).Status)"
+          Both 'service stopped'
+          Get-Service vmictimesync -ErrorAction SilentlyContinue | Stop-Service -Force
+          Set-Date (Get-Date).AddYears(3) | Out-Null
+          Both 'service stopped, clock three years ahead'
+          New-NetFirewallRule -DisplayName ntp -Direction Outbound -Protocol UDP -RemotePort 123 -Action Block | Out-Null
+          Both 'the same, and the network blocks time servers'
+          Set-Date (Get-Date).AddYears(-3) | Out-Null; exit 0

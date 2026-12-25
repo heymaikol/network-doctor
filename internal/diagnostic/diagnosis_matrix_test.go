@@ -222,9 +222,40 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed, QUIC and encrypted DNS blocked", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSEncrypted},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail),
+				ProbeDNS: ok(StatusPass), ProbeDNSEncrypted: ok(StatusFail),
+			},
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed on a degraded connection without QUIC", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
+			},
+			summary: "Online directly (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed, QUIC used a disputed answer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSPublic},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail),
+				ProbeQUIC:      {Status: StatusFail, Attempts: []Attempt{{IP: net.ParseIP("203.0.113.9")}}},
+				ProbeDNS:       {Status: StatusPass, Addrs: []net.IP{net.ParseIP("203.0.113.9")}},
+				ProbeDNSPublic: disagreed(net.ParseIP("198.51.100.20")),
+			},
+			summary: quicOnDisagreementSummary,
+			verdict: VerdictDegraded, focus: ProbeDNSPublic,
+			id: "dns_disagreement", evidence: []ProbeID{ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet},
 		},
 		{
 			name: "generic online", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
@@ -849,7 +880,25 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
-			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed on a degraded connection", target: tls, order: append(slices.Clone(webOrder), ProbeProxy),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusWarn), ProbeProxy: ok(StatusFail),
+			}),
+			summary: "The target works and direct egress works (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed, QUIC and encrypted DNS blocked", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC, ProbeProxy, ProbeDNSEncrypted),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNSEncrypted: ok(StatusFail),
+			}),
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},

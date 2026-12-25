@@ -1,7 +1,10 @@
 // A closed part must not hide what a link points at: open the parts around it.
 (() => {
   const target = () => {
-    const el = document.getElementById(location.hash.slice(1));
+    const id = location.hash.slice(1);
+    let plain = id;
+    try { plain = decodeURIComponent(id); } catch { /* a lone % stands for itself */ }
+    const el = document.getElementById(id) ?? document.getElementById(plain);
     if (!el) return;
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     // The next Tab continues from here, not from the top of the page.

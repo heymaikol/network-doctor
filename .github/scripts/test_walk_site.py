@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+import urllib.parse
 from unittest.mock import patch
 
 import walk_site
@@ -72,6 +73,17 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(found.pop("seen"), [])
         for name, wrong in found.items():
             self.assertIn("'Link' does not show the focus", wrong, name)
+
+    def test_link_into_a_closed_part(self):
+        script = Path(__file__).parents[2].joinpath("site/assets/disclose.js").read_text()
+        part = '<details><summary>Part</summary><h3 id="{}">Title</h3><p>Text</p></details>'
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+            for name, link in (("deep-dive", "deep-dive"), ("deep-dive", "deep%2Ddive"), ("100%25", "100%25"), ("100%", "100%"), ("100%", "100%25")):
+                html = page(part.format(name)) + f"<script>{script}</script>"
+                browser.call("WebDriver:Navigate", url="about:blank")  # or only the part after the # changes, on the same page
+                browser.call("WebDriver:Navigate", url="data:text/html," + urllib.parse.quote(html) + "#" + link)
+                got = browser.js("return [document.querySelector('details').open, document.activeElement.id]")
+                self.assertEqual(got, [True, name], link)
 
     def test_closed_parts_on_paper(self):
         part = "<details><summary>Part</summary><p>Text</p></details>"

@@ -272,6 +272,9 @@ func linuxInstallProblems(page string) (problems []string) {
 		{install, "Write the full name of your file and keep the `./`.", "the command needs the full name of the file"},
 		{install, "you need to be an administrator", "the command needs an administrator"},
 		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n", "the install step needs the command for the downloaded .rpm"},
+		{install, "**`dnf` will not update it:** the package adds no update repository.", "nobody may wait for dnf to update it"},
+		{install, "**Installed from COPR before?** That repository is no longer updated. Your version may be old.", "a copy from COPR may be old"},
+		{linux, "The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", "the package does not need Go"},
 	} {
 		if !strings.Contains(want.step, want.text) {
 			problems = append(problems, want.problem)
@@ -304,7 +307,10 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
 		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
 		"no word on an administrator": {" `sudo` asks for your password: you need to be an administrator.", ""},
-		"COPR":                        {"The former Fedora COPR", "sudo dnf copr enable x/y. The former Fedora COPR"},
+		"COPR":                        {"**Installed from COPR before?**", "`sudo dnf copr enable x/y` **Installed from COPR before?**"},
+		"no word on updates":          {"**`dnf` will not update it:** the package adds no update repository.", ""},
+		"no word on an old COPR copy": {" That repository is no longer updated. Your version may be old.", ""},
+		"no word on Go":               {"The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", ""},
 	} {
 		broken := page
 		for i := 0; i < len(edit); i += 2 {

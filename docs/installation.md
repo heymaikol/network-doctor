@@ -139,6 +139,9 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
    sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
    ```
 
+   - **`dnf` will not update it:** the package adds no update repository.
+   - **Installed from COPR before?** That repository is no longer updated. Your version may be old.
+
 4. **Run it**
 
    This goes online: to public test services, a public DNS server, and GitHub to look for a newer version. Not allowed? [Check only this computer](#restricted-networks).
@@ -156,7 +159,9 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
 
 `apt` and `dnf` do not find new versions by themselves. Download the newer package and repeat steps 1 to 3 with its name.
 
-On Debian, `dpkg-query -W network-doctor` shows the installed version. The former Fedora COPR repository is no longer updated.
+On Debian, `dpkg-query -W network-doctor` shows the installed version.
+
+The `.rpm` is prebuilt and does not need Go from the Fedora repositories.
 
 </details>
 

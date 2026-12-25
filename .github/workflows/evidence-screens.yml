@@ -1,0 +1,41 @@
+name: evidence screens
+
+on:
+  push:
+    branches: [evidence/real-screens]
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: write # only to save the pictures on a branch of their own
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o netdoc.exe ./cmd/netdoc
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./evidence/screens.ps1
+      - if: runner.os == 'macOS'
+        run: bash evidence/screens.sh
+      - shell: bash
+        env:
+          OS: ${{ matrix.os }}
+        run: |
+          ls -l pic
+          git config user.name evidence; git config user.email evidence@localhost
+          git switch -q --orphan pictures; git reset -q; git add pic; git commit -q -m "Pictures from $OS"
+          git push -f origin HEAD:refs/heads/evidence/real-screens-${OS%%-*}

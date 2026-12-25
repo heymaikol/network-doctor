@@ -17,15 +17,18 @@ wanted() {
 		gh api "repos/$repo/commits/main" --jq '"\(.sha) main"'
 }
 heads=$(wanted)
-runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?per_page=100" \
-	--jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.status) \(.conclusion) \(.run_attempt) \(.head_branch)"')
 
-seen=
-printf '%s\n' "$runs" | while read -r run sha status conclusion attempt branch; do
-	printf '%s\n' "$heads" | grep -qxF "$sha $branch" || continue
+printf '%s\n' "$heads" | sort -u | while read -r sha branch; do
+	# Asked for one by one: a list of the latest runs would lose an older request.
+	runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=100" \
+		--jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.run_attempt) \(.head_branch)"')
 	# Runs come newest first. An older one of the same revision is history.
-	case "$seen " in *" $sha/$branch "*) continue ;; esac
-	seen="$seen $sha/$branch"
+	while read -r run status conclusion attempt of; do
+		[ "$of" != "$branch" ] || break
+	done <<EOF
+$runs
+EOF
+	[ "$of" = "$branch" ] || continue
 	case "$status $conclusion" in "completed failure" | "completed cancelled") ;; *) continue ;; esac
 	[ "$attempt" -lt "$attempts" ] || continue
 

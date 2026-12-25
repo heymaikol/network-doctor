@@ -12,7 +12,9 @@ import (
 func TestRetryMacsRepeatsOnlyRunsWithoutAMachine(t *testing.T) {
 	scripts := copyScripts(t, "retry-macs.sh")
 	// The answers of gh after its --jq filter: a run is "id revision status
-	// conclusion attempt branch", a job that did not succeed "id machine name".
+	// conclusion attempt branch", a job that did not succeed "id machine name". Only
+	// the runs of one revision can be asked for: a list of the latest runs would
+	// lose an older request.
 	const stub = `#!/bin/sh
 case "$*" in
 *POST*) echo "$*" >> "$TRACE" ;;
@@ -23,7 +25,10 @@ case "$*" in
 	: > "$TRACE.pulls"
 	;;
 *commits/main*) echo 'mmm main' ;;
-*workflows/ci.yml/runs*) cat <<'RUNS'
+*ci.yml/runs?head_sha=*)
+	call=$*
+	sha=${call#*head_sha=}
+	grep "^[0-9]* ${sha%%&*} " <<'RUNS' | cut -d' ' -f1,3-
 1 aaa completed failure 1 no-mac
 2 bbb completed failure 1 really-failed
 3 ccc completed cancelled 1 stopped-by-a-person
@@ -76,7 +81,7 @@ esac
 	out, code := runSh(t, bin, script, env)
 	// #nosec G304 -- trace is a fixed filename inside t.TempDir.
 	got, err := os.ReadFile(trace)
-	const want = "api --method POST repos/o/r/actions/runs/1/rerun-failed-jobs\napi --method POST repos/o/r/actions/runs/9/rerun-failed-jobs\napi --method POST repos/o/r/actions/runs/15/rerun-failed-jobs\n"
+	const want = "api --method POST repos/o/r/actions/runs/1/rerun-failed-jobs\napi --method POST repos/o/r/actions/runs/15/rerun-failed-jobs\napi --method POST repos/o/r/actions/runs/9/rerun-failed-jobs\n"
 	if err != nil || code != 0 || string(got) != want {
 		t.Fatalf("exit %d, read %v; repeated:\n%s\nwant:\n%s\noutput:\n%s", code, err, got, want, out)
 	}

@@ -7,7 +7,8 @@ opens every folded part with Enter on the way. A control that has the focus has
 to be on the screen in full, show the focus and lie under nothing, and every
 control has to be reached. Of a video or a box taller than half the window a
 part is enough. Uses the browser's own page zoom, not a style.
-Needs Python and Firefox, nothing else, and stays on this computer.
+Needs Python and Firefox, nothing else. Firefox reaches the pages served here
+and no other address: neither a page nor Firefox itself loads anything from outside.
 """
 
 import functools
@@ -33,7 +34,14 @@ user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("termsofuse.bypassNotification", true);
 user_pref("general.smoothScroll", false);
+user_pref("network.dns.disablePrefetch", true);
+user_pref("network.proxy.type", 2);
+user_pref("network.proxy.allow_bypass", false);
+user_pref("network.proxy.allow_hijacking_localhost", true);
+user_pref("network.proxy.failover_direct", false);
 """
+# All that is not under the address of the site goes to a port where nothing listens.
+ONLY = "data:,function FindProxyForURL(url) {{ return url.startsWith('{0}') ? 'DIRECT' : 'PROXY 127.0.0.1:1'; }}"
 TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
 NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
@@ -112,14 +120,15 @@ window.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.drawSnapshot
 class Browser:
     """The few commands needed of Marionette, the remote control inside Firefox."""
 
-    def __init__(self, profile):
-        self.profile, self.process = profile, None
+    def __init__(self, profile, address):
+        self.profile, self.address, self.process = profile, address, None
 
     def __enter__(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        Path(self.profile, "user.js").write_text(PREFS + f'user_pref("marionette.port", {port});\n')
+        Path(self.profile, "user.js").write_text(
+            PREFS + f'user_pref("marionette.port", {port});\nuser_pref("network.proxy.autoconfig_url", "{ONLY.format(self.address)}");\n')
         self.process = subprocess.Popen(
             ["firefox", "--headless", "--no-remote", "--profile", self.profile, "--marionette"],
             env=os.environ | {"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},  # for the zoom, which is no part of a page
@@ -298,7 +307,7 @@ def main(site, pages):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failed, address = 0, f"http://127.0.0.1:{server.server_port}/"
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        with Browser(profile) as browser:
+        with Browser(profile, address) as browser:
             print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
             for page in pages:
                 for width, height in SIZES:

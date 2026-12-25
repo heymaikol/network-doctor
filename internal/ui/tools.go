@@ -144,6 +144,13 @@ func cacheAvailability(tools []Tool) []Tool {
 // --iface" and every command keeps the shape it has without one.
 func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	quote := quoterFor(goos)
+	six := t != nil && isIPv6(t.IP)
+
+	// On Linux and Windows the plain route table holds IPv4 only.
+	ipRoute, printFamily := []string{"route"}, "-4"
+	if six {
+		ipRoute, printFamily = []string{"-6", "route"}, "-6"
+	}
 
 	var tools []Tool
 	switch goos {
@@ -154,12 +161,12 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		}
 	case "windows":
 		tools = []Tool{
-			staticTool(quote, "I", "route table", "route", "print", "-4"),
+			staticTool(quote, "I", "route table", "route", "print", printFamily),
 			staticTool(quote, "s", "open sockets", "netstat", "-ano"),
 		}
 	default: // linux (and any other unix)
 		tools = []Tool{
-			staticTool(quote, "I", "route table", "ip", "route"),
+			staticTool(quote, "I", "route table", "ip", ipRoute...),
 			staticTool(quote, "s", "open sockets", "ss", "-tunp"),
 		}
 	}
@@ -175,7 +182,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	// without -l it leaves out the address of every router that has a name.
 	ping, trace, pingBind, traceBind := "ping", "traceroute", b.named("-b", "-S"), b.named("-i", "-s")
 	traceArgs := []string{"-w", "2", "-q", "1", "-m", "20"}
-	if goos == "darwin" && isIPv6(t.IP) {
+	if goos == "darwin" && six {
 		ping, trace, pingBind, traceBind = "ping6", "traceroute6", b.named("-B", "-S"), b.addr("-s")
 		traceArgs = append(traceArgs, "-l")
 	}

@@ -1047,7 +1047,7 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 | `n` | `nmap -sT -Pn --host-timeout 110s` (the explicit target port, else nmap's default top 1000) | same | same |
 {: aria-label="Drill-down tools by operating system" }
 
-For an IPv6 address macOS uses `ping6` and `traceroute6`.
+For an IPv6 address `I` shows the IPv6 routes (`ip -6 route`, `route print -6`), and macOS uses `ping6` and `traceroute6`.
 
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 

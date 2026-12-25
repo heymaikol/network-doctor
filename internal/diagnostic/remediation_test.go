@@ -213,7 +213,7 @@ func TestRemediationWithoutACommand(t *testing.T) {
 func TestRemediationCommandsAreSafe(t *testing.T) {
 	// Read-only inspection commands only. Adding a binary here is a decision
 	// to be made deliberately, which is the point of the list.
-	readOnly := []string{"ip", "ifconfig", "netstat", "arp", "route", "netsh", "cat", "scutil", "ipconfig", "timedatectl", "date", "w32tm"}
+	readOnly := []string{"ip", "ifconfig", "netstat", "arp", "route", "netsh", "cat", "scutil", "ipconfig", "timedatectl", "date"}
 	escalation := []string{"sudo", "doas", "su", "runas", "pkexec", "gsudo"}
 	// The subcommands that turn a read-only binary into a writing one. "ip
 	// route" reads; "ip route add" does not.
@@ -224,6 +224,9 @@ func TestRemediationCommandsAreSafe(t *testing.T) {
 			if len(args) == 0 {
 				t.Errorf("%s: empty command", what)
 				continue
+			}
+			if slices.Equal(args, []string{"powershell", "Get-Date"}) {
+				continue // a shell, so only this one command of it
 			}
 			if !slices.Contains(readOnly, args[0]) {
 				t.Errorf("%s: %q is not a known read-only command", what, args[0])

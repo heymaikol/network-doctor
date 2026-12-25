@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
+	"github.com/muesli/termenv"
 )
 
 func TestNarrowMapKeepsFreshnessBeforeSelection(t *testing.T) {
@@ -88,9 +89,26 @@ func TestNarrowMapRequiresAnIntactBindingAndAddress(t *testing.T) {
 	}
 }
 
+// A message over a folded map stands above the keys and never in their place.
+func TestAMessageLeavesAFoldedMapItsKeys(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	m := lanLifecycleModel(t)
+	m.networkMap = true
+	m.cur = lanSnapshot(time.Now(), JobDone, "")
+	m.cur.lanHosts = []diagnostic.LANObservation{{IP: netip.MustParseAddr("192.0.2.12"), Evidence: diagnostic.LANTCP}}
+	for _, width := range []int{30, 40, 50, 60, 80} {
+		m.width, m.notice = width, ""
+		keys := m.hiddenRegionHelp(false)
+		m.notice = "window too small for actions" // 30 columns with its mark
+		if got, want := m.hiddenRegionHelp(false), "✗ window too small for actions\n"+keys; got != want {
+			t.Errorf("%d columns:\n%s\nwant:\n%s", width, got, want)
+		}
+	}
+}
+
 func TestNarrowMapFallsBackWhenOnlyFreshnessWouldFit(t *testing.T) {
 	m := lanLifecycleModel(t)
-	m.networkMap, m.width, m.height = true, 40, 6
+	m.networkMap, m.width, m.height = true, 40, 4
 	clock := time.Date(2026, 12, 21, 17, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return clock }
 	m.cur = lanSnapshot(clock.Add(-5*time.Minute), JobDone, "")

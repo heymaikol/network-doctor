@@ -4665,8 +4665,9 @@ func (m *model) changedFocus() int {
 
 // focusTarget is the row a completed run puts the cursor on. Outside watch
 // mode, and on a watch pass with nothing yet to compare against, that is the
-// row the diagnosis blames, which is what a single run has always done. Once a
-// previous pass exists, a watch pass moves the cursor only for a change, so
+// row the diagnosis blames, which is what a single run has always done, and
+// where it blames none the first one with a warning: "with some warnings" has
+// to show which. Once a previous pass exists, a watch pass moves the cursor only for a change, so
 // the ordinary case of nothing happening is a screen that holds still.
 //
 // recordRun appends one status per probe per pass, so any row's history length
@@ -4674,7 +4675,12 @@ func (m *model) changedFocus() int {
 // so the first pass after it starts over without one.
 func (m *model) focusTarget() int {
 	if !m.watch || len(m.probes) == 0 || len(m.runHistory[m.probes[0].ID]) < 2 {
-		return m.focusRow()
+		if row := m.focusRow(); row >= 0 {
+			return row
+		}
+		return slices.IndexFunc(m.probes, func(p diagnostic.Probe) bool {
+			return hasCheckRow(p.ID) && m.results[p.ID].Status == diagnostic.StatusWarn
+		})
 	}
 	return m.changedFocus()
 }

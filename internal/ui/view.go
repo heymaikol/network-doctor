@@ -857,6 +857,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			path = p + "\n"
 		}
 	}
+	strip := path
 	help := m.renderHelpView(deferred)
 	if m.entering {
 		help = m.promptView(true)
@@ -895,6 +896,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// The answer and the header outrank the menu, so it is given the rows
 		// they leave rather than pushing them off the top of the screen.
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
+	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+		if boxes := m.pathBoxes(); boxes != "" {
+			path = boxes + "\n"
+			// One blank row over the picture: the answer has left one if no header follows.
+			if header != "" || gap == "" {
+				path = "\n" + path
+			}
+		}
 	}
 	tail := help + "\n"
 	bodyExtra := 2
@@ -969,9 +980,20 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 			return availWith(bodyH) < minAvail
 		}
+		// The picture may take rows from the text beside the list, which Check
+		// details has in full, but never a check.
+		readable := func() bool {
+			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			return bodyPlan.readable(m, maxBody())
+		}
+		if path != strip && overflows() && !readable() {
+			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
+			path = strip
+			tryFull()
+		}
 		// Without a site the path only sums up the Checks list, so it comes last:
 		// it takes rows that the list, a menu and the footer leave free, or none.
-		if pathLast {
+		if pathLast && path == "" {
 			rows := m.drawPath(nil)
 			if topLines += rows; overflows() {
 				topLines -= rows
@@ -993,8 +1015,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// before the selected evidence; and the final height clamp can only cut from
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
-		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-		if ordinaryHelp && overflows() {
+		if ordinaryHelp && path == strip && overflows() {
 			// The short key list leaves out help and quit, so it has to save a row.
 			if short := m.compactHelpView(deferred) + "\n"; strings.Count(short, "\n") < tailLines {
 				tail = short
@@ -1587,6 +1608,17 @@ func (p *bodyLayout) checksRowsAt(m *model, budget int) []string {
 		out = append(out, p.itemAt(m, j))
 	}
 	return out
+}
+
+// readable reports whether a body of that many rows still has every check, and
+// beside the list the first of its text. Stacked, both share the rows, so
+// anything less than all of them costs a check.
+func (p *bodyLayout) readable(m *model, rows int) bool {
+	if p.stacked || rows < boxesBodyMin {
+		return false
+	}
+	return lipgloss.Height(strings.Join(p.checksRowsAt(m, 0), "\n")) <= rows &&
+		(len(p.rightRows) == 0 || p.fitRightLines(rows) != nil)
 }
 
 func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {

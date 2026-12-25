@@ -1072,7 +1072,7 @@ func (m *model) applyTarget(t *diagnostic.Target, newQuestion bool) {
 	// pass carries over. The spans name the old target's incidents, which are gone.
 	m.lastPassAt, m.gapFrom, m.gapTo = time.Time{}, time.Time{}, time.Time{}
 	m.unobserved = nil
-	m.published = nil
+	m.published, m.serverErrorSeen = nil, false
 	m.accepted = nil
 	m.retesting, m.retestResult = nil, nil
 	m.incidentViewing, m.incidentSelected = false, 0

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Right-click an empty place in the folder with the package and choose Open in Terminal.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,monospace;font-size:14px}.d{fill:#c1d4c9}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<rect class="l" x="16" y="16" width="368" height="178" rx="8"/><path class="l" d="M16 48h368"/><path class="g" d="M30 27h8l4 4h12v11H30z" stroke-width="2"/><text class="d" x="64" y="39">Downloads</text>
+<path class="l" d="M54 78h28l12 12v40H54zM82 78v12h12"/><text class="m b" x="74" y="152" text-anchor="middle">network-</text><text class="m b" x="74" y="170" text-anchor="middle">doctor_…</text>
+<rect x="166" y="72" width="200" height="104" rx="6" fill="#122826" stroke="#42615b" stroke-width="2"/><path class="l" d="M182 94h84"/><path class="l" d="M182 160h104"/><rect class="g" x="172" y="108" width="188" height="36" rx="5"/><text class="b" x="186" y="132">Open in Terminal</text>
+<path d="M150 58v26l6-6 5 11 5-2-5-11h9z" fill="#bde4c8"/>
+</svg>

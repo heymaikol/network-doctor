@@ -18,6 +18,11 @@ welcome. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Before opening an issue
 
+For barriers that make Network Doctor, installation, or documentation hard to use,
+[report an accessibility barrier](https://github.com/heymaikol/network-doctor/issues/new?template=accessibility.yml).
+For accessibility reports, the usual app-specific requirements below do not apply.
+Installation, version, diagnostic output, and personal disability information are not required.
+
 - Search existing issues first.
 - Run `netdoc --version` and include the result.
 - Include your OS, architecture, install method, target form, and the smallest

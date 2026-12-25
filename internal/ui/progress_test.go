@@ -154,6 +154,7 @@ func TestProgressDisappearsWhenTheRunCompletes(t *testing.T) {
 			m.started[p.ID] = true
 		}
 		doneResults(&m, failID)
+		m.reasons = true
 		strip, view := contextStrip(m), ansi.Strip(m.View())
 		if strings.Contains(strip, "complete") || strings.Contains(strip, "running") {
 			t.Fatalf("context strip = %q, want no progress on a finished run", strip)

@@ -254,6 +254,7 @@ func TestOrientationYieldsBeforeTheDiagnosis(t *testing.T) {
 	for _, size := range [][2]int{{120, 40}, {100, 30}, {80, 24}, {70, 20}, {80, 14}, {80, 10}, {80, 8}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m := jobModel(t, size[0], size[1])
+			m.reasons = true
 			m.cur.active = &job{}
 			m.cur.status, m.cur.start = JobRunning, time.Now()
 			view := ansi.Strip(m.View())

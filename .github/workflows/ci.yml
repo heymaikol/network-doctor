@@ -165,6 +165,17 @@ jobs:
           for script in packaging/completions/*.bash; do bash -n "$script"; done
           for script in packaging/completions/*.zsh; do zsh -n "$script"; done
           for script in packaging/completions/*.fish; do fish -n "$script"; done
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # These tests press Tab in the real shells and skip where one is missing,
+      # which is every other Linux job. Here each shell has to be tried.
+      - name: Complete commands in the real shells
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -run '^Test(Zsh|Fish|Bash)' . | tee "$RUNNER_TEMP/shells.txt"
+          for shell in Zsh Fish Bash; do grep -q -- "^--- PASS: Test$shell" "$RUNNER_TEMP/shells.txt"; done
+          if grep -- '--- SKIP' "$RUNNER_TEMP/shells.txt"; then exit 1; fi
   
   manpage-syntax:
     runs-on: ubuntu-latest

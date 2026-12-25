@@ -91,6 +91,7 @@
 .docs-page .prose :is(h2, h3) { scroll-margin-block-start: 1rem; }
 .docs-page .prose > h1 + p { font-size: 1.08em; line-height: 1.55; }
 .docs-page .prose a { text-underline-offset: 0.18em; }
+.docs-page .prose a:not([href]) { color: inherit; }
 
 .docs-page .prose pre {
   margin-block: 1rem 1.25rem;
@@ -248,7 +249,7 @@
 .docs-page .prose:has(summary :is(h2, h3)) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .docs-page .prose:has(summary :is(h2, h3)) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
 .docs-page .prose:has(summary :is(h2, h3)) summary h3 { font-size: 1em; }
-.docs-page .prose:has(summary :is(h2, h3)) summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
+.docs-page .prose .install-os > summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details { margin-block: .25rem; }
 .docs-page .prose:has(summary :is(h2, h3)) details details { border-block-start: 1px solid var(--rule); }
 .docs-page .prose .install-os {
@@ -315,3 +316,23 @@
 }
 .docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
 @media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+
+/* Pictures to choose from. The chosen one takes the whole width. */
+.docs-page .prose .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+/* Symptom pictures have no words in them, so they can be small and all be seen at once. */
+.docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 64rem) {
+  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]):has(> :nth-child(4 of .result):nth-last-child(1 of .result)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.docs-page .prose .result { margin: 0; padding: .6rem; border: 2px solid var(--rule); border-radius: .6rem; }
+.docs-page .prose .result:is([open], :hover) { border-color: var(--doc-accent); }
+.docs-page .prose .result[open] { grid-column: 1 / -1; padding-inline: clamp(.6rem, 2.5vw, 1.35rem); }
+.docs-page .prose .result > summary { display: block; padding: 0; }
+.docs-page .prose .result > summary::-webkit-details-marker { display: none; }
+.docs-page .prose .result > summary img { display: block; inline-size: 100%; max-inline-size: 23rem; block-size: auto; margin-block-end: .5rem; }
+.docs-page .prose .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0 1.5rem; }
+.docs-page .prose .choices img { inline-size: 9rem; block-size: auto; }
+.docs-page .prose .result h2 { font-size: 1.15rem; }
+.docs-page .prose .result h2::before { content: "▸ " / ""; }
+.docs-page .prose .result[open] h2::before { content: "▾ " / ""; }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -693,7 +694,10 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 			{"output viewer", func(m *model) { m.viewing = true }},
 			{"check details", func(m *model) { m.detailsViewing = true }},
 			{"incident viewer", func(m *model) { m.incidentViewing = true }},
-			{"tool confirmation", func(m *model) { tool := Tool{Key: "n", Name: "port scan", Bin: "nmap"}; m.confirmTool = &tool }},
+			{"tool confirmation", func(m *model) {
+				m.confirmTool = &Tool{Key: "n", Name: "port scan", Bin: "nmap",
+					Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) { return nil, nil, "nmap" }}
+			}},
 		} {
 			mm := watchModel(t)
 			tc.open(&mm)

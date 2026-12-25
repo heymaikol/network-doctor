@@ -1788,3 +1788,23 @@ func TestWatchPassRebuildsProbes(t *testing.T) {
 		t.Error("watch pass reused the probe graph of the previous pass, so its route caches would answer from that pass")
 	}
 }
+
+// While the second key of a pair is awaited, its hint may cover the last line of
+// the sheet, and the range above it names only the lines that are left.
+func TestHelpRangeNamesTheLinesOnScreen(t *testing.T) {
+	km, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(nil, false)
+	m.keys = km
+	u, _ := m.Update(tea.WindowSizeMsg{Width: 65, Height: 10})
+	for _, key := range []string{"?", "g"} {
+		u, _ = asModel(t, u).Update(keyMsg(key))
+		view := ansi.Strip(asModel(t, u).View())
+		sheet, foot, ok := strings.Cut(view, "\nlines 1-")
+		if last := strings.Count(sheet, "\n") + 1; !ok || !strings.HasPrefix(foot, fmt.Sprintf("%d of ", last)) {
+			t.Errorf("after %s there are %d lines on the screen:\n%s", key, last, view)
+		}
+	}
+}

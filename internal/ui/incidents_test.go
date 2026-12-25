@@ -1167,7 +1167,7 @@ func TestIncidentRecordStaysAsItIsWhereItIsNotOffered(t *testing.T) {
 					before := ansi.Strip(small.View())
 					after := sendKey(t, small, "e")
 					large, _ := sized(t, after, 100, 30)
-					if strings.Contains(before, "record\n") || strings.Contains(before, " record") {
+					if strings.Contains(before, "e technical record") || strings.Contains(before, "e hide record") {
 						offered++
 						if after.incidentRecord == open {
 							t.Errorf("%s, record %v, %dx%d: the key is offered and does nothing:\n%s", preset, open, width, height, before)

@@ -55,6 +55,17 @@ func (v *textViewport) SetYOffset(n int) {
 	v.YOffset = clampInt(n, 0, v.maxYOffset())
 }
 
+// fit gives the text the rows that the title, the keys and a message leave
+// now. A reader at the end stays there while a row comes and goes.
+func (v *textViewport) fit(rows int) {
+	end := v.YOffset > 0 && v.AtBottom()
+	v.Height = rows
+	v.SetYOffset(v.YOffset)
+	if end {
+		v.GotoBottom()
+	}
+}
+
 func (v *textViewport) GotoTop() {
 	if v.AtTop() {
 		return

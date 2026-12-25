@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -29,6 +30,17 @@ type watchPause struct {
 	// viewer share one rule for both, through unobservedNote.
 	now   time.Time
 	spans []unobservedSpan
+	// resumeKey ends the pause, empty when no key is bound to it.
+	resumeKey string
+}
+
+// untilResumed says how long the pause lasts and names the key that ends it. It
+// stands under the answer, which even the smallest window keeps.
+func (w watchPause) untilResumed() string {
+	if w.resumeKey == "" {
+		return "until you resume"
+	}
+	return "until you press " + w.resumeKey
 }
 
 // watchZone joins the UTC label to its time with a non-breaking space, so a
@@ -73,6 +85,7 @@ func (m *model) watchPauseState() watchPause {
 		asOf:       m.observedNow(),
 		now:        m.incidentNow(),
 		spans:      m.unobservedSpans(),
+		resumeKey:  m.keys.label(ctxList, actPause),
 	}
 }
 
@@ -96,18 +109,15 @@ func watchSessionChips(w watchPause, interval time.Duration) []string {
 	return append(chips, "watch "+interval.String())
 }
 
-// watchRecordChips say which observations the screen is based on: the last
-// completed pass while paused, and the span no pass observed. They form a
-// header group of their own, so a span wraps at its boundary, not mid-phrase.
+// watchRecordChips name the span no pass observed. While paused it is open and
+// starts at the last completed pass, so one time says both. They form a header
+// group of their own, so a span wraps at its boundary, not mid-phrase.
 func watchRecordChips(w watchPause) []string {
 	var chips []string
-	if w.paused && !w.lastPassAt.IsZero() {
-		chips = append(chips, "last pass "+watchClock(w.lastPassAt))
-	}
 	if from, to := w.unobserved(); !from.IsZero() {
 		switch {
 		case to.IsZero() && w.paused:
-			chips = append(chips, "paused, not observed from "+watchClock(from))
+			chips = append(chips, "not observed since "+watchClock(from))
 		case to.IsZero():
 			chips = append(chips, "not observed from "+watchClock(from)+", until the next pass")
 		default:
@@ -157,6 +167,15 @@ func watchHeaderChips(w watchPause, interval time.Duration, latest incident.Inci
 	return session, record, optional
 }
 
+// pausedText is a quiet sentence whose one key stands out.
+func (m *model) pausedText(w watchPause, text string) string {
+	before, after, found := strings.Cut(text, w.untilResumed())
+	if !found || w.resumeKey == "" {
+		return m.st.renderFaint(text)
+	}
+	return m.st.renderFaint(before+"until you press ") + m.st.renderSel(w.resumeKey) + m.st.renderFaint(after)
+}
+
 // watchVerdictNote qualifies the verdict under the banner while paused. The
 // verdict is from the last completed pass, so it must not read as current. While
 // a pass that started before the pause is still finishing, that pass is observed
@@ -167,12 +186,11 @@ func watchVerdictNote(w watchPause) string {
 	if !w.paused || w.lastPassAt.IsZero() {
 		return ""
 	}
-	note := "Verdict from the pass at " + watchClock(w.lastPassAt) +
-		". Paused since " + watchClock(w.pausedAt)
+	note := "This is the result from " + watchClock(w.lastPassAt)
 	if w.finishing {
 		return note + "; the pass still finishing is not part of it."
 	}
-	return note + ", so nothing is observed now."
+	return "Paused " + w.untilResumed() + ". " + note + "; nothing is observed now."
 }
 
 // watchPausedBanner is the banner line for a paused run whose verdict cannot be
@@ -184,10 +202,10 @@ func watchPausedBanner(w watchPause) string {
 	case !w.paused:
 		return ""
 	case w.lastPassAt.IsZero():
-		return "Paused before any pass was confirmed, so there is no verdict yet. No new pass starts until you resume."
+		return "Paused before any pass was confirmed, so there is no verdict yet. No new pass starts " + w.untilResumed() + "."
 	case w.finishing:
-		return "Paused. Finishing the current pass; no new pass starts until you resume."
+		return "Paused. Finishing the current pass; no new pass starts " + w.untilResumed() + "."
 	default:
-		return "Paused. No new pass starts until you resume."
+		return "Paused. No new pass starts " + w.untilResumed() + "."
 	}
 }

@@ -79,10 +79,12 @@ class WalkTest(unittest.TestCase):
                  "style": page(part, STYLE + PRINT), "neither": page(part),
                  "stays-open": page(part + SCRIPT.replace("d.open = false", ""), STYLE + PRINT)}
         missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
-        self.assertEqual(walk(pages), {
-            "both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]})
-        self.assertEqual(walk(pages, OLD_FIREFOX), {
-            "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script], "stays-open": [no_script]})
+        new = {"both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]}
+        old = new | {"script": [], "style": [missing, no_script]}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+            knows_style = browser.js("return CSS.supports('selector(::details-content)')")
+        self.assertEqual(walk(pages), new if knows_style else old)
+        self.assertEqual(walk(pages, OLD_FIREFOX), old)
 
     def test_page_that_lost_its_content(self):
         link = '<a href="#">Link</a>'

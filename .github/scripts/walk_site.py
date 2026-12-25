@@ -161,14 +161,21 @@ class Browser:
 
 
 def on_paper(browser):
-    """What a printed page leaves out: the text of a closed part, unless a style shows it on paper."""
+    """What a printed page leaves out: the text of a closed part, unless a style shows it on paper.
+
+    Firefox before 143 does not know that style. There a script opens the parts for the print.
+    """
+    old = not browser.js("return CSS.supports('selector(::details-content)')")
+    if old:
+        browser.js("dispatchEvent(new Event('beforeprint'))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
     left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
                           "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
-    # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again,
-    # but not the one that the reader has open.
+    if old:
+        browser.js("dispatchEvent(new Event('afterprint'))")
+    # Every Firefox runs that script. It closes the parts again, but not the one that the reader has open.
     kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), first = open();"
                       "if (parts.length > 1) parts[0].open = true; const was = open();"
                       "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"

@@ -10,6 +10,11 @@ from unittest.mock import patch
 import walk_site
 
 STYLE = ":focus-visible { outline: 3px solid #05c; }"
+PRINT = "@media print { main details::details-content { content-visibility: visible; } }"
+SCRIPT = """<script>const parts = [...document.querySelectorAll("details")], opened = [];
+addEventListener("beforeprint", () => { for (const d of parts) if (!d.open) { opened.push(d); d.open = true; } });
+addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });</script>"""
+OLD_FIREFOX = 'user_pref("layout.css.details-content.enabled", false);\n'  # as before 143
 
 
 def page(body, style=STYLE):
@@ -63,6 +68,16 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(found.pop("seen"), [])
         for name, wrong in found.items():
             self.assertIn("'Link' does not show the focus", wrong, name)
+
+    def test_closed_parts_on_paper(self):
+        part = "<details><summary>Part</summary><p>Text</p></details>"
+        pages = {"both": page(part + SCRIPT, STYLE + PRINT), "script": page(part + SCRIPT),
+                 "style": page(part, STYLE + PRINT), "neither": page(part)}
+        missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
+        self.assertEqual(walk(pages), {
+            "both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script]})
+        self.assertEqual(walk(pages, OLD_FIREFOX), {
+            "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script]})
 
 
 if __name__ == "__main__":

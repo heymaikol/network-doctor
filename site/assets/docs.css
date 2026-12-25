@@ -281,7 +281,8 @@
   font: 600 .85rem/1 system-ui, sans-serif;
   cursor: pointer;
 }
-.docs-page .prose .copy:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+/* The ring lies on the dark command, not on the page. */
+.docs-page .prose .copy:focus-visible { outline: 3px solid var(--doc-command-ink); outline-offset: 1px; }
 .docs-page .prose pre:has(+ .copy) { padding-inline-end: 5.5rem; }
 .docs-page .prose .copy-status { margin: 0; font-weight: 600; }
 /* The one thing to click in a step. */

@@ -11,10 +11,10 @@
 // GitHub does: inline code spans, bold markers and link syntax are dropped, the
 // text is lowercased, everything outside letters, digits, hyphen and underscore
 // is removed, spaces become hyphens, and a repeated slug gains "-1", "-2".
+// An HTML id="..." is an anchor as well: GitHub and the site both keep it.
 //
 // Anything else is out of contract and fails loudly rather than passing
-// quietly: setext headings, closing "##" sequences, HTML anchor definitions,
-// underscore emphasis or non-ASCII text in a heading, link titles, query
+// quietly: setext headings, closing "##" sequences, underscore emphasis or non-ASCII text in a heading, link titles, query
 // strings, nested parentheses in a destination, root-relative destinations, and
 // reference-style link definitions. A link written inside a code span is read
 // as a link, for the same reason.
@@ -54,6 +54,8 @@ var (
 	// htmlRef matches the raw HTML links GitHub renders alongside Markdown,
 	// spelled as cmd/docsite's site verifier spells it.
 	htmlRef = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
+	// htmlID matches the anchor an HTML element defines.
+	htmlID = regexp.MustCompile(`<[a-z][^>]*\sid="([^"]+)"`)
 	// refDef matches a reference-style link definition, which this guard
 	// rejects rather than resolving.
 	refDef = regexp.MustCompile(`^\[[^\]]+\]:\s`)
@@ -105,6 +107,9 @@ func markdownAnchors(src string) map[string]bool {
 		// comment would otherwise mint an anchor no reader can reach.
 		if strings.HasPrefix(line.text, "    ") {
 			continue
+		}
+		for _, m := range htmlID.FindAllStringSubmatch(line.text, -1) {
+			anchors[m[1]] = true
 		}
 		text := strings.TrimLeft(line.text, " ")
 		hashes := len(text) - len(strings.TrimLeft(text, "#"))
@@ -205,7 +210,7 @@ func checkMarkdownLinks(root string, files []string) []string {
 				continue
 			}
 			if !markdownAnchors(string(destData))[fragment] {
-				problems = append(problems, fmt.Sprintf("%s:%d: link %q wants anchor %q, which no heading in %s produces",
+				problems = append(problems, fmt.Sprintf("%s:%d: link %q wants anchor %q, which nothing in %s defines",
 					file, link.line, target, fragment, dest))
 			}
 		}
@@ -243,7 +248,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 	}
 
 	write("LICENSE", "")
-	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n")
+	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n\n<summary><h3 id=\"closed-part\">Closed</h3></summary>\n")
 	write("docs/page.md", strings.Join([]string{
 		"# Page",
 		"",
@@ -256,6 +261,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"[cross file](other.md#deep-dive)",
 		"[duplicate heading](other.md#deep-dive-1)",
 		"[escaped](other.md#deep%2Ddive)",
+		"[HTML heading](other.md#closed-part)",
 		"[up a level](../LICENSE)",
 		"[directory](../docs)",
 		"[external](https://example.com/missing.md#nope)",
@@ -284,14 +290,14 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 	got := strings.Join(problems, "\n")
 
 	wantSubstrings := []string{
-		`docs/page.md:17: link "gone.md" points at docs/gone.md, which does not exist`,
-		`docs/page.md:20: link "nested-gone.md" points at docs/nested-gone.md, which does not exist`,
-		`docs/page.md:21: link "gone.png" points at docs/gone.png, which does not exist`,
-		`docs/page.md:18: link "other.md#no-such-heading" wants anchor "no-such-heading"`,
-		`docs/page.md:19: link "#not-here" wants anchor "not-here"`,
-		`docs/page.md:27: link "#indented-code-not-a-heading" wants anchor "indented-code-not-a-heading"`,
-		`docs/page.md:22: link "../../gone.md" escapes the repository`,
-		`docs/page.md:23: reference-style link definitions are out of this guard's contract`,
+		`docs/page.md:18: link "gone.md" points at docs/gone.md, which does not exist`,
+		`docs/page.md:21: link "nested-gone.md" points at docs/nested-gone.md, which does not exist`,
+		`docs/page.md:22: link "gone.png" points at docs/gone.png, which does not exist`,
+		`docs/page.md:19: link "other.md#no-such-heading" wants anchor "no-such-heading"`,
+		`docs/page.md:20: link "#not-here" wants anchor "not-here"`,
+		`docs/page.md:28: link "#indented-code-not-a-heading" wants anchor "indented-code-not-a-heading"`,
+		`docs/page.md:23: link "../../gone.md" escapes the repository`,
+		`docs/page.md:24: reference-style link definitions are out of this guard's contract`,
 		`docs/open-fence.md: a fenced code block is never closed`,
 	}
 	for _, want := range wantSubstrings {

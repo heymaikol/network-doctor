@@ -188,14 +188,14 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			name:   "an internet check that never ran is not drawn beside the way",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: diagnostic.StatusFail},
-			want:   "[✗ This computer] → ⊘ Name lookup → ⊘ example.com",
+			want:   "[✗ This computer] → ○ Name lookup → ○ example.com",
 			focus:  diagnostic.ProbeIface,
 		},
 		{
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
-			want:   "✓ This computer → [✗ Name lookup] → ⊘ example.com · ✓ Internet check",
+			want:   "✓ This computer → [✗ Name lookup] → ○ example.com · ✓ Internet check",
 			focus:  diagnostic.ProbeDNS,
 		},
 		{
@@ -458,7 +458,7 @@ func TestPathStripWithoutATarget(t *testing.T) {
 		{"✓ This computer → [✗ Name lookup] · ✓ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: fail}},
 		{"✓ This computer → [✗ Internet check] · ✗ Name lookup", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: fail, diagnostic.ProbeProxy: fail, diagnostic.ProbeDNS: fail}},
 		// Without a network nothing behind this computer was asked.
-		{"[✗ This computer] → ⊘ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: fail, diagnostic.ProbeInternet: skip, diagnostic.ProbeProxy: skip, diagnostic.ProbeDNS: skip}},
+		{"[✗ This computer] → ○ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: fail, diagnostic.ProbeInternet: skip, diagnostic.ProbeProxy: skip, diagnostic.ProbeDNS: skip}},
 	} {
 		m := newModel(nil, false)
 		finishedRun(&m, tc.status)
@@ -606,7 +606,7 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	}
 	m.target.Host = strings.Repeat("long", 20) + ".example"
 	m.width = 80
-	if line := pathLine(m); !strings.Contains(line, "→ ⊘ longlonglonglonglonglon…") {
+	if line := pathLine(m); !strings.Contains(line, "→ ○ longlonglonglonglonglon…") {
 		t.Errorf("a long host must be shortened, not lost:\n%s", line)
 	}
 	m.width = 10
@@ -729,7 +729,7 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusFail, DNSNotFound: true}}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
 │ This computer ┝━━━┫  Name lookup   ┃╌╌╌│ example.com │   │ Internet check │
-╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ○ ─────╯   ╰────── ✓ ───────╯
                       name not found`,
 		},
 		"the internet check is what went wrong": {
@@ -783,21 +783,21 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
 ┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
 ┃ This computer ┃╌╌╌│ Internet check │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ○ ───────╯
   not connected`,
 		},
 		"whether there is a link is not known": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
 ┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
 ┃ This computer ┃╌╌╌│ Internet check │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ○ ───────╯
   check failed`,
 		},
 		"the name server answered with an error": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: fail(diagnostic.DNSCauseTemporaryFailure)}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
 │ This computer │╌?╌┃ Name lookup  ┃╌╌╌│ example.com │   │ Internet check │
-╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛   ╰───── ○ ─────╯   ╰────── ✓ ───────╯
                       check failed`,
 		},
 	} {

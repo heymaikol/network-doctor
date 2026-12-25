@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -90,30 +89,29 @@ func (m model) retestCompareFooter() string {
 }
 
 // retestCompareChrome is what frames the scrolled text at the current size: the
-// title and the key footer as they render. The position line between them is
-// always one row.
-func (m model) retestCompareChrome() (header, footer string) {
-	header = m.st.title.Render(retestViewerTitle)
+// title and the key footer as they render, and whether the position line between
+// them has a row.
+func (m model) retestCompareChrome() (string, string, bool) {
+	header := m.st.title.Render(retestViewerTitle)
 	if m.width > 0 {
 		header = ansi.Truncate(header, m.width, "")
 	}
 	// The quit notice takes the footer's place, as it does for the other overlays,
 	// so an armed Ctrl+C is never hidden behind the comparison's keys.
-	return header, m.quitNoticeFooter(m.retestCompareFooter())
+	return m.viewChrome(header, m.quitNoticeAbove(m.retestCompareFooter()), header)
 }
 
 // retestCompareRows is how many rows the scrolled text may take: the terminal less
 // the measured title, position line and footer, so the frame is as tall as the
 // terminal.
 func (m model) retestCompareRows() int {
-	header, footer := m.retestCompareChrome()
-	return max(m.height-lipgloss.Height(header)-1-lipgloss.Height(footer), 1)
+	return m.viewRows(m.retestCompareChrome())
 }
 
 // retestCompareView is the comparison's frame: its title, the scrolled text, the
 // position and the keys.
 func (m model) retestCompareView() string {
-	header, footer := m.retestCompareChrome()
+	header, footer, full := m.retestCompareChrome()
 	top, bottom, lines := m.retestVP.YOffset+1, m.retestVP.YOffset+m.retestVP.Height, m.retestVP.TotalLineCount()
 	if bottom > lines {
 		bottom = lines
@@ -125,5 +123,5 @@ func (m model) retestCompareView() string {
 	if m.width > 0 {
 		context = ansi.Truncate(context, m.width, "")
 	}
-	return header + "\n" + m.retestVP.View() + "\n" + context + "\n" + footer
+	return m.viewFrame(header, m.retestVP.View(), context, footer, full)
 }

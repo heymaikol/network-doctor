@@ -1765,7 +1765,7 @@ The TUI leads a finished run with the same diagnosis retold for a reader with no
 3. One line on what it means, or on what the run cannot tell.
 4. The keys that show why, retest, and save a report to send to someone who can help.
 
-`e` opens the technical account under the plain lines: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a next step, or a keymap without a key for `explain`, shows the technical account at once, and so does the view that `a` expands.
+`e` opens the technical account under the plain lines: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a next step, or a keymap without a key for `explain`, shows the technical account at once, and so does the view that `a` expands. A good result keeps the diagnosis's sentence for that view too, and the measurements of a passing check stand in `D`.
 
 It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The next step is omitted where nothing is worth trying, such as a working fallback.
 

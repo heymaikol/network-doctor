@@ -807,7 +807,10 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	if p := m.pathView(); p != "" {
+	pathLater := m.height > 0 && m.target == nil
+	if pathLater {
+		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
+	} else if p := m.pathView(); p != "" {
 		path = p + "\n"
 	}
 	help := m.renderHelpView(deferred)
@@ -952,6 +955,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
+		}
+		// Without a site the path only sums up the Checks list, so it never costs
+		// the list a row.
+		if path != "" && m.target == nil && needsBodyFit() {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			tryFull()
+		}
+		if pathLater && path != "" {
+			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if

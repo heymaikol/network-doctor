@@ -447,18 +447,6 @@ func (m *model) answerWrap(block string) string {
 	return b.String()
 }
 
-// Keep the full answer when the reader cannot expand it or inspect the evidence.
-func (m *model) briefRefusal() bool {
-	if m.width < 40 || m.height < 8 || !m.allDone() || m.target == nil || m.expanded || m.watch ||
-		m.toolbox || m.networkMap || m.hasJob() || m.summaryOnScreen() || m.explaining || m.reasons || m.actionsOpen ||
-		m.detailsViewing || m.entering || m.theming || m.verifying || m.confirmTool != nil || len(m.pendingKeys) > 0 {
-		return false
-	}
-	a := m.currentAnalysis()
-	return len(a.diagnosis.Findings) == 1 && a.diagnosis.Findings[0].ID == diagnostic.DiagnosisTCPConnectionRefused &&
-		a.explanation.Unexplained == 0 && m.keys.bound(ctxList, actCheckDetails) && m.actionAvailable(actExpand)
-}
-
 // answerBlock is the whole primary block: the verdict, the remedy under it and
 // the diagnosis's next action, wrapped so every one of those lines keeps its
 // indent. It is the answer to "what is wrong" and "what do I do", and the
@@ -473,16 +461,6 @@ func (m *model) briefRefusal() bool {
 func (m *model) answerBlock() string { return m.answerBlockFor(true) }
 
 func (m *model) answerBlockFor(elaborate bool) string {
-	if m.briefRefusal() {
-		keys := []string{"[" + m.keys.label(ctxList, actExpand) + "]", "checks and advice"}
-		if retest := m.keys.label(ctxList, actRetest); retest != "" {
-			keys = append(keys, "["+retest+"]", "retest")
-		}
-		return m.answerWrap(m.st.renderStatusBold(diagnostic.StatusFail, "✗ Connection refused") +
-			"\n  " + m.st.renderPanelTitle("Next step:") + " Check the address and port number (" + strconv.Itoa(m.target.Port) + ")." +
-			"\n  This test can't tell which device refused the connection." +
-			"\n  " + renderHelpKeys(&m.st, m.width-2, keys...))
-	}
 	keys, account := "", m.account()
 	if elaborate || account == accountClosed {
 		keys = m.stepKeys(account)
@@ -518,29 +496,29 @@ func (m *model) reportHelps() bool {
 // done, what the answer rests on, and whom to turn to when it did not help.
 // Empty when none has a key that works now: a paused run refuses a retest.
 func (m *model) stepKeys(account techAccount) string {
-	line, before := "", "Press "
-	add := func(act keyAction, does string) {
-		line += m.st.renderFaint(before) + m.st.renderSel(m.keys.label(ctxList, act)) + m.st.renderFaint(does)
-		before = ", "
-	}
-	report := m.reportHelps()
-	if m.keys.bound(ctxList, actRetest) && !m.paused {
-		add(actRetest, " to retest")
-	}
-	if line != "" && !report {
-		before = ", or "
-	}
+	keys := make([]string, 0, 6)
+	add := func(act keyAction, does string) { keys = append(keys, "["+m.keys.label(ctxList, act)+"]", does) }
 	switch account {
 	case accountOpen:
-		add(actExplain, " to hide why")
+		add(actExplain, "hide why")
 	case accountClosed:
-		add(actExplain, " to see why")
+		add(actExplain, "why")
 	}
-	if report {
-		if line != "" {
-			before = ", or "
-		}
-		add(actSave, " to save a report for someone technical")
+	if m.keys.bound(ctxList, actRetest) && !m.paused {
+		add(actRetest, "retest")
+	}
+	if m.reportHelps() {
+		add(actSave, "save a report")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	// One row: on a narrow screen the last keys give way before the meaning does.
+	// The Actions menu has them too.
+	line := renderHelpKeys(&m.st, m.width-2, keys...)
+	for len(keys) > 2 && strings.Contains(line, "\n") {
+		keys = keys[:len(keys)-2]
+		line = renderHelpKeys(&m.st, m.width-2, keys...)
 	}
 	return line
 }
@@ -551,7 +529,7 @@ type techAccount int
 const (
 	accountBeside techAccount = iota // shown: the run is expanded, or no key opens it
 	accountClosed
-	accountOpen // in place of the plain meaning
+	accountOpen
 )
 
 func (m *model) account() techAccount {
@@ -712,11 +690,18 @@ func (m *model) screen() string {
 	// it shows.
 	elaborate := !m.actionsOpen && !m.summaryOnScreen()
 	// If elaboration was already off, retrying would render the same layout.
-	if out, bodyKept := m.layout(elaborate); bodyKept || !elaborate {
+	out, bodyKept := m.layout(elaborate)
+	if bodyKept || !elaborate {
 		return out
 	}
-	out, _ := m.layout(false)
-	return out
+	short, bodyKept := m.layout(false)
+	// Where even the short answer leaves no room for the checks, the line on what
+	// the result means stays if the target, the checks' one row and the keys still
+	// fit under it.
+	if !bodyKept && m.allDone() && m.account() == accountClosed && lipgloss.Height(m.answerBlockFor(true))+3 <= m.height {
+		return out
+	}
+	return short
 }
 
 type shortDNSFields struct{ subject, details, actions string }
@@ -1817,10 +1802,6 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
 		appendRow(m.outcomeLine(r))
-		if probe.ID == diagnostic.ProbeTargetTCP && m.briefRefusal() {
-			// The inline outcome is enough here. D opens the full observations and advice.
-			return rows
-		}
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -1835,9 +1816,9 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// the diagnosis's action instead of it, which is the one thing the
 		// quote above did leave out.
 		//
-		// On that row both the hint and the remediation belong to the technical
-		// account. While it is closed the plain first step is the advice on
-		// screen, and Check details has the rest.
+		// On that row the hint, the remediation and the measurements belong to the
+		// technical account. While it is closed the plain next step is the advice
+		// on screen, and Check details has the rest.
 		answered := m.selected == m.answerRow()
 		rem, advised := m.remediation()
 		quiet := answered && !m.detailsViewing && m.account() == accountClosed
@@ -1882,9 +1863,11 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// and labelled so that the interpretation above them is the part a
 		// reader meets first, and so that a row with sixteen connection
 		// attempts still reads as one block of measurements rather than as the
-		// section itself.
-		for _, line := range observedLines(r, width) {
-			appendRow(m.st.renderFaint(line))
+		// section itself. They wait in Check details too while the account is closed.
+		if !quiet {
+			for _, line := range observedLines(r, width) {
+				appendRow(m.st.renderFaint(line))
+			}
 		}
 	} else if m.started[probe.ID] {
 		appendRow(m.spinner.View() + m.st.renderFaint(" checking…"))
@@ -4338,11 +4321,12 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	if note != "" {
 		lines = append(lines, "  "+m.pausedText(w, note))
 	}
+	step := plain.TryFirst != "" && (elaborate || account == accountClosed)
+	if step {
+		lines = append(lines, "  "+m.st.renderPanelTitle("Next step:")+" "+plain.TryFirst)
+	}
 	if elaborate {
 		meaning := plain.Meaning
-		if account == accountOpen && plain.TryFirst != "" {
-			meaning = ""
-		}
 		switch n := plain.Unexplained; {
 		case n == 1:
 			meaning += " 1 other failed check, marked ✗ below, is not explained by this."
@@ -4357,17 +4341,13 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
 		}
 	}
-	if plain.TryFirst != "" && (elaborate || account == accountClosed) {
-		lines = append(lines, "  "+m.st.renderSel("Try first: ")+plain.TryFirst)
-		// The keys that go on from the step stand next to it, and a gap
-		// parts what a beginner acts on from the technical account.
-		if keys != "" {
-			lines = append(lines, "  "+keys)
-			if account == accountClosed {
-				return strings.Join(lines, "\n")
-			}
-			lines = append(lines, "")
+	// A gap parts what a beginner acts on from the technical account.
+	if step && keys != "" {
+		lines = append(lines, "  "+keys)
+		if account == accountClosed {
+			return strings.Join(lines, "\n")
 		}
+		lines = append(lines, "")
 	}
 	// The endpoint is already on the short context row. Retain the limit of a
 	// successful header-only check instead of the duplicate healthy summary.

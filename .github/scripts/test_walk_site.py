@@ -42,15 +42,19 @@ def walk(files, prefs=""):
 class WalkTest(unittest.TestCase):
     def test_forms(self):
         lost = """<a href="#">First</a><{0} aria-label="lost" onfocus="document.querySelector('a').focus()"></{0}>"""
+        trap = """<input aria-label="trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">"""
         found = walk({
             "form": page("""<label>Name <input></label> <select><option>One</select> <textarea></textarea>
               <input type="date"> <label><input type="radio" name="r"> A</label> <label><input type="radio" name="r"> B</label>
               <input type="hidden"> <fieldset disabled><input></fieldset> <div inert><input></div> <button>Send</button>"""),
             **{tag: page(lost.format(tag)) for tag in ("input", "select", "textarea")},
-            "trap": page("""<input onkeydown="if (event.key === 'Tab') event.preventDefault()"> <a href="#">After</a>"""),
+            "trap": page(trap + '<a href="#">After</a>'),
+            "last-trap": page('<a href="#">Before</a>' + trap),
         })
         self.assertEqual(found.pop("form"), [])
-        self.assertIn("'After' is not reached", found.pop("trap"))
+        self.assertIn("'After' is not reached", found["trap"])
+        for name in ("trap", "last-trap"):
+            self.assertIn("'trap' does not let the focus go", found.pop(name), name)
         for tag, wrong in found.items():
             self.assertIn("'lost' is not reached", wrong, tag)
 
@@ -72,12 +76,15 @@ class WalkTest(unittest.TestCase):
     def test_closed_parts_on_paper(self):
         part = "<details><summary>Part</summary><p>Text</p></details>"
         pages = {"both": page(part + SCRIPT, STYLE + PRINT), "script": page(part + SCRIPT),
-                 "style": page(part, STYLE + PRINT), "neither": page(part)}
+                 "style": page(part, STYLE + PRINT), "neither": page(part),
+                 "stays-open": page(part + SCRIPT.replace("d.open = false", ""), STYLE + PRINT)}
         missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
-        self.assertEqual(walk(pages), {
-            "both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script]})
-        self.assertEqual(walk(pages, OLD_FIREFOX), {
-            "both": [], "script": [], "style": [missing, no_script], "neither": [missing, no_script]})
+        new = {"both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]}
+        old = new | {"script": [], "style": [missing, no_script]}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+            knows_style = browser.js("return CSS.supports('selector(::details-content)')")
+        self.assertEqual(walk(pages), new if knows_style else old)
+        self.assertEqual(walk(pages, OLD_FIREFOX), old)
 
     def test_page_that_lost_its_content(self):
         link = '<a href="#">Link</a>'

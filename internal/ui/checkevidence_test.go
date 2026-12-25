@@ -540,3 +540,31 @@ func TestToolboxOffersDetailsOnlyWithEvidence(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckDetailsNamesItsParts: on the full screen the parts have titles, in the
+// order in which they are needed, and nothing the section says is missing.
+func TestCheckDetailsNamesItsParts(t *testing.T) {
+	m := blackHoleFocused(t)
+	m.width, m.height = 100, 40
+	id := m.probes[m.selected].ID
+	r := m.results[id]
+	r.Source, r.Iface = net.ParseIP("192.0.2.7"), "eth0"
+	m.results[id] = r
+	inline := plainDetails(m)
+	open := openCheckDetails(t, m)
+	viewer := ansi.Strip(open.detailsContent())
+	at := -1
+	for _, part := range []string{"\nWhat to do", "\nWhy", "\nObserved"} {
+		i := strings.Index(viewer, part)
+		if i <= at {
+			t.Errorf("%q is missing or out of order:\n%s", part, viewer)
+		}
+		at = i
+	}
+	content := reflowed(viewer)
+	for _, row := range inline {
+		if row = reflowed(ansi.Strip(row)); !strings.Contains(content, row) {
+			t.Errorf("the full screen lacks %q:\n%s", row, viewer)
+		}
+	}
+}

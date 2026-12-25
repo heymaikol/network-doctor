@@ -321,7 +321,7 @@ The TUI's default key bindings:
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
 | `a` | expand the checks a finished run collapsed (passed, N/A, or skipped because another check failed), and collapse them again |
 | `e` | show the technical account of the result and the checks it rests on, and hide them again |
-| `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
+| `D` | open the selected check's complete evidence, in parts: what was found, what to do, why, and what was measured. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
@@ -1020,7 +1020,7 @@ Press `e` after a completed diagnosis to open its technical account and to repla
 the focused Details panel with its causal explanation. The panel opens with the [confidence](#diagnosis-confidence) in
 the answer, then separates observations supporting it, observations that rule
 out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details.
-On a screen without room for the whole answer and the key that closes it, `e` opens the same explanation full screen
+On a screen without room for the whole answer, all of its reasons, and the key that closes it, `e` opens the same explanation full screen
 instead. `Esc` or `e` closes it and brings back the screen as it was. The explanation and the check details need at
 least 20 columns and 5 rows to open full screen. In a smaller window the key changes nothing and a message says why. The full key
 cheatsheet behind `?` is generated from the same binding, so custom key presets

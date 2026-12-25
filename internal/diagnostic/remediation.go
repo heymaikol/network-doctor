@@ -225,7 +225,8 @@ var (
 		"":       {"timedatectl", "status"},
 		"darwin": {"date"},
 		// Not "w32tm /query /status": it fails while the time service is stopped.
-		"windows": {"powershell", "Get-Date"},
+		// Without the profile: that is a script of the user's, and could do anything.
+		"windows": {"powershell", "-NoProfile", "Get-Date"},
 	}
 	showMTU = map[string][]string{
 		"":        {"ip", "link"},

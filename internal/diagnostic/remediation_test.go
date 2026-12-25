@@ -162,6 +162,21 @@ func TestRemediationPicksThePlatformCommand(t *testing.T) {
 	}
 }
 
+// A certificate outside its dates sends the reader to the clock, on each system
+// with a command that answers there and runs nothing of the user's own.
+func TestRemediationPicksTheClockCommand(t *testing.T) {
+	for goos, want := range map[string]string{
+		"linux": "timedatectl status", "darwin": "date", "windows": "powershell -NoProfile Get-Date",
+	} {
+		for _, id := range []DiagnosisID{DiagnosisTLSCertificateExpired, DiagnosisTLSCertificateNotYetValid, DiagnosisTLSClockSkew} {
+			rem, ok := Remediate(Diagnosis{Findings: []DiagnosisFinding{{ID: id, Focus: ProbeTLS}}}, nil, goos)
+			if got := rem.CommandLine(); !ok || got != want {
+				t.Errorf("%s on %s suggests %q, want %q", id, goos, got, want)
+			}
+		}
+	}
+}
+
 // TestRemediationWithoutACommand pins the other half of the contract: prose
 // alone where nothing local is worth inspecting. A command invented to fill
 // the field would be one more thing for a reader to run for no reason.
@@ -204,7 +219,7 @@ func TestRemediationCommandsAreSafe(t *testing.T) {
 				t.Errorf("%s: empty command", what)
 				continue
 			}
-			if slices.Equal(args, []string{"powershell", "Get-Date"}) {
+			if slices.Equal(args, []string{"powershell", "-NoProfile", "Get-Date"}) {
 				continue // a shell, so only this one command of it
 			}
 			if !slices.Contains(readOnly, args[0]) {

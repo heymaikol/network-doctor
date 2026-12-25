@@ -191,6 +191,9 @@ type ProbeResult struct {
 	Addrs            []net.IP              // DNS publishes all A records here
 	DNSNameScope     snapshot.DNSNameScope // public lookup input scope; empty is unknown
 	DNSNotFound      bool                  // the resolver found no A/AAAA records
+	// testName says that the name looked up was Network Doctor's own, which
+	// exists and which nobody typed.
+	testName bool
 	// ResolverTargets are DNS service addresses recorded as passed to the Go
 	// resolver's Dial hook. They prove where a lookup was attempted, not which
 	// target answered or supplied any returned address.

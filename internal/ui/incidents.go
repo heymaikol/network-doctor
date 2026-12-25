@@ -153,12 +153,15 @@ func (m model) incidentView() string {
 	footer := m.incidentFooter()
 	m.fitIncidentViewport(footer)
 	total := len(m.incidents.Incidents())
-	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
+	count := fmt.Sprintf("%d of %d", m.incidentSelected+1, total)
+	title := "Watch incidents  " + count
 	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
 		// Up here, because a short window scrolls the pause itself out of sight.
 		title += " · unwatched time"
-		if m.width > 0 && textWidth(title) > m.width {
-			title = strings.TrimPrefix(title, "Watch incidents  ")
+		for _, shorter := range []string{count + " · unwatched time", count + " · unwatched"} {
+			if m.width > 0 && textWidth(title) > m.width {
+				title = shorter
+			}
 		}
 	}
 	header := m.st.renderTitle(title)

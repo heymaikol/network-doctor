@@ -78,6 +78,69 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// routeKey hands a key to what owns the keyboard.
+func (m *model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.helping {
+		return m.handleHelpKey(msg)
+	}
+	// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
+	// matches no binding; replay them one at a time, so a fast chord and a
+	// slow chord behave identically.
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
+		var cmds []tea.Cmd
+		cur := tea.Model(*m)
+		for _, r := range msg.Runes {
+			var cmd tea.Cmd
+			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			cmds = append(cmds, cmd)
+		}
+		return cur, tea.Batch(cmds...)
+	}
+	// Ctrl+C while the confirm gate is up cancels the gate, not the app.
+	if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if msg.Type == tea.KeyCtrlC {
+		// Ctrl+C reaches quit directly rather than through the quit
+		// binding: it is the terminal's own way out, and rebinding quit
+		// must not take it away.
+		if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
+			return m.quit()
+		}
+		next := *m
+		cmd := next.setNotice(ctrlCNotice, false)
+		return next, cmd
+	}
+	if m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if m.verifying {
+		return m.handleVerifyKey(msg)
+	}
+	if m.theming {
+		return m.handleThemeKey(msg)
+	}
+	if m.entering {
+		return m.handlePromptKey(msg)
+	}
+	if m.incidentViewing {
+		return m.handleIncidentKey(msg)
+	}
+	if m.retestView != nil {
+		return m.handleRetestViewKey(msg)
+	}
+	if m.detailsViewing {
+		return m.handleDetailsKey(msg)
+	}
+	if m.viewing {
+		return m.handleViewKey(msg)
+	}
+	if m.actionsOpen {
+		return m.handleActionsKey(msg)
+	}
+	return m.handleKey(msg)
+}
+
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	act, pending := m.resolveKey(ctxList, msg.String())
 	m.pendingKeys = pending
@@ -118,6 +181,13 @@ func (m model) runTool(tool Tool) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, m.launchTool(tool)
+}
+
+// openOutput shows what the selected tool wrote, from its last line on.
+func (m *model) openOutput() {
+	m.viewing, m.follow = true, true
+	m.vp = newTextViewport(m.width, m.vpHeight())
+	m.refreshViewport()
 }
 
 // runAction performs one resolved action. It is split from handleKey because a
@@ -246,39 +316,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actSwitchJob:
 		return m, m.switchJob()
-	case actUp:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(-1)
-			return m, nil
-		}
-		m.moveRow(-1)
-		return m, nil
-	case actDown:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(1)
-			return m, nil
-		}
-		m.moveRow(1)
-		return m, nil
-	case actTop:
-		m.explaining = false
-		if m.networkMap {
-			at, _ := m.mapCursor()
-			*at = 0
-			return m, nil
-		}
-		m.moveRow(-len(m.probes))
-		return m, nil
-	case actBottom:
-		m.explaining = false
-		if m.networkMap {
-			at, n := m.mapCursor()
-			*at = max(n-1, 0)
-			return m, nil
-		}
-		m.moveRow(len(m.probes))
+	case actUp, actDown, actTop, actBottom:
+		m.moveCursor(act)
 		return m, nil
 	case actOpen:
 		// Two steps, because a device is not an endpoint: the first opens the
@@ -296,9 +335,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		if !m.hasJob() {
 			return m, m.setNotice("nothing to view yet", false)
 		}
-		m.viewing, m.follow = true, true
-		m.vp = newTextViewport(m.width, m.vpHeight())
-		m.refreshViewport()
+		m.openOutput()
 		return m, nil
 	case actCopy, actSave:
 		if portalURL := m.selectedPortalURL(); portalURL != "" && act == actCopy {
@@ -404,6 +441,26 @@ func (m *model) mapCursor() (*int, int) {
 		return &m.svc.sel, len(m.svc.scan.Open)
 	}
 	return &m.mapSelected, len(m.cur.lanHosts)
+}
+
+// moveCursor moves the row in use, on the map or in the list of checks.
+func (m *model) moveCursor(act keyAction) {
+	m.explaining = false
+	const everyRow = 1 << 16 // both stop at their ends
+	delta := 1
+	switch act {
+	case actUp:
+		delta = -1
+	case actTop:
+		delta = -everyRow
+	case actBottom:
+		delta = everyRow
+	}
+	if m.networkMap {
+		m.moveMap(delta)
+	} else {
+		m.moveRow(delta)
+	}
 }
 
 // moveMap walks the map's cursor by delta and clamps it at both ends.
@@ -554,6 +611,7 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, cmd
 	}
+	m.fitViewport(m.vpHeight()) // a page is what the reader sees
 	act, pending := m.resolveKey(ctxViewer, msg.String())
 	m.pendingKeys = pending
 	switch act {
@@ -1002,6 +1060,7 @@ func (m *model) launchTool(tool Tool) tea.Cmd {
 		m.mapSelected, m.svc = 0, serviceChoice{}
 	}
 	if !tool.Available {
+		m.jobSeq++
 		m.cur.name, m.cur.status = tool.Name, JobFailed
 		m.cur.lines, m.cur.dropped, m.cur.evicted = []string{tool.Bin + " not found: install it"}, 0, 0
 		m.cur.dur = 0

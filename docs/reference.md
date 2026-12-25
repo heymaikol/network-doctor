@@ -49,7 +49,7 @@ Only explicitly absolute inputs support comparisons with system resolution.
 <p>System resolution keeps its normal search and hosts-file behavior. Local overrides are never credited as public DNS answers. Even matching name scope does not prove identical wire questions or which system resolver or local source supplied an address.</p>
 </details>
 
-Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
+Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, a slow name lookup, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
 
 <p class="probe-ledger-hint">On narrow screens, scroll the table to read the probe notes.</p>
 
@@ -1376,7 +1376,7 @@ Those lines add a `ts` field (RFC 3339, UTC) saying when the pass ran; nothing e
 | `verdict` | Meaning |
 |---|---|
 | `ok` | Every check passed |
-| `degraded` | Everything asked for works, but some rung is impaired: high latency, a proxy-only network, direct egress failed during this run while the target is fine |
+| `degraded` | Everything asked for works, but some rung is impaired: high latency, a slow name lookup, a proxy-only network, direct egress failed during this run while the target is fine |
 | `dns` | The name did not resolve |
 | `network` | A connectivity prerequisite failed, or a check could not establish that the prerequisite was met. See `findings` for what the checks observed. |
 | `service` | The checks narrowed the failure to a specific connection or protocol step. A refusal alone does not identify the rejecting device or establish listener state. |

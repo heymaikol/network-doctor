@@ -706,7 +706,7 @@ func (m model) verifyView() string {
 				if i > 0 {
 					name = textsafe.Clean(p.profiles[i-1])
 				}
-				marker := "▹ "
+				marker := "  "
 				if (i == 0 && p.profile == "") || (i > 0 && p.profile == p.profiles[i-1]) {
 					marker = "✓ "
 				}
@@ -808,7 +808,7 @@ func (m model) pickerRow(name string, current, focused, chosen bool) string {
 	case current && chosen:
 		return m.st.sel.Render("✓ " + name)
 	}
-	return "▹ " + name
+	return "  " + name
 }
 
 // Leave the verification buttons reachable when the terminal is short. The

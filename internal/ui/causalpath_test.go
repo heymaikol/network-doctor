@@ -188,7 +188,7 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
-			want:   "✓ This computer → [✗ Name lookup] → ⊘ example.com · ✓ Internet check",
+			want:   "✓ This computer → [✗ Name lookup] → ○ example.com · ✓ Internet check",
 			focus:  diagnostic.ProbeDNS,
 		},
 		{
@@ -588,7 +588,7 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	}
 	m.target.Host = strings.Repeat("long", 20) + ".example"
 	m.width = 80
-	if line := pathLine(m); !strings.Contains(line, "→ ⊘ longlonglonglonglonglon…") {
+	if line := pathLine(m); !strings.Contains(line, "→ ○ longlonglonglonglonglon…") {
 		t.Errorf("a long host must be shortened, not lost:\n%s", line)
 	}
 	m.width = 10
@@ -711,7 +711,7 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusFail, DNSNotFound: true}}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
 │ This computer ┝━━━┫  Name lookup   ┃╌╌╌│ example.com │   │ Internet check │
-╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+╰────── ✓ ──────╯   ┗━━━━━━ ✗ ━━━━━━━┛   ╰───── ○ ─────╯   ╰────── ✓ ───────╯
                       name not found`,
 		},
 		"the internet check is what went wrong": {
@@ -765,21 +765,21 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
 ┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
 ┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ○ ───────╯   ╰───── ○ ─────╯
   not connected`,
 		},
 		"whether there is a link is not known": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
 ┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
 ┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ○ ───────╯   ╰───── ○ ─────╯
   check failed`,
 		},
 		"the name server answered with an error": {
 			"example.com:443", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeDNS: fail(diagnostic.DNSCauseTemporaryFailure)}, `
 ╭───────────────╮   ┏━━━━━━━━━━━━━━┓   ╭─────────────╮   ╭────────────────╮
 │ This computer │╌?╌┃ Name lookup  ┃╌╌╌│ example.com │   │ Internet check │
-╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛   ╰───── ⊘ ─────╯   ╰────── ✓ ───────╯
+╰────── ✓ ──────╯   ┗━━━━━ ✗ ━━━━━━┛   ╰───── ○ ─────╯   ╰────── ✓ ───────╯
                       check failed`,
 		},
 	} {

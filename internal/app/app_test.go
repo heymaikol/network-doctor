@@ -1379,10 +1379,50 @@ func TestReportJSONContract(t *testing.T) {
 	}
 }
 
-// The TUI renders to stdout, so without a terminal there it has nowhere to
-// draw. Bubble Tea would fail on its own with a /dev/tty message and exit 1,
-// which callers cannot tell apart from a failed diagnosis; the guard names the
-// supported non-interactive path and exits 2 instead.
+// Without a terminal there is no screen to draw, but there is a result: a pipe or
+// a file gets the finished report as text, with the exit code of any other run.
+func TestRunWithoutATerminalWritesTheResult(t *testing.T) {
+	orig := runAll
+	t.Cleanup(func() { runAll = orig })
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		status diagnostic.Status
+		code   int
+		want   []string
+	}{
+		{"all pass", nil, diagnostic.StatusPass, 0, []string{"target: none (general connection check)\n", "verdict: PASS: ", "\nchecks:\n  [PASS] "}},
+		{"one fails", []string{"example.com"}, diagnostic.StatusFail, 1, []string{"target: example.com:443 (", "verdict: FAIL: ", "\nnext action: ", "  [FAIL] "}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			runAll = func(_ context.Context, probes []diagnostic.Probe, _ time.Duration) map[diagnostic.ProbeID]diagnostic.ProbeResult {
+				res := map[diagnostic.ProbeID]diagnostic.ProbeResult{}
+				for _, p := range probes {
+					res[p.ID] = diagnostic.ProbeResult{Status: diagnostic.StatusPass}
+				}
+				res[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: tt.status}
+				return res
+			}
+			var stdout, stderr bytes.Buffer
+			if code := run(tt.args, &stdout, &stderr); code != tt.code {
+				t.Errorf("run(%q) = %d, want %d", tt.args, code, tt.code)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(stdout.String(), want) {
+					t.Errorf("stdout lacks %q:\n%s", want, stdout.String())
+				}
+			}
+			if stderr.Len() > 0 {
+				t.Errorf("stderr = %q, want nothing", stderr.String())
+			}
+		})
+	}
+}
+
+// Watch and the Toolbox live on the screen, so without a terminal they have
+// nowhere to draw. Bubble Tea would fail on its own with a /dev/tty message and
+// exit 1, which callers cannot tell apart from a failed diagnosis; the guard
+// names the supported non-interactive path and exits 2 instead.
 func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 	orig := runAll
 	t.Cleanup(func() { runAll = orig })
@@ -1396,8 +1436,6 @@ func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, fallback},
-		{[]string{"example.com"}, fallback},
 		{[]string{"-toolbox"}, toolbox},
 		{[]string{"-watch"}, fallback},
 	} {

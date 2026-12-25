@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,7 @@ const (
 	procARPTable   = "/proc/net/arp"
 	routeFlagUp    = 0x1
 	routeFlagGW    = 0x2
+	routeFlagNo    = 0x200 // RTF_REJECT
 )
 
 func routeFailureCause(destination net.IP) string {
@@ -25,7 +27,7 @@ func routeFailureCause(destination net.IP) string {
 			return ""
 		}
 		arp, _ := os.ReadFile(procARPTable)
-		return routeFailureCauseFrom(routes, arp)
+		return unlessCovered(routeFailureCauseFrom(routes, arp), coveredIPv4(routes, destination))
 	}
 	if destination.To16() == nil {
 		return ""
@@ -34,7 +36,45 @@ func routeFailureCause(destination net.IP) string {
 	if err != nil {
 		return ""
 	}
-	return routeFailureCauseIPv6From(routes)
+	return unlessCovered(routeFailureCauseIPv6From(routes), coveredIPv6(routes, destination))
+}
+
+// unlessCovered withdraws a missing default where a more specific route leads to
+// the destination: a VPN can cover every address with two halves and leave no
+// default. The kernel's own lookup does not say how specific its choice was, so
+// the tables are read for it.
+func unlessCovered(cause string, covered bool) string {
+	if cause == RouteCauseNoDefaultRoute && covered {
+		return ""
+	}
+	return cause
+}
+
+func coveredIPv4(raw []byte, dst net.IP) bool {
+	return slices.ContainsFunc(strings.Split(string(raw), "\n"), func(line string) bool {
+		f := strings.Fields(line)
+		if len(f) < 8 || f[0] == "*" || f[7] == "00000000" {
+			return false
+		}
+		network, mask := parseProcIPv4(f[1]), parseProcIPv4(f[7])
+		flags, err := strconv.ParseUint(f[3], 16, 32)
+		return err == nil && network != nil && mask != nil && flags&(routeFlagUp|routeFlagNo) == routeFlagUp &&
+			dst.Mask(net.IPMask(mask.To4())).Equal(network)
+	})
+}
+
+func coveredIPv6(raw []byte, dst net.IP) bool {
+	return slices.ContainsFunc(strings.Split(string(raw), "\n"), func(line string) bool {
+		f := strings.Fields(line)
+		if len(f) < 10 || f[1] == "00" || f[3] != "00" {
+			return false
+		}
+		network, addrErr := hex.DecodeString(f[0])
+		bits, bitsErr := strconv.ParseUint(f[1], 16, 8)
+		flags, flagsErr := strconv.ParseUint(f[8], 16, 32)
+		return addrErr == nil && bitsErr == nil && flagsErr == nil && flags&(routeFlagUp|routeFlagNo) == routeFlagUp &&
+			dst.Mask(net.CIDRMask(int(bits), 128)).Equal(net.IP(network))
+	})
 }
 
 func routeFailureCauseFrom(routeData, arpData []byte) string {

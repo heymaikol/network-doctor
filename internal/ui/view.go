@@ -3545,13 +3545,23 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 		if short {
 			help = m.shortMapLine(back, move, strings.TrimPrefix(prefix, mapTitle+sep), item, state)
 		}
-		if notice := m.noticeView(); notice != "" {
+		if len(m.pendingKeys) > 0 {
+			// A half-typed chord takes the place of a message, not of the way out.
+			line := m.chordHint(help)
+			if m.width > 0 && (strings.Contains(line, "\n") || textWidth(line) > m.width) {
+				line = m.chordHint(m.shortLabel(back, m.width-textWidth(" back")) + " back")
+			}
+			return line
+		}
+		notice := m.noticeView()
+		if m.width > 0 {
+			// One by one: cut together, a long notice takes the way out with it.
+			notice, help = truncateText(notice, m.width, "…"), truncateText(help, m.width, "…")
+		}
+		if notice != "" {
 			help = notice + "\n" + help
 		}
-		if m.width > 0 {
-			help = truncateText(help, m.width, "…")
-		}
-		return m.chordHint(help)
+		return help
 	}
 
 	var context string
@@ -3578,7 +3588,11 @@ func (m *model) hiddenRegionHelp(deferred bool) string {
 	nav := renderHelpKeys(&m.st, m.width, kv...)
 	sep := m.st.renderFaint("  ·  ")
 	if m.width > 0 {
-		context = truncateText(context, max(m.width-textWidth(nav)-textWidth(sep), 8), "…")
+		room := m.width - textWidth(nav) - textWidth(sep)
+		if room < 8 || strings.Contains(nav, "\n") {
+			room = m.width // the keys go to the next row
+		}
+		context = truncateText(context, room, "…")
 	}
 	help := m.chordHint(joinChips(m.width, sep, []string{m.st.renderFaint(context), nav}))
 	if notice := m.noticeView(); notice != "" {
@@ -4232,10 +4246,16 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// vocabulary, and the diagnosis's own technical sentence follows it as
 	// the first line of evidence for a reader who has it.
 	lines := make([]string, 0, 8)
-	lines = append(lines, m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline))
+	headline := m.st.renderStatusBold(st, probeGlyph(st)+" "+plain.Headline)
 	// The verdict is from the last completed pass while paused, so the note sits
-	// under the headline where it qualifies that verdict in every layout.
-	if note := watchVerdictNote(w); note != "" {
+	// under the headline where it qualifies that verdict in every layout. Where a
+	// long name fills the screen, the way back goes first: two rows hold it.
+	note := watchVerdictNote(w)
+	if back, rest, ok := strings.Cut(note, ". "); ok && m.height > 0 && strings.Count(m.answerWrap(headline), "\n")+3 > m.height {
+		lines, note = append(lines, "  "+m.pausedText(w, back+".")), rest
+	}
+	lines = append(lines, headline)
+	if note != "" {
 		lines = append(lines, "  "+m.pausedText(w, note))
 	}
 	if elaborate {

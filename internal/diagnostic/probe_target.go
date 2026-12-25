@@ -79,7 +79,7 @@ func (o *netops) targetTCPProbe(port int, link *targetLink) func(context.Context
 		// family when one path is measurably slower. The other family is still
 		// independently observed before this probe ends.
 		primary, secondary := v6, v4
-		if primary.conn == nil || secondary.conn != nil && secondary.rtt < primary.rtt {
+		if primary.conn == nil || secondary.conn != nil && primary.rtt-secondary.rtt > familyHeadStart {
 			primary, secondary = v4, v6
 		}
 		conn, sel, rtt := primary.conn, primary.sel, primary.rtt

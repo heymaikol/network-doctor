@@ -451,10 +451,11 @@ func TestEachThemeShowsItsStatusColors(t *testing.T) {
 // Enter and the arrows act on a theme only where the window names it.
 func TestThePickerActsOnlyOnWhatItShows(t *testing.T) {
 	kept, refused := 0, 0
+	path := filepath.Join(t.TempDir(), "theme")
 	for width := 4; width <= 60; width += 4 {
 		for height := 1; height <= 30; height++ {
 			m := resolverExplanationModel(t)
-			m.width, m.height = 100, 40
+			m.width, m.height, m.themePath = 100, 40, path
 			m = sendKey(t, sendKey(t, m, "T"), "down")
 			next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 			m = asModel(t, next)
@@ -462,6 +463,9 @@ func TestThePickerActsOnlyOnWhatItShows(t *testing.T) {
 			shown := strings.Contains(view, "enter keep") && strings.Contains(view, themes[m.themeSel].Name)
 			if keeps := !sendKey(t, m, "enter").theming; keeps != shown {
 				t.Errorf("%dx%d: enter keeps %v, shown %v:\n%s", width, height, keeps, shown, view)
+			}
+			if saved := os.Remove(path) == nil; saved != shown {
+				t.Errorf("%dx%d: the theme is saved %v, shown %v", width, height, saved, shown)
 			}
 			if moves := sendKey(t, m, "down").themeSel != m.themeSel; moves != shown {
 				t.Errorf("%dx%d: down moves %v, shown %v:\n%s", width, height, moves, shown, view)

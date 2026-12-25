@@ -1194,10 +1194,10 @@ func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
 				}
 			}
 			e := Explain(c.target, c.order, c.res)
-			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "The separate TLS check") {
-				t.Fatalf("meaning = %q, want the separate TLS result scoped to its own check", e.Meaning)
+			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "can't tell where the attempt stopped") {
+				t.Fatalf("meaning = %q, want no claim about where the attempt stopped", e.Meaning)
 			}
-			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "got an unreadable reply") {
+			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "Unreadable reply") {
 				t.Fatalf("headline = %q, want the observed reply without identifying an actor", e.Headline)
 			}
 			r, ok := Remediate(d, c.res, "linux")

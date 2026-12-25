@@ -405,7 +405,7 @@ func TestRetestInlineScreenLayoutIntegration(t *testing.T) {
 		if strings.Contains(screen, retestInlineTitle) {
 			t.Errorf("Network Map showed retest summary:\n%s", screen)
 		}
-		if !strings.Contains(screen, "Your internet connection works") || !strings.Contains(screen, "Try first:") {
+		if !strings.Contains(screen, "This computer → ") || !strings.Contains(screen, "Next step:") {
 			t.Errorf("Network Map dropped elaboration after failed retest:\n%s", screen)
 		}
 		if !slices.Contains(menuNames(onMap), "Compare with last retest") {

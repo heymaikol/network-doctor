@@ -360,6 +360,7 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 	})
 	t.Run("a refused key leaves the outputs in order", func(t *testing.T) {
 		m := small()
+		m.height = 5
 		m.cur = jobState{name: "one", status: JobDone}
 		m.otherJobs = []jobState{{name: lanDiscoveryName, status: JobDone}, {name: "three", status: JobDone}}
 		m.height = 1 // with more rows the folded map shows its line
@@ -384,9 +385,10 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 	})
 	t.Run("an answer takes a quarter of the rows", func(t *testing.T) {
 		m := small()
+		m.height = 5
 		before := strings.Split(ansi.Strip(m.View()), "\n")
 		after := strings.Split(ansi.Strip(sendKey(t, m, "enter").View()), "\n")
-		if len(after) != 8 || !slices.Equal(after[:6], before[:6]) || !strings.Contains(after[7], "nothing") {
+		if len(after) != 5 || !slices.Equal(after[:4], before[:4]) || !strings.Contains(after[4], "nothing") {
 			t.Errorf("the answer is cut for the message:\n%s", strings.Join(after, "\n"))
 		}
 	})

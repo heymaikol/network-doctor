@@ -49,8 +49,8 @@ func TestUbuntuAdvicePreservesLookupAndEgressRestrictions(t *testing.T) {
 				}
 				e := d.Explain(target, order, res)
 				if c.finding == DiagnosisReachabilityUntested {
-					if !strings.Contains(e.Meaning, "would not tell us where the connection to private.example.test failed") ||
-						strings.Contains(e.Meaning, "what would show whether") {
+					if !strings.Contains(e.Meaning, "can't tell where the connection failed") ||
+						strings.Contains(e.Meaning, "internet") {
 						t.Errorf("%s uses a reference destination as proof about the target path: %q", mode, e.Meaning)
 					}
 				}

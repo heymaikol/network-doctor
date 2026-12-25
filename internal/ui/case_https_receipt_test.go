@@ -173,6 +173,28 @@ func TestCaseHTTPSReceiptMissesAreStock(t *testing.T) {
 			r.Status = diagnostic.StatusWarn
 			m.results[diagnostic.ProbeHTTP] = r
 		}},
+		{"passing check with repair advice", "https://site.example", func(m *model) {
+			r := m.results[diagnostic.ProbeProxy]
+			r.Status = diagnostic.StatusPass
+			r.Fix = "an http:// proxy sends the CONNECT destination hostname in cleartext on the client-to-proxy hop"
+			m.results[diagnostic.ProbeProxy] = r
+			m.refreshAnalysis()
+			m.acceptRun()
+		}},
+		{"live passing check with repair advice", "https://site.example", func(m *model) {
+			r := m.results[diagnostic.ProbeProxy]
+			r.Status = diagnostic.StatusPass
+			r.Fix = "check proxy configuration"
+			m.results[diagnostic.ProbeProxy] = r
+		}},
+		{"accepted passing check with repair advice", "https://site.example", func(m *model) {
+			for i, probe := range m.probes {
+				if probe.ID == diagnostic.ProbeProxy {
+					m.accepted.snap.Checks[i].Fix = "check proxy configuration"
+					break
+				}
+			}
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := caseHTTPSReceiptFixture(t, c.target)

@@ -402,7 +402,8 @@ func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
 		_, reused := r.ReusedFrom()
 		check := &a.snap.Checks[i]
 		if !ok || r.ID != probe.ID || !m.started[probe.ID] ||
-			reused || r.Portal != nil || check.ID != string(probe.ID) {
+			reused || r.Portal != nil || check.ID != string(probe.ID) ||
+			r.Fix != "" || check.Fix != "" {
 			return caseHTTPSObservation{}, false
 		}
 		// A measured auxiliary N/A is not evidence that the target failed,
@@ -411,7 +412,7 @@ func (p *casePreview) httpsObservation() (caseHTTPSObservation, bool) {
 		if (probe.ID == diagnostic.ProbeProxy || probe.ID == diagnostic.ProbeSSID) &&
 			r.Status == diagnostic.StatusNA && check.Status == saved.StatusNA &&
 			r.Dur > 0 && check.Ran && r.Cause == "" && check.Cause == "" &&
-			r.Fix == "" && check.Fix == "" && r.HTTPStatusCode == 0 {
+			r.HTTPStatusCode == 0 {
 			continue
 		}
 		if r.Status != diagnostic.StatusPass || check.Status != saved.StatusPass {

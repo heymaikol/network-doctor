@@ -15,7 +15,8 @@ import (
 // that is open, it says so, keeps everything as it is, and only its way out
 // works until there is room again. A key that would only change something the
 // window has no room for is refused the same way. A window whose size is not
-// known has room for nothing.
+// known has room for nothing. The list of keys is only read, so one line of it
+// and its way out are enough.
 const (
 	viewMinCols = 20
 	viewMinRows = 5
@@ -58,6 +59,7 @@ func (m *model) overlayFits() bool {
 	case m.overlay() == "actions":
 		return m.compactActionsCanFit()
 	case m.helping:
+		rows = 2
 	case m.confirmTool != nil:
 		// Nobody can agree to half a question: the headline, all of it, the keys.
 		rows = lipgloss.Height(m.wrap(m.confirmText())) + 2

@@ -22,10 +22,10 @@ def page(body, style=STYLE):
     return f"<!doctype html><html lang=en><title>Page</title><style>{style}</style><main>{body}</main></html>"
 
 
-def walk(files, prefs=""):
+def walk(files, prefs="", sizes=walk_site.SIZES[:1]):
     """What the walk says about each page of a site."""
     with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out, \
-         patch.object(walk_site, "SIZES", walk_site.SIZES[:1]), patch.object(walk_site, "PREFS", walk_site.PREFS + prefs):
+         patch.object(walk_site, "SIZES", sizes), patch.object(walk_site, "PREFS", walk_site.PREFS + prefs):
         for name, text in files.items():
             Path(site, name + ".html").write_text(text)
         status = walk_site.main(site, [])
@@ -72,10 +72,24 @@ class WalkTest(unittest.TestCase):
             "white-on-white": page(link, STYLE + "a:focus-visible { outline-color: white; }"),
             "faint": page(link, STYLE + "a:focus-visible { outline-color: rgb(0 85 204 / 0.1); }"),
             "cut-off-by-its-box": page(f'<div style="overflow: hidden; width: max-content">{link}</div>', STYLE + "a { display: block; }"),
-        })
+        }, sizes=walk_site.SIZES)
         self.assertEqual(found.pop("seen"), [])
         for name, wrong in found.items():
-            self.assertIn("'Link' does not show the focus", wrong, name)
+            self.assertEqual(wrong.count("'Link' does not show the focus"), 4, name)  # at both heights, forwards and backwards
+
+    def test_focus_that_only_some_walks_lose(self):
+        link, clear = '<a href="#">Link</a>', ":focus-visible { outline-color: transparent; }"
+        turn = """<script>addEventListener("keydown", e => { document.body.className = e.shiftKey ? "back" : "forth"; });</script>"""
+        found = walk({
+            "low": page(link, STYLE + f"@media (max-height: 430px) {{ {clear} }}"),
+            "tall": page(link, STYLE + f"@media (min-height: 430px) {{ {clear} }}"),
+            "forth": page(link + turn, STYLE + ".forth " + clear),
+            "back": page(link + turn, STYLE + ".back " + clear),
+            "seen": page(link + turn),
+        }, sizes=walk_site.SIZES)
+        self.assertEqual(found.pop("seen"), [])
+        for name, wrong in found.items():
+            self.assertEqual(wrong, ["'Link' does not show the focus"] * 2, name)
 
     def test_controls_for_a_mouse_only(self):
         link = '<a href="#">Link</a>'

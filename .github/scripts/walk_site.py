@@ -217,8 +217,8 @@ def on_paper(browser):
     return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 
-def walk(browser, back, look):
-    """Go through the page on the screen. Returns the number of stops and what is wrong. Looks at the outlines if asked to: they are the same on every way."""
+def walk(browser, back):
+    """Go through the page on the screen. Returns the number of stops and what is wrong."""
     wrong, stops, on_same = [], 0, 0
     browser.js(OUTLINE + "for (const e of document.querySelectorAll('body *')) e.dataset.bare = outline(e);")
     if back:
@@ -239,7 +239,7 @@ def walk(browser, back, look):
         if not stop or stop["known"]:
             break
         stops, on_same = stops + 1, 0
-        if look and stop["enough"] and browser.outline_seen(stop["around"]) < stop["enough"]:
+        if stop["enough"] and browser.outline_seen(stop["around"]) < stop["enough"]:
             stop["wrong"].append("does not show the focus")
         wrong += [f"{stop['name']!r} {w}" for w in stop["wrong"]]
         if stop["folded"]:
@@ -275,7 +275,7 @@ def main(site, pages):
                     for back in (False, True):
                         size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
                         paper = [] if back else on_paper(browser)  # before the walk opens a part
-                        stops, wrong = walk(browser, back, not back and height == SIZES[0][1])
+                        stops, wrong = walk(browser, back)
                         wrong += paper
                         if not browser.js("return document.querySelector('main')?.innerText.trim()"):
                             wrong.append("has no main part, or nothing in it")

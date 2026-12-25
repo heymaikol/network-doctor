@@ -296,7 +296,7 @@ Two options can name a prohibited destination explicitly, and the two answers di
 
 `--iface` binds IPv4 and IPv6 probe connections and DNS lookups to the interface's first usable address of the matching family. IPv4-only and IPv6-only interfaces use only their available family; pass an exact local IP to restrict probes to that address's family.
 
-The path drill-downs follow the same selection where the native tool supports it. On Linux and macOS, `ping`, `traceroute`, `mtr`, and `curl` use the selected interface name, or the selected address when `--iface` names an exact IP. Windows tools bind by source address instead: `pathping` and `curl.exe` use the resolved address, while `ping` and `tracert` can do so only for IPv6 destinations. `curl.exe` cannot bind by interface name, but can use that interface's resolved source address.
+The path drill-downs follow the same selection where the native tool supports it. On Linux and macOS, `ping`, `traceroute`, `mtr`, and `curl` use the selected interface name, or the selected address when `--iface` names an exact IP. Windows tools bind by source address instead: `pathping` and `curl.exe` use the resolved address, while `ping` and `tracert` can do so only for IPv6 destinations. `traceroute6` on macOS also takes only an address. `curl.exe` cannot bind by interface name, but can use that interface's resolved source address.
 
 Address-only binding follows the literal target's family first, then the address selected by the target TCP check. With neither, a single-family selection is unambiguous and may be used; a dual-stack selection is left unbound rather than guessing. A missing matching source family is always left unbound.
 
@@ -1034,6 +1034,8 @@ The same hotkeys map to each OS's built-in tools. In Watch Mode `p` pauses inste
 | `m` | `mtr --report --report-cycles 5` | same (via brew) | `pathping -h 20 -q 5 -p 100 -w 500` (own 90 s budget) |
 | `n` | `nmap -sT -Pn --host-timeout 110s` (the explicit target port, else nmap's default top 1000) | same | same |
 {: aria-label="Drill-down tools by operating system" }
+
+For an IPv6 address `I` shows the IPv6 routes (`ip -6 route`, `route print -6`), and macOS uses `ping6` and `traceroute6`.
 
 `n` and fresh LAN discovery are gated behind an explicit confirmation before their active probes run. `n` uses a plain connect scan with nmap's default timing and no version/OS detection. The first `v`, or Actions menu **Rescan network**, runs host discovery without raw sockets or root and caps its scope at the current source address's `/24`. Later `v` presses only show or hide the newest cached map.
 

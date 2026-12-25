@@ -156,7 +156,12 @@ docker run --rm -v "$PWD":/gh -e GITHUB_WORKSPACE=/gh \
   -e GITHUB_REPOSITORY=heymaikol/network-doctor \
   ghcr.io/actions/jekyll-build-pages:v1.0.13
 go run ./cmd/docsite -verify _site
+python3 .github/scripts/walk_site.py _site   # Tab through it, needs Firefox
 ```
+
+The walk gives a box with `onclick` around controls one test click. It does not
+notice an action that answers late or shows nothing. If you add such a box, try
+its action with the keyboard yourself.
 
 The site generator replaces an empty directory, or one containing its
 `.docsite-generated` marker. A non-empty directory without the marker is

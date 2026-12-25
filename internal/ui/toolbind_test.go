@@ -6,7 +6,9 @@ package ui
 import (
 	"net"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -338,4 +340,53 @@ func optValue(args []string, flag string) string {
 		}
 	}
 	return ""
+}
+
+// The plain commands know only IPv4: macOS ping and traceroute answer "Unknown
+// host" to an IPv6 address, and the Linux and Windows route tables leave it out.
+func TestToolsForAnIPv6Address(t *testing.T) {
+	for _, tt := range []struct {
+		target, key string
+		b           toolBind
+		want        string
+	}{
+		{"2001:db8::1", "p", toolBind{}, "ping6 -c 4 2001:db8::1"},
+		{"2001:db8::1", "p", dual, "ping6 -c 4 -B wg0 2001:db8::1"},
+		{"2001:db8::1", "p", toolBind{v6: src6}, "ping6 -c 4 -S fd00::2 2001:db8::1"},
+		{"2001:db8::1", "t", toolBind{}, "traceroute6 -w 2 -q 1 -m 20 -l 2001:db8::1"},
+		{"2001:db8::1", "t", dual, "traceroute6 -w 2 -q 1 -m 20 -l -s fd00::2 2001:db8::1"},
+		{"192.0.2.1", "p", dual, "ping -c 4 -b wg0 192.0.2.1"},
+		{"192.0.2.1", "t", dual, "traceroute -w 2 -q 1 -m 20 -i wg0 192.0.2.1"},
+	} {
+		tgt := mustTarget(t, tt.target)
+		tool := toolByKey(t, toolsFor(tgt, "darwin", tt.b), tt.key)
+		_, _, display := tool.Build(tgt, nil)
+		if display != tt.want || !strings.HasPrefix(tt.want, tool.Bin+" ") {
+			t.Errorf("%s %s = %q (%s), want %q", tt.target, tt.key, display, tool.Bin, tt.want)
+		}
+	}
+	for goos, want := range map[string]string{"linux": "ip -6 route", "windows": "route print -6", "darwin": "netstat -rn"} {
+		tgt := mustTarget(t, "2001:db8::1")
+		if _, _, display := toolByKey(t, toolsFor(tgt, goos, toolBind{}), "I").Build(tgt, nil); display != want {
+			t.Errorf("%s route table = %q, want %q", goos, display, want)
+		}
+	}
+}
+
+// Most paths have routers that never answer, and many hosts ignore pings. A tool
+// has to outlast them, or it is cut off before it says so.
+func TestToolsOutlastSilence(t *testing.T) {
+	for goos, silent := range map[string]time.Duration{
+		"linux":   20 * 2 * time.Second,
+		"darwin":  20 * 2 * time.Second,
+		"windows": 20 * 3 * 2 * time.Second, // tracert always tries three times
+	} {
+		if tool := toolByKey(t, toolsFor(mustTarget(t, "example.com"), goos, toolBind{}), "t"); tool.Timeout <= silent {
+			t.Errorf("%s: %s stops after %v, 20 silent routers take %v", goos, tool.Bin, tool.Timeout, silent)
+		}
+		// Measured with two dead name servers on Linux.
+		if tool := toolByKey(t, toolsFor(mustTarget(t, "example.com"), goos, toolBind{}), "p"); tool.Timeout <= 17*time.Second {
+			t.Errorf("%s: ping stops after %v, before it can say that the name lookup failed", goos, tool.Timeout)
+		}
+	}
 }

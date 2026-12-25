@@ -832,7 +832,7 @@ func TestIncidentTimelineDrawsWhatTheRunsSaw(t *testing.T) {
 │               About 1m5s with a pause, 2 failed runs
 │
 ┊ 12:03:46 UTC  Not watched for 1m0s (paused)
-✗ 12:04:46 UTC  Website names are not being found
+✗ 12:04:46 UTC  Name lookup failed
 ·               No run has passed since`},
 		{"paused until it had recovered, narrow", back, 30, `
 ✓ 12:03:41 UTC

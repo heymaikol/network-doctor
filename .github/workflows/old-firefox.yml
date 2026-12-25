@@ -1,0 +1,60 @@
+# Evidence for #887, never to be merged: the keyboard walk in the last Firefox without ::details-content, and the first one with it.
+name: old-firefox
+on:
+  push:
+    branches: [evidence/old-firefox]
+permissions:
+  contents: read
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        firefox: ['142.0', '143.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git clone --depth 1 "${{ github.server_url }}/${{ github.repository }}.wiki.git" wiki
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run ./cmd/docsite -wiki wiki -out _docsite
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
+        with:
+          source: _docsite
+          destination: _site
+      - name: Get Firefox ${{ matrix.firefox }} from Mozilla and check its sum
+        env:
+          V: ${{ matrix.firefox }}
+        run: |
+          cd "$RUNNER_TEMP"; base=https://archive.mozilla.org/pub/firefox/releases/$V; f=linux-x86_64/en-US/firefox-$V.tar.xz
+          curl -fsSL --retry 3 -o sums "$base/SHA256SUMS"; mkdir -p linux-x86_64/en-US; curl -fsSL --retry 3 -o "$f" "$base/$f"
+          awk -v f="$f" '$2 == f' sums | tee one; test -s one; sha256sum -c one; tar xf "$f"; echo "$RUNNER_TEMP/firefox" >> "$GITHUB_PATH"
+      - name: Closed parts on paper, four pages
+        env:
+          V: ${{ matrix.firefox }}
+        run: |
+          firefox --version
+          cat > "$RUNNER_TEMP/paper.py" <<'P'
+          import os, sys
+          sys.path.insert(0, ".github/scripts")
+          import test_walk_site as t
+          part = "<details><summary>Part</summary><p>Text</p></details>"
+          pages = {"both": t.page(part + t.SCRIPT, t.STYLE + t.PRINT), "script": t.page(part + t.SCRIPT),
+                   "style": t.page(part, t.STYLE + t.PRINT), "neither": t.page(part)}
+          missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
+          want = {"both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script]}
+          if os.environ["V"] == "142.0":
+              want |= {"script": [], "style": [missing, no_script]}
+          got = t.walk(pages)
+          for name in got:
+              print(name, got[name])
+          sys.exit(got != want)
+          P
+          python3 "$RUNNER_TEMP/paper.py"
+      - name: The real site
+        if: always()
+        run: python3 .github/scripts/walk_site.py _site

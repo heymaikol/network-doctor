@@ -85,7 +85,7 @@ var claims = []struct {
 		func(r claimRun) bool { return r.failed(ProbeProxy) },
 	},
 	{
-		`What you asked to test was reachable|was reached, but|The connection to \S+ worked|The target (works|answered)|endpoint under test answered`,
+		`What you asked to test was reachable|The service answered|works on this computer|was reached, but|The connection to \S+ worked|The target (works|answered)|endpoint under test answered`,
 		"a connection to the target",
 		func(r claimRun) bool { return r.works(ProbeTargetTCP) },
 	},

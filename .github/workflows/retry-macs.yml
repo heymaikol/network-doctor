@@ -1,0 +1,34 @@
+name: retry macs
+
+# GitHub often has no free Mac and drops the job, which ends a run as failed or
+# cancelled although nothing failed. The script asks again for those runs only.
+#
+# A schedule, and not a trigger on the finished run: it needs nothing from the
+# run that ended, so nothing from a pull request reaches the token below.
+
+on:
+  schedule:
+    - cron: "8,28,48 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: retry-macs
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: write # repeat a run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/retry-macs.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

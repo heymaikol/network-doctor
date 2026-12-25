@@ -492,6 +492,36 @@ func (m *model) reportHelps() bool {
 	return verdict != diagnostic.VerdictOK
 }
 
+// goodKeys is the line under a result with nothing to fix: what else there is
+// to check. The general checks do not cover the one site a reader may have come
+// for, or a device on this network. There is room here, so a narrow screen
+// wraps the keys and loses none.
+func (m *model) goodKeys() string {
+	keys := make([]string, 0, 6)
+	add := func(act keyAction, does string) {
+		if m.keys.bound(ctxList, act) {
+			keys = append(keys, "["+m.keys.label(ctxList, act)+"]", does)
+		}
+	}
+	if !m.paused {
+		if m.target == nil {
+			add(actRestart, "check one website")
+		} else {
+			add(actRestart, "another address")
+		}
+	}
+	if m.offersLocalDevices() {
+		add(actNetworkMap, "find a device")
+	}
+	if !m.paused {
+		add(actRetest, "retest")
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	return strings.ReplaceAll(renderHelpKeys(&m.st, m.width-2, keys...), "\n", "\n  ")
+}
+
 // stepKeys is the line under the plain first step: how to ask again once it is
 // done, what the answer rests on, and whom to turn to when it did not help.
 // Empty when none has a key that works now: a paused run refuses a retest.
@@ -1867,8 +1897,12 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// and labelled so that the interpretation above them is the part a
 		// reader meets first, and so that a row with sixteen connection
 		// attempts still reads as one block of measurements rather than as the
-		// section itself. They wait in Check details too while the account is closed.
-		if !quiet {
+		// section itself. They wait in Check details too while the account is
+		// closed, and so do those of a check that found nothing wrong, unless an
+		// earlier Watch pass measured it, which its result line does not say.
+		_, reused := r.ReusedFrom()
+		fine := r.Status == diagnostic.StatusPass && !reused && !m.detailsViewing && !m.expanded && m.keys.bound(ctxList, actCheckDetails) && m.allDone()
+		if !quiet && !fine {
 			for _, line := range observedLines(r, width) {
 				appendRow(m.st.renderFaint(line))
 			}
@@ -4340,9 +4374,8 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 		if meaning != "" {
 			lines = append(lines, "  "+strings.TrimSpace(meaning))
 		}
-		// The general checks do not cover the one site a reader may have come for.
-		if verdict == diagnostic.VerdictOK && m.target == nil && !m.paused && m.keys.bound(ctxList, actRestart) {
-			lines = append(lines, "  Is one website not working? Press "+m.st.renderSel(m.keys.label(ctxList, actRestart))+" to check it.")
+		if keys := m.goodKeys(); keys != "" && !step && m.answerRow() < 0 {
+			lines = append(lines, "  "+keys)
 		}
 	}
 	// A gap parts what a beginner acts on from the technical account.
@@ -4357,7 +4390,10 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// successful header-only check instead of the duplicate healthy summary.
 	if !elaborate && verdict == diagnostic.VerdictOK && m.compactReplyLimit() {
 		lines = append(lines, "  The page and sign-in were not tested.")
-	} else {
+	} else if verdict != diagnostic.VerdictOK || summary != m.diagnosis().Summary || len(m.probes) == 0 || m.expanded || !m.keys.bound(ctxList, actExpand) {
+		// The diagnosis of a good result only says again what the marks show, so it
+		// waits for the expanded run. What an answer's status leaves open is no
+		// repetition, and stays.
 		lines = append(lines, "  "+m.st.renderFaint("Technical: "+summary))
 	}
 	// All three lines under the verdict follow the row the diagnosis blames
@@ -4367,11 +4403,6 @@ func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account
 	// two ways at once.
 	i := m.answerRow()
 	if i < 0 {
-		// Nothing to fix and nothing to chase, which is the one moment there
-		// is room to say what else netdoc can be pointed at.
-		if hint := m.localDeviceHint(); hint != "" {
-			lines = append(lines, "  "+hint)
-		}
 		return strings.Join(lines, "\n")
 	}
 	blamed := m.probes[i].ID
@@ -4440,20 +4471,18 @@ func (m *model) activity() string {
 	return ""
 }
 
-// localDeviceHint is the way into the local-device workflow for a reader with
+// offersLocalDevices opens the local-device workflow to a reader with
 // no failure to chase. A finished targetless run on a private network has
 // nothing else to suggest, and finding another device is the part of netdoc
-// least likely to be stumbled upon. Empty everywhere else, including on a
+// least likely to be stumbled upon. False everywhere else, including on a
 // machine with no private IPv4 network to sweep, where the key would only
 // answer that there is nothing to map.
-func (m *model) localDeviceHint() string {
-	if m.target != nil || m.networkMap || !m.keys.bound(ctxList, actNetworkMap) {
-		return ""
+func (m *model) offersLocalDevices() bool {
+	if m.target != nil || m.networkMap {
+		return false
 	}
-	if _, cidr := m.discoveryNetwork(); cidr == "" {
-		return ""
-	}
-	return "Next: press " + m.st.sel.Render(m.keys.label(ctxList, actNetworkMap)) + " to find a device on your network and diagnose it"
+	_, cidr := m.discoveryNetwork()
+	return cidr != ""
 }
 
 // evidenceLine is the answer block's quote of a probe's finding, clipped to one

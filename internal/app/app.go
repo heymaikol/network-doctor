@@ -51,6 +51,16 @@ func versionString(injected, module string) string {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	// The word alone is a question, not a host to check. For a machine with that
+	// name write "netdoc -- help".
+	if len(args) == 1 {
+		switch args[0] {
+		case "help":
+			args = []string{"-h"}
+		case "version":
+			args = []string{"--version"}
+		}
+	}
 	// The far end of --via, checked before the flag set exists. It is not a
 	// flag: it never appears in --help, on a man page, or in a completion,
 	// because it is one netdoc talking to another and there is nothing for a

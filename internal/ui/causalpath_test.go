@@ -5,6 +5,8 @@ package ui
 
 import (
 	"fmt"
+	"net"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -182,24 +184,31 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → ! Security → ✓ Website",
 		},
 		{
+			name:   "an internet check that never ran is not drawn beside the way",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: diagnostic.StatusFail},
+			want:   "[✗ This computer] → ○ Name lookup → ○ example.com",
+			focus:  diagnostic.ProbeIface,
+		},
+		{
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
-			want:   "✓ This computer → [✗ Name lookup] → ○ example.com → ○ Security → ○ Website",
+			want:   "✓ This computer → [✗ Name lookup] → ○ example.com · ✓ Internet check",
 			focus:  diagnostic.ProbeDNS,
 		},
 		{
 			name:   "a refused connect is blamed on the connect",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
-			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] → ○ Security → ○ Website",
+			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] · ✓ Internet check",
 			focus:  diagnostic.ProbeTargetTCP,
 		},
 		{
 			name:   "a handshake failure is blamed on the handshake",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTLS: diagnostic.StatusFail},
-			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security] → ○ Website",
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security]",
 			focus:  diagnostic.ProbeTLS,
 		},
 		{
@@ -230,8 +239,36 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 				diagnostic.ProbeDNS: diagnostic.StatusNA,
 				diagnostic.ProbeTLS: diagnostic.StatusFail,
 			},
-			want:  "✓ This computer → – Name lookup → ✓ 192.0.2.1 → [✗ Security] → ○ Website",
+			want:  "✓ This computer → – Name lookup → ✓ 192.0.2.1 → [✗ Security]",
 			focus: diagnostic.ProbeTLS,
+		},
+		{
+			name:   "the internet does not answer either",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
+			want:   "✓ This computer → ✓ Name lookup → ✗ example.com · [✗ Internet check]",
+			focus:  diagnostic.ProbeInternet,
+		},
+		{
+			name:   "the internet check is in doubt",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusWarn, diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
+			want:   "✓ This computer → ✓ Name lookup → [✗ example.com] · ! Internet check",
+			focus:  diagnostic.ProbeTargetTCP,
+		},
+		{
+			name:   "an address on this network does without the internet check",
+			spec:   "192.168.1.9:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusNA, diagnostic.ProbeTargetTCP: diagnostic.StatusFail},
+			want:   "✓ This computer → – Name lookup → [✗ 192.168.1.9]",
+			focus:  diagnostic.ProbeTargetTCP,
+		},
+		{
+			name:   "a site that was reached does without a failed internet check",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeTLS: diagnostic.StatusFail},
+			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security]",
+			focus:  diagnostic.ProbeTLS,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,29 +283,61 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 	}
 }
 
-// TestPathStripMarksTheDiagnosisFocusNotTheFirstFailure: the marker is a
-// causal claim, so it follows the row the diagnosis is about. Here the path
-// itself carries a failed rung and the diagnosis blames a row on another
-// branch, which is exactly the case a first-failed-rung rule gets wrong.
+// TestPathStripMarksTheDiagnosisFocusNotTheFirstFailure: the brackets are a
+// causal claim, so they follow the row the diagnosis is about. A local device
+// is drawn without the internet check, so a diagnosis about the internet marks
+// nothing there.
 func TestPathStripMarksTheDiagnosisFocusNotTheFirstFailure(t *testing.T) {
-	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{
-		diagnostic.ProbeInternet:  diagnostic.StatusFail,
-		diagnostic.ProbeProxy:     diagnostic.StatusFail,
-		diagnostic.ProbeTargetTCP: diagnostic.StatusFail,
-	})
-	d := m.diagnosis()
-	if d.Focus() != diagnostic.ProbeInternet {
-		t.Fatalf("the diagnosis focuses %q, want the egress row off the target path", d.Focus())
+	m := pathRun(t, "192.168.1.9:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+	m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail}
+	path, beside := m.pathStops(servicePath(m.probes))
+	about := diagnostic.Diagnosis{Findings: []diagnostic.DiagnosisFinding{{ID: diagnostic.DiagnosisOffline, Focus: diagnostic.ProbeInternet}}}
+	if beside != "" || slices.Contains(path, diagnostic.ProbeInternet) || pathRoot(about, m.results, path) != "" {
+		t.Errorf("a diagnosis about the internet marked a stop on the way to a local device: %v", path)
 	}
-	if m.results[diagnostic.ProbeTargetTCP].Status != diagnostic.StatusFail {
-		t.Fatal("the target connect must be a failed rung on the path for this to test anything")
+	if line := pathLine(m); !strings.Contains(line, "✗ 192.168.1.9") {
+		t.Errorf("the failed stop must still be drawn as failed:\n%s", line)
 	}
-	line := pathLine(m)
-	if !strings.Contains(line, "✗ example.com") {
-		t.Fatalf("the failed rung must still be drawn as failed:\n%s", line)
+}
+
+// TestPathStripTrustsAReachedSiteOverTheInternetCheck: an answer from a public
+// address turns a failed internet check into a warning, and a check in doubt
+// beside a site that answered would still contradict it.
+func TestPathStripTrustsAReachedSiteOverTheInternetCheck(t *testing.T) {
+	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
+		"": nil,
+		"✓ This computer → ✓ Name lookup → ✓ example.com → [✗ Security]": {diagnostic.ProbeTLS: diagnostic.StatusFail},
+	} {
+		m := pathRun(t, "example.com:443", status)
+		m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail}
+		m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, SelectedIP: net.IPv4(93, 184, 216, 34)}
+		diagnostic.Finalize(m.results)
+		m.refreshAnalysis()
+		if got := m.results[diagnostic.ProbeInternet].Status; got != diagnostic.StatusWarn {
+			t.Fatalf("the internet check is %v after a public site answered, want a warning", got)
+		}
+		if got := pathLine(m); got != want {
+			t.Errorf("strip = %q, want %q", got, want)
+		}
 	}
-	if strings.Contains(line, "[") {
-		t.Errorf("the diagnosis blames a row off the path, so no rung is the root:\n%s", line)
+}
+
+// TestPathStripEndsAtASignInPage: the page answers for every check behind it,
+// so a stop drawn as reached there would be the page's own answer.
+func TestPathStripEndsAtASignInPage(t *testing.T) {
+	for _, spec := range []string{"", "example.com:443"} {
+		var target *diagnostic.Target
+		if spec != "" {
+			target = mustTarget(t, spec)
+		}
+		m := newModel(target, false)
+		finishedRun(&m, nil)
+		m.width = 100
+		m.results[diagnostic.ProbeInternet] = diagnostic.ProbeResult{ID: diagnostic.ProbeInternet, Status: diagnostic.StatusFail, Portal: &diagnostic.Portal{}}
+		m.refreshAnalysis()
+		if got, want := pathLine(m), "✓ This computer → [✗ Internet check]"; got != want {
+			t.Errorf("%q: strip = %q, want %q", spec, got, want)
+		}
 	}
 }
 
@@ -376,16 +445,129 @@ func TestPathStripWaitsForTheAnswer(t *testing.T) {
 	}
 }
 
-// TestPathStripHasNothingToSayWithoutATarget: a generic run has no target
-// path, and the strip is left out rather than inventing one.
-func TestPathStripHasNothingToSayWithoutATarget(t *testing.T) {
-	m := newModel(nil, false)
-	m.width = 100
-	for _, p := range m.probes {
-		m.results[p.ID] = diagnostic.ProbeResult{ID: p.ID, Status: diagnostic.StatusPass}
+// TestPathStripWithoutATarget: a run without a site is about this computer, the
+// internet and names, and a healthy one still has nothing to draw.
+func TestPathStripWithoutATarget(t *testing.T) {
+	fail, skip := diagnostic.StatusFail, diagnostic.StatusSkip
+	for _, tc := range []struct {
+		want   string
+		status map[diagnostic.ProbeID]diagnostic.Status
+	}{
+		{"", nil},
+		{"✓ This computer → [✗ Name lookup] · ✓ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: fail}},
+		{"✓ This computer → [✗ Internet check] · ✗ Name lookup", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: fail, diagnostic.ProbeProxy: fail, diagnostic.ProbeDNS: fail}},
+		// Without a network nothing behind this computer was asked.
+		{"", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: fail, diagnostic.ProbeInternet: skip, diagnostic.ProbeProxy: skip, diagnostic.ProbeDNS: skip}},
+	} {
+		m := newModel(nil, false)
+		finishedRun(&m, tc.status)
+		m.width = 100
+		if got := pathLine(m); got != tc.want {
+			t.Errorf("strip = %q, want %q (focus %q)", got, tc.want, m.diagnosis().Focus())
+		}
 	}
-	if line := pathLine(m); line != "" {
-		t.Errorf("a targetless run drew a target path:\n%s", line)
+}
+
+// TestPathStripDrawsTheInternetCheckBesideTheWay: an arrow says that one place
+// is reached through the other. The internet check reaches a server of its own,
+// so with a site no arrow leads to it or away from it.
+func TestPathStripDrawsTheInternetCheckBesideTheWay(t *testing.T) {
+	for _, connect := range []diagnostic.Status{diagnostic.StatusFail, diagnostic.StatusSkip} {
+		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: connect})
+		way, beside, _ := strings.Cut(pathLine(m), " · ")
+		if strings.Contains(way, "Internet") || beside != "✓ Internet check" {
+			t.Errorf("connect %v: way %q, beside %q", connect, way, beside)
+		}
+		delete(m.results, diagnostic.ProbeInternet)
+		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
+		m.refreshAnalysis()
+		if got := pathLine(m); got != way {
+			t.Errorf("connect %v, no internet check in the run: strip = %q, want %q", connect, got, way)
+		}
+	}
+}
+
+// TestPathStripKeepsTheInternetCheckItBlames: the check beside the way gives up
+// its place on a narrow screen, but not where it is the thing that went wrong.
+func TestPathStripKeepsTheInternetCheckItBlames(t *testing.T) {
+	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{
+		diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeTargetTCP: diagnostic.StatusFail,
+	})
+	if focus := m.diagnosis().Focus(); focus != diagnostic.ProbeInternet {
+		t.Fatalf("the fixture blames %q", focus)
+	}
+	for width := 22; width <= 120; width++ {
+		m.width = width
+		if line := pathLine(m); line != "" && !strings.Contains(line, "[✗ Internet check]") {
+			t.Errorf("width %d leaves out what went wrong:\n%s", width, line)
+		}
+	}
+}
+
+// TestPathStripNeverCostsTheChecksList: without a site the strip only sums up
+// the list, and with one the check beside the way takes no row of its own.
+func TestPathStripNeverCostsTheChecksList(t *testing.T) {
+	offline := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail}
+	hidden := regexp.MustCompile(`… \d+ more`)
+	for _, width := range []int{40, 60, 80, 120} {
+		drawn := false
+		for height := 10; height <= 60; height++ {
+			m := newModel(nil, false)
+			finishedRun(&m, offline)
+			m.width, m.height = width, height
+			v := ansi.Strip(m.View())
+			if strings.Contains(v, "✓ This computer") {
+				drawn = true
+				if hidden.MatchString(v) {
+					t.Errorf("%dx%d: the strip is drawn over hidden checks:\n%s", width, height, v)
+				}
+			}
+		}
+		if !drawn {
+			t.Errorf("width %d: the strip was never drawn", width)
+		}
+	}
+	for width := 12; width <= 120; width++ {
+		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
+		m.width = width
+		line := pathLine(m)
+		if want := "✓ This computer → ✓ Name lookup → [✗ example.com] · ✓ Internet check"; ansi.StringWidth(want) <= width && line != want {
+			t.Errorf("width %d: %q, want %q", width, line, want)
+		}
+		with := strings.Count(line, "\n")
+		delete(m.results, diagnostic.ProbeInternet)
+		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
+		if without := strings.Count(pathLine(m), "\n"); with != without {
+			t.Errorf("width %d: %d line breaks with the internet check, %d without", width, with, without)
+		}
+	}
+}
+
+// TestPathRowsAreCountedAsDrawn: a layout plans with the rows before the strip is
+// drawn, so whatever the checks found, those are the rows it has to take.
+func TestPathRowsAreCountedAsDrawn(t *testing.T) {
+	states := []diagnostic.Status{diagnostic.StatusPass, diagnostic.StatusWarn, diagnostic.StatusFail, diagnostic.StatusSkip}
+	drawn := map[int]int{}
+	for _, iface := range states {
+		for _, internet := range states {
+			for _, dns := range states {
+				m := newModel(nil, false)
+				finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: iface, diagnostic.ProbeInternet: internet, diagnostic.ProbeDNS: dns})
+				for m.width = 12; m.width <= 100; m.width++ {
+					rows := 0
+					if line := pathLine(m); line != "" {
+						rows = strings.Count(line, "\n") + 1
+					}
+					if planned := m.drawPath(nil); planned != rows {
+						t.Errorf("width %d, computer %v, internet %v, names %v: planned %d rows, drew %d", m.width, iface, internet, dns, planned, rows)
+					}
+					drawn[rows]++
+				}
+			}
+		}
+	}
+	if drawn[1] == 0 || drawn[2] == 0 || drawn[3] == 0 {
+		t.Errorf("strips drawn by rows: %v", drawn)
 	}
 }
 
@@ -396,7 +578,7 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{
 		diagnostic.ProbeDNS: diagnostic.StatusFail,
 	})
-	rungs := []string{"This computer", "Name lookup", "example.com", "Security", "Website"}
+	rungs := []string{"This computer", "Name lookup", "example.com"}
 	for _, width := range []int{100, 80, 60, 46, 30, 20, 10} {
 		m.width = width
 		line := pathLine(m)
@@ -422,7 +604,7 @@ func TestPathStripDegradesOnANarrowTerminal(t *testing.T) {
 	}
 	m.target.Host = strings.Repeat("long", 20) + ".example"
 	m.width = 80
-	if line := pathLine(m); !strings.Contains(line, "→ ○ longlonglonglonglonglon… → ○ Security") {
+	if line := pathLine(m); !strings.Contains(line, "→ ○ longlonglonglonglonglon…") {
 		t.Errorf("a long host must be shortened, not lost:\n%s", line)
 	}
 	m.width = 10

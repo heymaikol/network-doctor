@@ -374,7 +374,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				if i >= 0 || strings.Contains(banner, "Fix:") || strings.Contains(banner, "Evidence:") {
 					t.Fatalf("healthy run blamed=%d or leaked guidance:\n%s", i, banner)
 				}
-				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7 {
+				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7+3 { // three rows are the path picture
 					t.Errorf("healthy completion not concise (panel=%d)", panel)
 				}
 			} else {

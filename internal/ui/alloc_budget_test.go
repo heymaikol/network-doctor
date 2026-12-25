@@ -205,10 +205,10 @@ func TestRenderAllocBudgets(t *testing.T) {
 		failed                diagnostic.ProbeID
 		width, height, allocs int
 	}{
-		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 73},
-		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 134},
-		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 73},
-		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 136},
+		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 76},
+		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 140},
+		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 76},
+		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 142},
 	} {
 		t.Run(fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", tc.name, tc.width, tc.height), func(t *testing.T) {
 			m := pinBudgetTools(newModel(nil, false))

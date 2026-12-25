@@ -89,7 +89,7 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeProxy: fail("cannot reach proxy 10.0.0.9:3128", "check the proxy host"),
 				diagnostic.ProbeQUIC:  fail("no UDP/443 handshake", "UDP/443 is blocked; applications fall back to TCP"),
 			},
-			blamed:  diagnostic.ProbeQUIC,
+			blamed:  diagnostic.ProbeProxy,
 			verdict: diagnostic.VerdictDegraded,
 		},
 		{

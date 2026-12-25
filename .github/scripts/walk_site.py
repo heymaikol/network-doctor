@@ -171,6 +171,12 @@ class Browser:
     def show(self, address, width, height):
         """Open a page and zoom it, and return the size it then has."""
         self.call("WebDriver:Navigate", url=address)
+        for _ in range(100):  # a redirect starts when its page is there, and nothing answers until the next one is
+            if self.js("return !!document.querySelector('meta[http-equiv=refresh i]')") is False:
+                break
+            time.sleep(0.05)
+        else:
+            raise SystemExit(f"{address}: does not redirect at once")
         self.chrome("ZoomManager.zoom = 1")
         for _ in range(2):  # the window is larger than the page in it
             outer, inner = self.call("WebDriver:GetWindowRect"), self.js("return [innerWidth, innerHeight]")
@@ -269,7 +275,7 @@ def main(site, pages):
     root = Path(site).resolve()
     if not pages:
         files = sorted(root.rglob("*.html"))
-        # Not a page, only the line by which Google knows the site. A redirect is no exception: the browser follows it, and walks what it leads to.
+        # Not a page, only the line by which Google knows the site. A redirect is no exception: the browser follows it, and what it leads to is walked if it is in the site.
         left_out = [p for p in files if p.read_text().strip() == f"google-site-verification: {p.name}"]
         print("left out, not a page:", ", ".join(str(p.relative_to(root)) for p in left_out) or "nothing")
         pages = [str(p.relative_to(root)).removesuffix("index.html") for p in files if p not in left_out]
@@ -284,14 +290,19 @@ def main(site, pages):
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=root))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    failed = 0
+    failed, address = 0, f"http://127.0.0.1:{server.server_port}/"
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         with Browser(profile) as browser:
             print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
             for page in pages:
                 for width, height in SIZES:
                     for back in (False, True):
-                        size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
+                        size = browser.show(address + page.removeprefix("./"), width, height)
+                        here = browser.call("WebDriver:GetCurrentURL")["value"]
+                        if not here.startswith(address):
+                            failed += 1
+                            print(f"FAIL  {page}  {size}  not walked\n      leads out of the site, to {here}", flush=True)
+                            continue
                         # Before the walk, which opens parts and may end on another page.
                         wrong = [] if back else on_paper(browser)
                         if not browser.js("return document.querySelector('main')?.innerText.trim()"):

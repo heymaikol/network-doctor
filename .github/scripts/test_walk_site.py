@@ -1,9 +1,12 @@
 """Pages with one defect each, which the keyboard walk has to notice. Needs Firefox, as the walk does."""
 
 import contextlib
+import functools
+import http.server
 import io
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 import urllib.parse
 from unittest.mock import patch
@@ -162,6 +165,27 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
+
+    def test_page_that_sends_the_reader_on(self):
+        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url={}"></html>'
+        whole = page('<a href="#">Link</a>')
+        with tempfile.TemporaryDirectory() as other:  # stands for another site, on this computer
+            Path(other, "index.html").write_text(whole)
+            serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=other)
+            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server, patch.object(serve.func, "log_message"):
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                away = f"http://127.0.0.1:{server.server_port}/"
+                found = walk({
+                    "whole": whole,
+                    "to-a-page-of-the-site": to.format("whole.html"),
+                    "to-a-missing-page": to.format("missing.html"),
+                    "to-another-site": to.format(away),
+                })
+                server.shutdown()
+        self.assertEqual(found.pop("whole"), [])
+        self.assertEqual(found.pop("to-a-page-of-the-site"), [])
+        self.assertIn("has no main part, or nothing in it", found.pop("to-a-missing-page"))
+        self.assertEqual(found, {"to-another-site": [f"leads out of the site, to {away}"] * 2})
 
     def test_names_what_it_leaves_out(self):
         for name, says in (("google", "google.html"), ("page", "nothing")):

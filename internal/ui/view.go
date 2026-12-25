@@ -4076,8 +4076,12 @@ func (m *model) refreshHelpViewport(reset bool) {
 	m.helpVP.Width = max(m.width, 1)
 	m.helpVP.Height = m.height - 1 - lipgloss.Height(foot)
 	if m.helpVP.Height < viewMinRows-2 {
-		foot = truncateText(renderHelpKeys(&m.st, m.width, "other key", "close"), max(m.width, 1), "…")
+		foot = renderHelpKeys(&m.st, m.width, m.keys.pairLabel(ctxViewer, actUp, actDown), "scroll", "other key", "close")
+		if lipgloss.Height(foot) > 1 {
+			foot = renderHelpKeys(&m.st, m.width, "other key", "close")
+		}
 		m.helpVP.Height = max(m.height-1, 1)
+		content = strings.TrimRight(content, "\n") // or a window of two rows ends empty
 	}
 	m.helpVP.SetContent(content)
 	if reset {
@@ -4109,6 +4113,9 @@ func (m model) helpOverlay() string {
 	// The first key of two that waits may take a row of the sheet.
 	foot := m.chordHint(m.help.scrollFoot)
 	rows := m.height - lipgloss.Height(foot)
+	if rows < 1 {
+		return foot // two rows, and both name keys
+	}
 	if m.helpVP.Height+1+lipgloss.Height(m.help.scrollFoot) > m.height {
 		return clipLines(m.helpVP.View(), rows) + "\n" + foot
 	}

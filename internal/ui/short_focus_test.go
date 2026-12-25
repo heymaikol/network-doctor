@@ -268,6 +268,9 @@ func TestATooSmallWindowSaysNo(t *testing.T) {
 		m   model
 	}{{"r", job}, {"T", job}, {"?", job}, {"D", job}, {" ", job}, {"enter", job}, {"i", watch}, {"S", typed(t, owners["SSH form"].m, "esc")}} {
 		for _, size := range [][2]int{{40, 1}, {40, 2}, {40, 4}, {19, 12}, {120, 4}, {100, 0}, {0, 0}} {
+			if open.key == "?" && size[0] >= viewMinCols && size[1] >= 2 {
+				continue // TestHelpInATinyWindow
+			}
 			no := "window too"
 			if size[1] == 0 {
 				no = "window size unknown"

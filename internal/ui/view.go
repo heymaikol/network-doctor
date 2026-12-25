@@ -1001,6 +1001,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			path = strip
 			tryFull()
 		}
+		// Without a site the path only sums up the Checks list, so it never costs
+		// the list a row or the footer its keys.
+		if path != "" && m.target == nil && overflows() && !readable() {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			tryFull()
+		}
 		if ordinaryHelp && overflows() {
 			tail = m.compactHelpView(deferred) + "\n"
 			tailLines = strings.Count(tail, "\n")
@@ -1016,13 +1023,6 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
-		}
-		// Without a site the path only sums up the Checks list, so it never costs
-		// the list a row.
-		if path != "" && m.target == nil && needsBodyFit() && !readable() {
-			topLines -= strings.Count(path, "\n")
-			path = ""
-			tryFull()
 		}
 		if pathLater && path != "" && path == strip {
 			path = m.pathView() + "\n"

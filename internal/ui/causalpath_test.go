@@ -185,6 +185,13 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → ! Security → ✓ Website",
 		},
 		{
+			name:   "an internet check that never ran is not drawn beside the way",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: diagnostic.StatusFail},
+			want:   "[✗ This computer] → ⊘ Name lookup → ⊘ example.com",
+			focus:  diagnostic.ProbeIface,
+		},
+		{
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
@@ -442,16 +449,22 @@ func TestPathStripWaitsForTheAnswer(t *testing.T) {
 // TestPathStripWithoutATarget: a run without a site is about this computer, the
 // internet and names, and a healthy one still has nothing to draw.
 func TestPathStripWithoutATarget(t *testing.T) {
-	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
-		"": nil,
-		"✓ This computer → [✗ Name lookup] · ✓ Internet check": {diagnostic.ProbeDNS: diagnostic.StatusFail},
-		"✓ This computer → [✗ Internet check] · ✗ Name lookup": {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
+	fail, skip := diagnostic.StatusFail, diagnostic.StatusSkip
+	for _, tc := range []struct {
+		want   string
+		status map[diagnostic.ProbeID]diagnostic.Status
+	}{
+		{"", nil},
+		{"✓ This computer → [✗ Name lookup] · ✓ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: fail}},
+		{"✓ This computer → [✗ Internet check] · ✗ Name lookup", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: fail, diagnostic.ProbeProxy: fail, diagnostic.ProbeDNS: fail}},
+		// Without a network nothing behind this computer was asked.
+		{"[✗ This computer] → ⊘ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: fail, diagnostic.ProbeInternet: skip, diagnostic.ProbeProxy: skip, diagnostic.ProbeDNS: skip}},
 	} {
 		m := newModel(nil, false)
-		finishedRun(&m, status)
+		finishedRun(&m, tc.status)
 		m.width = 100
-		if got := pathLine(m); got != want {
-			t.Errorf("strip = %q, want %q (focus %q)", got, want, m.diagnosis().Focus())
+		if got := pathLine(m); got != tc.want {
+			t.Errorf("strip = %q, want %q (focus %q)", got, tc.want, m.diagnosis().Focus())
 		}
 	}
 }
@@ -498,18 +511,23 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 	offline := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail}
 	hidden := regexp.MustCompile(`… \d+ more`)
 	for _, width := range []int{40, 60, 80, 120} {
-		drawn := false
+		drawn, shorter := false, ""
 		for height := 10; height <= 60; height++ {
 			m := newModel(nil, false)
 			finishedRun(&m, offline)
 			m.width, m.height = width, height
 			v := ansi.Strip(m.View())
 			if strings.Contains(v, "✓ This computer") {
+				// Where the strip has just given way, the key hints are complete.
+				if !drawn && !strings.Contains(shorter, "quit") {
+					t.Errorf("%dx%d: no strip, and no complete key hints either:\n%s", width, height-1, shorter)
+				}
 				drawn = true
 				if hidden.MatchString(v) {
 					t.Errorf("%dx%d: the strip is drawn over hidden checks:\n%s", width, height, v)
 				}
 			}
+			shorter = v
 		}
 		if !drawn {
 			t.Errorf("width %d: the strip was never drawn", width)
@@ -763,16 +781,16 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 		"no interface has a link": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
+┃ This computer ┃╌╌╌│ Internet check │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
   not connected`,
 		},
 		"whether there is a link is not known": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
+┃ This computer ┃╌╌╌│ Internet check │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
   check failed`,
 		},
 		"the name server answered with an error": {

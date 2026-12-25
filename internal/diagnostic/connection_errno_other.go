@@ -17,6 +17,10 @@ func isConnectionReset(err error) bool {
 	return errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }
 
+// isBlockedHere reports a connection this machine itself refused to start.
+// EACCES is left out: an ICMPv6 reply from a remote filter gives it too.
+func isBlockedHere(err error) bool { return errors.Is(err, syscall.EPERM) }
+
 // isUnreachable reports a dial that found no way to the network or the host.
 func isUnreachable(err error) bool {
 	return errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH)

@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"net"
+	"net/netip"
 	"testing"
 )
 
@@ -132,5 +133,21 @@ func TestPolicyRoutedCauseScope(t *testing.T) {
 				t.Errorf("cause = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// A route for part of all addresses covers the destination in either family,
+// whatever table it is in. The default route itself proves nothing.
+func TestCoveredAddressIsNotMissingADefault(t *testing.T) {
+	for _, tc := range []struct{ dst, prefix, want string }{
+		{"1.1.1.1", "0.0.0.0/1", ""},
+		{"2606:4700:4700::1111", "::/1", ""},
+		{"1.1.1.1", "0.0.0.0/0", RouteCauseNoDefaultRoute},
+		{"2606:4700:4700::1111", "::/0", RouteCauseNoDefaultRoute},
+	} {
+		routes := []RouteDecision{{Destination: net.ParseIP(tc.dst), Prefix: netip.MustParsePrefix(tc.prefix)}}
+		if got := policyRoutedCause(RouteCauseNoDefaultRoute, routes, net.ParseIP(tc.dst)); got != tc.want {
+			t.Errorf("%s through %s: cause = %q, want %q", tc.dst, tc.prefix, got, tc.want)
+		}
 	}
 }

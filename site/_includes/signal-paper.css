@@ -195,7 +195,7 @@
 #content.home .recording-observations span { font-family: ui-monospace, monospace; color: var(--bay-accent); }
 #content.home .recording-observations div + div span { color: var(--bay-warning); }
 #content.home .recording-context { color: var(--bay-muted); font-size: .88em; }
-#content.home .recording-context a { min-height: 1.75rem; margin: 0; color: var(--bay-accent); }
+#content.home .recording-context a { min-height: 1.75rem; margin: 0; color: var(--bay-accent); outline-color: var(--bay-accent); }
 #content.home .signal-v2-options {
   display: block;
   margin-block-start: clamp(1.8rem, 4vw, 3.25rem);

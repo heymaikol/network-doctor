@@ -588,17 +588,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runHeadless(context.Background(), h, stdout, stderr)
 	}
 
-	// With no terminal on stdout the TUI has nowhere to draw: bubbletea would
-	// fail on its own with a /dev/tty message that reads like a bug, and it
-	// would spend exit 1, which is already "a check failed". Name the fix and
-	// exit 2 instead: the environment is wrong, not the network.
+	// With no terminal on stdout the TUI has nowhere to draw. A finished run is
+	// written out as text instead, so a pipe or a file gets the result. The
+	// modes that only exist live name the fix and exit 2: the environment is
+	// wrong, not the network, and exit 1 already means "a check failed".
 	if !stdoutIsTerminal(stdout) {
 		if *toolbox {
 			fmt.Fprintln(stderr, "netdoc: --toolbox needs an interactive terminal on stdout")
 			return 2
 		}
-		fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
-		return 2
+		if *watch || *casePreview {
+			fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
+			return 2
+		}
+		h.text = true
+		return runHeadless(context.Background(), h, stdout, stderr)
 	}
 
 	// No mouse tracking: terminals translate the wheel to arrow keys in the

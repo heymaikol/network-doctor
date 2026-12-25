@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     permissions:
@@ -25,7 +25,7 @@ jobs:
       - shell: bash
         env:
           CGO_ENABLED: "0"
-        run: go build -o netdoc.exe ./cmd/netdoc
+        run: go build -o netdoc.exe ./cmd/netdoc && go build -o glyphs.exe ./evidence/glyphs
       - if: runner.os == 'Windows'
         shell: pwsh
         run: ./evidence/screens.ps1

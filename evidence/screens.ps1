@@ -9,11 +9,14 @@ function Key($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep 2 }
 $env:XDG_CONFIG_HOME = "$PWD\cfg"
 "wt: $((Get-Command wt.exe -ErrorAction SilentlyContinue).Source)"; "build $([Environment]::OSVersion.Version)"
 function Walk($n, $file, $arg) {
-  Start-Process $file -ArgumentList $arg; Start-Sleep 3; Shot "$n-0-running"; Start-Sleep 15; Shot "$n-1-result"
+  Start-Process $file -ArgumentList $arg; Start-Sleep -Milliseconds 1200; Shot "$n-0-running"; Start-Sleep 16; Shot "$n-1-result"
   Key '{?}'; Shot "$n-2-help"; Key '{ESC}'; Key 'a'; Shot "$n-3-all"; Key 'a'; Key ' '; Shot "$n-4-actions"; Key '{ESC}'; Key 'q'; Start-Sleep 2; Shot "$n-5-after"
   Get-Process netdoc, conhost, WindowsTerminal -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Format-Table Name, Id, MainWindowTitle | Out-String
   Get-Process netdoc -ErrorAction SilentlyContinue | Stop-Process -Force }
 $run = "`"$exe`" -no-history -no-update-check"
+$env:CI = $null # termenv draws no colour while this is set, and no home computer sets it
+Start-Process conhost.exe -ArgumentList "cmd.exe /k `"$PWD\glyphs.exe`""; Start-Sleep 5; Shot "glyphs"; Get-Process cmd, glyphs -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Stop-Process -Force; Get-Process glyphs -ErrorAction SilentlyContinue | Stop-Process -Force
+(Get-ItemProperty HKCU:\Console -ErrorAction SilentlyContinue | Out-String)
 Walk 'cmd' 'conhost.exe' "cmd.exe /k $run example.com"; Get-Process cmd -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Stop-Process -Force
 $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
 Set-DnsClientServerAddress -InterfaceIndex $i -ServerAddresses 192.0.2.53; Clear-DnsClientCache

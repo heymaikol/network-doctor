@@ -4304,6 +4304,14 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
+		switch {
+		case restart == "" && actions == "":
+			return "Network toolbox"
+		case restart == "":
+			return m.st.renderSel(actions + " browse tools")
+		case actions == "":
+			return m.st.renderKey(restart) + " start checks"
+		}
 		return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
@@ -4718,7 +4726,7 @@ func (m *model) focusTarget() int {
 // call, not a severity comparison made over here.
 func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 	all := m.checkRows()
-	if m.expanded || !m.allDone() || m.workingKey(ctxList, actExpand) == "" {
+	if m.expanded || !m.allDone() || !m.keys.bound(ctxList, actExpand) {
 		return all, hidden
 	}
 	blamed := m.focusRow()
@@ -4836,7 +4844,7 @@ func (m *model) renderCollapsedChecksRow(hidden hiddenRows) string {
 		}
 		summary = strings.Replace(summary, " ", other, 1)
 	}
-	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, displaySeq(m.workingKey(ctxList, actExpand))))
+	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
 }
 
 // probeNextTool maps a blamed probe to the tool hotkey that best

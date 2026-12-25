@@ -171,6 +171,11 @@ class Browser:
 
     def show(self, address, width, height):
         """Open a page and zoom it, and return the size it then has."""
+        # In a new tab, or a click that left the page before can still take this one away. It has a page to go back to.
+        tab = self.call("WebDriver:NewWindow", type="tab", focus=True)["handle"]
+        self.call("WebDriver:CloseWindow")
+        self.call("WebDriver:SwitchToWindow", handle=tab)
+        self.call("WebDriver:Navigate", url="data:,")
         self.call("WebDriver:Navigate", url=address)
         for _ in range(100):  # a redirect starts when its page is there, and nothing answers until the next one is
             if self.js("return !!document.querySelector('meta[http-equiv=refresh i]')") is False:

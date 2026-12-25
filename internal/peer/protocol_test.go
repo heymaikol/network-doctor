@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -69,6 +70,47 @@ func framedJSON(t *testing.T, value any) []byte {
 	binary.BigEndian.PutUint32(frame, uint32(len(payload)))
 	copy(frame[4:], payload)
 	return frame
+}
+
+// cancelingConn cancels at the one moment that a message sets its deadline.
+type cancelingConn struct {
+	net.Conn
+	cancel context.CancelFunc
+}
+
+func (conn cancelingConn) SetDeadline(deadline time.Time) error {
+	if time.Until(deadline) > 0 {
+		conn.cancel()
+		time.Sleep(time.Millisecond) // what already waits for the cancellation runs first
+	}
+	return conn.Conn.SetDeadline(deadline)
+}
+
+func TestCancellationWhileTheDeadlineIsSetIsNotLost(t *testing.T) {
+	for name, exchange := range map[string]func(context.Context, net.Conn) error{
+		"read": func(ctx context.Context, conn net.Conn) error {
+			_, err := readMessage(ctx, conn, 10*time.Second)
+			return err
+		},
+		"write": func(ctx context.Context, conn net.Conn) error {
+			return writeMessage(ctx, conn, 10*time.Second, validProbeMessage())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				silent, client := net.Pipe()
+				defer silent.Close()
+				defer client.Close()
+				start := time.Now()
+				err := exchange(ctx, cancelingConn{client, cancel})
+				if waited := time.Since(start); !errors.Is(err, context.Canceled) || waited > time.Second {
+					t.Errorf("ended after %v with %v", waited, err)
+				}
+			})
+		})
+	}
 }
 
 func TestProtocolMessageRoundTrip(t *testing.T) {

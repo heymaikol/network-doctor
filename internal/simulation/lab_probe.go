@@ -132,7 +132,7 @@ func (p *labProbe) resolve(from, resolver, host string) ([]netip.Addr, string) {
 
 func (p *labProbe) observe(deps map[diagnostic.ProbeID]diagnostic.ProbeResult) diagnostic.ProbeResult {
 	r := diagnostic.ProbeResult{Status: diagnostic.StatusPass}
-	host := diagnostic.ConnectivityProbeHost
+	host := diagnostic.ConnectivityProbeName
 	port := 443
 	if p.target != nil {
 		host, port = p.target.Host, p.target.Port

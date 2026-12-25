@@ -212,6 +212,12 @@ var (
 		"darwin":  {"netstat", "-rn"},
 		"windows": {"route", "print", "-4"},
 	}
+	// The table above holds no IPv6 route on Linux and Windows.
+	showIPv6Routes = map[string][]string{
+		"":        {"ip", "-6", "route"},
+		"darwin":  {"netstat", "-rn", "-f", "inet6"},
+		"windows": {"route", "print", "-6"},
+	}
 	showNeighbors = map[string][]string{
 		"":        {"ip", "neigh"},
 		"darwin":  {"arp", "-an"},
@@ -468,7 +474,7 @@ var remedies = map[remedyKey]remedy{
 			"Check whether this machine has a global IPv6 address and a default route for it.",
 			"Check whether a VPN, tunnel, or firewall is dropping IPv6 while leaving IPv4 alone.",
 		},
-		command: showRoutes,
+		command: showIPv6Routes,
 		expect:  "Both families reachable, or a network that is IPv4-only on purpose.",
 	},
 

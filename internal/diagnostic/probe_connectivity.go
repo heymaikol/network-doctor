@@ -259,7 +259,9 @@ func (o *netops) internetProbe(ctx context.Context, _ map[ProbeID]ProbeResult) P
 				}
 			}
 		}
-		if o.routeCause != nil {
+		if blockedHere(r.Attempts) {
+			r.Cause = ConnectionCauseBlockedHere
+		} else if o.routeCause != nil {
 			classify := func(ip net.IP) string { return policyRoutedCause(o.routeCause(ip), r.Routes, ip) }
 			r.Cause, r.causeFamily = failedRouteCause(classify, v4.ips, v6.ips)
 		}
@@ -336,6 +338,21 @@ func (o *netops) internetProbe(ctx context.Context, _ map[ProbeID]ProbeResult) P
 	}
 	r.Attempts = append(prim.attempts, sec.attempts...)
 	return r
+}
+
+// blockedHere reports whether this machine refused every connection it had a
+// route for. One attempt that failed any other way did leave the machine.
+func blockedHere(attempts []Attempt) bool {
+	blocked := false
+	for _, a := range attempts {
+		switch {
+		case isBlockedHere(a.Err):
+			blocked = true
+		case !isUnreachable(a.Err):
+			return false
+		}
+	}
+	return blocked
 }
 
 // failedRouteCause summarizes attempted, failed families conservatively. A local

@@ -60,6 +60,11 @@ const (
 	ConnectionCauseCanceled       = "canceled"
 )
 
+// ConnectionCauseBlockedHere records that this machine refused to start every
+// connection of a row it had a route for. No packet left, so neither the router
+// nor the network had a part in it.
+const ConnectionCauseBlockedHere = "blocked_on_this_computer"
+
 // RouteCausePreferredPathAlternateReachable requires failed reference dials
 // and a successful target connection through a lower-preference default path.
 const RouteCausePreferredPathAlternateReachable = "preferred_path_failed_alternate_reachable"

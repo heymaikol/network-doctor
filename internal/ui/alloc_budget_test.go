@@ -10,10 +10,14 @@
 package ui
 
 import (
+	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/muesli/termenv"
 )
 
@@ -98,6 +102,43 @@ func TestRenderAllocBudgets(t *testing.T) {
 			allocBudgetSink = tm.View()
 		})
 	})
+
+	// Without a site the path strip gives way on a short screen. Then it must
+	// not have been drawn either: that takes 5 allocations or more. A frame takes
+	// the same number each time. A race build takes 2 to 7 more: it keeps fewer
+	// values on the stack, and its sync.Pool drops one printer in four. Both
+	// limits stay below what a frame with a strip drawn in vain takes.
+	for _, tc := range []struct {
+		name                  string
+		failed                diagnostic.ProbeID
+		width, height, allocs int
+	}{
+		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 99},
+		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 134},
+		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 99},
+		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 137},
+	} {
+		t.Run(fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", tc.name, tc.width, tc.height), func(t *testing.T) {
+			m := pinBudgetTools(newModel(nil, false))
+			finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{tc.failed: diagnostic.StatusFail})
+			m.refreshAnalysis()
+			m.width, m.height = tc.width, tc.height
+			if v := ansi.Strip(m.View()); strings.Contains(v, "→ ") {
+				t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
+			}
+			drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
+			planned := testing.AllocsPerRun(50, func() { m.drawPath(nil) })
+			t.Logf("strip drawn %.0f, only planned %.0f", drawn, planned)
+			if planned > 0 {
+				t.Errorf("planning the strip takes %.0f allocations", planned)
+			}
+			budget := float64(tc.allocs + 3)
+			if raceDetectorEnabled {
+				budget = float64(tc.allocs + 7)
+			}
+			measureAllocsAndBytes(t, t.Name(), 50, budget, func() { allocBudgetSink = m.View() })
+		})
+	}
 
 	t.Run("NetworkMapVisibleScaling", func(t *testing.T) {
 		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.

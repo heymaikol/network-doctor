@@ -807,8 +807,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	if p := m.pathView(); p != "" {
-		path = p + "\n"
+	pathLast := m.height > 0 && m.target == nil
+	if !pathLast {
+		if p := m.pathView(); p != "" {
+			path = p + "\n"
+		}
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -921,6 +924,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 				return m.height-topLines-tailLines-1 < minAvail
 			}
 			return availWith(bodyH) < minAvail
+		}
+		// Without a site the path only sums up the Checks list, so it comes last:
+		// it takes rows that the list, a menu and the footer leave free, or none.
+		if pathLast {
+			rows := m.drawPath(nil)
+			if topLines += rows; overflows() {
+				topLines -= rows
+			} else if rows > 0 {
+				path = m.pathView() + "\n"
+			}
 		}
 		if m.entering && m.confirmTool == nil && overflows() {
 			// The forms cheatsheet yields first: drop it when the view would

@@ -34,6 +34,12 @@ permalink: /
       <li><a href="{{ '/wiki/Troubleshooting-and-FAQ/' | relative_url }}"><img src="{{ '/assets/symptom-other.svg' | relative_url }}" width="240" height="120" alt="">Something else</a></li>
     </ul>
   </nav>
+  <script>
+    // Firefox stops scrolling to a focused link as soon as a part of it shows.
+    document.querySelector(".home-symptoms").addEventListener("focusin", (e) => {
+      if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest" });
+    });
+  </script>
 
   <figure class="home-demo" id="see-a-diagnosis">
     <figcaption class="recording-rail" id="demo-caption">

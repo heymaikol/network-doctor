@@ -248,6 +248,30 @@ func TestCompactViewKeepsFailingRow(t *testing.T) {
 	}
 }
 
+// TestAWarningNobodyIsBlamedForIsSelected: the answer says "with some
+// warnings", so the row beside it has to be one, not the first that passed.
+func TestAWarningNobodyIsBlamedForIsSelected(t *testing.T) {
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	doneResults(&m, "")
+	if row := m.focusTarget(); row != -1 {
+		t.Fatalf("a run without a warning moves the cursor to row %d", row)
+	}
+	m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{ID: diagnostic.ProbeDNS, Status: diagnostic.StatusWarn, Detail: "slow answer"}
+	m.refreshAnalysis()
+	if m.focusRow() != -1 {
+		t.Fatal("the diagnosis blames a row, so this no longer tests a warning on its own")
+	}
+	if row := m.focusTarget(); row < 0 || m.probes[row].ID != diagnostic.ProbeDNS {
+		t.Errorf("the cursor goes to row %d, want the DNS row with the warning", row)
+	}
+	// What the diagnosis blames still comes first.
+	m.results[diagnostic.ProbeTargetTCP] = diagnostic.ProbeResult{ID: diagnostic.ProbeTargetTCP, Status: diagnostic.StatusFail}
+	m.refreshAnalysis()
+	if row := m.focusTarget(); row != m.focusRow() || row < 0 {
+		t.Errorf("the cursor goes to row %d, want the blamed row %d", row, m.focusRow())
+	}
+}
+
 // TestCompactViewKeepsWarnRow: a warning is not a pass, whether or not the
 // verdict rests on it. This one does not: nothing blames the QUIC row.
 func TestCompactViewKeepsWarnRow(t *testing.T) {

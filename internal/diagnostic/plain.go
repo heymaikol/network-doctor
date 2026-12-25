@@ -444,6 +444,12 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			Meaning:  "Two separate lookups could not find it. This network may filter lookups.",
 		}
 	}
+	if f.ID == DiagnosisSystemDNSFailure && t == nil {
+		e.TryFirst = "Try opening a site that normally works on this network. Keep required VPN and DNS settings."
+	}
+	if f.ID == DiagnosisDNSDisagreement && t == nil && !dnsComparisonHasNoPublicAddress(res) {
+		e.TryFirst = "If you are not on a VPN or a work network, run this check again on a different network, such as a phone hotspot."
+	}
 	// The name lookup identities say nothing about the path under them, and
 	// what to try first depends on it: a resolver on a working connection is
 	// its own problem, one on a dead connection is probably a symptom.

@@ -253,3 +253,34 @@ func TestWatchPublicDNSNamePolicy(t *testing.T) {
 		})
 	}
 }
+
+// Without a target the name is Network Doctor's own. Every lookup asks for it as
+// an absolute name, so a dead name server is not taken for a missing name.
+func TestDeadNameServerWithoutATarget(t *testing.T) {
+	var asked []string
+	o := &netops{
+		lookupIP: func(_ context.Context, host string) ([]net.IP, []string, error) {
+			asked = append(asked, host)
+			return nil, []string{"192.0.2.53:53"}, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+		},
+		lookupPublicIP: func(_ context.Context, host, _ string) ([]net.IP, []string, error) {
+			asked = append(asked, host)
+			return []net.IP{net.ParseIP("192.0.2.80")}, []string{"8.8.8.8:53"}, nil
+		},
+	}
+	got := map[ProbeID]ProbeResult{}
+	for _, p := range o.buildProbeGraph(nil, DefaultPublicDNS, true) {
+		if p.ID == ProbeDNS || p.ID == ProbeDNSPublic || p.ID == ProbeQUIC {
+			got[p.ID] = p.Run(t.Context(), nil)
+		}
+	}
+	for _, name := range asked {
+		if name != ConnectivityProbeName {
+			t.Errorf("asked for %q, a name that search suffixes can change", name)
+		}
+	}
+	order := planOrder(t, nil)
+	if d := Interpret(nil, order, settle(t, nil, order, got)); len(d.Findings) != 1 || d.Findings[0].ID != DiagnosisSystemDNSFailure {
+		t.Errorf("diagnosis %+v, want %s", d.Findings, DiagnosisSystemDNSFailure)
+	}
+}

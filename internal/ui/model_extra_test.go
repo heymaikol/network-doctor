@@ -148,7 +148,7 @@ func TestGlyph(t *testing.T) {
 		{diagnostic.StatusPass, '✓'},
 		{diagnostic.StatusWarn, '!'},
 		{diagnostic.StatusFail, '✗'},
-		{diagnostic.StatusSkip, '⊘'},
+		{diagnostic.StatusSkip, '○'},
 		{diagnostic.StatusNA, '–'},
 		{diagnostic.Status(255), '?'},
 	}

@@ -7,10 +7,12 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -176,6 +178,68 @@ type publicDNSTimeoutConn struct{ net.Conn }
 func (publicDNSTimeoutConn) Read([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
 
 func (publicDNSTimeoutConn) Write(p []byte) (int, error) { return len(p), nil }
+
+// A dead first name server is not a machine without DNS: the system asks the
+// next one, and so does the row. A slow one keeps its time.
+func TestLookupAsksPastASilentNameServer(t *testing.T) {
+	type server struct {
+		after time.Duration // zero never answers
+		err   error
+	}
+	noSuchName := &net.DNSError{Err: "no such host", IsNotFound: true}
+	silent := server{}
+	for _, c := range []struct {
+		name    string
+		servers []server
+		want    string // the name server whose answer counts
+		err     error
+		took    time.Duration
+	}{
+		{"the first answers", []server{{after: time.Millisecond}, silent}, "0", nil, time.Millisecond},
+		{"the second answers", []server{silent, {after: time.Millisecond}}, "1", nil, silentResolverWait + time.Millisecond},
+		{"the third answers", []server{silent, silent, {after: time.Millisecond}}, "2", nil, 2*silentResolverWait + time.Millisecond},
+		{"the only one is slow", []server{{after: 3 * time.Second}}, "0", nil, 3 * time.Second},
+		{"the slow first one knows the name", []server{{after: 3 * time.Second}, {after: time.Millisecond, err: noSuchName}}, "0", nil, 3 * time.Second},
+		{"only the second answers, and has no such name", []server{silent, {after: time.Millisecond, err: noSuchName}}, "", noSuchName, DefaultProbeTimeout},
+		{"none answers", []server{silent, silent}, "", os.ErrDeadlineExceeded, DefaultProbeTimeout},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				var asked resolverTargetRecorder
+				// Like Go's resolver: one server after the other, and the budget
+				// ends before its own patience with a silent one does.
+				ips, err := pastSilentResolvers(asked.snapshot, func(silent []string) ([]net.IP, error) {
+					for i, s := range c.servers {
+						name := strconv.Itoa(i)
+						if slices.Contains(silent, name) {
+							continue
+						}
+						asked.add(name)
+						if s.after == 0 {
+							time.Sleep(time.Until(start.Add(DefaultProbeTimeout)))
+							return nil, &net.DNSError{UnwrapErr: os.ErrDeadlineExceeded, IsTimeout: true}
+						}
+						time.Sleep(s.after)
+						return []net.IP{net.IPv4(192, 0, 2, byte(i))}, s.err
+					}
+					return nil, &net.DNSError{UnwrapErr: errSilentResolver}
+				})
+				if took := time.Since(start); took != c.took {
+					t.Errorf("took %v, want %v", took, c.took)
+				}
+				time.Sleep(DefaultProbeTimeout) // the lookups still waiting end
+				if c.err != nil {
+					if !errors.Is(err, c.err) {
+						t.Errorf("error %v, want %v", err, c.err)
+					}
+				} else if err != nil || len(ips) != 1 || ips[0].String() != "192.0.2."+c.want {
+					t.Errorf("%v %v, want the answer of server %s", ips, err, c.want)
+				}
+			})
+		})
+	}
+}
 
 // lostDNSConn is a query dropped on the way to the resolver: the write
 // succeeds and no reply ever comes, so the read waits until the lookup gives

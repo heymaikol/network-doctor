@@ -233,7 +233,7 @@ func (s *ProbeScheduler) Complete(r ProbeResult) {
 	}
 	blocking := r.Status == StatusFail || r.Status == StatusSkip
 	for _, i := range s.dependents[slot] {
-		if blocking {
+		if blocking && !s.probes[i].anyway {
 			s.blocked[i] = true
 		}
 		s.remaining[i]--

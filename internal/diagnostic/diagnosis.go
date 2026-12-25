@@ -396,10 +396,6 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeDNS, ProbeInternet),
 				rulesOut(DiagnosisOffline, ProbeInternet, observation))
 			return withEvidence(DiagnosisDNSFailure, ProbeDNS, summary, gv, evidence)
-		case ip && dn && prxDown:
-			// Over QUIC and encrypted DNS: without those two, ordinary connections
-			// and lookups still work. Programs that use this proxy do not.
-			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicUsedDisagreeingAnswer(res):
 			// Above the QUIC rung and below the failed ones, for the same
 			// reason the plain disagreement sits where it does: this is a
@@ -410,6 +406,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet),
 				contradicts(DiagnosisQUICUnavailable, ProbeDNSPublic, ObservationStatusWarn))
 			return withEvidence(DiagnosisDNSDisagreement, ProbeDNSPublic, quicOnDisagreementSummary, gv, evidence)
+		case ip && dn && prxDown:
+			// Over QUIC and encrypted DNS: without those two, ordinary connections
+			// and lookups still work. Programs that use this proxy may not. Under
+			// the disagreement above, which can explain more than one failed row.
+			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicFamilyUnreferenced():
 			// "TCP works and QUIC does not" compares two things, and the TCP
 			// half is the egress row. With every QUIC attempt in a family

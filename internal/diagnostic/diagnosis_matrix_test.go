@@ -237,6 +237,18 @@ func diagnosisMatrix() []matrixCase {
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
 		{
+			name: "generic proxy failed, QUIC used a disputed answer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSPublic},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail),
+				ProbeQUIC:      {Status: StatusFail, Attempts: []Attempt{{IP: net.ParseIP("203.0.113.9")}}},
+				ProbeDNS:       {Status: StatusPass, Addrs: []net.IP{net.ParseIP("203.0.113.9")}},
+				ProbeDNSPublic: disagreed(net.ParseIP("198.51.100.20")),
+			},
+			summary: quicOnDisagreementSummary,
+			verdict: VerdictDegraded, focus: ProbeDNSPublic,
+			id: "dns_disagreement", evidence: []ProbeID{ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet},
+		},
+		{
 			name: "generic online", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusPass),

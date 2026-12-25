@@ -32,7 +32,7 @@ to reproduce every CI environment locally.
 ## The complete gate
 
 The core Go checks run directly, and external validation tools use pinned
-`go run` commands, so a Go toolchain is the only prerequisite:
+`go run` commands, so a Go toolchain and a Git checkout are all you need:
 
 ```sh
 go vet ./...
@@ -94,7 +94,7 @@ netns_integration ./contrib/frr-correlation/...`.
 
 `scripts/fuzz.sh` finds every fuzz target and runs each for ten seconds;
 `./scripts/fuzz.sh 1m` runs them longer. On macOS and Windows it
-skips the targets that are Linux code. For a single target, use the command it
+skips the targets that are not built there; on Linux a skipped target is a failure. For a single target, use the command it
 runs: `go test -run='^$' -fuzz='^FuzzSanitize$' -fuzztime=10s ./internal/textsafe`.
 `-run='^$'` matches no ordinary test, so fuzzing starts without replaying the
 package's unit suite. The seed corpus still runs first, and a failing seed still

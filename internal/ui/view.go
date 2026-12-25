@@ -802,16 +802,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	deferred := m.toolbox && !m.chainRan()
 
 	var shown []int
-	var hiddenPass, hiddenNA int
+	var hidden hiddenRows
 	if !m.networkMap {
-		shown, hiddenPass, hiddenNA = m.compactRows()
+		shown, hidden = m.compactRows()
 	}
 
 	// shrink re-renders the selected supporting region inside a row budget.
 	// Both regions follow their existing cursor, so moving through a short
 	// window never leaves the selection outside it.
 	var bodyPlan bodyLayout
-	shrink := func(rows int) string { return bodyPlan.render(m, deferred, rows, shown, hiddenPass, hiddenNA) }
+	shrink := func(rows int) string { return bodyPlan.render(m, deferred, rows, shown, hidden) }
 	bodyFloor := bodyMinRows
 	if m.networkMap {
 		shrink = m.networkMapViewRows
@@ -931,7 +931,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 		} else {
 			n := len(shown)
-			if hiddenPass+hiddenNA > 0 {
+			if hidden != (hiddenRows{}) {
 				n++
 			}
 			minFull = 2 + n
@@ -978,7 +978,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// The picture may take rows from the text beside the list, which Check
 		// details has in full, but never a check.
 		readable := func() bool {
-			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			bodyPlan.init(m, deferred, shown, hidden)
 			return bodyPlan.readable(m, maxBody())
 		}
 		if path != strip && overflows() && !readable() {
@@ -1315,9 +1315,9 @@ func (m *model) headerView() string {
 // Neither section is padded out to the other's height: each is as tall as its
 // own content, and the block is as tall as the taller of the two.
 func (m *model) bodyView(deferred bool, rows int) string {
-	shown, hiddenPass, hiddenNA := m.compactRows()
+	shown, hidden := m.compactRows()
 	var plan bodyLayout
-	return plan.render(m, deferred, rows, shown, hiddenPass, hiddenNA)
+	return plan.render(m, deferred, rows, shown, hidden)
 }
 
 // bodyLayout memoizes budget-independent body computations across the one or
@@ -1351,7 +1351,7 @@ type bodyLayout struct {
 	rightWrapped int
 }
 
-func (p *bodyLayout) init(m *model, deferred bool, shown []int, hiddenPass, hiddenNA int) {
+func (p *bodyLayout) init(m *model, deferred bool, shown []int, hidden hiddenRows) {
 	if p.initDone {
 		return
 	}
@@ -1365,9 +1365,9 @@ func (p *bodyLayout) init(m *model, deferred bool, shown []int, hiddenPass, hidd
 	p.bothLabels = p.changed + "  " + p.consequence
 	p.selMarker = m.st.renderSel("› ")
 	p.collateralGlyph = m.st.renderFaint(probeGlyph(diagnostic.StatusFail))
-	p.hasCollapsed = hiddenPass+hiddenNA > 0
+	p.hasCollapsed = hidden != hiddenRows{}
 	if p.hasCollapsed {
-		p.collapsedRow = m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
+		p.collapsedRow = m.renderCollapsedChecksRow(hidden)
 	}
 	p.totalItems = len(shown)
 	if p.hasCollapsed {
@@ -1599,8 +1599,8 @@ func (p *bodyLayout) readable(m *model, rows int) bool {
 		(len(p.rightRows) == 0 || p.fitRightLines(rows) != nil)
 }
 
-func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
-	p.init(m, deferred, shown, hiddenPass, hiddenNA)
+func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hidden hiddenRows) string {
+	p.init(m, deferred, shown, hidden)
 	if p.stacked {
 		w := p.leftW
 		stack := func(left []string, rightLines []string) string {
@@ -4616,15 +4616,18 @@ func (m *model) focusTarget() int {
 }
 
 // compactRows is the Checks panel's default row set: of the probes that have a
-// row at all (see checkRows), the indices worth reading, and how many passing
-// and not-applicable rows that left behind. A finished run keeps every Fail,
-// Warn and Skip, the row the diagnosis blames
+// row at all (see checkRows), the indices worth reading, and how many rows
+// that left behind. A finished run keeps every Fail and Warn, every Skip that
+// no other row explains, the row the diagnosis blames
 // (a path MTU black hole rests on a Warn, so severity alone would drop the one
 // row the verdict sends the reader to), and the cursor row (the Details panel
 // is showing it, and a panel describing a row the list does not offer is worse
 // than the row it costs). Everything else is one summary line. Nothing is
 // hidden while the run is still going, while the reader has expanded the list,
 // or when the expand action has no key to reach it by.
+//
+// A check that could not run because its prerequisite failed says nothing the
+// failed row does not say, and one failed name lookup skips six of them.
 //
 // N/A rows collapse alongside the passing ones: an unset proxy or an
 // unreachable second-opinion resolver is not something to act on, and the
@@ -4637,10 +4640,10 @@ func (m *model) focusTarget() int {
 // also a Warn, so that clause currently keeps nothing the severity test would
 // have dropped; it stays because the row worth reading is the diagnosis's
 // call, not a severity comparison made over here.
-func (m *model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
+func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 	all := m.checkRows()
-	if m.expanded || !m.allDone() || !m.keys.bound(ctxList, actExpand) {
-		return all, 0, 0
+	if m.expanded || !m.allDone() || m.workingKey(ctxList, actExpand) == "" {
+		return all, hidden
 	}
 	blamed := m.focusRow()
 	for _, i := range all {
@@ -4654,16 +4657,30 @@ func (m *model) compactRows() (shown []int, hiddenPass, hiddenNA int) {
 			shown = append(shown, i)
 			continue
 		}
-		switch m.results[probe.ID].Status {
-		case diagnostic.StatusPass:
-			hiddenPass++
-		case diagnostic.StatusNA:
-			hiddenNA++
+		switch status := m.results[probe.ID].Status; {
+		case status == diagnostic.StatusPass:
+			hidden.pass++
+		case status == diagnostic.StatusNA:
+			hidden.na++
+		case status == diagnostic.StatusSkip && m.prerequisiteFailed(probe):
+			hidden.skip++
 		default:
 			shown = append(shown, i)
 		}
 	}
-	return shown, hiddenPass, hiddenNA
+	return shown, hidden
+}
+
+// hiddenRows counts the rows compactRows left out, by what they say.
+type hiddenRows struct{ pass, na, skip int }
+
+// prerequisiteFailed says whether a check could not run because of another
+// row: a failed one, which always has its row, or one skipped itself.
+func (m *model) prerequisiteFailed(p diagnostic.Probe) bool {
+	return slices.ContainsFunc(p.Deps, func(id diagnostic.ProbeID) bool {
+		s := m.results[id].Status
+		return s == diagnostic.StatusFail || s == diagnostic.StatusSkip
+	})
 }
 
 // hasCheckRow reports whether a probe is worth a row in the Checks panel.
@@ -4706,38 +4723,44 @@ func (m *model) checkMoveKeys() string {
 	return ""
 }
 
-// collapsedChecksRow is the one line the hidden passing and not-applicable
-// rows are worth. It counts what compactRows actually hid, never how many rows
-// passed: the blamed row and the cursor row pass too and are still on screen.
-// The two counts are named apart, because "passed" is a claim about the
-// network and "N/A" is a claim about the question having no answer here.
+// collapsedChecksRow is the one line the hidden rows are worth. It counts what
+// compactRows actually hid, never how many rows passed: the blamed row and the
+// cursor row pass too and are still on screen. The counts are named apart,
+// because "passed" is a claim about the network, "skipped" says that a check
+// did not run, and "N/A" that the question has no answer here.
 //
 // It sits in the marker column rather than indented with the probe rows,
 // which is also what keeps it inside the columns the Checks section has:
 // a row that wraps costs the section a second display row, and the block has
 // a row budget to stay inside. That budget is why the mixed wording is the
 // terse one and why "N/A" is not spelled out.
-func (m model) collapsedChecksRow(hiddenPass, hiddenNA int) string {
-	return m.renderCollapsedChecksRow(hiddenPass, hiddenNA)
+func (m model) collapsedChecksRow(hidden hiddenRows) string {
+	return m.renderCollapsedChecksRow(hidden)
 }
 
-func (m *model) renderCollapsedChecksRow(hiddenPass, hiddenNA int) string {
-	checks := func(n int) string {
-		if n == 1 {
-			return "check"
+func (m *model) renderCollapsedChecksRow(hidden hiddenRows) string {
+	passed := "passed"
+	if hidden.skip > 0 && hidden.pass > 0 && hidden.na > 0 {
+		passed = "ok" // three counts have to fit the row
+	}
+	var parts []string
+	add := func(n int, what string) {
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, what))
 		}
-		return "checks"
 	}
-	var summary string
-	switch {
-	case hiddenNA == 0:
-		summary = fmt.Sprintf("%d other %s passed", hiddenPass, checks(hiddenPass))
-	case hiddenPass == 0:
-		summary = fmt.Sprintf("%d other %s N/A", hiddenNA, checks(hiddenNA))
-	default:
-		summary = fmt.Sprintf("%d passed, %d N/A", hiddenPass, hiddenNA)
+	add(hidden.skip, "skipped")
+	add(hidden.pass, passed)
+	add(hidden.na, "N/A")
+	summary := strings.Join(parts, ", ")
+	if len(parts) == 1 {
+		other := " other checks "
+		if strings.HasPrefix(summary, "1 ") {
+			other = " other check "
+		}
+		summary = strings.Replace(summary, " ", other, 1)
 	}
-	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, m.keys.label(ctxList, actExpand)))
+	return m.st.renderFaint(fmt.Sprintf("· %s (%s expand)", summary, displaySeq(m.workingKey(ctxList, actExpand))))
 }
 
 // probeNextTool maps a blamed probe to the tool hotkey that best

@@ -92,14 +92,23 @@ class WalkTest(unittest.TestCase):
             self.assertEqual(wrong, ["'Link' does not show the focus"] * 2, name)
 
     def test_controls_for_a_mouse_only(self):
-        link = '<a href="#">Link</a>'
+        link, box = '<a href="#">Link</a>', '<div onclick="{}"><button aria-label="Mouse">Mouse</button></div>'
+        passes_on = "if (event.target.matches('button')) this.className = 'used'"
         found = walk({
             "link": page(link + '<a href="#" tabindex="-1">Mouse</a>'),
             "button": page(link + '<button tabindex="-1">Mouse</button>'),
             "text": page(link + '<span onclick="history.back()">Mouse</span>'),
+            "box": page(link + box.format("this.className = 'used'")),
+            "box-but-not-its-button": page(link + box.format("if (!event.target.closest('button')) this.className = 'used'")),
+            "box-that-leaves": page(link + box.format("if (!event.target.closest('button')) location.href = 'link.html'")),
+            "box-that-goes-back": page(link + box.format("if (event.target === this) history.back()")),
+            "box-with-a-lost-button": page(link + box.format(passes_on).replace("<button", '<button tabindex="-1"')),
+            "passes-on": page(link + box.format(passes_on) + box.format(passes_on)),
             "heading": page(link + '<h2 tabindex="-1">A place a link can point at</h2>'),
         })
         self.assertEqual(found.pop("heading"), [])
+        self.assertEqual(found.pop("passes-on"), [])
+        self.assertEqual(len(found["box-with-a-lost-button"]), 4)  # the box and the button, on both walks
         for name, wrong in found.items():
             self.assertEqual({"'Mouse' is not reached"}, set(wrong), name)
 

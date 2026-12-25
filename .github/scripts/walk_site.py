@@ -47,6 +47,19 @@ const controls = [...document.querySelectorAll(useful + ', [tabindex]')].filter(
 const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
 const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
 """
+# A box around controls may only pass on the clicks on them. That one reads what was clicked, and a click on the box itself does nothing.
+# ponytail: sees a change of the page, its address or the focus within 0.1 s, not a sound or a later answer of a server.
+MISSED = """const done = arguments[0], passes = e => /\\btarget\\b/.test(e.getAttribute('onclick')) && e.querySelector('[data-walked]');
+const wrong = missed.filter(e => !passes(e)).map(name), boxes = missed.filter(passes);
+const state = () => [document.documentElement.outerHTML, location, scrollX, scrollY, controls.indexOf(document.activeElement)].join();
+addEventListener('beforeunload', () => done([...wrong, ...boxes.map(name)]));  // the click left the page
+const next = () => {
+  if (!boxes.length) return done(wrong);
+  const before = state();
+  boxes[0].dispatchEvent(new MouseEvent('click', {cancelable: true}));
+  setTimeout(() => { const box = boxes.shift(); if (state() !== before) wrong.push(name(box)); next(); }, 100);
+};
+next();"""
 # An outline that is there without the focus as well does not show the focus.
 OUTLINE = """const outline = e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineColor].join(' '); };
 """
@@ -246,7 +259,7 @@ def walk(browser, back):
             browser.press(ENTER)
             if browser.js("return !document.activeElement.parentElement.open"):
                 wrong.append(f"{stop['name']!r} does not open with Enter")
-    missed = browser.js(NAME + CONTROLS + "return missed.map(name)")
+    missed = browser.call("WebDriver:ExecuteAsyncScript", script=NAME + CONTROLS + MISSED, args=[])["value"]
     return stops, wrong + [f"{m!r} is not reached" for m in missed]
 
 
@@ -274,11 +287,12 @@ def main(site, pages):
                 for width, height in SIZES:
                     for back in (False, True):
                         size = browser.show(f"http://127.0.0.1:{server.server_port}/{page.removeprefix('./')}", width, height)
-                        paper = [] if back else on_paper(browser)  # before the walk opens a part
-                        stops, wrong = walk(browser, back)
-                        wrong += paper
+                        # Before the walk, which opens parts and may end on another page.
+                        wrong = [] if back else on_paper(browser)
                         if not browser.js("return document.querySelector('main')?.innerText.trim()"):
                             wrong.append("has no main part, or nothing in it")
+                        stops, lost = walk(browser, back)
+                        wrong += lost
                         if not stops:
                             wrong.append("no control was reached")
                         failed += bool(wrong)

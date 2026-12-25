@@ -377,6 +377,8 @@ type model struct {
 	// held while paused is not confirmed, so the screen and the exit code show
 	// these instead until a resume confirms the next pass.
 	published map[diagnostic.ProbeID]diagnostic.ProbeResult
+	// serverErrorSeen is whether this Watch session measured a server error.
+	serverErrorSeen bool
 	// accepted is the last run this session accepted as complete, in every mode.
 	// It is the baseline a retest compares with. See retestcompare_state.go.
 	accepted *acceptedRun
@@ -971,6 +973,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				at := m.incidentNow()
 				m.lastPassAt = at
 				m.published = maps.Clone(m.results)
+				if _, code, _ := m.httpAnswer(diagnostic.VerdictOK); code >= 500 {
+					m.serverErrorSeen = true
+				}
 				if !m.gapFrom.IsZero() && m.gapTo.IsZero() {
 					m.gapTo = at
 					m.unobserved = append(m.unobserved, unobservedSpan{from: m.gapFrom, to: m.gapTo, closedGeneration: m.generation})

@@ -158,9 +158,10 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 	}
 }
 
-// Drive the real TUI Watch scheduler and cache, with no network traffic. A
-// change in the responder while HTTPS is reused must not read as recovery.
-func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
+// httpsWatch drives the real TUI Watch scheduler and cache, with no network
+// traffic. The site answers with code, and requests counts what it was asked.
+func httpsWatch(t *testing.T, code, requests *atomic.Int32) (model, *fakeWatchClock) {
+	t.Helper()
 	clock := newFakeWatchClock()
 	target := mustTarget(t, "https://scope.example")
 	m := NewWithSelection(target, nil, false, true, "", "test",
@@ -169,8 +170,6 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 	prevEvery := WatchEvery
 	WatchEvery = time.Millisecond
 	t.Cleanup(func() { WatchEvery = prevEvery })
-	var code, requests atomic.Int32
-	code.Store(503)
 	m.graph = func(*diagnostic.Target) []diagnostic.Probe {
 		probes := tuiFakeProbes(target, &tuiLink{})
 		for i := range probes {
@@ -183,6 +182,46 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 		}
 		return probes
 	}
+	return m, clock
+}
+
+// A site that never answered with a server error gets the ordinary answer in
+// Watch too, whether a pass asked it or reused what it said.
+func TestWatchKeepsTheOrdinaryAnswerWithoutAServerError(t *testing.T) {
+	var code, requests atomic.Int32
+	code.Store(200)
+	m, clock := httpsWatch(t, &code, &requests)
+	m.buildPass()
+	m = settleWatch(t, m, m.Init())
+	for pass := range 3 {
+		if pass > 0 {
+			clock.advance(5 * time.Second)
+			m = startWatchPass(t, m)
+		}
+		if answer := ansi.Strip(m.bannerFor(false)); !strings.Contains(answer, "No obvious problem found") || strings.Contains(answer, "status 200") {
+			t.Errorf("pass %d: ordinary answer changed:\n%s", pass+1, answer)
+		}
+	}
+	if _, reused := m.results[diagnostic.ProbeHTTPS].ReusedFrom(); !reused || requests.Load() != 1 {
+		t.Fatalf("the last pass reused nothing: %d requests", requests.Load())
+	}
+	// A new question starts without the server error of the last one.
+	code.Store(503)
+	clock.advance(time.Minute)
+	m = startWatchPass(t, m)
+	if !m.serverErrorSeen {
+		t.Fatal("the server error was not noticed")
+	}
+	if m.applyTarget(m.target, true); m.serverErrorSeen {
+		t.Error("a new question kept the server error of the last one")
+	}
+}
+
+// A change in the responder while HTTPS is reused must not read as recovery.
+func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
+	var code, requests atomic.Int32
+	code.Store(503)
+	m, clock := httpsWatch(t, &code, &requests)
 	check := func(pass model, headline, technical string, wantRequests int32, wantReuse bool) {
 		t.Helper()
 		row := pass.results[diagnostic.ProbeHTTPS]

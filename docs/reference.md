@@ -2117,6 +2117,14 @@ If any of those facts differ, `--compare` reports different targets. `--two-side
 
 ### Interpretation
 
+For two runs of one target, the report starts with the answer:
+
+```text
+Worse: overall result, dns. 4 other checks changed.
+```
+
+It says whether the overall result got better or worse, and names the checks that did. Checks that moved to or from an outcome without a rank are only counted. If no check moved, it says so and counts the changed details.
+
 The report states direct facts about the two readings and stops there. "The DNS resolver changed from X to Y", "the DNS check changed from PASS to FAIL", "traffic used wg0 instead of wlan0" are all statements about what the files say. `--compare` does not claim that one of them caused another. A status move between `PASS`, `WARN`, and `FAIL` is marked `better` or `worse`, which is a comparison of two outcomes and not a cause; `SKIP`, `N/A`, and `INCOMPLETE` have no rank, so a move to or from one of them carries no direction rather than a guessed one.
 
 ### Machine-readable comparison

@@ -1527,8 +1527,8 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `interface_source_unassigned` | No interface in the completed inspected scope matched the selected source addresses |
 | `captive_portal` | Traffic is intercepted by a sign-in portal |
 | `offline` | Neither DNS nor direct egress to the reference endpoints is working |
-| `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run reached a public destination directly |
-| `reference_egress_unreachable` | The reference endpoints are unreachable while the endpoint under test answered a direct connection, so egress itself works |
+| `direct_egress_blocked` | Direct TCP egress to the reference endpoints failed while something else still works, and nothing in the run shows a public destination reached directly over a route that leaves this network |
+| `reference_egress_unreachable` | The reference endpoints are unreachable while a public endpoint under test answered a direct connection over a route that leaves this network, so egress itself works |
 | `direct_egress_degraded` | Direct egress carries traffic but is impaired |
 | `proxy_only_network` | Direct egress failed during this run and the environment proxy carried traffic |
 | `local_egress_failure` | Local routing state classified this machine's own path as broken, so nothing beyond it was fairly tested |

@@ -5,24 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
-  dead:
+  profile:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
-      - name: tools without an answering name server
+      - name: does the suggested command run the user's profile
         shell: pwsh
         run: |
-          function T($line) { "`n### $line"; $s = Measure-Command { $script:o = cmd /c "$line 2>&1" | Out-String }; $script:o.Trim(); '=> {0:n1} s' -f $s.TotalSeconds }
-          '==== name server answers'
-          T 'nslookup example.com'
-          $i = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
-          $log = foreach ($servers in @('192.0.2.53'), @('192.0.2.53', '192.0.2.54')) {
-            Set-DnsClientServerAddress -InterfaceIndex $i -ServerAddresses $servers
-            Clear-DnsClientCache
-            "`n==== servers now: $((Get-DnsClientServerAddress -AddressFamily IPv4 | ForEach-Object ServerAddresses | Sort-Object -Unique) -join ' ')"
-            T 'nslookup example.com'
-            T 'ping -n 4 -w 2000 example.com'
-            T 'curl.exe -sS -m 10 -o NUL https://example.com'
+          foreach ($shell in 'powershell', 'pwsh') {
+            $p = & $shell -NoProfile -Command '$PROFILE.CurrentUserAllHosts'
+            New-Item -ItemType File -Force $p | Out-Null
+            Set-Content $p "'PROFILE OF $shell WAS RUN'"
           }
-          Set-DnsClientServerAddress -InterfaceIndex $i -ResetServerAddresses; Clear-DnsClientCache; Start-Sleep 5
-          $log; exit 0
+          Set-Service w32time -StartupType Disabled; Stop-Service w32time -Force -ErrorAction SilentlyContinue
+          "time service: $((Get-Service w32time).Status)"
+          foreach ($line in 'powershell Get-Date', 'powershell -NoProfile Get-Date') {
+            "`n#### $line"
+            '-- typed into cmd';                cmd /c "$line 2>&1"; "exit $LASTEXITCODE"
+            '-- typed into Windows PowerShell'; powershell -NoProfile -Command $line; "exit $LASTEXITCODE"
+            '-- typed into PowerShell 7';       pwsh -NoProfile -Command $line; "exit $LASTEXITCODE"
+          }
+          exit 0

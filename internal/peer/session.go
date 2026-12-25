@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -113,6 +114,9 @@ func (listener *Listener) run(ctx context.Context) (Result, error) {
 	case err := <-listener.server.fatal:
 		return Result{}, err
 	case <-listener.server.ctx.Done():
+		if ctx.Err() == nil && !time.Now().Before(listener.expires) {
+			return Result{}, fmt.Errorf("no computer connected within %d minutes; start again for a new pairing string", PairingLifetime/time.Minute)
+		}
 		return Result{}, listener.server.ctx.Err()
 	case <-ctx.Done():
 		return Result{}, ctx.Err()
@@ -918,6 +922,8 @@ func safeSessionError(action string, err error) error {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errVersionMismatch), errors.Is(err, errInvalidMessage):
 		return fmt.Errorf("%s: %w", action, err)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return fmt.Errorf("%s: the other computer ended the session", action)
 	default:
 		return fmt.Errorf("%s failed", action)
 	}

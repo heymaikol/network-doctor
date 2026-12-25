@@ -155,7 +155,6 @@ class WalkTest(unittest.TestCase):
             "empty-main": page("").replace("<main>", link + "<main>"),
             "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
             "nothing": "",
-            "redirect-to-nothing": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=nothing.html"></html>',
             "about-redirects": page(link + '<code>http-equiv="refresh"</code>').replace("main>", "div>"),
             "about-google": page(link).replace("<main>", "google-site-verification: <main>"),
             "google": "google-site-verification: google.html",
@@ -163,30 +162,26 @@ class WalkTest(unittest.TestCase):
         })
         self.assertEqual(found.pop("whole"), [])
         self.assertEqual(found.pop("about-google"), [])
-        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "redirect-to-nothing", "about-redirects", "google-other"})
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing", "about-redirects", "google-other"})
         for name, wrong in found.items():
             self.assertIn("has no main part, or nothing in it", wrong, name)
 
     def test_page_that_sends_the_reader_on(self):
-        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url={}"></html>'
         whole = page('<a href="#">Link</a>')
-        with tempfile.TemporaryDirectory() as other:  # stands for another site, on this computer
-            Path(other, "index.html").write_text(whole)
-            serve = functools.partial(http.server.SimpleHTTPRequestHandler, directory=other)
-            with http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve) as server, patch.object(serve.func, "log_message"):
-                threading.Thread(target=server.serve_forever, daemon=True).start()
-                away = f"http://127.0.0.1:{server.server_port}/"
-                found = walk({
-                    "whole": whole,
-                    "to-a-page-of-the-site": to.format("whole.html"),
-                    "to-a-missing-page": to.format("missing.html"),
-                    "to-another-site": to.format(away),
-                })
-                server.shutdown()
-        self.assertEqual(found.pop("whole"), [])
-        self.assertEqual(found.pop("to-a-page-of-the-site"), [])
-        self.assertIn("has no main part, or nothing in it", found.pop("to-a-missing-page"))
-        self.assertEqual(found, {"to-another-site": [f"leads out of the site, to {away}"] * 2})
+        to = '<!doctype html><html lang=en><meta http-equiv="refresh" content="{}"></html>'
+        found = walk({
+            "whole": whole,
+            "about-redirects": page('<a href="#">Link</a> <code>&lt;meta http-equiv="refresh"&gt;</code>'),
+            "at-once": to.format("0; url=whole.html"),
+            "later": whole + '<meta http-equiv="refresh" content="60; url=whole.html">',
+            "script": whole + "<script>location.replace('whole.html')</script>",
+            "while-walked": page("""<a href="#">Link</a> <button onfocus="location.replace('whole.html')">Next</button>"""),
+            "same-page": whole + "<script>location.hash = 'part'</script>",
+        })
+        for name in ("whole", "about-redirects", "same-page"):
+            self.assertEqual(found.pop(name), [], name)
+        self.assertEqual(found.pop("while-walked").count("went to another page during the walk"), 2)
+        self.assertEqual(found, dict.fromkeys(("at-once", "later", "script"), ["sends the reader on to another page"] * 2))
 
     def test_nothing_from_outside(self):
         asked = []

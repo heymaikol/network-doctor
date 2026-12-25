@@ -67,7 +67,7 @@ func TestReachedTargetRefutesABlockedEgressVerdict(t *testing.T) {
 				Fix:    egressFix,
 			},
 			ProbeDNS:       {Status: StatusPass, Addrs: []net.IP{net.ParseIP("93.184.216.34")}},
-			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34")},
+			ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: homeIP, Routes: outThroughGateway(net.ParseIP("93.184.216.34"))},
 			ProbeTLS:       {Status: StatusPass},
 			ProbeHTTP:      {Status: StatusPass},
 			ProbeHTTPS:     {Status: StatusPass},

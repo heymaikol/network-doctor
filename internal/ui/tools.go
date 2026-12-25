@@ -110,7 +110,8 @@ var (
 )
 
 // traceAnswer says how far a trace got. Every system names the address it is
-// after before the first step, in its own words. A trace that ends early proves
+// after before the first step, in its own words; the macOS traceroute6 puts this
+// computer's behind it. A trace that ends early proves
 // no fault: routers and firewalls often keep silent. One row in a form nobody
 // here knows, and nothing is said at all.
 func traceAnswer(lines []string) string {
@@ -126,7 +127,7 @@ func traceAnswer(lines []string) string {
 		switch {
 		case err != nil && steps == 0:
 			for _, field := range fields {
-				if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
+				if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil && !target.IsValid() {
 					target = ip
 				}
 			}

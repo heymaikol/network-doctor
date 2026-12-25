@@ -414,9 +414,10 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if h := m.headerView(); h != "" {
 		header = h + "\n"
 	}
-	path := ""
+	path, strip := "", ""
 	if p := m.pathView(); p != "" && (m.target != nil || m.height <= 0) {
 		path = p + "\n"
+		strip = path
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -446,6 +447,15 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.actionsOpen {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+		if boxes := m.pathBoxes(); boxes != "" {
+			path = boxes + "\n"
+			if header != "" || gap == "" {
+				path = "\n" + path
+			}
+		}
+	}
 	bodyBlock := func() string {
 		if body == "" {
 			return ""
@@ -461,15 +471,22 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.entering && m.hasJob() {
 		minAvail = 5
 	}
+	if path != strip && avail() < minAvail {
+		shown, pass, na := m.compactRows()
+		var plan bodyLayout
+		plan.init(m, deferred, shown, pass, na)
+		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
+			path = strip
+		}
+	}
 	// Without a site the path takes only rows that everything else leaves free.
-	if p := m.pathView(); p != "" && m.target == nil && m.height > 0 && avail()-lipgloss.Height(p) >= minAvail {
+	if p := m.pathView(); p != "" && path == "" && m.target == nil && m.height > 0 && avail()-lipgloss.Height(p) >= minAvail {
 		path = p + "\n"
 	}
 	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
 		tail = m.promptView(false) + "\n"
 	}
-	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-	if m.height > 0 && ordinaryHelp && avail() < minAvail {
+	if m.height > 0 && ordinaryHelp && path == strip && avail() < minAvail {
 		if short := m.compactHelpView(deferred) + "\n"; lipgloss.Height(short) < lipgloss.Height(tail) {
 			tail = short
 		}

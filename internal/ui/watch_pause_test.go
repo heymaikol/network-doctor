@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,9 +11,11 @@ import (
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
+	"github.com/muesli/termenv"
 )
 
 func togglePause(t *testing.T, m model) model {
@@ -454,7 +458,7 @@ func TestWatchPauseHeldUnconfirmedPasses(t *testing.T) {
 
 		banner := ansi.Strip(m.banner())
 		if !strings.HasPrefix(banner, "Paused. Finishing the current pass") || !strings.Contains(banner, headline) ||
-			!strings.Contains(banner, "Verdict from the pass at "+watchClock(m.lastPassAt)) || strings.Contains(banner, "Checking your connection") {
+			!strings.Contains(banner, "This is the result from "+watchClock(m.lastPassAt)) || strings.Contains(banner, "Checking your connection") {
 			t.Fatalf("finishing paused banner unexpected:\n%s", banner)
 		}
 		if header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " "); !strings.Contains(header, "finishing the current pass") {
@@ -690,7 +694,10 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 			{"output viewer", func(m *model) { m.viewing = true }},
 			{"check details", func(m *model) { m.detailsViewing = true }},
 			{"incident viewer", func(m *model) { m.incidentViewing = true }},
-			{"tool confirmation", func(m *model) { tool := Tool{Key: "n", Name: "port scan", Bin: "nmap"}; m.confirmTool = &tool }},
+			{"tool confirmation", func(m *model) {
+				m.confirmTool = &Tool{Key: "n", Name: "port scan", Bin: "nmap",
+					Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) { return nil, nil, "nmap" }}
+			}},
 		} {
 			mm := watchModel(t)
 			tc.open(&mm)
@@ -758,12 +765,12 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 		clock.advance(2 * time.Minute)
 		m = press(t, m, "p")
 		header := strings.Join(strings.Fields(ansi.Strip(m.headerView())), " ")
-		for _, want := range []string{"PAUSED since 12:02:00 UTC", "last pass 12:00:00 UTC", "paused, not observed from 12:00:00 UTC", "incident active at last pass 12:00:00 UTC"} {
+		for _, want := range []string{"PAUSED since 12:02:00 UTC", "not observed since 12:00:00 UTC", "incident active at last pass 12:00:00 UTC"} {
 			if !strings.Contains(header, want) {
 				t.Errorf("paused header missing %q:\n%s", want, header)
 			}
 		}
-		if view := ansi.Strip(m.View()); !strings.Contains(view, "Verdict from the pass at 12:00:00\u00a0UTC") {
+		if view := ansi.Strip(m.View()); !strings.Contains(view, "This is the result from 12:00:00\u00a0UTC") {
 			t.Errorf("paused view missing verdict qualification:\n%s", view)
 		}
 
@@ -800,8 +807,72 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 			}
 		}
 		session, record, optional := watchHeaderChips(watchPause{paused: true, pausedAt: clock.Now(), lastPassAt: clock.Now()}, 5*time.Second, incident.Incident{Started: clock.Now().Add(-time.Minute), Ended: clock.Now()}, true, 2)
-		if len(session) < 2 || len(record) < 2 || len(optional) < 2 {
+		if len(session) < 2 || !slices.Equal(record, []string{"not observed since " + watchClock(clock.Now())}) || len(optional) < 2 {
 			t.Fatalf("unexpected chip grouping: session=%v record=%v optional=%v", session, record, optional)
 		}
 	})
+}
+
+// TestPausedWatchNamesTheWayBack: a paused screen says once what it shows and names
+// the key that ends the pause, in every layout and with the reader's own key.
+func TestPausedWatchNamesTheWayBack(t *testing.T) {
+	own := clonePreset(defaultPreset)
+	own[ctxList][actPause] = []string{"z"}
+	for _, keys := range []keyPreset{defaultPreset, own} {
+		for _, size := range [][2]int{{100, 30}, {80, 24}, {80, 14}, {40, 12}, {32, 20}, {40, 8}, {24, 12}, {28, 6}} {
+			clock := newFakeWatchClock()
+			m := watchModelOn(t, clock)
+			m.keys, m.width, m.height = newKeymap(keys), size[0], size[1]
+			m = watchRun(t, m, nil)
+			clock.advance(2 * time.Minute)
+			key := m.keys.label(ctxList, actPause)
+			if view := ansi.Strip(m.View()); strings.Contains(view, "Paused") {
+				t.Errorf("%v: a running Watch offers to resume:\n%s", size, view)
+			}
+			m = togglePause(t, m)
+			view := ansi.Strip(m.View())
+			flat := strings.Join(strings.Fields(view), " ")
+			wants := []string{"Paused until you press " + key + ".", "This is the result from 12:00:00 UTC; nothing is observed now.", "PAUSED since 12:02:00 UTC"}
+			if size[0] < 30 {
+				wants = wants[:1]
+			}
+			for _, want := range wants {
+				if strings.Count(flat, want) != 1 {
+					t.Errorf("%v: %q is there %d times:\n%s", size, want, strings.Count(flat, want), view)
+				}
+			}
+			if rows := strings.Count(view, "\n") + 1; rows > size[1] {
+				t.Errorf("%v: %d rows", size, rows)
+			}
+			onMap := m
+			onMap.networkMap, onMap.cur.networkCIDR = true, "192.0.2.0/24"
+			onMap.cur.name, onMap.cur.status = lanDiscoveryName, JobDone
+			setLANHosts(&onMap, "192.0.2.1 router.lan", "192.0.2.50 printer.lan")
+			onDevice := onMap
+			onDevice.svc.host, onDevice.svc.name = "192.0.2.50", "printer.lan"
+			for name, m := range map[string]model{"result": m, "map": onMap, "device": onDevice} {
+				m, _ = sized(t, m, size[0], size[1])
+				if view := ansi.Strip(m.View()); strings.Count(strings.Join(strings.Fields(view), " "), "until you press "+key+".") != 1 {
+					t.Errorf("%v: the %s does not name %s once:\n%s", size, name, key, view)
+				}
+				if m = sendKey(t, m, keys[ctxList][actPause][0]); m.paused {
+					t.Errorf("%v: %s did not resume on the %s", size, key, name)
+				}
+			}
+		}
+	}
+}
+
+// TestTheResumeKeyStandsOut: the sentence that names the key is quiet, the key is not.
+func TestTheResumeKeyStandsOut(t *testing.T) {
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	fresh := watchModelOn(t, newFakeWatchClock())
+	for name, m := range map[string]model{"no result yet": fresh, "result": watchRun(t, fresh, nil)} {
+		m.width, m.height = 100, 30
+		if view := togglePause(t, m).View(); !strings.Contains(view, m.st.renderSel("p")) {
+			t.Errorf("%s: the key looks like the text around it:\n%s", name, view)
+		}
+	}
 }

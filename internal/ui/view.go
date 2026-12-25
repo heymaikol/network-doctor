@@ -851,11 +851,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	pathLater := m.height > 0 && m.target == nil
-	if pathLater {
-		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
-	} else if p := m.pathView(); p != "" {
-		path = p + "\n"
+	pathLast := m.height > 0 && m.target == nil
+	if !pathLast {
+		if p := m.pathView(); p != "" {
+			path = p + "\n"
+		}
 	}
 	strip := path
 	help := m.renderHelpView(deferred)
@@ -898,9 +898,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
 	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-	if path != "" && ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
 		if boxes := m.pathBoxes(); boxes != "" {
-			path = "\n" + boxes + "\n"
+			path = boxes + "\n"
+			// One blank row over the picture: the answer has left one if no header follows.
+			if header != "" || gap == "" {
+				path = "\n" + path
+			}
 		}
 	}
 	tail := help + "\n"
@@ -976,6 +980,27 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 			return availWith(bodyH) < minAvail
 		}
+		// The picture may take rows from the text beside the list, which Check
+		// details has in full, but never a check.
+		readable := func() bool {
+			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			return bodyPlan.readable(m, maxBody())
+		}
+		if path != strip && overflows() && !readable() {
+			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
+			path = strip
+			tryFull()
+		}
+		// Without a site the path only sums up the Checks list, so it comes last:
+		// it takes rows that the list, a menu and the footer leave free, or none.
+		if pathLast && path == "" {
+			rows := m.drawPath(nil)
+			if topLines += rows; overflows() {
+				topLines -= rows
+			} else if rows > 0 {
+				path = m.pathView() + "\n"
+			}
+		}
 		if m.entering && m.confirmTool == nil && overflows() {
 			// The forms cheatsheet yields first: drop it when the view would
 			// overflow, or when it would starve a live job pane below jobView's
@@ -990,18 +1015,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// before the selected evidence; and the final height clamp can only cut from
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
-		// The picture may take rows from the text beside the list, which Check
-		// details has in full, but never a check.
-		readable := func() bool {
-			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
-			return bodyPlan.readable(m, maxBody())
-		}
-		if path != strip && overflows() && !readable() {
-			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
-			path = strip
-			tryFull()
-		}
-		if ordinaryHelp && overflows() {
+		if ordinaryHelp && path == strip && overflows() {
 			tail = m.compactHelpView(deferred) + "\n"
 			tailLines = strings.Count(tail, "\n")
 			tryFull()
@@ -1016,16 +1030,6 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
-		}
-		// Without a site the path only sums up the Checks list, so it never costs
-		// the list a row.
-		if path != "" && m.target == nil && needsBodyFit() && !readable() {
-			topLines -= strings.Count(path, "\n")
-			path = ""
-			tryFull()
-		}
-		if pathLater && path != "" && path == strip {
-			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if

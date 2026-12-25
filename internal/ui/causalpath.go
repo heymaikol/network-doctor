@@ -59,10 +59,7 @@ func (m *model) pathLabel(id diagnostic.ProbeID) string {
 // pathMaxRows is how far the strip may wrap before it stops being something to
 // take in at a glance. Past it the line is dropped: the Checks panel below is
 // still saying all of this, at length.
-const pathMaxRows = len(pathBlankRows)
-
-// pathBlankRows holds the strip's place in a layout until it is drawn.
-const pathBlankRows = "\n\n\n"
+const pathMaxRows = 3
 
 // servicePath is the chain this run has to walk to reach the target's service:
 // the longest dependency chain ending at one of pathTips, root first. It is
@@ -185,13 +182,19 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 // way. The internet check connects to a server of its own, so it is never drawn
 // as a step toward the site. It is there to tell "only this site" from "the
 // whole internet", so a site that was reached, or that is on this network, does
-// without it.
+// without it. Skipped behind a failed check it found nothing out, and is left to
+// the Checks list as well.
 //
 // A run without a site has no way to draw. Its two questions, the internet and
 // names, are asked separately: the one in trouble follows this computer, and
-// the other one stands beside it.
+// the other one stands beside it. The end of the way stays when nothing tried it,
+// as a site does: the picture shows what is out of reach.
 func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID, beside diagnostic.ProbeID) {
-	internet, checked := m.results[diagnostic.ProbeInternet]
+	asked := func(id diagnostic.ProbeID) bool {
+		r, ok := m.results[id]
+		return ok && r.Status != diagnostic.StatusSkip
+	}
+	internet := m.results[diagnostic.ProbeInternet]
 	local := diagnostic.LocalTarget(m.target, m.results)
 	if internet.Portal != nil && !local {
 		// A sign-in page answers for everything behind it.
@@ -199,7 +202,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	}
 	if m.target == nil {
 		first, second := diagnostic.ProbeDNS, diagnostic.ProbeInternet
-		if _, names := m.results[first]; !names || pathImpaired(m.results, []diagnostic.ProbeID{second}) {
+		if !asked(first) || asked(second) && pathImpaired(m.results, []diagnostic.ProbeID{second}) {
 			first, second = second, first
 		}
 		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, first} {
@@ -207,7 +210,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 				chain = append(chain, id)
 			}
 		}
-		if _, ok := m.results[second]; ok {
+		if asked(second) {
 			beside = second
 		}
 		return chain, beside
@@ -219,7 +222,7 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	for len(chain) > site+1 && m.results[chain[len(chain)-1]].Status == diagnostic.StatusSkip {
 		chain = chain[:len(chain)-1]
 	}
-	if connect := m.results[diagnostic.ProbeTargetTCP].Status; checked && !local &&
+	if connect := m.results[diagnostic.ProbeTargetTCP].Status; asked(diagnostic.ProbeInternet) && !local &&
 		(connect == diagnostic.StatusFail || connect == diagnostic.StatusSkip) {
 		beside = diagnostic.ProbeInternet
 	}

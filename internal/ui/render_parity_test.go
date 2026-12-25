@@ -415,7 +415,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		header = h + "\n"
 	}
 	path, strip := "", ""
-	if p := m.pathView(); p != "" {
+	if p := m.pathView(); p != "" && (m.target != nil || m.height <= 0) {
 		path = p + "\n"
 		strip = path
 	}
@@ -448,9 +448,12 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
 	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
-	if path != "" && ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
 		if boxes := m.pathBoxes(); boxes != "" {
-			path = "\n" + boxes + "\n"
+			path = boxes + "\n"
+			if header != "" || gap == "" {
+				path = "\n" + path
+			}
 		}
 	}
 	bodyBlock := func() string {
@@ -468,9 +471,6 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.entering && m.hasJob() {
 		minAvail = 5
 	}
-	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
-		tail = m.promptView(false) + "\n"
-	}
 	if path != strip && avail() < minAvail {
 		shown, pass, na := m.compactRows()
 		var plan bodyLayout
@@ -479,7 +479,14 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 			path = strip
 		}
 	}
-	if m.height > 0 && ordinaryHelp && avail() < minAvail {
+	// Without a site the path takes only rows that everything else leaves free.
+	if p := m.pathView(); p != "" && path == "" && m.target == nil && m.height > 0 && avail()-lipgloss.Height(p) >= minAvail {
+		path = p + "\n"
+	}
+	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
+		tail = m.promptView(false) + "\n"
+	}
+	if m.height > 0 && ordinaryHelp && path == strip && avail() < minAvail {
 		tail = m.compactHelpView(deferred) + "\n"
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
@@ -601,10 +608,27 @@ func TestLayoutDegradationParity(t *testing.T) {
 	actionsModel := parityChecksModel(t, 20)
 	actionsModel.actionsOpen = true
 
+	// Without a site a failure has a path too, and it is the first to give way.
+	offline := newModel(nil, false)
+	finishedRun(&offline, map[diagnostic.ProbeID]diagnostic.Status{
+		diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail,
+	})
+	offline.refreshAnalysis()
+	offlineRetest := offline
+	offlineRetest.retestResult = &retestPair{gen: offline.generation, rows: retestModel.retestResult.rows}
+	offlineActions := offline
+	offlineActions.actionsOpen = true
+	offlinePrompt := offline
+	offlinePrompt.entering = true
+
 	models := []struct {
 		name string
 		m    model
 	}{
+		{"offline_no_site", offline},
+		{"offline_no_site_retest", offlineRetest},
+		{"offline_no_site_actions", offlineActions},
+		{"offline_no_site_prompt", offlinePrompt},
 		{"checks_compact", checksCompact},
 		{"checks_expanded_100", checksExpanded},
 		{"checks_empty", checksEmpty},
@@ -619,7 +643,7 @@ func TestLayoutDegradationParity(t *testing.T) {
 	}
 
 	widths := []int{20, 40, 60, 79, 80, 100, 120, 200}
-	heights := []int{0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 20, 24, 40}
+	heights := []int{0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40}
 
 	for _, tc := range models {
 		for _, w := range widths {

@@ -185,6 +185,13 @@ func TestPathStripDrawsTheRun(t *testing.T) {
 			want:   "✓ This computer → ✓ Name lookup → ✓ example.com → ! Security → ✓ Website",
 		},
 		{
+			name:   "an internet check that never ran is not drawn beside the way",
+			spec:   "example.com:443",
+			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: diagnostic.StatusFail},
+			want:   "[✗ This computer] → ⊘ Name lookup → ⊘ example.com",
+			focus:  diagnostic.ProbeIface,
+		},
+		{
 			name:   "dns failure skips everything above it",
 			spec:   "example.com:443",
 			status: map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: diagnostic.StatusFail},
@@ -442,16 +449,22 @@ func TestPathStripWaitsForTheAnswer(t *testing.T) {
 // TestPathStripWithoutATarget: a run without a site is about this computer, the
 // internet and names, and a healthy one still has nothing to draw.
 func TestPathStripWithoutATarget(t *testing.T) {
-	for want, status := range map[string]map[diagnostic.ProbeID]diagnostic.Status{
-		"": nil,
-		"✓ This computer → [✗ Name lookup] · ✓ Internet check": {diagnostic.ProbeDNS: diagnostic.StatusFail},
-		"✓ This computer → [✗ Internet check] · ✗ Name lookup": {diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail},
+	fail, skip := diagnostic.StatusFail, diagnostic.StatusSkip
+	for _, tc := range []struct {
+		want   string
+		status map[diagnostic.ProbeID]diagnostic.Status
+	}{
+		{"", nil},
+		{"✓ This computer → [✗ Name lookup] · ✓ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeDNS: fail}},
+		{"✓ This computer → [✗ Internet check] · ✗ Name lookup", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: fail, diagnostic.ProbeProxy: fail, diagnostic.ProbeDNS: fail}},
+		// Without a network nothing behind this computer was asked.
+		{"[✗ This computer] → ⊘ Internet check", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeIface: fail, diagnostic.ProbeInternet: skip, diagnostic.ProbeProxy: skip, diagnostic.ProbeDNS: skip}},
 	} {
 		m := newModel(nil, false)
-		finishedRun(&m, status)
+		finishedRun(&m, tc.status)
 		m.width = 100
-		if got := pathLine(m); got != want {
-			t.Errorf("strip = %q, want %q (focus %q)", got, want, m.diagnosis().Focus())
+		if got := pathLine(m); got != tc.want {
+			t.Errorf("strip = %q, want %q (focus %q)", got, tc.want, m.diagnosis().Focus())
 		}
 	}
 }
@@ -518,7 +531,11 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 	for width := 12; width <= 120; width++ {
 		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
 		m.width = width
-		with := strings.Count(pathLine(m), "\n")
+		line := pathLine(m)
+		if want := "✓ This computer → ✓ Name lookup → [✗ example.com] · ✓ Internet check"; ansi.StringWidth(want) <= width && line != want {
+			t.Errorf("width %d: %q, want %q", width, line, want)
+		}
+		with := strings.Count(line, "\n")
 		delete(m.results, diagnostic.ProbeInternet)
 		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
 		if without := strings.Count(pathLine(m), "\n"); with != without {
@@ -763,16 +780,16 @@ func TestPathBoxesDrawTheRun(t *testing.T) {
 		},
 		"no interface has a link": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_usable_link"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
+┃ This computer ┃╌╌╌│ Internet check │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
   not connected`,
 		},
 		"whether there is a link is not known": {
 			"", map[diagnostic.ProbeID]*diagnostic.ProbeResult{diagnostic.ProbeIface: fail("interface_no_non_loopback"), diagnostic.ProbeInternet: skip, diagnostic.ProbeDNS: skip}, `
-┏━━━━━━━━━━━━━━━┓   ╭────────────────╮   ╭─────────────╮
-┃ This computer ┃╌╌╌│ Internet check │   │ Name lookup │
-┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯   ╰───── ⊘ ─────╯
+┏━━━━━━━━━━━━━━━┓   ╭────────────────╮
+┃ This computer ┃╌╌╌│ Internet check │
+┗━━━━━━ ✗ ━━━━━━┛   ╰────── ⊘ ───────╯
   check failed`,
 		},
 		"the name server answered with an error": {

@@ -863,7 +863,15 @@ func TestPathBoxesNeverCostACheck(t *testing.T) {
 			}
 			return strings.Join(lines[:max(lineWith(lines, box)-1, 0)], "\n"), list, body
 		}
-		for _, width := range []int{80, 120} {
+		// With a key for the reasons one paragraph stands beside the list, and
+		// there is nothing to shorten. Without one the advice stands there too.
+		noKey := clonePreset(defaultPreset)
+		noKey[ctxList][actExplain] = nil
+		for _, width := range []int{80, 120, -80, -120} {
+			advice := width < 0
+			if advice {
+				width, m.keys = -width, newKeymap(noKey)
+			}
 			m.width, m.height = width, 200
 			whole := m.View()
 			wantTop, wantList, wantBody := parts(whole)
@@ -883,12 +891,12 @@ func TestPathBoxesNeverCostACheck(t *testing.T) {
 				if body < wantBody {
 					shorter++
 				}
-				if strips > 0 || top != wantTop || !slices.Equal(list, wantList) || lineWith(viewLines(v), "Checks  ") > h-boxesBodyMin || !strings.Contains(v, ": seen") || !strings.Contains(v, " details") {
+				if strips > 0 || top != wantTop || !slices.Equal(list, wantList) || body < wantBody && lineWith(viewLines(v), "Checks  ") > h-boxesBodyMin || !strings.Contains(v, ": seen") || !strings.Contains(v, " details") {
 					t.Errorf("%q at %dx%d: the boxes cost more than text beside the list:\n%s", tc.target, width, h, v)
 				}
 			}
-			if boxes == 0 || strips == 0 || shorter == 0 {
-				t.Errorf("%q, %d columns: %d heights with boxes, %d of them with less text, %d without; want some of each", tc.target, width, boxes, shorter, strips)
+			if boxes == 0 || strips == 0 || advice && shorter == 0 {
+				t.Errorf("%q, %d columns, advice %v: %d heights with boxes, %d of them with less text, %d without; want some of each", tc.target, width, advice, boxes, shorter, strips)
 			}
 		}
 	}

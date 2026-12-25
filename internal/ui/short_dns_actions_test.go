@@ -74,6 +74,7 @@ func TestShortDNSKeepsItsExitAndFullEvidence(t *testing.T) {
 				m := shortDNSFixture(t, "example.com:443")
 				m.width, m.height = dim[0], dim[1]
 				m.keys, _ = PresetKeymap(preset)
+				m.reasons = true
 				base := m.View()
 				expect := dim[0] >= 40 && dim[1] >= 8 && dim[1] <= 12
 				if strings.Contains(ansi.Strip(base), "Website connection not tested.") != expect {

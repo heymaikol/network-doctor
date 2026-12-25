@@ -402,6 +402,7 @@ type model struct {
 	// Incident inspection is a small read-only viewer alongside the existing
 	// job-output viewer. The timeline itself remains owned by Update.
 	incidentViewing  bool
+	incidentRecord   bool // the technical record below the timeline is open
 	incidentSelected int
 	incidentVP       textViewport
 	now              func() time.Time

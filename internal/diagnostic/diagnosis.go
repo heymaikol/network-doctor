@@ -349,7 +349,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	// and proxy state. Cases are ordered most-specific first because several
 	// overlap, and reordering them changes answers, so don't.
 	if t == nil {
-		ip, dn := pass(ProbeInternet), pass(ProbeDNS)
+		ip, dn := pass(ProbeInternet), has(ProbeDNS) && functional(res[ProbeDNS].Status)
 		hasInternet := has(ProbeInternet)
 		// Generic mode has only two rungs to lose, and which one broke doesn't
 		// partition the prose cases cleanly, so classify it once up front.

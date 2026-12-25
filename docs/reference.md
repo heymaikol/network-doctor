@@ -320,7 +320,7 @@ The TUI's default key bindings:
 | `space` | the Actions menu: everything the run can do right now, with shortcuts where available; `↑`/`↓` select, `enter` runs, `esc` closes |
 | `↑`/`↓` (`k`/`j`) | select a probe row, or a device or service in the network map |
 | `a` | expand the checks a finished run collapsed, and collapse them again |
-| `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
+| `e` | show the technical account of the result and the checks it rests on, and hide them again |
 | `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
 | `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
@@ -1016,10 +1016,13 @@ fields are unchanged.
 
 ## Drill-down tools
 
-Press `e` after a completed diagnosis to replace the focused Details panel with
-its causal explanation. It opens with the [confidence](#diagnosis-confidence) in
+Press `e` after a completed diagnosis to open its technical account and to replace
+the focused Details panel with its causal explanation. The panel opens with the [confidence](#diagnosis-confidence) in
 the answer, then separates observations supporting it, observations that rule
-out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details. The full key
+out or contradict alternatives, and relevant checks that were not evaluated. Press `e` again for the ordinary row details.
+On a screen without room for the whole answer and the key that closes it, `e` opens the same explanation full screen
+instead. `Esc` or `e` closes it and brings back the screen as it was. The explanation and the check details need at
+least 20 columns and 5 rows to open full screen. In a smaller window the key changes nothing and a message says why. The full key
 cheatsheet behind `?` is generated from the same binding, so custom key presets
 cannot make dispatch and help disagree.
 
@@ -1704,7 +1707,7 @@ The advice is chosen from the finding's `id` and, where the focused check classi
 
 Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` points to the route the target needs without asking you to relax your lookup or egress restrictions.
 
-In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. The rest of the remediation (`why`, `steps` and `expect`) appears in the Details section of the row the diagnosis focuses. `R` reruns the identical checks against the same target once you have acted on it.
+In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Try first:` step, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) appears in the Details section of the row the diagnosis focuses. `R` reruns the identical checks against the same target once you have acted on it.
 
 | `id` | Next action |
 |---|---|
@@ -1757,13 +1760,13 @@ In the TUI the action and its `command` appear in the answer block at the top of
 
 ### Plain-language answer
 
-The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest and save a report to send to someone who can help next to it. Below them, marked `Technical:`, is the diagnosis's own sentence, followed by the next tool, the evidence line, and the remediation. A failing run without a first step names both keys at the end.
+The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest, show why, and save a report to send to someone who can help next to it. `e` replaces the sentences on what it means with the technical account: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a first step, or a keymap without a key for `explain`, shows the technical account at once.
 
 It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
 
 If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
 
-The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. If the full answer and checks cannot fit together, the headline and technical answer take priority over the extra explanation. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the sentences on what it means yield first and the headline and the first step stay. While the technical account is open there, its own action takes the place of the first step. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
 
 ## Diagnostic snapshots
 

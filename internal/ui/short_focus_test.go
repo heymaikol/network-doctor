@@ -299,15 +299,16 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		return m
 	}
 	t.Run("a choice from the menu is refused like its key", func(t *testing.T) {
-		for _, name := range []string{"Explain why", "Expand checks"} {
-			m := small()
-			got := sendKey(t, selectMenu(t, m, name), "enter")
-			if got.actionsOpen || !strings.Contains(got.notice, "too small") {
-				t.Errorf("%s: menu open %v, notice %q", name, got.actionsOpen, got.notice)
-			}
-			if got.notice = ""; got.View() != m.View() || got.explaining != m.explaining || got.expanded != m.expanded {
-				t.Errorf("%s changed something unseen", name)
-			}
+		// A healthy result keeps its answer when the checks open, so there is
+		// nothing to see here. "Explain why" opens the reasons instead.
+		m := answerScenarios(t)[0].build(t)
+		m.width, m.height = 40, 8
+		got := sendKey(t, selectMenu(t, m, "Expand checks"), "enter")
+		if got.actionsOpen || !strings.Contains(got.notice, "too small") {
+			t.Errorf("menu open %v, notice %q", got.actionsOpen, got.notice)
+		}
+		if got.notice = ""; got.View() != m.View() || got.expanded != m.expanded {
+			t.Error("the choice changed something unseen")
 		}
 	})
 	t.Run("a tool says that it runs", func(t *testing.T) {
@@ -361,6 +362,7 @@ func TestWhatAKeyDidIsSaid(t *testing.T) {
 		m := small()
 		m.cur = jobState{name: "one", status: JobDone}
 		m.otherJobs = []jobState{{name: lanDiscoveryName, status: JobDone}, {name: "three", status: JobDone}}
+		m.height = 1 // with more rows the folded map shows its line
 		got := typed(t, m, "v")
 		if !strings.Contains(got.notice, "too small") {
 			t.Fatalf("not refused: %q", got.notice)

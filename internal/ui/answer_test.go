@@ -230,6 +230,7 @@ func blackHoleModel(t *testing.T) model {
 		r.ID = p.ID
 		m.results[p.ID] = r
 	}
+	m.reasons = true // the tests on it read the technical account
 	return m
 }
 
@@ -293,8 +294,11 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 		keys := clonePreset(defaultPreset)
 		delete(keys[ctxList], act)
 		m.keys = newKeymap(keys)
-		if text := ansi.Strip(m.View()); !strings.Contains(text, "Technical:") || strings.Contains(text, "checks and advice") {
+		if text := ansi.Strip(m.View()); !strings.Contains(text, "e to see why") || strings.Contains(text, "checks and advice") {
 			t.Fatal(text)
+		}
+		if text := ansi.Strip(press(t, m, "e").View()); !strings.Contains(text, "Technical:") {
+			t.Fatal("the explain key did not open the technical answer", text)
 		}
 	}
 }
@@ -324,6 +328,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {
 			m := s.build(t)
+			m.reasons = true
 			summary, verdict := m.diagnose()
 			if verdict != s.verdict {
 				t.Fatalf("verdict = %q, want %q (%q)", verdict, s.verdict, summary)
@@ -335,14 +340,15 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				t.Fatalf("no Checks section on screen:\n%s", v)
 			}
 			// Refusals put the full technical answer behind Expand.
-			full := v
+			full, shown := v, m
 			if s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
-				full = press(t, nm, "a").View()
+				shown = press(t, nm, "a")
+				full = shown.View()
 				lines = viewLines(full)
 				panel = firstBodyLine(lines)
 			}
 			// Every full banner line reaches the screen in order above Checks.
-			banner := ansi.Strip(m.banner())
+			banner := ansi.Strip(shown.banner())
 			prev := -1
 			for _, bl := range strings.Split(banner, "\n") {
 				if bl == "" {
@@ -483,6 +489,7 @@ func TestAnswerVerdictSeverityAndBlamedRowFocus(t *testing.T) {
 		if verdict != tc.wantVerdict || m.verdictLine() != tc.wantPrefix+summary || ExitCode(m) != tc.wantExit {
 			t.Errorf("%s: verdict=%q line=%q exit=%d", tc.name, verdict, m.verdictLine(), ExitCode(m))
 		}
+		m.reasons = true
 		banner := m.banner()
 		if !strings.HasPrefix(banner, tc.wantGlyph+" "+plainHeadline(m)) || !strings.Contains(banner, "\n  Technical: "+summary) {
 			t.Errorf("%s banner format wrong:\n%s", tc.name, banner)
@@ -568,9 +575,8 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		_, v := renderAt(t, m)
 		lines := viewLines(v)
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
-		summary, _ := m.diagnose()
 		prev := -1
-		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Press R to retest, or w to save a report", "Technical: " + answerLead(summary)} {
+		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Press R to retest, e to see why, or w to"} {
 			at := lineWith(lines, w)
 			if at < 0 || at <= prev || at >= firstBodyLine(lines) {
 				t.Errorf("plain answer line %q at %d (prev=%d body=%d)", w, at, prev, firstBodyLine(lines))
@@ -640,17 +646,16 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 	t.Run("elaboration yields before checks, answer survives short terminals and job output", func(t *testing.T) {
 		m := answerScenarios(t)[1].build(t)
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
-		summary, _ := m.diagnose()
 		sawYield := false
-		for _, h := range []int{40, 20, 14, 12, 10, 8} {
+		for h := 40; h >= 8; h-- {
 			sm, lines := sized(t, m, 100, h)
 			if len(lines) > h || lineWith(lines, plain.Headline) != 0 {
 				t.Errorf("100x%d: len=%d headlineRow=%d", h, len(lines), lineWith(lines, plain.Headline))
 			}
-			if lineWith(lines, "Try first:") < 0 && firstBodyLine(lines) >= 0 {
+			if lineWith(lines, answerLead(plain.Meaning)) < 0 && firstBodyLine(lines) >= 0 {
 				sawYield = true
-				if lineWith(lines, answerLead("Technical: "+summary)) < 0 {
-					t.Errorf("100x%d: technical verdict dropped with elaboration", h)
+				if lineWith(lines, "Try first:") < 0 || lineWith(lines, "Technical:") >= 0 {
+					t.Errorf("100x%d: the first step did not outlast the meaning", h)
 				}
 				full, _ := sm.layout(true)
 				if len(viewLines(full)) <= h && firstBodyLine(viewLines(full)) >= 0 {

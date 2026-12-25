@@ -807,11 +807,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	pathLater := m.height > 0 && m.target == nil
-	if pathLater {
-		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
-	} else if p := m.pathView(); p != "" {
-		path = p + "\n"
+	pathLast := m.height > 0 && m.target == nil
+	if !pathLast {
+		if p := m.pathView(); p != "" {
+			path = p + "\n"
+		}
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -925,19 +925,22 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			}
 			return availWith(bodyH) < minAvail
 		}
+		// Without a site the path only sums up the Checks list, so it comes last:
+		// it takes rows that the list, a menu and the footer leave free, or none.
+		if pathLast {
+			rows := m.drawPath(nil)
+			if topLines += rows; overflows() {
+				topLines -= rows
+			} else if rows > 0 {
+				path = m.pathView() + "\n"
+			}
+		}
 		if m.entering && m.confirmTool == nil && overflows() {
 			// The forms cheatsheet yields first: drop it when the view would
 			// overflow, or when it would starve a live job pane below jobView's
 			// 5-row minimum. m.height == 0 means size unknown, so keep the forms.
 			tail = m.promptView(false) + "\n"
 			tailLines = strings.Count(tail, "\n")
-			tryFull()
-		}
-		// Without a site the path only sums up the Checks list, so it never costs
-		// the list a row or the footer its keys.
-		if path != "" && m.target == nil && overflows() {
-			topLines -= strings.Count(path, "\n")
-			path = ""
 			tryFull()
 		}
 		// Short-terminal degradation contract: the answer and essential target
@@ -962,9 +965,6 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
-		}
-		if pathLater && path != "" {
-			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if

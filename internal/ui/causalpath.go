@@ -59,10 +59,7 @@ func (m *model) pathLabel(id diagnostic.ProbeID) string {
 // pathMaxRows is how far the strip may wrap before it stops being something to
 // take in at a glance. Past it the line is dropped: the Checks panel below is
 // still saying all of this, at length.
-const pathMaxRows = len(pathBlankRows)
-
-// pathBlankRows holds the strip's place in a layout until it is drawn.
-const pathBlankRows = "\n\n\n"
+const pathMaxRows = 3
 
 // servicePath is the chain this run has to walk to reach the target's service:
 // the longest dependency chain ending at one of pathTips, root first. It is

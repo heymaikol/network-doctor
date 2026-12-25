@@ -159,7 +159,7 @@ func TestQUICFamilyReadingThroughTheRealProbes(t *testing.T) {
 			o := f.ops()
 			o.lookupIP = func(_ context.Context, host string) ([]net.IP, []string, error) {
 				answers := []string{v4}
-				if host == ConnectivityProbeHost {
+				if host == ConnectivityProbeName {
 					answers = tc.quicAnswers
 				}
 				var ips []net.IP
@@ -211,20 +211,26 @@ func TestQUICFamilyReadingThroughTheRealProbes(t *testing.T) {
 
 // The dialer used to record nothing for a silent QUIC endpoint, so these runs
 // are the first that carry such attempts into the two arms that read QUIC
-// attempts against the DNS rows. Both arms need the resolvers' answers to be
-// comparable, and for the generic test name they never are: the public row
-// asks for the rooted name while the system lookup may apply search suffixes.
-// A real generic run therefore reaches neither arm, with or without recorded
-// attempts, and the QUIC conclusion is what it was.
-func TestRecordedSilentQUICAttemptsDoNotMoveAGenericRun(t *testing.T) {
+// attempts against the DNS rows. Both arms need the resolvers to differ. While
+// they agree, the QUIC conclusion is what it was without recorded attempts.
+func TestRecordedSilentQUICAttemptsInAGenericRun(t *testing.T) {
+	t.Run("the resolvers agree", func(t *testing.T) {
+		silentQUICRun(t, "192.0.2.123", comparisonAgree, DiagnosisQUICUnavailable, ProbeQUIC, ConfidenceHigh, RemedyExpectTCPFallback)
+	})
+	t.Run("only the system resolver gave this address", func(t *testing.T) {
+		silentQUICRun(t, "142.250.9.94", comparisonDisagree, DiagnosisDNSDisagreement, ProbeDNSPublic, ConfidenceMedium, RemedyConfirmSplitDNS)
+	})
+}
+
+func silentQUICRun(t *testing.T, public string, compared answerComparison, want DiagnosisID, blamed ProbeID, confidence Confidence, remedy RemediationID) {
+	t.Helper()
 	f := newBudgetFixture(t)
 	o := f.ops()
-	// The resolvers return addresses in different allocations.
 	o.lookupIP = func(context.Context, string) ([]net.IP, []string, error) {
 		return []net.IP{net.ParseIP("192.0.2.123")}, []string{"192.0.2.53:53"}, nil
 	}
 	o.lookupPublicIP = func(context.Context, string, string) ([]net.IP, []string, error) {
-		return []net.IP{net.ParseIP("142.250.9.94")}, []string{"8.8.8.8:53"}, nil
+		return []net.IP{net.ParseIP(public)}, []string{"8.8.8.8:53"}, nil
 	}
 	o.quicHandshake = func(ctx context.Context, _ net.Conn, _ *tls.Config) (quicState, error) {
 		<-ctx.Done()
@@ -240,14 +246,14 @@ func TestRecordedSilentQUICAttemptsDoNotMoveAGenericRun(t *testing.T) {
 	if len(attempts) != 1 || !attempts[0].Aborted || attempts[0].Cause != ConnectionCauseTimeout {
 		t.Fatalf("QUIC attempts = %+v, want the one silent attempt the deadline ended", attempts)
 	}
-	if dnsNamesComparable(res) || res[ProbeDNSPublic].answerComparison != comparisonUnrecorded {
-		t.Fatalf("public DNS row = scope %q, comparison %v; the generic name is not comparable", res[ProbeDNSPublic].DNSNameScope, res[ProbeDNSPublic].answerComparison)
+	if !dnsNamesComparable(res) || res[ProbeDNSPublic].answerComparison != compared {
+		t.Fatalf("public DNS row = scope %q, comparison %v, want %v", res[ProbeDNSPublic].DNSNameScope, res[ProbeDNSPublic].answerComparison, compared)
 	}
 	d := Interpret(nil, order, res)
-	if got := findingIDs(d); len(got) != 1 || got[0] != DiagnosisQUICUnavailable || d.Blamed != ProbeQUIC || d.Findings[0].Confidence != ConfidenceHigh {
+	if got := findingIDs(d); len(got) != 1 || got[0] != want || d.Blamed != blamed || d.Findings[0].Confidence != confidence {
 		t.Fatalf("findings = %v, blamed = %s, confidence = %s (summary: %s)", got, d.Blamed, d.Findings[0].Confidence, d.Summary)
 	}
-	if r, ok := Remediate(d, res, "linux"); !ok || r.ID != RemedyExpectTCPFallback {
+	if r, ok := Remediate(d, res, "linux"); !ok || r.ID != remedy {
 		t.Errorf("remediation = %+v, ok = %v", r, ok)
 	}
 }

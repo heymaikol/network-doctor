@@ -745,11 +745,12 @@ func TestWatchPauseKeysMenuAndPresentation(t *testing.T) {
 		}
 
 		internetDown := map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeInternet: diagnostic.StatusFail}
-		wBanner := ansi.Strip(watchRun(t, watchModelOn(t, newFakeWatchClock()), internetDown).banner())
+		reasons := func(m model) string { m.reasons = true; return ansi.Strip(m.banner()) }
+		wBanner := reasons(watchRun(t, watchModelOn(t, newFakeWatchClock()), internetDown))
 		if !strings.Contains(wBanner, "Actions menu, then run ping the host (ping)") || strings.Contains(wBanner, "press p ") {
 			t.Errorf("watch failing banner should point to Actions menu, not p:\n%s", wBanner)
 		}
-		oBanner := ansi.Strip(watchRun(t, newModel(mustTarget(t, "example.com:443"), false), internetDown).banner())
+		oBanner := reasons(watchRun(t, newModel(mustTarget(t, "example.com:443"), false), internetDown))
 		if !strings.Contains(oBanner, "Next: press p for ping the host (ping)") {
 			t.Errorf("one-shot failing banner lost direct ping hint:\n%s", oBanner)
 		}

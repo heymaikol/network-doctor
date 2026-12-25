@@ -332,6 +332,10 @@ const (
 	// the next address starts this long after the previous one, or immediately
 	// once the previous attempt fails.
 	attemptDelay = 250 * time.Millisecond
+	// familyHeadStart is the shortest lead RFC 8305 lets a client give the
+	// first family. A smaller difference is noise: deciding by it would name
+	// another address from one run of a healthy network to the next.
+	familyHeadStart = 10 * time.Millisecond
 	// maxAttempts bounds the recorded/attempted addresses per probe.
 	maxAttempts = 16
 	// warnRTT is the connect latency above which a successful dial is reported

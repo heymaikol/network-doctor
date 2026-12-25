@@ -4538,6 +4538,11 @@ func (m *model) jobStatusLine() string {
 	} else if m.cur.dur >= time.Second {
 		s += m.st.renderFaint(fmt.Sprintf(" · %.0fs", m.cur.dur.Seconds()))
 	}
+	if m.cur.name == pingName {
+		if answers := pingAnswers(m.cur.lines); answers != "" {
+			s += m.st.renderFaint(" · ") + answers
+		}
+	}
 	return s
 }
 

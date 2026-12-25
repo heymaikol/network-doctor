@@ -52,9 +52,9 @@ func isNarrowUIRune(r rune) bool {
 	}
 	switch r {
 	case '\u00a0', '·', '–', '…', '›',
-		'←', '↑', '→', '↓', '⊘',
+		'←', '↑', '→', '↓',
 		'─', '│', '├', '└', '╭', '╮', '╰', '╯',
-		'▸', '▹', '◆', '○', '●', '✓', '✗':
+		'▸', '◆', '○', '●', '✓', '✗':
 		return true
 	}
 	return false
@@ -540,7 +540,7 @@ func probeGlyph(s diagnostic.Status) string {
 	if s < diagnostic.StatusPass || s > diagnostic.StatusNA {
 		return "?"
 	}
-	return [...]string{"✓", "!", "✗", "⊘", "–"}[s]
+	return [...]string{"✓", "!", "✗", "○", "–"}[s]
 }
 
 // networkLine shows the selected interface. An unavailable SSID is not
@@ -2084,7 +2084,7 @@ func (m *model) causalEvidenceLine(e diagnostic.CausalEvidence) string {
 	case diagnostic.EvidenceContradiction:
 		return "! " + diagnosisLabel(e.Candidate) + ": " + observation
 	case diagnostic.EvidenceNotEvaluated:
-		return "⊘ " + m.probeLabel(e.Check) + ": " + notEvaluatedLabel(e.Reason)
+		return "○ " + m.probeLabel(e.Check) + ": " + notEvaluatedLabel(e.Reason)
 	default:
 		return evidenceGlyph(e.Observation) + " " + observation
 	}
@@ -2105,7 +2105,7 @@ func evidenceGlyph(observation diagnostic.ObservationID) string {
 		// that recorded them.
 		return "!"
 	case diagnostic.ObservationStatusSkip, diagnostic.ObservationStatusNA:
-		return "⊘"
+		return "○"
 	default:
 		return "✗"
 	}
@@ -4556,7 +4556,7 @@ const jobTabNameWidth = 14
 // out of its budget takes the warn glyph rather than a second failure mark, so
 // the strip tells a timeout from a failure without asking the reader to see
 // colour.
-var jobGlyphs = [...]string{"·", "…", "✓", "✗", "⊘", "!"}
+var jobGlyphs = [...]string{"·", "…", "✓", "✗", "○", "!"}
 
 // jobGlyph is how far a run got: the shared spinner while it is still
 // streaming, else its terminal glyph in that status's colour.

@@ -381,12 +381,19 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	// that connects takes the scoped spelling. A name lookup never does.
 	host, name := t.ScopedHost(), t.Host
 
+	// macOS ping and traceroute know IPv4 only. IPv6 has commands of its own:
+	// ping6 binds an interface with -B, traceroute6 only a source address.
+	ping, trace, pingBind, traceBind := "ping", "traceroute", b.named("-b", "-S"), b.named("-i", "-s")
+	if goos == "darwin" && isIPv6(t.IP) {
+		ping, trace, pingBind, traceBind = "ping6", "traceroute6", b.named("-B", "-S"), b.addr("-s")
+	}
+
 	switch goos {
 	case "darwin":
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", pingName, "ping", b.named("-b", "-S"), host, "-c", "4"))
+		tools = append(tools, boundTool(quote, "p", pingName, ping, pingBind, host, "-c", "4"))
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.
@@ -434,7 +441,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		mt.Timeout = 45 * time.Second
 		tools = append(tools,
 			// Both Linux and BSD traceroute take -i device and -s src_addr.
-			boundTool(quote, "t", traceName, "traceroute", b.named("-i", "-s"), host, "-w", "2", "-q", "1", "-m", "20"),
+			boundTool(quote, "t", traceName, trace, traceBind, host, "-w", "2", "-q", "1", "-m", "20"),
 			mt)
 	}
 

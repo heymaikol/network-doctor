@@ -58,6 +58,7 @@ type oshLab struct {
 	known     string   // the known_hosts file the client reads for this lab
 	cfg       string   // the sshd configuration
 	logPath   string   // the sshd log
+	daemons   []string // the process IDs of the lab's servers
 }
 
 func newOSHLab(t *testing.T, o oshOpts) *oshLab {
@@ -127,6 +128,7 @@ LogLevel DEBUG1
 	if err := daemon.Start(); err != nil {
 		t.Fatalf("start sshd: %v", err)
 	}
+	l.daemons = append(l.daemons, strconv.Itoa(daemon.Process.Pid))
 	t.Cleanup(func() {
 		_ = daemon.Process.Kill()
 		_ = daemon.Wait()
@@ -288,7 +290,29 @@ func (l *oshLab) channels() int {
 	return l.logCount("Starting session", "new [client-session]", "new [direct-tcpip]", "new [forwarded-tcpip]")
 }
 
+// settle waits until the lab's servers have finished every connection. A server writes some of its
+// log after it has answered, so a count taken right after the client returns can miss a credential
+// or a session that did reach it. Each connection is a child process of its server until its log is
+// complete.
+func (l *oshLab) settle() {
+	l.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		out, err := exec.Command("ps", "-A", "-o", "ppid=").Output()
+		if err != nil {
+			l.t.Fatalf("list the server's connections: %v", err)
+		}
+		parents := strings.Fields(string(out))
+		if !slices.ContainsFunc(l.daemons, func(pid string) bool { return slices.Contains(parents, pid) }) {
+			return
+		}
+		if time.Now().After(deadline) {
+			l.t.Fatal("an sshd still has an open connection after 10 s")
+		}
+	}
+}
+
 func (l *oshLab) logCount(needles ...string) int {
+	l.settle()
 	n := 0
 	for _, line := range strings.Split(oshReadFile(l.t, l.logPath), "\n") {
 		for _, needle := range needles {

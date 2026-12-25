@@ -277,6 +277,14 @@ func (r ProbeResult) ReusedFrom() (time.Time, bool) {
 	return r.reusedFrom, !r.reusedFrom.IsZero()
 }
 
+// Downgraded reports whether this check failed and only counts as a warning
+// because another path carried traffic. What it observed is still a failure.
+func (r ProbeResult) Downgraded() bool { return r.downgraded }
+
+// NotConnected reports whether every interface was seen without a link. No other
+// failure of the interface check shows that.
+func (r ProbeResult) NotConnected() bool { return r.Cause == ifaceNoUsableLink }
+
 // FreshHTTPResponseCode returns only a response observed on this pass.
 // Reused checks and historical results without this field cannot supply it.
 func (r ProbeResult) FreshHTTPResponseCode() (int, bool) {

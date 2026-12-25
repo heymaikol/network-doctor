@@ -8,7 +8,8 @@ to be on the screen in full, show the focus and lie under nothing, and every
 control has to be reached. Of a video, a box that scrolls or anything taller
 than half the window a part is enough. Uses the browser's own page zoom, not a
 style.
-Needs Python and Firefox, nothing else, and stays on this computer.
+Needs Python and Firefox, nothing else. Firefox reaches the pages served here
+and no other address: neither a page nor Firefox itself loads anything from outside.
 """
 
 import functools
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 # The window in pixels before the zoom. A link at the end of a page was cut off
@@ -34,7 +36,14 @@ user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("termsofuse.bypassNotification", true);
 user_pref("general.smoothScroll", false);
+user_pref("network.dns.disablePrefetch", true);
+user_pref("network.proxy.type", 2);
+user_pref("network.proxy.allow_bypass", false);
+user_pref("network.proxy.allow_hijacking_localhost", true);
+user_pref("network.proxy.failover_direct", false);
 """
+# All that is not under the address of the site goes to a port where nothing listens.
+ONLY = "data:,function FindProxyForURL(url) {{ return url.startsWith('{0}') ? 'DIRECT' : 'PROXY 127.0.0.1:1'; }}"
 TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
 NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
@@ -114,35 +123,41 @@ window.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.drawSnapshot
 class Browser:
     """The few commands needed of Marionette, the remote control inside Firefox."""
 
-    def __init__(self, profile):
-        self.profile, self.process = profile, None
+    def __init__(self, profile, address):
+        self.profile, self.address = profile, address
+        self.process = self.socket = self.answers = None
 
     def __enter__(self):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        Path(self.profile, "user.js").write_text(PREFS + f'user_pref("marionette.port", {port});\n')
+        Path(self.profile, "user.js").write_text(
+            PREFS + f'user_pref("marionette.port", {port});\nuser_pref("network.proxy.autoconfig_url", "{ONLY.format(self.address)}");\n')
         self.process = subprocess.Popen(
             ["firefox", "--headless", "--no-remote", "--profile", self.profile, "--marionette"],
             env=os.environ | {"MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},  # for the zoom, which is no part of a page
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(120):
-            try:
-                self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
-                break
-            except OSError:
-                time.sleep(0.25)
-        else:
-            self.process.kill()
-            raise SystemExit("Firefox did not start")
-        self.answers, self.number = self.socket.makefile("rb"), 0
-        self._read()
-        self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+        try:
+            for _ in range(120):
+                try:
+                    self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
+                    break
+                except OSError:
+                    time.sleep(0.25)
+            else:
+                raise SystemExit("Firefox did not start")
+            self.answers, self.number = self.socket.makefile("rb"), 0
+            self._read()
+            self.version = self.call("WebDriver:NewSession")["capabilities"]["browserVersion"]
+        except BaseException:  # __exit__ runs only after a start that worked
+            self.__exit__()
+            raise
         return self
 
     def __exit__(self, *_):
-        self.answers.close()
-        self.socket.close()
+        for end in (self.answers, self.socket):
+            if end:
+                end.close()
         self.process.kill()
         self.process.wait()
 
@@ -172,14 +187,16 @@ class Browser:
         self.call("WebDriver:PerformActions", actions=[{"type": "key", "id": "keyboard", "actions": steps}])
 
     def show(self, address, width, height):
-        """Open a page and zoom it, and return the size it then has."""
+        """Open a page and zoom it, and return the size it then has, or None if it sends the reader on."""
+        # In a new tab, or a click that left the page before can still take this one away. It has a page to go back to.
+        tab = self.call("WebDriver:NewWindow", type="tab", focus=True)["handle"]
+        self.call("WebDriver:CloseWindow")
+        self.call("WebDriver:SwitchToWindow", handle=tab)
+        self.call("WebDriver:Navigate", url="data:,")
         self.call("WebDriver:Navigate", url=address)
-        for _ in range(100):  # a redirect starts when its page is there, and nothing answers until the next one is
-            if self.js("return !!document.querySelector('meta[http-equiv=refresh i]')") is False:
-                break
-            time.sleep(0.05)
-        else:
-            raise SystemExit(f"{address}: does not redirect at once")
+        # A redirect starts when its page is there, and a script gives no answer until the next one is.
+        if not self.on(address) or self.js("return !!document.querySelector('meta[http-equiv=refresh i]')") is not False:
+            return None
         self.chrome("ZoomManager.zoom = 1")
         for _ in range(2):  # the window is larger than the page in it
             outer, inner = self.call("WebDriver:GetWindowRect"), self.js("return [innerWidth, innerHeight]")
@@ -196,6 +213,9 @@ class Browser:
                 return f"{now[1]} x {now[2]}"
             time.sleep(0.02)
         raise SystemExit(f"{address}: the zoom gave {now}, not {want}")
+
+    def on(self, address):
+        return self.call("WebDriver:GetCurrentURL")["value"].split("#")[0] == address
 
     def outline_seen(self, around):
         """How many pixels of the outline the reader can tell from the page. A style alone does not know what lies under it."""
@@ -238,8 +258,8 @@ def on_paper(browser):
     return [f"{name!r} is missing on paper" for name in left_out] + ([] if kept else ["an older browser prints closed parts or leaves them open"])
 
 
-def walk(browser, back):
-    """Go through the page on the screen. Returns the number of stops and what is wrong."""
+def walk(browser, here, back):
+    """Go through the page on the screen, whose address is here. Returns the number of stops and what is wrong."""
     wrong, stops, on_same = [], 0, 0
     browser.js(OUTLINE + "for (const e of document.querySelectorAll('body *')) e.dataset.bare = outline(e);")
     if back:
@@ -270,6 +290,8 @@ def walk(browser, back):
             browser.press(ENTER)
             if browser.js("return !document.activeElement.parentElement.open"):
                 wrong.append(f"{stop['name']!r} does not open with Enter")
+    if not browser.on(here):
+        return stops, wrong + ["went to another page during the walk"]
     missed = browser.call("WebDriver:ExecuteAsyncScript", script=NAME + CONTROLS + MISSED, args=[])["value"]
     return stops, wrong + [f"{m!r} is not reached" for m in missed]
 
@@ -278,7 +300,7 @@ def main(site, pages):
     root = Path(site).resolve()
     if not pages:
         files = sorted(root.rglob("*.html"))
-        # Not a page, only the line by which Google knows the site. A redirect is no exception: the browser follows it, and what it leads to is walked if it is in the site.
+        # Not a page, only the line by which Google knows the site. The site has no redirects: one would fail, as nobody walks what it shows.
         left_out = [p for p in files if p.read_text().strip() == f"google-site-verification: {p.name}"]
         print("left out, not a page:", ", ".join(str(p.relative_to(root)) for p in left_out) or "nothing")
         pages = [str(p.relative_to(root)).removesuffix("index.html") for p in files if p not in left_out]
@@ -295,22 +317,22 @@ def main(site, pages):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failed, address = 0, f"http://127.0.0.1:{server.server_port}/"
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        with Browser(profile) as browser:
+        with Browser(profile, address) as browser:
             print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
             for page in pages:
                 for width, height in SIZES:
                     for back in (False, True):
-                        size = browser.show(address + page.removeprefix("./"), width, height)
-                        here = browser.call("WebDriver:GetCurrentURL")["value"]
-                        if not here.startswith(address):
+                        here = address + urllib.parse.quote(page.removeprefix("./"))
+                        size = browser.show(here, width, height)
+                        if not size:
                             failed += 1
-                            print(f"FAIL  {page}  {size}  not walked\n      leads out of the site, to {here}", flush=True)
+                            print(f"FAIL  {page}  not walked\n      sends the reader on to another page", flush=True)
                             continue
                         # Before the walk, which opens parts and may end on another page.
                         wrong = [] if back else on_paper(browser)
                         if not browser.js("return document.querySelector('main')?.innerText.trim()"):
                             wrong.append("has no main part, or nothing in it")
-                        stops, lost = walk(browser, back)
+                        stops, lost = walk(browser, here, back)
                         wrong += lost
                         if not stops:
                             wrong.append("no control was reached")

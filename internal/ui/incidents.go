@@ -123,7 +123,7 @@ func (m *model) refreshIncidentViewport(reset bool) {
 		content += "\n\n" + m.st.renderPanelTitle(incidentRecordTitle) + "\n" + wrapText(report, width)
 	}
 	m.incidentVP.SetContent(content)
-	m.fitIncidentViewport(m.incidentFooter())
+	m.fitIncidentViewport()
 	if reset {
 		m.incidentVP.GotoTop()
 	} else {
@@ -131,9 +131,30 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	}
 }
 
+func (m *model) incidentChrome() (string, string, bool) {
+	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, len(m.incidents.Incidents()))
+	if selected, ok := m.selectedIncident(); ok {
+		if spans, _ := m.incidentPauses(selected); len(spans) > 0 {
+			// Up here, because a short window scrolls the pause itself out of sight.
+			title += " · unwatched time"
+			if m.width > 0 && textWidth(title) > m.width {
+				title = strings.TrimPrefix(title, "Watch incidents  ")
+			}
+		}
+	}
+	header := m.st.renderTitle(title)
+	if dropped := m.incidents.Dropped(); dropped > 0 {
+		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
+	}
+	if m.width > 0 {
+		header = truncateText(header, m.width, "")
+	}
+	return m.viewChrome(header, m.incidentFooter(), header)
+}
+
 func (m *model) incidentFooter() string {
-	if notice := m.noticeView(); notice != "" {
-		return m.wrap(notice)
+	if m.notice != "" {
+		return m.noticeAndExit()
 	}
 	return m.incidentKeys()
 }
@@ -179,9 +200,12 @@ func (m *model) incidentRows(footer string) int {
 	return max(m.height-3-strings.Count(footer, "\n"), 1)
 }
 
-func (m *model) fitIncidentViewport(footer string) {
-	m.incidentVP.Height = m.incidentRows(footer)
-	m.incidentVP.SetYOffset(m.incidentVP.YOffset)
+func (m *model) fitIncidentViewport() {
+	rows := 20
+	if m.height > 0 {
+		rows = m.viewRows(m.incidentChrome())
+	}
+	m.incidentVP.fit(rows)
 }
 
 func (m model) incidentView() string {
@@ -190,28 +214,10 @@ func (m model) incidentView() string {
 	// the clock each frame, does not. Rebuilding it here keeps the two in
 	// step. m is View's copy, so the stored scroll offset and selection are
 	// untouched; a recovered incident's report is fixed and stays cached.
-	selected, ok := m.selectedIncident()
-	if ok && selected.Active() {
+	if selected, ok := m.selectedIncident(); ok && selected.Active() {
 		m.refreshIncidentViewport(false)
 	}
-	footer := m.incidentFooter()
-	m.fitIncidentViewport(footer)
-	total := len(m.incidents.Incidents())
-	title := fmt.Sprintf("Watch incidents  %d of %d", m.incidentSelected+1, total)
-	if spans, _ := m.incidentPauses(selected); ok && len(spans) > 0 {
-		// Up here, because a short window scrolls the pause itself out of sight.
-		title += " · unwatched time"
-		if m.width > 0 && textWidth(title) > m.width {
-			title = strings.TrimPrefix(title, "Watch incidents  ")
-		}
-	}
-	header := m.st.renderTitle(title)
-	if dropped := m.incidents.Dropped(); dropped > 0 {
-		header += m.st.renderFaint(fmt.Sprintf("  ·  %d older discarded", dropped))
-	}
-	if m.width > 0 {
-		header = truncateText(header, m.width, "")
-	}
+	m.fitIncidentViewport()
 	top, bottom, lines := m.incidentVP.YOffset+1, m.incidentVP.YOffset+m.incidentVP.Height, m.incidentVP.TotalLineCount()
 	if bottom > lines {
 		bottom = lines
@@ -226,11 +232,12 @@ func (m model) incidentView() string {
 	if m.width > 0 {
 		context = truncateText(context, m.width, "")
 	}
-	return header + "\n" + m.incidentVP.View() + "\n" + context + "\n" + footer
+	header, footer, full := m.incidentChrome()
+	return m.viewFrame(header, m.incidentVP.View(), context, footer, full)
 }
 
 func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	m.fitIncidentViewport(m.incidentFooter())
+	m.fitIncidentViewport()
 	switch msg.String() {
 	case "esc", "q", "i":
 		m.incidentViewing = false
@@ -263,7 +270,9 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
 	case "e":
-		if !strings.Contains(m.incidentKeys(), "record") {
+		quiet := m // a notice takes the place of the keys only for a while
+		quiet.notice = ""
+		if _, keys, _ := quiet.incidentChrome(); !strings.Contains(keys, "record") {
 			return m, nil // too small a window to offer it, so it changes nothing unseen
 		}
 		m.incidentRecord = !m.incidentRecord

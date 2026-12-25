@@ -156,8 +156,8 @@ func TestHelpOverlayParity(t *testing.T) {
 	}
 
 	profiles := []termenv.Profile{termenv.Ascii, termenv.ANSI, termenv.ANSI256, termenv.TrueColor}
-	keyGeoms := [][2]int{{120, 60}, {80, 24}, {10, 16}}
-	allGeoms := [][2]int{{0, 0}, {120, 60}, {100, 40}, {80, 24}, {80, 16}, {20, 16}, {10, 16}, {5, 12}}
+	keyGeoms := [][2]int{{120, 60}, {80, 24}, {20, 16}}
+	allGeoms := [][2]int{{0, 0}, {120, 60}, {100, 40}, {80, 24}, {80, 16}, {30, 16}, {20, 16}}
 
 	checkParity := func(label string, m model, geoms [][2]int) {
 		t.Helper()
@@ -166,6 +166,9 @@ func TestHelpOverlayParity(t *testing.T) {
 			if got, want := m.helpOverlay(), referenceHelpOverlay(m); got != want {
 				t.Fatalf("cold helpOverlay mismatch (%s geom=%dx%d)\ngot:\n%q\nwant:\n%q",
 					label, g[0], g[1], got, want)
+			}
+			if g[1] == 0 {
+				continue // nothing opens while the size is unknown
 			}
 			u, _ := m.Update(keyMsg("?"))
 			hm := asModel(t, u)

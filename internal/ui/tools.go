@@ -187,20 +187,25 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		traceArgs = append(traceArgs, "-l")
 	}
 
+	var pt Tool
 	switch goos {
 	case "darwin":
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", "ping the host", ping, pingBind, host, "-c", "4"))
+		pt = boundTool(quote, "p", "ping the host", ping, pingBind, host, "-c", "4")
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000"))
+		pt = boundTool(quote, "p", "ping the host", "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000")
 	default:
 		// iputils ping's -I takes "either interface name or address".
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", b.either("-I"), host, "-c", "4", "-W", "2"))
+		pt = boundTool(quote, "p", "ping the host", "ping", b.either("-I"), host, "-c", "4", "-W", "2")
 	}
+	// A silent host takes up to 13 s, and a dead name server 12 to 16 s before
+	// the first ping.
+	pt.Timeout = 30 * time.Second
+	tools = append(tools, pt)
 
 	if goos == "windows" {
 		tools = append(tools, staticTool(quote, "d", "DNS lookup", "nslookup", name))

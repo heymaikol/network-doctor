@@ -247,7 +247,7 @@ func TestBodyLayoutReuseMatchesFreshRender(t *testing.T) {
 			if tc.noSelect {
 				m.selected = -1
 			}
-			shown, hp, hn := m.compactRows()
+			shown, hidden := m.compactRows()
 
 			// Exercise both shrinking (tryFull -> applyShrink) and growing
 			// (bodyFloor -> tryFull -> budget, as in summaryOnScreen).
@@ -258,8 +258,8 @@ func TestBodyLayoutReuseMatchesFreshRender(t *testing.T) {
 				var reused bodyLayout
 				for _, budget := range seq {
 					var fresh bodyLayout
-					got := reused.render(&m, tc.deferred, budget, shown, hp, hn)
-					want := fresh.render(&m, tc.deferred, budget, shown, hp, hn)
+					got := reused.render(&m, tc.deferred, budget, shown, hidden)
+					want := fresh.render(&m, tc.deferred, budget, shown, hidden)
 					if got != want {
 						t.Fatalf("seq=%v budget=%d: reused bodyLayout diverged from fresh render\ngot:\n%s\nwant:\n%s",
 							seq, budget, got, want)

@@ -87,8 +87,12 @@ func (m *model) incidentNow() time.Time {
 	return time.Now()
 }
 
+// incidentRecordTitle stands above everything a recorded incident holds. It opens
+// with e, as the reasons on the result screen do: the timeline is the answer.
+const incidentRecordTitle = "Technical record"
+
 func (m *model) openIncidentViewer() {
-	m.incidentViewing = true
+	m.incidentViewing, m.incidentRecord = true, false
 	m.incidentSelected = max(len(m.incidents.Incidents())-1, 0)
 	m.incidentVP = newTextViewport(0, 0)
 	m.refreshIncidentViewport(true)
@@ -112,11 +116,14 @@ func (m *model) refreshIncidentViewport(reset bool) {
 	width := max(m.width, 1)
 	offset := m.incidentVP.YOffset
 	m.incidentVP.Width = width
+	content := m.incidentTimeline(selected, width)
+	if m.incidentRecord {
+		report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
+			unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
+		content += "\n\n" + m.st.renderPanelTitle(incidentRecordTitle) + "\n" + wrapText(report, width)
+	}
+	m.incidentVP.SetContent(content)
 	m.fitIncidentViewport(m.incidentFooter())
-	report := incidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow()) +
-		unobservedNote(selected, m.incidentNow(), m.unobservedSpans())
-	m.incidentVP.SetContent(m.incidentTimeline(selected, width) + "\n\n" +
-		m.st.renderPanelTitle("Technical record") + "\n" + wrapText(report, width))
 	if reset {
 		m.incidentVP.GotoTop()
 	} else {
@@ -128,15 +135,52 @@ func (m *model) incidentFooter() string {
 	if notice := m.noticeView(); notice != "" {
 		return m.wrap(notice)
 	}
-	return renderHelpKeys(&m.st, m.width, "←/→", "incident", "↑/↓", "scroll", "pgup/pgdn", "page", "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back")
+	return m.incidentKeys()
+}
+
+func (m *model) incidentKeys() string {
+	record := "technical record"
+	if m.incidentRecord {
+		record = "hide record"
+	}
+	keys := []string{"↑/↓", "scroll", "pgup/pgdn", "page", "e", record, "y", "copy summary", "w", "save raw .ndoc", "esc/q", "back"}
+	if len(m.incidents.Incidents()) > 1 {
+		keys = append([]string{"←/→", "incident"}, keys...)
+	}
+	render := func(without ...string) string {
+		var shown []string
+		for i := 0; i < len(keys); i += 2 {
+			if !slices.Contains(without, keys[i]) {
+				shown = append(shown, keys[i], keys[i+1])
+			}
+		}
+		return renderHelpKeys(&m.st, m.width, shown...)
+	}
+	// A short window keeps its rows for the incident. These hints go, in this
+	// order, until the keys take no more than a third of it and leave three rows.
+	spare := []string{"pgup/pgdn", "w", "y", "←/→", "↑/↓", "e"}
+	for n := 0; ; n++ {
+		footer := render(append([]string{"↑/↓", "pgup/pgdn"}, spare[:n]...)...)
+		if m.incidentVP.TotalLineCount() > m.incidentRows(footer) {
+			footer = render(spare[:n]...)
+		}
+		if n == len(spare) || m.height <= 0 || strings.Count(footer, "\n") < max(min(m.height/3, m.height-5), 1) {
+			return footer
+		}
+	}
+}
+
+// incidentRows is how many rows the footer leaves for the incident.
+func (m *model) incidentRows(footer string) int {
+	if m.height <= 0 {
+		return 20
+	}
+	// The header and line counter take one row each, plus the wrapped footer.
+	return max(m.height-3-strings.Count(footer, "\n"), 1)
 }
 
 func (m *model) fitIncidentViewport(footer string) {
-	m.incidentVP.Height = 20
-	if m.height > 0 {
-		// The header and line counter take one row each, plus the wrapped footer.
-		m.incidentVP.Height = max(m.height-3-strings.Count(footer, "\n"), 1)
-	}
+	m.incidentVP.Height = m.incidentRows(footer)
 	m.incidentVP.SetYOffset(m.incidentVP.YOffset)
 }
 
@@ -175,7 +219,10 @@ func (m model) incidentView() string {
 	if top > bottom {
 		top = bottom
 	}
-	context := m.st.renderFaint(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
+	context := ""
+	if top > 1 || bottom < lines {
+		context = m.st.renderFaint(fmt.Sprintf("lines %d-%d of %d", top, bottom, lines))
+	}
 	if m.width > 0 {
 		context = truncateText(context, m.width, "")
 	}
@@ -215,6 +262,17 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "end":
 		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
+	case "e":
+		if !strings.Contains(m.incidentKeys(), "record") {
+			return m, nil // too small a window to offer it, so it changes nothing unseen
+		}
+		m.incidentRecord = !m.incidentRecord
+		m.refreshIncidentViewport(true)
+		if m.incidentRecord {
+			// To its title, or a short window would not show that anything opened.
+			selected, _ := m.selectedIncident()
+			m.incidentVP.SetYOffset(strings.Count(m.incidentTimeline(selected, m.incidentVP.Width), "\n") + 2)
+		}
 	case "y":
 		selected, _ := m.selectedIncident()
 		text := portableIncidentReport(selected, m.incidentSelected+1, len(m.incidents.Incidents()), m.observedNow(),

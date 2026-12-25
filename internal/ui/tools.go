@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,215 @@ type Tool struct {
 }
 
 var toolLookPath = exec.LookPath
+
+const (
+	pingName  = "ping the host"
+	traceName = "trace the path"
+	dnsName   = "DNS lookup"
+)
+
+// toolAnswer is what a finished tool found, in words, or nothing where its
+// output does not say it for certain.
+func toolAnswer(job *jobState) string {
+	switch {
+	case job.name == pingName:
+		return pingAnswers(job.lines)
+	case job.name == traceName && job.status == JobDone:
+		return traceAnswer(job.lines)
+	case job.name == dnsName && (job.status == JobDone || job.status == JobFailed): // dig fails without a server
+		return digAnswer(job.lines)
+	}
+	return ""
+}
+
+// The words around ping's numbers follow the system language, their order does
+// not. pingTotals is the closing count: "4 packets transmitted, 3 received, 25%
+// packet loss" on Linux and macOS, "Sent = 4, Received = 3, Lost = 1" on Windows.
+// pingReply is an answer there: over IPv6 it has a time and no TTL.
+var (
+	pingTotals = regexp.MustCompile(`^(\d+) [^\d,]+, (\d+) [^\d,]+, .*\d%|= (\d+)[,、，][^=]+= (\d+)[,、，][^=]+= \d`)
+	pingReply  = regexp.MustCompile(`TTL=|[=<]\d+ ?ms`)
+)
+
+// pingAnswers says how many pings came back.
+func pingAnswers(lines []string) string {
+	sent, got, windows, replies := 0, 0, false, 0
+	for _, line := range lines {
+		if pingReply.MatchString(line) {
+			replies++
+		}
+		if n := pingTotals.FindStringSubmatch(line); n != nil {
+			windows = n[3] != ""
+			sent, _ = strconv.Atoi(n[1] + n[3])
+			got, _ = strconv.Atoi(n[2] + n[4])
+		}
+	}
+	switch {
+	case sent == 0 || got > sent, windows && got != replies:
+		return "" // Windows counts a router's "unreachable" as received
+	case got == 0:
+		return fmt.Sprintf("none of %d pings answered, and many devices ignore pings", sent)
+	case got == sent:
+		return fmt.Sprintf("all %d pings answered", sent)
+	}
+	return fmt.Sprintf("%d of %d pings answered", got, sent)
+}
+
+// The rows a trace is known to print for a step, each as a whole: silence, on
+// Windows with words in the system's language; an address with its time, on
+// Windows with three; and a router or target that lets nothing through, with "!H"
+// and the like behind the time or on Windows a sentence. A lone "!" is none of
+// those: the answer came back with nothing to spare.
+const (
+	stepAddress = `([\da-fA-F:.]+(?:%[\w.-]+)?)`
+	stepHost    = `(?:\S+\s+\(` + stepAddress + `\)|\S+\s+\[` + stepAddress + `\]|` + stepAddress + `)`
+	stepTime    = `\d+(?:\.\d+)? ?ms`
+	stepTry     = `(?:<?\d+ ms|\*)\s+`
+	stepText    = `[\p{L}\p{M}\s'’-]+[.。]?`
+)
+
+var (
+	stepSilent  = regexp.MustCompile(`^\d+\s+\*(?:\s+\*\s+\*\s+` + stepText + `)?$`)
+	stepTimed   = regexp.MustCompile(`^\d+\s+(?:` + stepHost + `\s+` + stepTime + `(?: !)?|` + stepTry + stepTry + stepTry + stepHost + `)$`)
+	stepRefused = regexp.MustCompile(`^\d+\s+` + stepHost + `\s+(?:` + stepTime + ` !(?:[HNPSFXVCUWIAZQT]|F-\d+|\d+|<\d+>)|reports: Destination \w+ unreachable\.)$`)
+	traceEnd    = regexp.MustCompile(`^` + stepText + `$`)
+)
+
+// traceAnswer says how far a trace got. Every system names the address it is
+// after before the first step, in its own words. A trace that ends early proves
+// no fault: routers and firewalls often keep silent. One row in a form nobody
+// here knows, and nothing is said at all.
+func traceAnswer(lines []string) string {
+	var target, last netip.Addr
+	steps, answered, refused := 0, 0, false
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		n, err := strconv.Atoi(fields[0])
+		switch {
+		case err != nil && steps == 0:
+			for _, field := range fields {
+				if ip, err := netip.ParseAddr(strings.Trim(field, "()[],")); err == nil {
+					target = ip
+				}
+			}
+			continue
+		case err != nil && traceEnd.MatchString(line):
+			continue
+		case err == nil && stepSilent.MatchString(line):
+			steps = n
+			continue
+		}
+		step := stepRefused.FindStringSubmatch(line)
+		refused = step != nil
+		if step == nil {
+			step = stepTimed.FindStringSubmatch(line)
+		}
+		if step == nil || strings.HasPrefix(strings.Join(fields[1:], ""), "***") {
+			return ""
+		}
+		// Only one of the places for an address is taken.
+		if last, err = netip.ParseAddr(strings.Join(step[1:], "")); err != nil {
+			return ""
+		}
+		steps, answered = n, n
+	}
+	switch {
+	case steps == 0 || !target.IsValid():
+		return ""
+	case refused && answered == steps:
+		return fmt.Sprintf("step %d turned the trace away", answered)
+	case last == target && !refused && answered == 1:
+		return "reached in 1 step"
+	case last == target && !refused:
+		return fmt.Sprintf("reached in %d steps", answered)
+	case answered == 0:
+		return "no step answered, many networks hide them"
+	case answered == steps: // the steps ran out
+		return fmt.Sprintf("step %d answered last, the trace ended there", answered)
+	}
+	return fmt.Sprintf("step %d answered last, many networks hide the rest", answered)
+}
+
+// What dig says when something did come back although it gave up, and when the
+// reply itself was broken.
+var (
+	digHeard  = regexp.MustCompile(`Truncated|mismatch|unexpected|;; Got `)
+	digBroken = regexp.MustCompile(`malformed|extra bytes|;; Got bad packet`)
+)
+
+// digAnswer says what a DNS server answered, and nothing unless the whole reply
+// is there and fits the question. Only dig says it in fixed words; nslookup, which
+// Windows has instead, says it in the system's language.
+func digAnswer(lines []string) string {
+	text := strings.Join(lines, "\n")
+	switch gaveUp := strings.Contains(text, "no servers could be reached"); {
+	case gaveUp && !digHeard.MatchString(text):
+		return "no DNS server answered"
+	case gaveUp, digBroken.MatchString(text):
+		return ""
+	}
+	// records is what the server announced and dig has not shown yet. owner is the
+	// name asked for, or the one its aliases lead to.
+	status, kind, owner, inAnswer, records, found := "", "", "", false, -1, 0
+	for _, line := range lines {
+		if _, rest, ok := strings.Cut(line, " status: "); ok {
+			status, _, _ = strings.Cut(rest, ",")
+			kind, owner, inAnswer, records, found = "", "", false, -1, 0 // a reply that was cut short is asked for again
+		}
+		if flags, rest, ok := strings.Cut(line, " ANSWER: "); ok {
+			count, _, _ := strings.Cut(rest, ",")
+			if n, err := strconv.Atoi(count); err == nil && !strings.Contains(flags, " tc") {
+				records = n
+			}
+		}
+		// The sections below the answer hold other servers' addresses.
+		if strings.HasPrefix(line, ";; ") && strings.HasSuffix(line, " SECTION:") {
+			inAnswer = line == ";; ANSWER SECTION:"
+			continue
+		}
+		// A record is "name ttl IN type data", and the question the same behind a
+		// semicolon, without ttl and data.
+		fields := strings.Fields(line)
+		n := len(fields)
+		if n == 3 && strings.HasPrefix(line, ";") && fields[1] == "IN" && (fields[2] == "A" || fields[2] == "AAAA") {
+			owner, kind = fields[0][1:], fields[2]
+		}
+		if !inAnswer || n < 5 || strings.HasPrefix(line, ";") {
+			continue
+		}
+		records--
+		ip, err := netip.ParseAddr(fields[4])
+		switch {
+		case fields[2] != "IN" || !strings.EqualFold(fields[0], owner):
+			return "" // about another name
+		case fields[3] == "CNAME":
+			owner = fields[4]
+		case fields[3] != kind || err != nil || ip.Is4() != (kind == "A"):
+			return "" // not what was asked for
+		default:
+			found++
+		}
+	}
+	switch {
+	case status == "" || records != 0:
+		return ""
+	case status == "NXDOMAIN":
+		return "the DNS server knows no such name"
+	case status != "NOERROR":
+		return "the DNS server gave an error (" + status + ")"
+	case kind == "":
+		return ""
+	case found == 0:
+		return "the DNS server gave no " + map[string]string{"A": "IPv4", "AAAA": "IPv6"}[kind] + " address"
+	case found == 1:
+		return "1 address found"
+	}
+	return fmt.Sprintf("%d addresses found", found)
+}
 
 // selectedIP is the address the target TCP probe reached the host on, or nil
 // before that probe has a result (toolbox mode, a failed or unfinished run).
@@ -192,18 +403,18 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// BSD ping's -W is milliseconds and semantics differ; omit it.
 		// macOS ping binds an interface with -b boundif (an Apple addition)
 		// and a source address with -S src_addr.
-		tools = append(tools, boundTool(quote, "p", "ping the host", ping, pingBind, host, "-c", "4"))
+		tools = append(tools, boundTool(quote, "p", pingName, ping, pingBind, host, "-c", "4"))
 	case "windows":
 		// Windows ping has no interface option, and its -S srcaddr is
 		// documented IPv6-only.
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000"))
+		tools = append(tools, boundTool(quote, "p", pingName, "ping", v6Only(b.addr("-S")), host, "-n", "4", "-w", "2000"))
 	default:
 		// iputils ping's -I takes "either interface name or address".
-		tools = append(tools, boundTool(quote, "p", "ping the host", "ping", b.either("-I"), host, "-c", "4", "-W", "2"))
+		tools = append(tools, boundTool(quote, "p", pingName, "ping", b.either("-I"), host, "-c", "4", "-W", "2"))
 	}
 
 	if goos == "windows" {
-		tools = append(tools, staticTool(quote, "d", "DNS lookup", "nslookup", name))
+		tools = append(tools, staticTool(quote, "d", dnsName, "nslookup", name))
 	} else if t.IP != nil {
 		tools = append(tools, staticTool(quote, "d", "reverse DNS lookup", "dig", "+time=2", "+tries=1", "-x", name))
 	} else {
@@ -225,7 +436,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 	if goos == "windows" {
 		// tracert waits for one hop after the other, three tries each, so a
 		// path of silent routers alone takes two minutes.
-		tr := boundTool(quote, "t", "trace the path", "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20")
+		tr := boundTool(quote, "t", traceName, "tracert", v6Only(b.addr("-S")), host, "-w", "2000", "-h", "20")
 		tr.Timeout = 150 * time.Second
 		tools = append(tools, tr)
 		// pathping's full run takes ~30–60 s; give it its own budget.
@@ -243,7 +454,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		mt.Timeout = 45 * time.Second
 		// Both Linux and BSD traceroute take -i device and -s src_addr. The BSD
 		// one waits for one hop after the other: 40 s if all are silent.
-		tr := boundTool(quote, "t", "trace the path", trace, traceBind, host, traceArgs...)
+		tr := boundTool(quote, "t", traceName, trace, traceBind, host, traceArgs...)
 		tr.Timeout = time.Minute
 		tools = append(tools, tr, mt)
 	}
@@ -311,7 +522,7 @@ func isIPv6(ip net.IP) bool { return ip != nil && ip.To4() == nil }
 // left off and dig's default (A) applies.
 func digTool(quote func([]string) string, host string) Tool {
 	return Tool{
-		Key: "d", Name: "DNS lookup", Bin: "dig",
+		Key: "d", Name: dnsName, Bin: "dig",
 		Build: func(t *diagnostic.Target, sel net.IP) ([]string, []string, string) {
 			args := []string{"+time=2", "+tries=1"}
 			if ip := targetIP(t, sel); ip != nil {

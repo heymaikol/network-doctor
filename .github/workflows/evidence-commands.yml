@@ -1,0 +1,46 @@
+name: evidence commands
+
+on:
+  push:
+    branches: [evidence/commands]
+
+permissions:
+  contents: read
+
+jobs:
+  commands:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: suggested commands
+        shell: bash
+        env: { EVIDENCE: "1", CGO_ENABLED: "0" }
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then powershell -c "Get-Service w32time | Format-List Status,StartType"; else sw_vers; echo "### networksetup -getdnsservers, per service"; networksetup -listallnetworkservices | tail -n +2 | while read -r s; do echo "$s: $(networksetup -getdnsservers "$s")"; done; networksetup -getdnsservers Wi-Fi || true; fi
+          go test -count=1 -v -run TestEvidenceCommands ./internal/diagnostic
+      - name: time service stopped, as on a home computer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Stop-Service w32time; (Get-Service w32time).Status
+          w32tm /query /status; "exit $LASTEXITCODE"
+          w32tm /stripchart /computer:time.windows.com /samples:1 /dataonly; "exit $LASTEXITCODE"
+          exit 0
+      - name: toolbox
+        shell: bash
+        env: { EVIDENCE: "1", CGO_ENABLED: "0" }
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export EVIDENCE_IFACE="$(powershell -c "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceAlias" | tr -d '\r')"; else export EVIDENCE_IFACE=$(route -n get default | awk '/interface/{print $2}'); fi; echo "card: $EVIDENCE_IFACE"
+          go test -count=1 -v -timeout 20m -run TestEvidenceTools ./internal/ui
+      - name: IPv6 on macOS
+        if: runner.os == 'macOS'
+        run: |
+          for c in "ping -c 2 ::1" "ping6 -c 2 ::1" "traceroute -w 2 -q 1 -m 3 ::1" "traceroute6 -w 2 -q 1 -m 3 ::1"; do echo "### $c"; $c 2>&1 | head -6; done; exit 0

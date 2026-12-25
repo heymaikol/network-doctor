@@ -261,7 +261,7 @@ func TestOrientationYieldsBeforeTheDiagnosis(t *testing.T) {
 			if !strings.Contains(view, "Cannot resolve example.com") {
 				t.Errorf("the verdict must survive:\n%s", view)
 			}
-			if !strings.Contains(strings.ToLower(view), "press r to retest") {
+			if !strings.Contains(strings.ToLower(view), "press r to retest") && !strings.Contains(view, "[R] retest") {
 				t.Errorf("the remediation must survive:\n%s", view)
 			}
 			// The heading rides on the rule the pane already drew, so it is

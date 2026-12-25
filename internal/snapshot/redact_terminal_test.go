@@ -19,6 +19,7 @@ func TestSupportReadsTerminalCodes(t *testing.T) {
 	t.Cleanup(func() { localIdentity = old })
 	for _, code := range []string{
 		"\x1b[1m", `\x1b[1m`, `\x1B[0m`, `\033[1m`, `\u001b[1m`, `\x1b[38;5;208m`, `\x1b[?25l`,
+		"\x1b(B\x1b[m", `\x1b(B\x1b[m`, `\033(0`,
 	} {
 		for _, text := range texts {
 			s := supportFixture()

@@ -13,11 +13,12 @@ import (
 	"unicode"
 )
 
-// escapeRe matches CSI (ESC [ ... final), OSC (ESC ] ... BEL|ST), and any
-// other two-byte ESC sequence. CSI/OSC listed first because alternation is
-// first-match-wins, and the generic 2-byte form would otherwise eat the
-// introducer and leave the payload behind as "clean" text.
-var escapeRe = regexp.MustCompile(`\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]`)
+// escapeRe matches CSI (ESC [ ... final), OSC (ESC ] ... BEL|ST), any other
+// two-byte ESC sequence, and the choice of a character set that "tput sgr0"
+// writes. CSI/OSC listed first because alternation is first-match-wins, and
+// the generic 2-byte form would otherwise eat the introducer and leave the
+// payload behind as "clean" text.
+var escapeRe = regexp.MustCompile(`\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|\x1b[()][0B]`)
 
 // Clean strips escape sequences and control runes from external text.
 // Tabs become spaces; everything else in the control range (lone ESC, C1,

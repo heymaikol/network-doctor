@@ -1776,8 +1776,8 @@ func plainText(value string, quoted bool) (plain string, at []int, ok bool) {
 }
 
 // terminalRE reads what follows the escape in a sequence that moves a
-// terminal's cursor or colors its text.
-var terminalRE = regexp.MustCompile(`^\[[0-?]*[ -/]*[@-~]`)
+// terminal's cursor, colors its text or picks its characters.
+var terminalRE = regexp.MustCompile(`^(?:\[[0-?]*[ -/]*[@-~]|[()][0B])`)
 
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker. names are the spans of what else is in

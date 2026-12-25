@@ -381,6 +381,14 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			TryFirst: "Turn on Wi-Fi and join your network, or check the cable.",
 		}
 	}
+	// Only a target on this computer is checked without a network.
+	if f.Focus == ProbeIface && d.Verdict == VerdictDegraded {
+		e = Explanation{
+			Headline: "{host} works on this computer",
+			Meaning:  "The service answered. No usable network connection was found, so the internet and other devices were not tested.",
+			TryFirst: "If you also need the internet, turn Wi-Fi on or plug in a network cable.",
+		}
+	}
 	// Uncorroborated findings about the QUIC row are about a sibling path,
 	// not the target, and the connection itself works.
 	if f.ID == DiagnosisUncorroboratedEndpointFailure && f.Focus == ProbeQUIC {

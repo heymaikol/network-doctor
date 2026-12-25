@@ -4766,7 +4766,7 @@ func (m *model) outputView() string {
 }
 
 func (m *model) outputChrome() (string, string, bool) {
-	return m.viewChrome(m.viewerHeader(), m.viewerFooter(), m.st.renderTitle("$ "+m.cur.display))
+	return m.viewChrome(m.viewerHeader(), m.viewerFooter(), m.jobGlyph(&m.cur)+" "+m.st.renderTitle("$ "+m.cur.display))
 }
 
 func (m *model) viewerFooter() string {

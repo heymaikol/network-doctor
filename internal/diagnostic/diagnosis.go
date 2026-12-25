@@ -1647,7 +1647,9 @@ func reconcileDNS(res map[ProbeID]ProbeResult) {
 	switch {
 	case system.DNSNotFound && public.DNSNotFound:
 		system.Detail += "; public DNS agrees there are no A/AAAA records"
-		system.Fix = "check the hostname or publish the missing DNS record"
+		if !system.testName {
+			system.Fix = "check the hostname or publish the missing DNS record"
+		}
 	case system.Status == StatusPass && public.DNSNotFound:
 		public.Status = StatusWarn
 		public.Detail = "system DNS resolves the name, but " + public.resolver + " reports no records; split DNS or filtering may be intentional"

@@ -38,16 +38,24 @@ user_pref("general.smoothScroll", false);
 """
 TAB, ENTER, SHIFT = "\ue004", "\ue007", "\ue008"
 
+NAME = """const name = e => (e.ariaLabel || e.labels?.[0]?.innerText || e.innerText || e.tagName).trim().slice(0, 50);
+"""
 CONTROLS = """const controls = [...document.querySelectorAll(
-  'a[href], button, summary, video[controls], [tabindex]')].filter(e =>
-  e.tabIndex >= 0 && !e.disabled && e.checkVisibility({visibilityProperty: true}));
-const name = e => (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50);
+  'a[href], button, input, select, textarea, summary, video[controls], [tabindex]')].filter(e =>
+  e.tabIndex >= 0 && !e.matches(':disabled') && !e.closest('[inert]') && e.checkVisibility({visibilityProperty: true}));
+// Tab stops at one radio button of a group.
+const group = e => e.type === 'radio' && e.name ? controls.filter(o => o.type === 'radio' && o.name === e.name && o.form === e.form) : [e];
+const missed = controls.filter(e => !group(e).some(o => 'walked' in o.dataset));
+"""
+# An outline that is there without the focus as well does not show the focus.
+OUTLINE = """const outline = e => { const s = getComputedStyle(e); return [s.outlineStyle, s.outlineWidth, s.outlineColor].join(' '); };
 """
 FOCUS = """const e = document.activeElement;
 if (!e || e === document.body || e === document.documentElement) return null;
-const label = e.matches('a, button, summary');
-const known = 'walked' in e.dataset, rects = [...e.getClientRects()], wrong = [];
-e.dataset.walked = '';
+const label = e.matches('a, button, summary, input, select');
+const known = 'walked' in e.dataset, same = e.dataset.walked === 'last', rects = [...e.getClientRects()], wrong = [];
+for (const o of document.querySelectorAll('[data-walked=last]')) o.dataset.walked = '';
+e.dataset.walked = 'last';
 const inside = r => r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
 for (const r of rects) {
   const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
@@ -60,12 +68,12 @@ for (const r of rects) {
 }
 if (!rects.length) wrong.push('has no place on the page');
 const shows = x => { const s = getComputedStyle(x);
-  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 || s.boxShadow !== 'none'; };
+  return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && !/^rgba.*, 0[)]$|[/] 0[)]$/.test(s.outlineColor)
+    && x.checkVisibility({opacityProperty: true}) && outline(x) !== x.dataset.bare; };
 const video = e.tagName === 'VIDEO';
 // Inside a video the focus is on one of the browser's own buttons.
 if (!shows(e) && !(video && (shows(e.parentElement) || !e.matches(':focus-visible')))) wrong.push('does not show the focus');
-return {name: (e.ariaLabel || e.innerText || e.tagName).trim().slice(0, 50), known, wrong,
-  video, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
+return {name: name(e), known, same, wrong, folded: e.tagName === 'SUMMARY' && !e.parentElement.open};"""
 
 
 class Browser:
@@ -98,6 +106,8 @@ class Browser:
         return self
 
     def __exit__(self, *_):
+        self.answers.close()
+        self.socket.close()
         self.process.kill()
         self.process.wait()
 
@@ -153,14 +163,21 @@ class Browser:
 
 
 def on_paper(browser):
-    """What a printed page leaves out: the text of a closed part, unless a style shows it on paper."""
+    """What a printed page leaves out: the text of a closed part, unless a style shows it on paper.
+
+    Firefox before 143 does not know that style. There a script opens the parts for the print.
+    """
+    old = not browser.js("return CSS.supports('selector(::details-content)')")
+    if old:
+        browser.js("dispatchEvent(new Event('beforeprint'))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
     left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
                           "!e.matches('summary') && e.textContent.trim() && getComputedStyle(e).display !== 'none' && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
-    # Firefox before 143 does not know that style. There a script opens the parts for the print and closes them again,
-    # but not the one that the reader has open.
+    if old:
+        browser.js("dispatchEvent(new Event('afterprint'))")
+    # Every Firefox runs that script. It closes the parts again, but not the one that the reader has open.
     kept = browser.js("const parts = [...document.querySelectorAll('main details')], open = () => parts.map(d => d.open), first = open();"
                       "if (parts.length > 1) parts[0].open = true; const was = open();"
                       "dispatchEvent(new Event('beforeprint')); const all = open().every(Boolean); dispatchEvent(new Event('afterprint'));"
@@ -170,7 +187,8 @@ def on_paper(browser):
 
 def walk(browser, back):
     """Go through the page on the screen. Returns the number of stops and what is wrong."""
-    wrong, stops, on_video = [], 0, 0
+    wrong, stops, on_same = [], 0, 0
+    browser.js(OUTLINE + "for (const e of document.querySelectorAll('body *')) e.dataset.bare = outline(e);")
     if back:
         browser.js("for (const d of document.querySelectorAll('details')) d.open = true;"
                    "const end = document.createElement('button'); end.id = 'walk-end'; end.style = 'position: fixed; opacity: 0';"
@@ -179,27 +197,27 @@ def walk(browser, back):
         browser.press(*((SHIFT, TAB) if back else (TAB,)))
         if back and not stops:
             browser.js("document.getElementById('walk-end')?.remove()")
-        stop = browser.js(FOCUS)
-        if stop and stop["video"] and stop["known"] and on_video < 20:
-            on_video += 1  # a video has controls of its own, and keeps the focus while they are walked
+        stop = browser.js(NAME + OUTLINE + FOCUS)
+        if stop and stop["same"] and on_same < 20:
+            on_same += 1  # a video or a date has parts of its own, and keeps the focus while they are walked
             continue
         if not stop or stop["known"]:
             break
-        stops, on_video = stops + 1, 0
+        stops, on_same = stops + 1, 0
         wrong += [f"{stop['name']!r} {w}" for w in stop["wrong"]]
         if stop["folded"]:
             browser.press(ENTER)
             if browser.js("return !document.activeElement.parentElement.open"):
                 wrong.append(f"{stop['name']!r} does not open with Enter")
-    missed = browser.js(CONTROLS + "return controls.filter(e => !('walked' in e.dataset)).map(name)")
+    missed = browser.js(NAME + CONTROLS + "return missed.map(name)")
     return stops, wrong + [f"{m!r} is not reached" for m in missed]
 
 
 def main(site, pages):
     root = Path(site).resolve()
-    # Not a page: a redirect, and a file without content, as search engines ask for.
+    # Not a page: a redirect, and the line of text by which Google knows the site.
     pages = pages or sorted(str(p.relative_to(root)).removesuffix("index.html") for p in root.rglob("*.html")
-                            if "<main" in (text := p.read_text()) and not re.search(r'http-equiv="refresh"', text))
+                            if not (text := p.read_text()).startswith("google-site-verification:") and not re.search(r'http-equiv="refresh"', text))
     if not pages:
         raise SystemExit(f"no pages in {site}")
     if not shutil.which("firefox"):
@@ -222,6 +240,8 @@ def main(site, pages):
                         paper = [] if back else on_paper(browser)  # before the walk opens a part
                         stops, wrong = walk(browser, back)
                         wrong += paper
+                        if not browser.js("return document.querySelector('main')?.innerText.trim()"):
+                            wrong.append("has no main part, or nothing in it")
                         if not stops:
                             wrong.append("no control was reached")
                         failed += bool(wrong)

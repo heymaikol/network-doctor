@@ -278,6 +278,7 @@ type model struct {
 	// answer pinned while this viewport is the explicit route to evidence that
 	// cannot share a short terminal with it.
 	detailsViewing bool
+	why            *whyReturn // set while it shows the reasons for want of room
 	bluetooth      *bluetoothView
 	detailsVP      textViewport
 
@@ -347,6 +348,10 @@ type model struct {
 	// explaining swaps the focused Details panel to the diagnosis's typed
 	// causal evidence. It changes no result, diagnosis, or report.
 	explaining bool
+	// reasons keeps the technical account open under the plain first step. The
+	// explain action opens and closes it. It outlives the cursor and the run: a
+	// reader who wants the account wants it for every result.
+	reasons bool
 
 	toolbox bool // --toolbox: chain deferred until 'r'
 	watch   bool
@@ -856,9 +861,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.viewing {
 			m.refreshViewport()
 		}
-		if m.detailsViewing {
-			m.refreshDetailsViewport(false)
-		}
 		return m, cmd
 
 	case probeDoneMsg:
@@ -929,9 +931,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// After the record: a pass may open the incident that now keeps a span.
 				m.pruneUnobservedSpans()
 			}
-			if !m.selMoved && !m.viewing && !m.detailsViewing && m.retestView == nil {
+			if !m.selMoved && !m.viewing && m.retestView == nil {
 				if i := m.focusTarget(); i >= 0 {
-					m.selected = i
+					switch {
+					case !m.detailsViewing:
+						m.selected = i
+					case m.why != nil && m.explaining:
+						// The result behind the reasons moves on, and the
+						// reasons on the screen stay where they are.
+						m.why = &whyReturn{i, m.why.explaining}
+					}
 				}
 			}
 		}

@@ -3315,7 +3315,9 @@ func (m *model) themeView() string {
 			marker, name = m.st.sel.Render("\u203a "), m.st.sel.Render(t.Name)
 		}
 		pad := strings.Repeat(" ", names-lipgloss.Width(t.Name)+2)
-		b.WriteString(marker + name + pad + m.st.faint.Render(t.About) + "\n")
+		own := newStyles(t)
+		sample := own.renderStatusGlyph(diagnostic.StatusPass) + " " + own.renderStatusGlyph(diagnostic.StatusWarn) + " " + own.renderStatusGlyph(diagnostic.StatusFail)
+		b.WriteString(marker + name + pad + sample + "  " + m.st.faint.Render(t.About) + "\n")
 	}
 	return m.focusView(strings.TrimRight(b.String(), "\n"), 1+m.themeSel, fitPanelWidth(m.st.focusPanel, m.width), themeKeys...)
 }

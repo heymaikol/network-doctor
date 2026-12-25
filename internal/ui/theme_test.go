@@ -424,3 +424,25 @@ func TestOwnColorsCarriesAStyleAcrossLines(t *testing.T) {
 		}
 	}
 }
+
+// TestEachThemeShowsItsStatusColors: a healthy result has no failure to look
+// at, so the picker shows what each theme makes of one, without a step to it.
+func TestEachThemeShowsItsStatusColors(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	for _, size := range [][2]int{{120, 40}, {80, 24}, {80, 8}, {40, 24}} {
+		m, _ := sized(t, answerScenarios(t)[0].build(t), size[0], size[1])
+		view := typed(t, m, "T").View()
+		for _, theme := range themes {
+			st := newStyles(theme)
+			want := st.pass.Render("✓") + " " + st.warn.Render("!") + " " + st.fail.Render("✗")
+			at := strings.Index(view, theme.Name)
+			if at < 0 {
+				t.Fatalf("%v: %s is not on the screen", size, theme.Name)
+			}
+			row, _, _ := strings.Cut(view[at:], "\n")
+			if !strings.Contains(row, want) {
+				t.Errorf("%v: %s shows %q, want %q in it", size, theme.Name, row, want)
+			}
+		}
+	}
+}

@@ -405,11 +405,43 @@ func diagnosisMatrix() []matrixCase {
 			id: "captive_portal", evidence: []ProbeID{ProbeInternet},
 		},
 		{
-			name: "targeted DNS failure", target: tls, order: webOrder,
+			name: "targeted without egress or DNS", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail)}),
+			summary: "Offline: neither the system resolver nor direct TCP to the egress check's reference endpoints is working.",
+			verdict: VerdictNetwork, focus: ProbeInternet,
+			id: "offline", evidence: []ProbeID{ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "targeted name that does not exist without egress", target: tls, order: webOrder,
+			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: {Status: StatusFail, DNSNotFound: true}}),
 			summary: "Cannot resolve example.com: DNS failure.",
 			verdict: VerdictDNS, focus: ProbeDNS,
 			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet},
+		},
+		{
+			name: "targeted without egress, the second lookup knows no such name", target: tls, order: append(slices.Clone(webOrder), ProbeDNSPublic),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail), ProbeDNSPublic: {Status: StatusPass, DNSNotFound: true},
+			}),
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeDNSPublic, ProbeInternet},
+		},
+		{
+			name: "targeted without egress or DNS, but QUIC got out", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail), ProbeQUIC: ok(StatusPass),
+			}),
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet},
+		},
+		{
+			name: "targeted DNS failure without an egress check", target: tls, order: []ProbeID{ProbeDNS, ProbeTargetTCP},
+			res:     map[ProbeID]ProbeResult{ProbeDNS: ok(StatusFail), ProbeTargetTCP: ok(StatusSkip)},
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS},
 		},
 		{
 			name: "targeted DNS failure with working egress", target: tls, order: webOrder,

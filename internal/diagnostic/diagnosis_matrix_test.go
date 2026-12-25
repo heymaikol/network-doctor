@@ -240,7 +240,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusWarn), ProbeInternet: ok(StatusPass), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online: direct TCP egress and DNS both work.", verdict: VerdictDegraded,
+			summary: "Online, but some checks are degraded (see the ! rows for details).", verdict: VerdictDegraded,
 		},
 		{
 			name: "generic proxy-only network", order: []ProbeID{ProbeIface, ProbeInternet, ProbeProxy, ProbeDNS},

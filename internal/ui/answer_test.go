@@ -339,9 +339,9 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 			if panel < 0 {
 				t.Fatalf("no Checks section on screen:\n%s", v)
 			}
-			// Refusals put the full technical answer behind Expand.
+			// Refusals and good results put the full technical answer behind Expand.
 			full, shown := v, m
-			if s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
+			if s.blamed == "" || s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
 				shown = press(t, nm, "a")
 				full = shown.View()
 				lines = viewLines(full)
@@ -374,6 +374,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				if i >= 0 || strings.Contains(banner, "Fix:") || strings.Contains(banner, "Evidence:") {
 					t.Fatalf("healthy run blamed=%d or leaked guidance:\n%s", i, banner)
 				}
+				panel := firstBodyLine(viewLines(v))                                                   // before Expand
 				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7+3 { // three rows are the path picture
 					t.Errorf("healthy completion not concise (panel=%d)", panel)
 				}
@@ -501,6 +502,12 @@ func TestAnswerVerdictSeverityAndBlamedRowFocus(t *testing.T) {
 			t.Errorf("%s: verdict=%q line=%q exit=%d", tc.name, verdict, m.verdictLine(), ExitCode(m))
 		}
 		m.reasons = true
+		if tc.wantVerdict == diagnostic.VerdictOK {
+			if strings.Contains(m.banner(), summary) {
+				t.Errorf("%s: a good result says it twice before Expand:\n%s", tc.name, m.banner())
+			}
+			m.expanded = true
+		}
 		banner := m.banner()
 		if !strings.HasPrefix(banner, tc.wantGlyph+" "+plainHeadline(m)) || !strings.Contains(banner, "\n  Technical: "+summary) {
 			t.Errorf("%s banner format wrong:\n%s", tc.name, banner)

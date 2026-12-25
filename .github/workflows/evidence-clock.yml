@@ -5,24 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
-  profile:
+  reset:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
-      - name: does the suggested command run the user's profile
-        shell: pwsh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: a real peer reset, 200 times
+        shell: bash
         run: |
-          foreach ($shell in 'powershell', 'pwsh') {
-            $p = & $shell -NoProfile -Command '$PROFILE.CurrentUserAllHosts'
-            New-Item -ItemType File -Force $p | Out-Null
-            Set-Content $p "'PROFILE OF $shell WAS RUN'"
-          }
-          Set-Service w32time -StartupType Disabled; Stop-Service w32time -Force -ErrorAction SilentlyContinue
-          "time service: $((Get-Service w32time).Status)"
-          foreach ($line in 'powershell Get-Date', 'powershell -NoProfile Get-Date') {
-            "`n#### $line"
-            '-- typed into cmd';                cmd /c "$line 2>&1"; "exit $LASTEXITCODE"
-            '-- typed into Windows PowerShell'; powershell -NoProfile -Command $line; "exit $LASTEXITCODE"
-            '-- typed into PowerShell 7';       pwsh -NoProfile -Command $line; "exit $LASTEXITCODE"
-          }
-          exit 0
+          go test -tags integration -count=200 -run 'TestAPeerResetIsNamedLoopback' ./internal/diagnostic 2>&1 | tee out.txt | tail -20 || true
+          echo "with 10053 in the text: $(grep -c 'aborted by the software' out.txt)"
+      - name: the whole package
+        shell: bash
+        run: go test -count=1 ./internal/diagnostic
+      - name: the abort, by name
+        shell: bash
+        run: go test -count=1 -v -run 'LocalAbort|ConnectionReset|DeadSocket|TLSFix|WrappedReset' ./internal/diagnostic | grep -E '^(=== RUN|---|ok|FAIL|PASS|    ---)' | tail -40

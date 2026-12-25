@@ -49,7 +49,7 @@ Only explicitly absolute inputs support comparisons with system resolution.
 <p>System resolution keeps its normal search and hosts-file behavior. Local overrides are never credited as public DNS answers. Even matching name scope does not prove identical wire questions or which system resolver or local source supplied an address.</p>
 </details>
 
-Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **⊘ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
+Each row lands in one of five states: **✓ Pass**, **! Warn** (reachable but degraded: high latency, some addresses failing, an ambiguous source interface), **✗ Fail**, **○ Skip** (a prerequisite failed), or **– N/A** (doesn't apply, e.g. DNS on an IP literal). Warn never counts as a failure.
 
 <p class="probe-ledger-hint">On narrow screens, scroll the table to read the probe notes.</p>
 

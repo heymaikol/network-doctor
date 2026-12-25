@@ -73,7 +73,8 @@ func drawAll(runs uint64, fn func()) {
 }
 
 // bytesOfDraws returns the bytes allocated under drawAll so far. A stack that
-// was cut off counts as well, so that no allocation of a draw is left out.
+// was cut off counts as well. The profile leaves out an allocation of less than
+// 16 bytes that fits into a block already begun; the allocation count has it.
 func bytesOfDraws() (bytes int64) {
 	runtime.GC() // the profile shows an allocation
 	runtime.GC() // after the second collection
@@ -101,7 +102,8 @@ func bytesOfDraws() (bytes int64) {
 
 var allocControlSink []byte
 
-// What a draw allocates has to show, even if only the first one does. What
+// What a draw allocates has to show, even if only the first one does. Both
+// numbers are rounded down per draw, so less than a byte per draw does not. What
 // another goroutine allocates in the meantime must not be blamed on the draws.
 func TestMeasuredBytesAreThoseOfTheDraws(t *testing.T) {
 	allocate := func() { allocControlSink = make([]byte, 320) }

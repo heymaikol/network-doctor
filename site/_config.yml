@@ -48,6 +48,11 @@ defaults:
     values:
       layout: doc
       image: /assets/social-preview.png
+  # Keep ownership verification available without listing it as search content.
+  - scope:
+      path: "google4c08dfd4811462e1.html"
+    values:
+      sitemap: false
   # These pages originate in docs/ or the separate wiki. Their search snippets
   # belong to the site shell, not to the files edited in those repositories.
   - scope:

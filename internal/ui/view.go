@@ -851,9 +851,13 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// the answer above it, not about the row the cursor is on. It is already
 	// laid out to the terminal width, so it is not wrapped again.
 	path := ""
-	if p := m.pathView(); p != "" {
+	pathLater := m.height > 0 && m.target == nil
+	if pathLater {
+		path = pathBlankRows[:m.drawPath(nil)] // its rows, drawn below once they are known to stay
+	} else if p := m.pathView(); p != "" {
 		path = p + "\n"
 	}
+	strip := path
 	help := m.renderHelpView(deferred)
 	if m.entering {
 		help = m.promptView(true)
@@ -892,6 +896,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// The answer and the header outrank the menu, so it is given the rows
 		// they leave rather than pushing them off the top of the screen.
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
+	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if path != "" && ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+		if boxes := m.pathBoxes(); boxes != "" {
+			path = "\n" + boxes + "\n"
+		}
 	}
 	tail := help + "\n"
 	bodyExtra := 2
@@ -980,7 +990,17 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// before the selected evidence; and the final height clamp can only cut from
 		// the bottom. The Check details view keeps the complete selected evidence
 		// reachable when even the smallest body cannot share the screen.
-		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+		// The picture may take rows from the text beside the list, which Check
+		// details has in full, but never a check.
+		readable := func() bool {
+			bodyPlan.init(m, deferred, shown, hiddenPass, hiddenNA)
+			return bodyPlan.readable(m, maxBody())
+		}
+		if path != strip && overflows() && !readable() {
+			topLines += strings.Count(strip, "\n") - strings.Count(path, "\n")
+			path = strip
+			tryFull()
+		}
 		if ordinaryHelp && overflows() {
 			tail = m.compactHelpView(deferred) + "\n"
 			tailLines = strings.Count(tail, "\n")
@@ -996,6 +1016,16 @@ func (m *model) layout(elaborate bool) (string, bool) {
 			if s := shrink(target); s != "" {
 				body, bodyH, rendered = s, lipgloss.Height(s), true
 			}
+		}
+		// Without a site the path only sums up the Checks list, so it never costs
+		// the list a row.
+		if path != "" && m.target == nil && needsBodyFit() && !readable() {
+			topLines -= strings.Count(path, "\n")
+			path = ""
+			tryFull()
+		}
+		if pathLater && path != "" && path == strip {
+			path = m.pathView() + "\n"
 		}
 		// Step A: shrink body to the available budget (at least bodyFloor).
 		// Skip doomed bodyFloor renders while maxBody() < bodyFloor; if
@@ -1573,6 +1603,17 @@ func (p *bodyLayout) checksRowsAt(m *model, budget int) []string {
 	return out
 }
 
+// readable reports whether a body of that many rows still has every check, and
+// beside the list the first of its text. Stacked, both share the rows, so
+// anything less than all of them costs a check.
+func (p *bodyLayout) readable(m *model, rows int) bool {
+	if p.stacked || rows < boxesBodyMin {
+		return false
+	}
+	return lipgloss.Height(strings.Join(p.checksRowsAt(m, 0), "\n")) <= rows &&
+		(len(p.rightRows) == 0 || p.fitRightLines(rows) != nil)
+}
+
 func (p *bodyLayout) render(m *model, deferred bool, rows int, shown []int, hiddenPass, hiddenNA int) string {
 	p.init(m, deferred, shown, hiddenPass, hiddenNA)
 	if p.stacked {
@@ -1739,10 +1780,11 @@ func (m *model) whyRows() []string {
 // moment the cursor row has something to say.
 func (m *model) detailRows(deferred bool, width int) []string {
 	if deferred {
-		return []string{
-			m.st.renderPanelTitle("Details"),
-			m.st.renderFaint("Run checks to see details."),
+		hint := "Run checks to see details."
+		if m.keys.label(ctxList, actRestart) == "" {
+			hint = "Nothing was checked yet." // no key starts them
 		}
+		return []string{m.st.renderPanelTitle("Details"), m.st.renderFaint(hint)}
 	}
 	// No row to describe: --check and --skip can between them select nothing
 	// at all, and a run with no checks has no evidence to lay out.
@@ -3152,12 +3194,41 @@ func (m *model) confirmText() string {
 		display
 }
 
+// Keep the cursor on the address row when the full prompt has already yielded.
+func (m *model) shortAddress(line string) string {
+	width := min(fitPanelWidth(m.st.focusPanel, m.width), 76) - m.st.focusPanel.GetHorizontalPadding()
+	label := textWidth(m.input.Prompt)
+	room := width - label
+	total := textWidth(line)
+	if total <= width || room < 5 {
+		return line
+	}
+	value := m.input.Value()
+	if value == "" {
+		input := m.input
+		input.Placeholder = "empty for a general check"
+		return input.View()
+	}
+	// The editor counts runes, but the terminal scrolls by display cells.
+	cursor := textWidth(string([]rune(value)[:m.input.Position()]))
+	// Reserve two ellipses and a wide cell under the cursor.
+	left := min(cursor-(room-4)/2, total-width+2)
+	if left > 0 {
+		line = m.st.renderKey(m.input.Prompt) + "…" + ansi.TruncateLeft(line, label+left, "")
+	}
+	return truncateText(line, width, "…")
+}
+
 // promptView is the panel that asks for an address, shown in place of the help
 // bar and titled like the action that opens it. withForms adds what to type;
 // View drops that when the terminal is too short (the input and any job pane
 // always outrank it).
 func (m *model) promptView(withForms bool) string {
-	body := m.st.panelTitle.Render("Check another address") + "\n" + m.input.View()
+	field := m.input.View()
+	if !withForms {
+		field = m.shortAddress(field)
+	}
+	body := m.st.panelTitle.Render("Check another address") + "\n" + field
 	if withForms {
 		body += "\n\n" + m.st.faint.Render(promptForms)
 	}
@@ -4160,7 +4231,7 @@ func (m *model) bannerWith(elaborate bool, keys string, account techAccount) str
 	if m.toolbox && !m.chainRan() {
 		restart := m.keys.label(ctxList, actRestart)
 		actions := m.keys.label(ctxList, actActions)
-		return m.st.sel.Render(restart) + " check connection · " + m.st.sel.Render(actions) + " browse tools"
+		return m.st.renderSel(actions+" browse tools") + " · " + m.st.renderKey(restart) + " start checks"
 	}
 	// A paused run never shows the spinner: no new pass starts while paused. A
 	// run with no confirmed pass has no verdict to show. A pass that started

@@ -261,7 +261,7 @@ func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
 					lineWith(lines, "Technical:") >= 0 || lineWith(lines, "Next: press") >= 0 {
 					t.Fatal(base)
 				}
-				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9) {
+				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9+4) { // four rows are the path picture
 					t.Fatal("checks displaced by repeated advice", lines)
 				}
 				details := openCheckDetails(t, m)
@@ -686,7 +686,8 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		tb := newModel(mustTarget(t, "example.com:443"), true)
 		_, tv := renderAt(t, tb)
 		tplain := ansi.Strip(tv)
-		if !strings.Contains(tplain, "r check connection") || !strings.Contains(tplain, "space browse tools") || tb.answerRow() >= 0 {
+		want := tb.keys.label(ctxList, actActions) + " browse tools · " + tb.keys.label(ctxList, actRestart) + " start checks"
+		if !strings.Contains(tplain, want) || tb.answerRow() >= 0 {
 			t.Error("toolbox does not present the idle prompt")
 		}
 		for _, premature := range []string{"Fix:", "Evidence:", "Next: press"} {

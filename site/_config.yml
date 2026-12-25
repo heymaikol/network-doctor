@@ -197,9 +197,9 @@ defaults:
       path: "wiki/WiFi-Connected-but-No-Internet.md"
     values:
       description: >-
-        Wi-Fi connected but no internet? Check whether the problem is on one
-        device or the whole network, then diagnose DNS, TCP, TLS, and HTTP
-        with Network Doctor on Linux, macOS, and Windows.
+        Wi-Fi connected but no internet? Try another site and, if possible,
+        another device on the same Wi-Fi. Free steps first, Network Doctor
+        if you're still stuck.
   - scope:
       path: "wiki/DNS-Server-Not-Responding.md"
     values:

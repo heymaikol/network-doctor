@@ -238,7 +238,7 @@ func toolsFor(t *diagnostic.Target, goos string, b toolBind) []Tool {
 		// mtr report mode only, never curses inside our TUI. Report mode
 		// prints nothing until the last cycle, so a run cut short by the
 		// default budget yields no output at all; five cycles plus reverse DNS
-		// against a distant host regularly passes 12s, so it gets its own.
+		// against a distant host can take longer, so it gets its own.
 		mt := boundTool(quote, "m", "path quality", "mtr", b.named("-I", "-a"), host, "--report", "--report-cycles", "5")
 		mt.Timeout = 45 * time.Second
 		// Both Linux and BSD traceroute take -i device and -s src_addr. The BSD

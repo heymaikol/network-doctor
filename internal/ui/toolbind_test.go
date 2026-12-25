@@ -373,9 +373,9 @@ func TestToolsForAnIPv6Address(t *testing.T) {
 	}
 }
 
-// Most paths have routers that never answer. A trace has to outlast them all,
-// or it is cut off before it reaches the host.
-func TestTraceOutlastsSilentRouters(t *testing.T) {
+// Most paths have routers that never answer, and many hosts ignore pings. A tool
+// has to outlast them, or it is cut off before it says so.
+func TestToolsOutlastSilence(t *testing.T) {
 	for goos, silent := range map[string]time.Duration{
 		"linux":   20 * 2 * time.Second,
 		"darwin":  20 * 2 * time.Second,
@@ -384,5 +384,9 @@ func TestTraceOutlastsSilentRouters(t *testing.T) {
 		if tool := toolByKey(t, toolsFor(mustTarget(t, "example.com"), goos, toolBind{}), "t"); tool.Timeout <= silent {
 			t.Errorf("%s: %s stops after %v, 20 silent routers take %v", goos, tool.Bin, tool.Timeout, silent)
 		}
+	}
+	// Measured with two dead name servers on Linux.
+	if toolTimeout <= 17*time.Second {
+		t.Errorf("tools stop after %v, before they can say that they did not find the host", toolTimeout)
 	}
 }

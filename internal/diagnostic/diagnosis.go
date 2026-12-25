@@ -442,6 +442,8 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// over them, because a difference between two answers is a
 			// degradation and they are outages.
 			return blame(DiagnosisDNSDisagreement, ProbeDNSPublic, "Online, but system DNS and public DNS disagree; split DNS or filtering may be intentional (see the DNS rows).", gv, ProbeDNS)
+		case ip && dn && gv == VerdictDegraded:
+			return plain("Online, but some checks are degraded (see the ! rows for details).", gv)
 		case ip && dn:
 			return plain("Online: direct TCP egress and DNS both work.", gv)
 		case warn(ProbeInternet) && res[ProbeInternet].downgraded && dn && prx:

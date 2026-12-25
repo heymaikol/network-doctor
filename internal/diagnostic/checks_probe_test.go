@@ -614,7 +614,7 @@ func TestASlowNameLookupIsDegradedNotBroken(t *testing.T) {
 		order  []ProbeID
 		want   string
 	}{
-		{nil, []ProbeID{ProbeInternet, ProbeDNS}, "Online: direct TCP egress and DNS both work."},
+		{nil, []ProbeID{ProbeInternet, ProbeDNS}, "Online, but some checks are degraded (see the ! rows for details)."},
 		{&Target{Host: "example.com", Port: 443}, []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP}, "The target works, but some checks are degraded (see the ! rows for details)."},
 	} {
 		if d := Interpret(tc.target, tc.order, res); d.Verdict != VerdictDegraded || len(d.Findings) != 0 || d.Summary != tc.want {

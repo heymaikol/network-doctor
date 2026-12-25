@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
 )
 
 // Issue 438: the reference dials failed, the link recovered, and later checks
@@ -72,6 +74,33 @@ func TestMissingRouteIsNamedWhileLocalDNSAnswers(t *testing.T) {
 			d := Interpret(nil, order, res)
 			if len(d.Findings) == 0 || d.Findings[0].ID != c.want || d.Blamed != ProbeInternet || d.Verdict != VerdictNetwork {
 				t.Errorf("got %+v, want %s on the internet row", d, c.want)
+			}
+		})
+	}
+}
+
+// The comparison of both lookups turns the public row to WARN. What it answered
+// still came from outside, so it still speaks against a missing way out.
+func TestDisputedPublicAnswerIsStillAnAnswerFromOutside(t *testing.T) {
+	system := ProbeResult{Status: StatusPass, Addrs: []net.IP{net.IPv4(10, 0, 0, 7)}}
+	for name, public := range map[string]ProbeResult{
+		"another address": {Status: StatusPass, Addrs: []net.IP{net.IPv4(203, 0, 113, 7)}, DNSNameScope: snapshot.DNSNameAbsolute},
+		"no such name":    {Status: StatusPass, DNSNotFound: true, DNSNameScope: snapshot.DNSNameAbsolute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := map[ProbeID]ProbeResult{
+				ProbeIface:     ok(StatusPass),
+				ProbeInternet:  {Status: StatusFail, Cause: RouteCauseNoDefaultRoute},
+				ProbeDNS:       system,
+				ProbeDNSPublic: public,
+			}
+			Finalize(res)
+			if res[ProbeDNSPublic].Status != StatusWarn {
+				t.Fatalf("the public row is %v, want WARN", res[ProbeDNSPublic].Status)
+			}
+			d := Interpret(nil, []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeDNSPublic}, res)
+			if len(d.Findings) == 0 || d.Findings[0].ID != DiagnosisDirectEgressBlocked {
+				t.Errorf("got %+v, want %s", d.Findings, DiagnosisDirectEgressBlocked)
 			}
 		})
 	}

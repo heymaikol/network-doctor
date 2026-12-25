@@ -469,8 +469,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				summary = "Online but degraded: one connectivity check returned an unexpected response (see the ! row for details)."
 			}
 			return blame(DiagnosisDirectEgressDegraded, ProbeInternet, summary, gv, ProbeDNS)
-		case fail(ProbeInternet) && dn && localPathObserved(res[ProbeInternet].Cause) &&
-			!pass(ProbeQUIC) && !pass(ProbeDNSPublic) && !pass(ProbeDNSEncrypted):
+		case fail(ProbeInternet) && dn && localPathObserved(res[ProbeInternet].Cause) && !answeredFromOutside(res):
 			// A name server on this network, or a local cache, can answer
 			// while nothing leaves it. A row that did get out keeps the
 			// filtered-network answer below.
@@ -1031,6 +1030,16 @@ func certificateRejected(cause string) bool {
 func directEgressOK(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeInternet]
 	return ok && functional(r.Status) && !r.downgraded
+}
+
+// answeredFromOutside reports whether something beyond this network answered
+// although the egress check got nowhere. WARN counts as well: reconcileDNS puts
+// it on a public answer that differs from the system's.
+func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
+	return slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
+		r, ok := res[id]
+		return ok && functional(r.Status)
+	})
 }
 
 // The egress row is a sample, not an oracle. It dials a fixed pair of anycast

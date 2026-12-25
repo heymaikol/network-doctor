@@ -267,8 +267,8 @@ changes inside one incident. Press `i` to inspect the
 latest incident. A timeline comes first: the last full check that passed, what failed
 and for how long, a move to another network interface seen in the same run, stretches
 in which Watch was paused, and the first run that passed again. Passed does not
-mean that a website is healthy: one that answers with an error page has answered. The technical
-record with every recorded change follows below it.
+mean that a website is healthy: one that answers with an error page has answered. Press `e` for
+the technical record with every recorded change.
 Press left/right to select another retained incident, and `w` there
 to save the selected incident as `.ndoc`. Press `Esc` to return to the results
 without stopping Watch Mode. With the default keys, press `q` on the results
@@ -322,7 +322,7 @@ The TUI's default key bindings:
 | `a` | expand the checks a finished run collapsed, and collapse them again |
 | `e` | show why the selected diagnosis follows from the observed checks, and return to normal details |
 | `D` | open the selected check's complete evidence. Use `←` or `→` to change checks and `↑` or `↓` to scroll. Press `q` or `esc` to return to the current check |
-| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, and `w` to save it as `.ndoc` |
+| `i` | in Watch Mode, inspect recorded incidents; use left/right to choose one, `e` for its technical record, and `w` to save it as `.ndoc` |
 | `p` | in Watch Mode, pause or resume the scheduled passes; outside Watch Mode `p` runs the ping drill-down |
 | `v` | show the cached LAN map, or confirm and run discovery when no LAN scan exists |
 | `B` | read [Bluetooth adapter state](#bluetooth-on-linux) once on Linux |

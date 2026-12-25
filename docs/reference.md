@@ -2095,6 +2095,7 @@ These change between two runs of a machine that did not change, so treating them
 - `created_at`, the capture time. When present, it is shown in the report header for context and is never a difference.
 - `duration_ms` on a check and on a connection attempt. Both are the measurement itself.
 - `detail` and `fix` on a check, `summary` on the diagnosis and on a finding. All four are derived sentences that quote measurements ("in 41ms"), and the format documents them as never parsed back. `status` and `cause` are the machine-readable form of what they say, and those are compared.
+- `error` on a connection attempt, where both sides recorded the same `cause`. The text names a random local port; the cause says what happened.
 - `name` on a check, which is display text built from the probe and the target.
 - The order of resolved addresses, connection attempts, findings, and the `--check`/`--skip` selection. Order there is the resolver's, the dialer's, or the order you typed, and it is not the shape of anything. Order **is** kept where it carries meaning: a check's `deps`, a finding's `evidence`, and its `causal_evidence` are compared as ordered lists.
 - Movement of less than a second in `clock_offset_ms`. The offset is read from a header that has whole seconds only.

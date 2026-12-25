@@ -1210,7 +1210,11 @@ func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
 		spelling := b[0].IP
 		attemptPath := path + "attempts." + spelling
 		if len(b) == 1 && len(a) == 1 {
-			d.field(SectionCheck, id, attemptPath+".error", id+" connection attempt to "+spelling, b[0].Error, a[0].Error)
+			// The error text names a random local port and whichever system
+			// call noticed the failure. One cause on both sides is one failure.
+			if b[0].Cause == "" || b[0].Cause != a[0].Cause {
+				d.field(SectionCheck, id, attemptPath+".error", id+" connection attempt to "+spelling, b[0].Error, a[0].Error)
+			}
 			d.field(SectionCheck, id, attemptPath+".cause", id+" connection cause for "+spelling, b[0].Cause, a[0].Cause)
 			d.field(SectionCheck, id, attemptPath+".aborted", id+" connection aborted for "+spelling, strconv.FormatBool(b[0].Aborted), strconv.FormatBool(a[0].Aborted))
 		} else {
@@ -1274,7 +1278,11 @@ func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {
 func attemptOutcomes(attempts []snapshot.Attempt) string {
 	out := make([]string, 0, len(attempts))
 	for _, a := range attempts {
-		out = append(out, "error="+strconv.Quote(a.Error)+", cause="+strconv.Quote(a.Cause)+", aborted="+strconv.FormatBool(a.Aborted))
+		outcome := "cause=" + strconv.Quote(a.Cause)
+		if a.Cause == "" {
+			outcome = "error=" + strconv.Quote(a.Error)
+		}
+		out = append(out, outcome+", aborted="+strconv.FormatBool(a.Aborted))
 	}
 	slices.Sort(out)
 	return strings.Join(slices.Compact(out), "; ")

@@ -162,6 +162,27 @@ func TestRemediationPicksThePlatformCommand(t *testing.T) {
 	}
 }
 
+// TestLostIPv6LooksAtIPv6Routes: "ip route" and "route print -4" show IPv4
+// only, so the missing route the advice asks about would never be in them.
+func TestLostIPv6LooksAtIPv6Routes(t *testing.T) {
+	d := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded, Focus: ProbeInternet}}}
+	for _, tt := range []struct {
+		cause, goos string
+		want        string
+	}{
+		{FamilyCauseIPv6Unreachable, "linux", "ip -6 route"},
+		{FamilyCauseIPv6Unreachable, "darwin", "netstat -rn -f inet6"},
+		{FamilyCauseIPv6Unreachable, "windows", "route print -6"},
+		{FamilyCauseIPv4Unreachable, "linux", "ip route"},
+		{FamilyCauseIPv4Unreachable, "windows", "route print -4"},
+	} {
+		res := map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Cause: tt.cause}}
+		if rem, ok := Remediate(d, res, tt.goos); !ok || rem.CommandLine() != tt.want {
+			t.Errorf("%s on %s suggests %q, want %q", tt.cause, tt.goos, rem.CommandLine(), tt.want)
+		}
+	}
+}
+
 // TestRemediationWithoutACommand pins the other half of the contract: prose
 // alone where nothing local is worth inspecting. A command invented to fill
 // the field would be one more thing for a reader to run for no reason.

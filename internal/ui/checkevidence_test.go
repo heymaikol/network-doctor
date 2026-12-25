@@ -146,7 +146,7 @@ func TestConsequenceSaysItIsDownstream(t *testing.T) {
 }
 
 // TestHealthyCheckStaysInspectableAndShort: a passing row keeps every
-// measurement it took and spends nothing on saying that all is well.
+// measurement it took in Check details, and beside the checks only its result.
 func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	m := newModel(mustTarget(t, "example.com:443"), false)
 	m.width, m.height = 100, 40
@@ -157,6 +157,10 @@ func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	r.Attempts = []diagnostic.Attempt{{IP: net.ParseIP("93.184.216.34"), Dur: 23 * time.Millisecond}}
 	m.results[diagnostic.ProbeTargetTCP] = r
 	m.selected = probeIndex(t, m, diagnostic.ProbeTargetTCP)
+	if rows := plainDetails(m); !slices.Equal(rows, []string{"PASS: connected in 23ms"}) {
+		t.Errorf("beside the checks a passing row says more than its result:\n%s", strings.Join(rows, "\n"))
+	}
+	m.detailsViewing = true
 	rows := plainDetails(m)
 	if rows[0] != "PASS: connected in 23ms" {
 		t.Errorf("a passing row opens on %q:\n%s", rows[0], strings.Join(rows, "\n"))
@@ -168,6 +172,29 @@ func TestHealthyCheckStaysInspectableAndShort(t *testing.T) {
 	}
 	if len(rows) > 4 {
 		t.Errorf("a passing row with one address costs %d rows:\n%s", len(rows), strings.Join(rows, "\n"))
+	}
+}
+
+// TestAReusedPassSaysSoBesideTheChecks: a passing row keeps its measurements for
+// Check details, but not that they come from an earlier Watch pass.
+func TestAReusedPassSaysSoBesideTheChecks(t *testing.T) {
+	clock := newFakeWatchClock()
+	m := tuiWatchSetup(t, clock, &tuiLink{})
+	clock.advance(5 * time.Second)
+	m = startWatchPass(t, m)
+	m.width, m.height = 100, 40
+	seen := false
+	for i, p := range m.probes {
+		m.selected, m.selMoved = i, true
+		_, reused := m.results[p.ID].ReusedFrom()
+		rows := plainDetails(m)
+		if said := rowIndex(rows, "reused, measured ") >= 0; said != reused {
+			t.Errorf("%s: reused = %v, said = %v:\n%s", p.ID, reused, said, strings.Join(rows, "\n"))
+		}
+		seen = seen || reused
+	}
+	if !seen {
+		t.Fatal("stable pass reused no row")
 	}
 }
 

@@ -50,9 +50,9 @@ type matrixCase struct {
 func ok(s Status) ProbeResult { return ProbeResult{Status: s} }
 
 // reached is a successful endpoint connect, carrying the address that answered
-// the way the probe records it.
+// and the way to it the way the probe records them.
 func reached(ip string) ProbeResult {
-	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip)}
+	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip), Source: homeIP, Routes: outThroughGateway(net.ParseIP(ip))}
 }
 
 // disagreed is the independent DNS row as reconcileDNS leaves it when the two
@@ -841,6 +841,23 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusFail),
 				ProbeDNS: ok(StatusNA), ProbeTargetTCP: reached("100.100.100.100"),
+			},
+			summary: "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.",
+			verdict: VerdictDegraded, focus: ProbeInternet,
+			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
+		},
+		{
+			// And with a public address that is only next door: the interface
+			// of general traffic reaches it without the gateway, so it never
+			// left this network either.
+			name: "neighbor's public address works, direct egress blocked", target: tcp,
+			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{
+					Destination: net.ParseIP("1.1.1.1"), Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("93.184.216.33"), Tunnel: TunnelDirect}}},
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusPass),
+				ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35"), Routes: []RouteDecision{{
+					Destination: net.ParseIP("93.184.216.34"), Family: "ipv4", Iface: "eth0", Tunnel: TunnelDirect, Reason: RouteReasonOnLink}}},
 			},
 			summary: "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.",
 			verdict: VerdictDegraded, focus: ProbeInternet,

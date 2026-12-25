@@ -78,6 +78,69 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// routeKey hands a key to what owns the keyboard.
+func (m *model) routeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.helping {
+		return m.handleHelpKey(msg)
+	}
+	// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
+	// matches no binding; replay them one at a time, so a fast chord and a
+	// slow chord behave identically.
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
+		var cmds []tea.Cmd
+		cur := tea.Model(*m)
+		for _, r := range msg.Runes {
+			var cmd tea.Cmd
+			cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			cmds = append(cmds, cmd)
+		}
+		return cur, tea.Batch(cmds...)
+	}
+	// Ctrl+C while the confirm gate is up cancels the gate, not the app.
+	if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if msg.Type == tea.KeyCtrlC {
+		// Ctrl+C reaches quit directly rather than through the quit
+		// binding: it is the terminal's own way out, and rebinding quit
+		// must not take it away.
+		if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
+			return m.quit()
+		}
+		next := *m
+		cmd := next.setNotice(ctrlCNotice, false)
+		return next, cmd
+	}
+	if m.confirmTool != nil {
+		return m.handleConfirmKey(msg)
+	}
+	if m.verifying {
+		return m.handleVerifyKey(msg)
+	}
+	if m.theming {
+		return m.handleThemeKey(msg)
+	}
+	if m.entering {
+		return m.handlePromptKey(msg)
+	}
+	if m.incidentViewing {
+		return m.handleIncidentKey(msg)
+	}
+	if m.retestView != nil {
+		return m.handleRetestViewKey(msg)
+	}
+	if m.detailsViewing {
+		return m.handleDetailsKey(msg)
+	}
+	if m.viewing {
+		return m.handleViewKey(msg)
+	}
+	if m.actionsOpen {
+		return m.handleActionsKey(msg)
+	}
+	return m.handleKey(msg)
+}
+
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	act, pending := m.resolveKey(ctxList, msg.String())
 	m.pendingKeys = pending
@@ -183,13 +246,7 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			}
 			return m, m.setNotice("there is no explanation for this result", false)
 		}
-		m.explaining = !m.explaining
-		if m.explaining {
-			if i := m.focusRow(); i >= 0 {
-				m.selected = i
-			}
-		}
-		return m, nil
+		return m.explainWhy()
 	case actBluetooth:
 		ctx, cancel := context.WithCancel(context.Background())
 		view := &bluetoothView{cancel: cancel, text: "Reading local Bluetooth state..."}
@@ -246,39 +303,8 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actSwitchJob:
 		return m, m.switchJob()
-	case actUp:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(-1)
-			return m, nil
-		}
-		m.moveRow(-1)
-		return m, nil
-	case actDown:
-		m.explaining = false
-		if m.networkMap {
-			m.moveMap(1)
-			return m, nil
-		}
-		m.moveRow(1)
-		return m, nil
-	case actTop:
-		m.explaining = false
-		if m.networkMap {
-			at, _ := m.mapCursor()
-			*at = 0
-			return m, nil
-		}
-		m.moveRow(-len(m.probes))
-		return m, nil
-	case actBottom:
-		m.explaining = false
-		if m.networkMap {
-			at, n := m.mapCursor()
-			*at = max(n-1, 0)
-			return m, nil
-		}
-		m.moveRow(len(m.probes))
+	case actUp, actDown, actTop, actBottom:
+		m.moveCursor(act)
 		return m, nil
 	case actOpen:
 		// Two steps, because a device is not an endpoint: the first opens the
@@ -404,6 +430,26 @@ func (m *model) mapCursor() (*int, int) {
 		return &m.svc.sel, len(m.svc.scan.Open)
 	}
 	return &m.mapSelected, len(m.cur.lanHosts)
+}
+
+// moveCursor moves the row in use, on the map or in the list of checks.
+func (m *model) moveCursor(act keyAction) {
+	m.explaining = false
+	const everyRow = 1 << 16 // both stop at their ends
+	delta := 1
+	switch act {
+	case actUp:
+		delta = -1
+	case actTop:
+		delta = -everyRow
+	case actBottom:
+		delta = everyRow
+	}
+	if m.networkMap {
+		m.moveMap(delta)
+	} else {
+		m.moveRow(delta)
+	}
 }
 
 // moveMap walks the map's cursor by delta and clamps it at both ends.
@@ -554,6 +600,7 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshViewport()
 		return m, cmd
 	}
+	m.fitViewport(m.vpHeight()) // a page is what the reader sees
 	act, pending := m.resolveKey(ctxViewer, msg.String())
 	m.pendingKeys = pending
 	switch act {
@@ -628,16 +675,45 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// explainsWith says whether key is, or starts, what explains the result.
+func (m *model) explainsWith(key string) bool {
+	return slices.ContainsFunc(m.keys.keysFor(ctxList, actExplain), func(seq string) bool {
+		return splitSeq(seq)[0] == key
+	})
+}
+
 func (m *model) canBrowseDetails() bool {
 	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
 		return false
 	}
-	for _, key := range []string{"left", "right"} {
-		if _, bound := m.keys.lookupSeq(ctxViewer, key); bound || m.keys.isPrefix(ctxViewer, []string{key}) {
-			return false
+	if m.why != nil && (m.explainsWith("left") || m.explainsWith("right")) {
+		return false // the key that opened the reasons closes them
+	}
+	return !m.keys.takes(ctxViewer, "left") && !m.keys.takes(ctxViewer, "right") && len(m.checkRows()) > 1
+}
+
+// resolveViewerKey is resolveKey for a view. The key that opened the reasons
+// closes them too, unless the viewer uses it. Once a sequence for that has
+// begun, its next key belongs to it and not to what the view does with it.
+func (m *model) resolveViewerKey(key string) (keyAction, []string) {
+	if m.why == nil {
+		return m.resolveKey(ctxViewer, key)
+	}
+	if seq := append(slices.Clone(m.pendingKeys), key); !m.keys.takes(ctxViewer, seq[0]) {
+		if act, _ := m.lookupKey(ctxList, seq); act == actExplain {
+			return act, nil
+		}
+		if m.keys.startsSeq(ctxList, actExplain, seq) {
+			return actNone, seq
 		}
 	}
-	return len(m.checkRows()) > 1
+	act, pending := m.resolveKey(ctxViewer, key)
+	if act == actNone && len(pending) == 0 && len(m.pendingKeys) > 0 {
+		alone := *m // the key that ended a sequence still has its own turn
+		alone.pendingKeys = nil
+		return alone.resolveViewerKey(key)
+	}
+	return act, pending
 }
 
 // The arrows browse checks only when both are free in the viewer keymap.
@@ -656,14 +732,16 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshDetailsViewport(true)
 		return m, nil
 	}
-	act, pending := m.resolveKey(ctxViewer, msg.String())
+	act, pending := m.resolveViewerKey(msg.String())
 	m.pendingKeys = pending
 	if len(pending) > 0 {
 		return m, nil
 	}
-	switch act {
-	case actClearFilter, actBack:
+	if act == actClearFilter || act == actBack || act == actExplain {
 		m.closeDetailsViewer()
+		return m, nil
+	}
+	switch act {
 	case actUp:
 		m.detailsVP.ScrollUp(1)
 	case actDown:
@@ -684,7 +762,61 @@ func (m model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// whyReturn is the result that Check details covers while it shows the reasons
+// for want of room beside the answer.
+type whyReturn struct {
+	selected   int
+	explaining bool
+}
+
+// explainWhy opens or closes the reasons for the result, and never without the
+// reader seeing it. They open in place where the whole answer fits with the key
+// that closes them. A smaller screen gets them in Check details, and leaving it
+// brings the result back as it was, at that size and at any other.
+func (m model) explainWhy() (tea.Model, tea.Cmd) {
+	next, flipped := m, m
+	flipped.reasons = !m.reasons
+	// Where the account shows in any case, the key is only about the row, and
+	// what the reader chose for the account waits. Otherwise it does what the
+	// line beside the first step offers, also after the cursor moved on.
+	if m.account() == accountBeside || flipped.answerBlockFor(true) == m.answerBlockFor(true) {
+		next.explaining = !m.explaining
+	} else {
+		next.reasons = !m.reasons
+		next.explaining = next.reasons
+	}
+	row := m.focusRow()
+	if next.explaining && row >= 0 {
+		next.selected = row
+	}
+	shown := false
+	if next.reasons && !m.reasons {
+		shown = strings.HasPrefix(next.screen(), next.answerBlockFor(true)+"\n")
+	} else {
+		// A cursor that only moved to the row is not an answer to the key.
+		still := m
+		still.selected = next.selected
+		shown = next.View() != still.View()
+	}
+	if shown {
+		return next, nil
+	}
+	if row < 0 {
+		return m, m.setNotice("window too small for the reasons", false)
+	}
+	next = m
+	next.why = &whyReturn{m.selected, m.explaining}
+	next.selected, next.explaining = row, true
+	next.openDetailsViewer()
+	return next, nil
+}
+
 func (m *model) closeDetailsViewer() {
+	// Browsing to another check ends the reasons, and the cursor stays there.
+	if m.why != nil && m.explaining {
+		m.selected, m.explaining = m.why.selected, m.why.explaining
+	}
+	m.why = nil
 	if m.bluetooth != nil {
 		m.bluetooth.cancel()
 		m.bluetooth = nil
@@ -956,6 +1088,9 @@ func (m *model) restartRun() tea.Cmd {
 	m.starting = true
 	for job := range m.jobs {
 		job.lanPending = nil
+	}
+	if m.detailsViewing {
+		m.refreshDetailsViewport(false)
 	}
 	gen := m.generation
 	cmds := []tea.Cmd{func() tea.Msg { return scheduleMsg{gen: gen} }}

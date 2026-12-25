@@ -507,10 +507,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		job = ""
 	}
 	out := answer + gap + header + path + inline + bodyBlock() + job + tail
-	if m.height > 0 {
-		out = clipFrame(out, tail, m.height, m.networkMap && body == "")
-	}
-	return out, bodyKept
+	return m.clipLayout(out, tail), bodyKept
 }
 
 func parityChecksModel(t *testing.T, rows int) model {

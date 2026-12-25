@@ -356,8 +356,6 @@ func writeMessage(ctx context.Context, conn net.Conn, timeout time.Duration, mes
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
 	if err := validateMessage(message); err != nil {
 		return err
 	}
@@ -368,6 +366,9 @@ func writeMessage(ctx context.Context, conn net.Conn, timeout time.Duration, mes
 	if err := setDeadline(ctx, conn, timeout); err != nil {
 		return err
 	}
+	// After the deadline above, which would overwrite that of a cancellation.
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 	frame := make([]byte, 4+len(payload))
 	// #nosec G115 -- payload length was checked against the 16 KiB frame limit.
 	binary.BigEndian.PutUint32(frame, uint32(len(payload)))
@@ -392,11 +393,12 @@ func readMessage(ctx context.Context, conn net.Conn, timeout time.Duration) (wir
 	if err := ctx.Err(); err != nil {
 		return wireMessage{}, err
 	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	defer stop()
 	if err := setDeadline(ctx, conn, timeout); err != nil {
 		return wireMessage{}, err
 	}
+	// After the deadline above, which would overwrite that of a cancellation.
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 	var header [4]byte
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
 		if ctx.Err() != nil {

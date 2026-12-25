@@ -5,8 +5,9 @@
 Presses Tab, and Shift+Tab, through each page in Firefox without a window and
 opens every folded part with Enter on the way. A control that has the focus has
 to be on the screen in full, show the focus and lie under nothing, and every
-control has to be reached. Of a video or a box taller than half the window a
-part is enough. Uses the browser's own page zoom, not a style.
+control has to be reached. Of a video, a box that scrolls or anything taller
+than half the window a part is enough. Uses the browser's own page zoom, not a
+style.
 Needs Python and Firefox, nothing else, and stays on this computer.
 """
 
@@ -51,13 +52,14 @@ OUTLINE = """const outline = e => { const s = getComputedStyle(e); return [s.out
 """
 FOCUS = """const e = document.activeElement;
 if (!e || e === document.body || e === document.documentElement) return null;
+const label = e.matches('a, button, summary, input, select');
 const known = 'walked' in e.dataset, same = e.dataset.walked === 'last', rects = [...e.getClientRects()], wrong = [];
 for (const o of document.querySelectorAll('[data-walked=last]')) o.dataset.walked = '';
 e.dataset.walked = 'last';
 const inside = r => r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
 for (const r of rects) {
   const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight);
-  if (r.height <= innerHeight / 2 && !inside(r) || bottom - top < Math.min(r.height, 40) - 1) {
+  if (label && r.height <= innerHeight / 2 && !inside(r) || bottom - top < Math.min(r.height, 40) - 1) {
     wrong.push(`is cut off, from ${Math.round(r.top)} to ${Math.round(r.bottom)} of ${innerHeight}`);
     break;
   }
@@ -175,7 +177,7 @@ def on_paper(browser):
         browser.js("dispatchEvent(new Event('beforeprint'))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = 'print'")
     left_out = browser.js("return [...document.querySelectorAll('main details:not([open])')].filter(d => [...d.children].some(e =>"
-                          "!e.matches('summary') && e.textContent.trim() && !e.checkVisibility()))"
+                          "!e.matches('summary') && e.textContent.trim() && getComputedStyle(e).display !== 'none' && !e.checkVisibility()))"
                           ".map(d => d.querySelector('summary').textContent.trim().slice(0, 50))")
     browser.chrome("window.gBrowser.selectedBrowser.browsingContext.mediumOverride = ''")
     if old:

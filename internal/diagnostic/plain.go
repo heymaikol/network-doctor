@@ -155,7 +155,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisProxyFailure: {
 		"The proxy this computer is set to use is not working",
-		"Direct connections work, but the proxy (a go-between server) configured on this computer failed, so apps that send their traffic through it will not connect.",
+		"Direct connections work, but the proxy (a go-between server) configured on this computer failed, so apps that send their traffic through it may not connect.",
 		"If you do not know why a proxy is set, ask whoever set up this computer. At work or school, ask IT.",
 	},
 

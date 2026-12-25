@@ -222,7 +222,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
@@ -232,7 +232,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail),
 				ProbeDNS: ok(StatusPass), ProbeDNSEncrypted: ok(StatusFail),
 			},
-			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
@@ -241,7 +241,7 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online directly (degraded), but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "Online directly (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
 		},
@@ -880,7 +880,7 @@ func diagnosisMatrix() []matrixCase {
 		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
-			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},
@@ -889,7 +889,7 @@ func diagnosisMatrix() []matrixCase {
 			res: with(map[ProbeID]ProbeResult{
 				ProbeInternet: ok(StatusWarn), ProbeProxy: ok(StatusFail),
 			}),
-			summary: "The target works and direct egress works (degraded), but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "The target works and direct egress works (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},
@@ -898,7 +898,7 @@ func diagnosisMatrix() []matrixCase {
 			res: with(map[ProbeID]ProbeResult{
 				ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNSEncrypted: ok(StatusFail),
 			}),
-			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},

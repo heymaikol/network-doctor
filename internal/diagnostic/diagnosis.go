@@ -414,7 +414,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			if warn(ProbeInternet) {
 				online += " (degraded)"
 			}
-			return blame(DiagnosisProxyFailure, ProbeProxy, online+", but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
+			return blame(DiagnosisProxyFailure, ProbeProxy, online+", but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicFamilyUnreferenced():
 			// "TCP works and QUIC does not" compares two things, and the TCP
 			// half is the egress row. With every QUIC attempt in a family
@@ -767,7 +767,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		if warn(ProbeInternet) {
 			works = "The target works and direct egress works (degraded)"
 		}
-		return blame(DiagnosisProxyFailure, ProbeProxy, works+", but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
+		return blame(DiagnosisProxyFailure, ProbeProxy, works+", but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && has(ProbeQUIC) && fail(ProbeQUIC) && directOK() && quicFamilyUnreferenced():
 		// The same comparison as the generic arm, and the working target does
 		// not change it: the QUIC row dials its own endpoint.

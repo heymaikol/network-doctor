@@ -266,6 +266,8 @@ type redactor struct {
 	// until built, and every later write to either mapping goes through mapAlias
 	// or mapIP, which add to it.
 	replacements *knownTable
+	// knownWork is what knownSpans has done so far. See maxKnownWork.
+	knownWork int
 	// shapes is what read finds in a text without the known values. It depends
 	// on the text alone, and every text is read to collect and to write.
 	shapes map[string][]span
@@ -1193,6 +1195,9 @@ func (r *redactor) text(value string) string {
 		return ""
 	}
 	spans := r.recognized(value)
+	if r.knownWork > maxKnownWork {
+		return "<redacted>"
+	}
 	spans = append(spans, remoteSpans(value, spans)...)
 	if !r.collecting {
 		return r.write(value, spans)
@@ -2452,6 +2457,12 @@ func (r *redactor) replacementTable() *knownTable {
 	return r.replacements
 }
 
+// maxKnownWork bounds what all the texts of a snapshot are searched for known
+// values, some seconds at most. A recorded run stays far below it. One made to
+// take longer, with thousands of names that each have a length of their own,
+// loses the texts after that: nothing says they hold no name.
+const maxKnownWork = 1 << 26
+
 // knownSpans returns where value holds a known value. Longest key first at
 // every position, so a fully qualified name is found before the short name
 // inside it, and each match has to stand on its own: these keys are
@@ -2472,9 +2483,14 @@ func (r *redactor) knownSpans(value string) []span {
 			continue
 		}
 		for _, n := range table.lengths[value[i]] {
+			if r.knownWork++; r.knownWork > maxKnownWork {
+				return nil
+			}
 			if n > len(value)-i || !standsAlone(value, i, n) {
 				continue
 			}
+			// Looking a long text up takes longer.
+			r.knownWork += n / 16
 			text := value[i : i+n]
 			fold := ""
 			if ascii {

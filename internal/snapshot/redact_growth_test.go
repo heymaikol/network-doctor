@@ -3,6 +3,7 @@ package snapshot
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,52 @@ func TestSupportSearchesAFullNetworkOnce(t *testing.T) {
 	t.Logf("%d and %d bytes", alone, more)
 	if more > 2*alone {
 		t.Fatalf("511 more addresses take %d times the work of 65,536", more/alone)
+	}
+}
+
+// The search for known values is counted, because a scan allocates nothing.
+func TestSupportSearchGrowsWithTheText(t *testing.T) {
+	pinLocalIdentity(t)
+	work := func(n int) int {
+		var text strings.Builder
+		for i := range n {
+			fmt.Fprintf(&text, "h%d.example ", i)
+		}
+		_, r := inspectSupport(t, Snapshot{Checks: []Check{{Detail: text.String()}}})
+		return r.knownWork
+	}
+	few, many := work(1000), work(8000)
+	if few == 0 || many > 16*few {
+		t.Fatalf("8 times the names take %d steps and not %d", many, few)
+	}
+}
+
+// Names that each have a length of their own are looked for one by one. Past
+// maxKnownWork the texts go, and no name in them stays.
+func TestSupportSearchStopsAtItsBound(t *testing.T) {
+	pinLocalIdentity(t)
+	o := Observed{}
+	for n := 1; n <= 3000; n++ {
+		o.Routes = append(o.Routes, Route{Interface: "a." + strings.Repeat("b", n)})
+	}
+	s := Snapshot{Checks: []Check{
+		{Detail: "a.bbb is down", Observed: &o},
+		{Detail: strings.Repeat("a.c ", 40000)},
+		{Detail: "a.bbb is down"},
+	}}
+	safe, r := inspectSupport(t, s)
+	if got := safe.Checks[0].Detail; !strings.HasSuffix(got, " is down") || strings.Contains(got, "a.bbb") {
+		t.Errorf("before the bound: %q", got)
+	}
+	for _, check := range safe.Checks[1:] {
+		if check.Detail != "<redacted>" {
+			t.Errorf("past the bound: %.60q", check.Detail)
+		}
+	}
+	if r.knownWork > maxKnownWork+1<<12 {
+		t.Errorf("%d steps, bound %d", r.knownWork, maxKnownWork)
+	}
+	if again := SanitizeForSupport(s); again.Checks[0].Detail != safe.Checks[0].Detail || again.Checks[2].Detail != safe.Checks[2].Detail {
+		t.Error("the bound is not reached at the same place each time")
 	}
 }

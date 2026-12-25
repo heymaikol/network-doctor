@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="In the folder, click the address bar at the top, not the search box, type powershell and press Enter.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<rect class="l" x="16" y="20" width="368" height="170" rx="8"/><path class="l" d="M16 76h368"/>
+<rect class="g" x="28" y="30" width="212" height="36" rx="6"/><text class="m a" x="42" y="54">powershell<tspan style="font-weight:400">|</tspan></text>
+<rect class="l" x="252" y="30" width="120" height="36" rx="6" stroke-dasharray="4 5"/><text class="d" x="266" y="54">Search</text>
+<path class="g" d="M134 124V90m-10 10 10-10 10 10"/><text class="b" x="134" y="150" text-anchor="middle">Type here</text><rect class="g" x="272" y="112" width="88" height="38" rx="7"/><text class="b" x="316.0" y="137" text-anchor="middle">Enter ↵</text>
+</svg>

@@ -272,7 +272,7 @@ func TestThemePickerAndVisibleContentParity(t *testing.T) {
 			recordWatchPass(&bm, start.Add(5*time.Second), true, "wg0")
 			recordWatchPass(&bm, start.Add(10*time.Second), false, "wlan0")
 			bm.openIncidentViewer()
-			return bm.View()
+			return bm.View() + sendKey(t, bm, "e").View()
 		},
 	}
 	for name, render := range views {

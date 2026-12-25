@@ -154,10 +154,11 @@ func TestHelpAndVersionAsWordsAndAsHosts(t *testing.T) {
 		if half := len(probed) / 2; half == 0 || !slices.Equal(probed[:half], probed[half:]) {
 			t.Errorf("-- %s ran the checks %q, want the same twice", word, probed)
 		}
-		// Alone it starts the interactive view, which has no terminal here.
-		stderr.Reset()
-		if got := run([]string{"--", word}, &host, &stderr); got != 2 || !strings.Contains(stderr.String(), "stdout is not a terminal") {
-			t.Errorf("-- %s: exit %d, stderr %q, want the interactive view", word, got, stderr.String())
+		// Alone it is treated like any other host.
+		var alone bytes.Buffer
+		got, want = run([]string{"--", word}, &alone, &stderr), run([]string{"--", "example.com"}, io.Discard, &stderr)
+		if got != want || alone.String() == byFlag.String() {
+			t.Errorf("-- %s: exit %d, want %d and not the answer of %s:\n%s", word, got, want, flag, alone.String())
 		}
 		stderr.Reset()
 		probed = nil

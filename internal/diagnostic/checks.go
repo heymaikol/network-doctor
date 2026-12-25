@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/heymaikol/network-doctor/v2/internal/snapshot"
@@ -782,6 +783,12 @@ func (o *netops) buildProbes(t *Target, publicDNS string, publicDNSAuto bool, ex
 	return probes
 }
 
+// onThisComputer reports a target reached without any network interface.
+func onThisComputer(t *Target) bool {
+	name := strings.ToLower(strings.TrimSuffix(t.Host, "."))
+	return t.IP.IsLoopback() || name == "localhost" || strings.HasSuffix(name, ".localhost")
+}
+
 // buildProbeGraph assembles the DAG. publicDNS is the second-opinion resolver;
 // "" leaves the row out entirely rather than emitting a skipped one, and
 // publicDNSAuto lets an unnamed one cross to the other address family.
@@ -825,6 +832,11 @@ func (o *netops) buildProbeGraph(t *Target, publicDNS string, publicDNSAuto bool
 	target, bind := o.forTarget(t)
 	hp := net.JoinHostPort(host, strconv.Itoa(port)) // brackets IPv6 literals
 	dns := Probe{ID: ProbeDNS, Name: "DNS " + host, Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(host, t.IP)}
+	// A service on this computer answers without any network, so nothing about
+	// it waits for one. A run bound to an interface still checks that first.
+	if o.sources == nil && onThisComputer(t) {
+		dns.Deps = nil
+	}
 	// Only a target with a TLS and HTTPS chain shares its socket. Every other
 	// shape keeps each row dialing for itself.
 	var link *targetLink

@@ -530,7 +530,11 @@ func TestPathStripNeverCostsTheChecksList(t *testing.T) {
 	for width := 12; width <= 120; width++ {
 		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeTargetTCP: diagnostic.StatusFail})
 		m.width = width
-		with := strings.Count(pathLine(m), "\n")
+		line := pathLine(m)
+		if want := "✓ This computer → ✓ Name lookup → [✗ example.com] · ✓ Internet check"; ansi.StringWidth(want) <= width && line != want {
+			t.Errorf("width %d: %q, want %q", width, line, want)
+		}
+		with := strings.Count(line, "\n")
 		delete(m.results, diagnostic.ProbeInternet)
 		m.probes = slices.DeleteFunc(slices.Clone(m.probes), func(p diagnostic.Probe) bool { return p.ID == diagnostic.ProbeInternet })
 		if without := strings.Count(pathLine(m), "\n"); with != without {

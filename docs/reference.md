@@ -1560,7 +1560,7 @@ The array is omitted when the run reached no specific conclusion: everything pas
 | `target_unreachable` | The target does not answer though DNS and the internet work |
 | `local_device_unreachable` | A device on the local network is silent while this machine's network works |
 | `reachability_untested` | The target is silent and direct egress was not checked, so neither end can be blamed |
-| `reachability_unlocalized` | The target and the reference endpoints were both silent and nothing observed where the path breaks |
+| `reachability_unlocalized` | The target was silent, the reference endpoints were silent too or could not be tried, and nothing observed where the path breaks |
 | `family_reachability_unlocalized` | The target, or the QUIC check, was tried in one address family only, and the reference endpoints in that family were silent too while the other family carried traffic |
 | `ipv4_target_unreachable` | The target works over IPv6 while its IPv4 alternatives fail despite an independently proved IPv4 path |
 | `ipv6_target_unreachable` | The target works over IPv4 while its IPv6 alternatives fail despite an independently proved IPv6 path |
@@ -1707,7 +1707,7 @@ The advice is chosen from the finding's `id` and, where the focused check classi
 
 Where netdoc genuinely cannot tell two causes apart, the remediation says what to investigate instead of presenting a guess as fact: `narrow_tls_failure` lists what is still possible rather than naming one, and `rerun_with_egress_check` points to the route the target needs without asking you to relax your lookup or egress restrictions.
 
-In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Try first:` step, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) is in Check details (`D`) of the row the diagnosis focuses, and beside the checks as well when the answer has no `Try first:` step. `R` reruns the identical checks against the same target once you have acted on it.
+In the TUI the action and its `command` appear in the answer block at the top of the screen, under the [plain-language answer](#plain-language-answer) and its `Technical:` line. Where the answer has a `Next step:`, `e` opens them. The rest of the remediation (`why`, `steps` and `expect`) and what the check measured are in Check details (`D`) of the row the diagnosis focuses, and beside the checks as well while the technical account is open. `R` reruns the identical checks against the same target once you have acted on it.
 
 | `id` | Next action |
 |---|---|
@@ -1760,13 +1760,20 @@ In the TUI the action and its `command` appear in the answer block at the top of
 
 ### Plain-language answer
 
-The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary: a headline saying whether anything is wrong and which part of the connection it is in, a sentence or two on what that means, and a `Try first:` step where the evidence supports one, with the keys that retest, show why, and save a report to send to someone who can help next to it. `e` replaces the sentences on what it means with the technical account: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a first step, or a keymap without a key for `explain`, shows the technical account at once.
+The TUI leads a finished run with the same diagnosis retold for a reader with no networking vocabulary, in the same order for every result:
 
-It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The first step is omitted where nothing is worth trying, such as a working fallback or a fault on the far end.
+1. A headline that says what happened.
+2. `Next step:`, one thing to do, where the evidence supports one.
+3. One line on what it means, or on what the run cannot tell.
+4. The keys that show why, retest, and save a report to send to someone who can help.
 
-If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. In the compact result, press `D` on the failed check to see individual attempts and advice. Press `a` to expand the checks and technical answer. Press it again to return to the overview.
+`e` opens the technical account under the plain lines: the diagnosis's own sentence, marked `Technical:`, the next tool, the evidence line, and the remediation. It stays open for every result until you press `e` again. An answer without a next step, or a keymap without a key for `explain`, shows the technical account at once, and so does the view that `a` expands.
 
-The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the sentences on what it means yield first and the headline and the first step stay. While the technical account is open there, its own action takes the place of the first step. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
+It is a view of the finding, not a second diagnosis. It is chosen from the finding's `id` alone, with two refinements from the run's own evidence: a name lookup failure says whether direct egress worked beside it, and points at the connection first when egress failed too. A finding whose [confidence](#diagnosis-confidence) is `low` or `insufficient_evidence` says so in plain words, and failed checks the finding neither rests on nor explains as consequences are counted rather than hidden. A healthy run says that no obvious problem was found, which is not a promise that every application works. The next step is omitted where nothing is worth trying, such as a working fallback.
+
+If you see **Connection refused**, check the address and port number first. The test cannot identify which device refused the connection. Press `D` on the failed check to see individual attempts and advice, or `a` to expand the checks and the technical answer. Press `a` again to return to the overview.
+
+The plain-language answer changes only what you see in the terminal. JSON, saved reports, snapshots, comparisons and exit codes stay the same. On a terminal too short for the whole answer and the checks, the line on what it means yields first, and the headline and the next step stay. While the technical account is open there, its own action takes the place of the next step. Whatever you open on such a screen, for example the address prompt or the theme list, takes the rows it needs, and the headline stays above it. It opens only where there is room to use it and to leave it, at least 20 columns by 5 rows. In a smaller window the key changes nothing and a message says why. The same holds while the terminal has not reported its size. On a serial console that never does, run `stty rows 24 cols 80` before you start `netdoc`. A view that is already open when the window gets too small keeps its place until there is room again.
 
 ### The path picture
 

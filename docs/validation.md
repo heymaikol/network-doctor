@@ -156,6 +156,7 @@ docker run --rm -v "$PWD":/gh -e GITHUB_WORKSPACE=/gh \
   -e GITHUB_REPOSITORY=heymaikol/network-doctor \
   ghcr.io/actions/jekyll-build-pages:v1.0.13
 go run ./cmd/docsite -verify _site
+python3 .github/scripts/walk_site.py _site   # Tab through it, needs Firefox
 ```
 
 The site generator replaces an empty directory, or one containing its

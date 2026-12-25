@@ -96,6 +96,22 @@ jobs:
       # the sitemap was written.
       - name: Verify the built site
         run: go run ./cmd/docsite -verify _site
+      - name: Test the keyboard walk on broken pages
+        run: python3 .github/scripts/test_walk_site.py
+      # The second walk has to fail: without its scroll margin and the script that
+      # does the same for Firefox, the page cuts off links that have the focus. A
+      # check that misses this is no check.
+      - name: Walk every page with the keyboard at 200 percent zoom
+        run: |
+          python3 .github/scripts/walk_site.py _site
+          cp -r _site "$RUNNER_TEMP/cut-off"
+          sed -i '/scroll-padding-block/d' "$RUNNER_TEMP/cut-off/assets/style.css"
+          rm "$RUNNER_TEMP/cut-off/assets/disclose.js"
+          python3 .github/scripts/walk_site.py "$RUNNER_TEMP/cut-off" docs/installation/ | tee "$RUNNER_TEMP/walk.txt" || true
+          if ! grep -q 'is cut off' "$RUNNER_TEMP/walk.txt"; then
+            echo "::error::the walk did not notice a page that cuts off the focused link"
+            exit 1
+          fi
       - name: Capture exact public preview output
         if: github.event_name == 'workflow_dispatch' && inputs.preview_only == true
         run: |

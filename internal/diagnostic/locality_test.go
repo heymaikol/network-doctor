@@ -87,8 +87,8 @@ func TestTargetLocalityPredicates(t *testing.T) {
 		{"name resolving only locally", &Target{Host: "printer.lan"}, name("192.168.1.5", "100.64.0.9"), true},
 		{"name with one public address", &Target{Host: "split.example"}, name("192.168.1.5", "93.184.216.34"), false},
 	} {
-		if got := localTarget(c.t, c.res); got != c.local {
-			t.Errorf("localTarget(%s) = %t, want %t", c.name, got, c.local)
+		if got := LocalTarget(c.t, c.res); got != c.local {
+			t.Errorf("LocalTarget(%s) = %t, want %t", c.name, got, c.local)
 		}
 	}
 

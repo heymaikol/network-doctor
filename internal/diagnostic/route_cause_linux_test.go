@@ -146,12 +146,18 @@ func TestRouteForTheDestinationIsNotAMissingDefault(t *testing.T) {
 		{"upper half", coveredIPv4([]byte(header+"wg0 00000080 00000000 0001 0 0 0 00000080 0 0 0\n"), v4), false},
 		{"local network", coveredIPv4([]byte(header+"eth0 00024D0A 00000000 0001 0 0 0 00FFFFFF 0 0 0\n"), v4), false},
 		{"rejected half", coveredIPv4([]byte(header+"* 00000000 00000000 0201 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"rejected part of a half", coveredIPv4([]byte(header+"* 00000000 00000000 0201 0 0 0 000000F0 0 0 0\nd0 00000000 00000000 0001 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"swallowed part of a half", coveredIPv4([]byte(header+"* 00000000 00000000 0001 0 0 0 000000F8 0 0 0\nd0 00000000 00000000 0001 0 0 0 00000080 0 0 0\n"), v4), false},
+		{"usable part of a rejected half", coveredIPv4([]byte(header+"d0 00000000 00000000 0001 0 0 0 000000F0 0 0 0\n* 00000000 00000000 0201 0 0 0 00000080 0 0 0\n"), v4), true},
 		{"route that is down", coveredIPv4([]byte(header+"wg0 00000000 00000000 0000 0 0 0 00000080 0 0 0\n"), v4), false},
 		{"unreadable", coveredIPv4([]byte(header+"wg0 0000 00000000 0001 0 0 0 80 0 0 0\n"), v4), false},
 		{"IPv6 lower half", coveredIPv6([]byte(v6Route(strings.Repeat("0", 32), "01", "00000001")), v6), true},
 		{"IPv6 upper half", coveredIPv6([]byte(v6Route("8"+strings.Repeat("0", 31), "01", "00000001")), v6), false},
 		{"IPv6 local network", coveredIPv6([]byte(v6Route("fe8"+strings.Repeat("0", 29), "40", "00000001")), v6), false},
 		{"IPv6 rejected half", coveredIPv6([]byte(v6Route(strings.Repeat("0", 32), "01", "00200201")), v6), false},
+		// The kernel does not mark a rejected IPv6 route as up.
+		{"IPv6 rejected part of a half", coveredIPv6([]byte(v6Route("26"+strings.Repeat("0", 30), "08", "00200200")+v6Route("2"+strings.Repeat("0", 31), "03", "00000001")), v6), false},
+		{"IPv6 usable part of a rejected half", coveredIPv6([]byte(v6Route("26"+strings.Repeat("0", 30), "08", "00000001")+v6Route("2"+strings.Repeat("0", 31), "03", "00200200")), v6), true},
 		{"IPv6 unreadable", coveredIPv6([]byte(v6Route("00", "01", "00000001")), v6), false},
 	} {
 		if c.covered != c.want {

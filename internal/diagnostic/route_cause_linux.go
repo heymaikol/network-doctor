@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"net"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -50,31 +49,45 @@ func unlessCovered(cause string, covered bool) string {
 	return cause
 }
 
+// The most specific entry decides: a rejected part of a usable half is no way.
 func coveredIPv4(raw []byte, dst net.IP) bool {
-	return slices.ContainsFunc(strings.Split(string(raw), "\n"), func(line string) bool {
+	longest, usable := 0, false
+	for line := range strings.Lines(string(raw)) {
 		f := strings.Fields(line)
-		if len(f) < 8 || f[0] == "*" || f[7] == "00000000" {
-			return false
+		if len(f) < 8 {
+			continue
 		}
 		network, mask := parseProcIPv4(f[1]), parseProcIPv4(f[7])
 		flags, err := strconv.ParseUint(f[3], 16, 32)
-		return err == nil && network != nil && mask != nil && flags&(routeFlagUp|routeFlagNo) == routeFlagUp &&
-			dst.Mask(net.IPMask(mask.To4())).Equal(network)
-	})
+		if err != nil || network == nil || mask == nil || flags&routeFlagUp == 0 || !dst.Mask(net.IPMask(mask.To4())).Equal(network) {
+			continue
+		}
+		if bits, _ := net.IPMask(mask.To4()).Size(); bits > longest {
+			longest, usable = bits, f[0] != "*" && flags&routeFlagNo == 0
+		}
+	}
+	return usable
 }
 
 func coveredIPv6(raw []byte, dst net.IP) bool {
-	return slices.ContainsFunc(strings.Split(string(raw), "\n"), func(line string) bool {
+	longest, usable := 0, false
+	for line := range strings.Lines(string(raw)) {
 		f := strings.Fields(line)
-		if len(f) < 10 || f[1] == "00" || f[3] != "00" {
-			return false
+		if len(f) < 10 || f[3] != "00" {
+			continue
 		}
 		network, addrErr := hex.DecodeString(f[0])
-		bits, bitsErr := strconv.ParseUint(f[1], 16, 8)
+		size, bitsErr := strconv.ParseUint(f[1], 16, 8)
 		flags, flagsErr := strconv.ParseUint(f[8], 16, 32)
-		return addrErr == nil && bitsErr == nil && flagsErr == nil && flags&(routeFlagUp|routeFlagNo) == routeFlagUp &&
-			dst.Mask(net.CIDRMask(int(bits), 128)).Equal(net.IP(network))
-	})
+		if addrErr != nil || bitsErr != nil || flagsErr != nil || flags&(routeFlagUp|routeFlagNo) == 0 ||
+			!dst.Mask(net.CIDRMask(int(size), 128)).Equal(net.IP(network)) {
+			continue
+		}
+		if bits := int(size); bits > longest {
+			longest, usable = bits, flags&routeFlagNo == 0
+		}
+	}
+	return usable
 }
 
 func routeFailureCauseFrom(routeData, arpData []byte) string {

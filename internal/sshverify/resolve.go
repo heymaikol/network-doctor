@@ -106,6 +106,7 @@ var clientVersion = func(ctx context.Context) (string, error) {
 func versionLine(ctx context.Context, program string) (string, error) {
 	// #nosec G204 -- a fixed argument list, run on the client sshExecutable resolved
 	cmd := exec.CommandContext(ctx, program, "-V")
+	configureProcess(cmd)
 	cmd.WaitDelay = outputGrace
 	out, err := cmd.CombinedOutput()
 	if err != nil {

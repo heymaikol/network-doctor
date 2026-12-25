@@ -138,6 +138,19 @@ func TestSlowVersionKeepsTheFinishedCanary(t *testing.T) {
 	}
 }
 
+// A wrapper that waits for a child is ended together with that child, which would
+// otherwise hold the output open until outputGrace has passed as well.
+func TestVersionQueryEndsWithItsChildren(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nsleep 60\necho OpenSSH_9.9p2\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	line, err := versionLine(ctx, client)
+	if took := time.Since(start); err == nil || took >= outputGrace {
+		t.Fatalf("version = %q, %v after %v, want an error before %v", line, err, took, outputGrace)
+	}
+}
+
 // Only a User that did not expand is known to come from an old release. Any other
 // failure keeps its own words, whatever the version is, and so does a new client and
 // one that names no release.

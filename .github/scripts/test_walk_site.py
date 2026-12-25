@@ -1,0 +1,107 @@
+"""Pages with one defect each, which the keyboard walk has to notice. Needs Firefox, as the walk does."""
+
+import contextlib
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import walk_site
+
+STYLE = ":focus-visible { outline: 3px solid #05c; }"
+PRINT = "@media print { main details::details-content { content-visibility: visible; } }"
+SCRIPT = """<script>const parts = [...document.querySelectorAll("details")], opened = [];
+addEventListener("beforeprint", () => { for (const d of parts) if (!d.open) { opened.push(d); d.open = true; } });
+addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });</script>"""
+OLD_FIREFOX = 'user_pref("layout.css.details-content.enabled", false);\n'  # as before 143
+
+
+def page(body, style=STYLE):
+    return f"<!doctype html><html lang=en><title>Page</title><style>{style}</style><main>{body}</main></html>"
+
+
+def walk(files, prefs=""):
+    """What the walk says about each page of a site."""
+    with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out, \
+         patch.object(walk_site, "SIZES", walk_site.SIZES[:1]), patch.object(walk_site, "PREFS", walk_site.PREFS + prefs):
+        for name, text in files.items():
+            Path(site, name + ".html").write_text(text)
+        status = walk_site.main(site, [])
+    found = {}
+    for line in out.getvalue().splitlines()[1:-1]:
+        if line.startswith("      "):
+            found[name].append(line.strip())
+        else:
+            name = line.split()[1].removesuffix(".html")
+            found.setdefault(name, [])
+    assert status == any(found.values()), out.getvalue()
+    return found
+
+
+class WalkTest(unittest.TestCase):
+    def test_forms(self):
+        lost = """<a href="#">First</a><{0} aria-label="lost" onfocus="document.querySelector('a').focus()"></{0}>"""
+        trap = """<input aria-label="trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">"""
+        found = walk({
+            "form": page("""<label>Name <input></label> <select><option>One</select> <textarea></textarea>
+              <input type="date"> <label><input type="radio" name="r"> A</label> <label><input type="radio" name="r"> B</label>
+              <input type="hidden"> <fieldset disabled><input></fieldset> <div inert><input></div> <button>Send</button>"""),
+            **{tag: page(lost.format(tag)) for tag in ("input", "select", "textarea")},
+            "trap": page(trap + '<a href="#">After</a>'),
+            "last-trap": page('<a href="#">Before</a>' + trap),
+        })
+        self.assertEqual(found.pop("form"), [])
+        self.assertIn("'After' is not reached", found["trap"])
+        for name in ("trap", "last-trap"):
+            self.assertIn("'trap' does not let the focus go", found.pop(name), name)
+        for tag, wrong in found.items():
+            self.assertIn("'lost' is not reached", wrong, tag)
+
+    def test_focus_that_nobody_sees(self):
+        link = '<a href="#">Link</a>'
+        found = walk({
+            "seen": page(link),
+            "none": page(link, "a { outline: none; }"),
+            "transparent": page(link, "a:focus { outline: 3px solid transparent; }"),
+            "clear": page(link, "a:focus { outline: 3px solid color(srgb 0 0 1 / 0); }"),
+            "faded": page(link, STYLE + "a { opacity: 0; }"),
+            "shadow": page(link, "a { outline: none; box-shadow: 0 0 0 3px #05c; }"),
+            "always": page(link, "a { outline: 3px solid #05c; }"),
+        })
+        self.assertEqual(found.pop("seen"), [])
+        for name, wrong in found.items():
+            self.assertIn("'Link' does not show the focus", wrong, name)
+
+    def test_closed_parts_on_paper(self):
+        part = "<details><summary>Part</summary><p>Text</p></details>"
+        pages = {"both": page(part + SCRIPT, STYLE + PRINT), "script": page(part + SCRIPT),
+                 "style": page(part, STYLE + PRINT), "neither": page(part),
+                 "stays-open": page(part + SCRIPT.replace("d.open = false", ""), STYLE + PRINT)}
+        missing, no_script = "'Part' is missing on paper", "an older browser prints closed parts or leaves them open"
+        new = {"both": [], "script": [missing], "style": [no_script], "neither": [missing, no_script], "stays-open": [no_script]}
+        old = new | {"script": [], "style": [missing, no_script]}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile, walk_site.Browser(profile) as browser:
+            knows_style = browser.js("return CSS.supports('selector(::details-content)')")
+        self.assertEqual(walk(pages), new if knows_style else old)
+        self.assertEqual(walk(pages, OLD_FIREFOX), old)
+
+    def test_page_that_lost_its_content(self):
+        link = '<a href="#">Link</a>'
+        found = walk({
+            "whole": page(link),
+            "no-main": page(link).replace("main>", "div>"),
+            "empty-main": page("").replace("<main>", link + "<main>"),
+            "no-layout": f"<style>{STYLE}</style><h1>Page</h1>{link}",
+            "nothing": "",
+            "redirect": '<!doctype html><html lang=en><meta http-equiv="refresh" content="0; url=whole.html"></html>',
+            "google": "google-site-verification: google.html",
+        })
+        self.assertEqual(found.pop("whole"), [])
+        self.assertEqual(set(found), {"no-main", "empty-main", "no-layout", "nothing"})
+        for name, wrong in found.items():
+            self.assertIn("has no main part, or nothing in it", wrong, name)
+
+
+if __name__ == "__main__":
+    unittest.main()

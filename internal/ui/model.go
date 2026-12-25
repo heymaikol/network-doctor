@@ -787,8 +787,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.detailsViewing {
 			m.refreshDetailsViewport(false)
 		}
-		if len(m.pendingKeys) > 0 && !strings.Contains(ansi.Strip(m.View()), displaySeq(strings.Join(m.pendingKeys, " "))+"…") {
-			m.pendingKeys = nil // nobody finishes a sequence that is out of sight
+		if len(m.pendingKeys) > 0 && (m.overlay() != "" && !m.overlayFits() || !strings.Contains(ansi.Strip(m.View()), displaySeq(strings.Join(m.pendingKeys, " "))+"…")) {
+			m.pendingKeys = nil // nobody finishes a sequence that is out of sight, or for a view that is
 			m.refitView()
 		}
 		return m, nil

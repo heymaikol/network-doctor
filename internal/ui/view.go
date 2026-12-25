@@ -4504,11 +4504,15 @@ var probeNextTool = map[diagnostic.ProbeID]string{
 // nextStep suggests the tool key worth pressing after a failure, e.g.
 // "Next: press d for DNS lookup (dig)". Where a built-in action owns the tool's
 // key in this mode, the key cannot run the tool: in Watch Mode p pauses, so the
-// hint names the Actions menu instead. Empty when no tool applies, the binary
-// is missing, or the menu has no key to name.
+// hint names the Actions menu instead. Empty when no tool applies or could work,
+// the binary is missing, or the menu has no key to name.
 func (m *model) nextStep(id diagnostic.ProbeID) string {
 	key, ok := probeNextTool[id]
 	if !ok {
+		return ""
+	}
+	// Ping needs an address, and the name lookup did not find one.
+	if key == "p" && m.target != nil && m.target.IP == nil && m.results[diagnostic.ProbeDNS].Status == diagnostic.StatusFail {
 		return ""
 	}
 	for _, t := range m.tools {

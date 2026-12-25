@@ -142,6 +142,59 @@ func TestChordResolutionAndReplay(t *testing.T) {
 	}
 }
 
+// TestMalformedBindingsAreNotAdmitted: a binding nobody can type gives an
+// action no key and no name, and no other key waits for it. The good keys
+// beside it stay.
+func TestMalformedBindingsAreNotAdmitted(t *testing.T) {
+	for _, tc := range []struct {
+		seqs  []string
+		label string
+	}{
+		{[]string{""}, ""},
+		{[]string{"", "r"}, "r"},
+		{[]string{"g  x"}, ""},
+		{[]string{" g x"}, ""},
+		{[]string{"g x "}, ""},
+		{[]string{"g \tx"}, ""},
+		{[]string{"  "}, ""},
+		{[]string{"g ctrl+c"}, ""},
+		{[]string{"g  x", "z x"}, "zx"},
+		{[]string{" "}, "space"},
+		{[]string{"z x"}, "zx"},
+	} {
+		for _, act := range []keyAction{actRestart, actExplain} {
+			p := clonePreset(defaultPreset)
+			p[ctxList][actActions], p[ctxList][actRestart] = nil, nil // their keys are among the cases
+			p[ctxList][act] = tc.seqs
+			km := newKeymap(p)
+			if got := km.label(ctxList, act); got != tc.label || km.bound(ctxList, act) != (tc.label != "") {
+				t.Errorf("%q: label %q, bound %v, want %q", tc.seqs, got, km.bound(ctxList, act), tc.label)
+			}
+			for _, key := range []string{"", "g", "ctrl+c"} {
+				if km.takes(ctxList, key) {
+					t.Errorf("%q: the key %q waits for something no one can type", tc.seqs, key)
+				}
+			}
+			m := newModel(mustTarget(t, "example.com:443"), false)
+			m.width, m.height, m.keys = 80, 24, km
+			if m = sendKey(t, m, "g"); len(m.pendingKeys) != 0 {
+				t.Errorf("%q: g waits for %q", tc.seqs, m.pendingKeys)
+			}
+			for _, seq := range km.keysFor(ctxList, act) {
+				var got keyAction
+				m.pendingKeys = nil
+				for _, key := range splitSeq(seq) {
+					got, m.pendingKeys = m.resolveKey(ctxList, key)
+				}
+				if got != act {
+					t.Errorf("%q: %q runs %d, want %d", tc.seqs, seq, got, act)
+				}
+			}
+			_ = m.explainsWith("left") // reads the first key of every sequence
+		}
+	}
+}
+
 func TestVimMotionsDispatch(t *testing.T) {
 	km, _ := PresetKeymap("vim")
 	m := newModel(mustTarget(t, "example.com"), false)

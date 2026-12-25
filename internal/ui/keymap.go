@@ -271,7 +271,7 @@ func PresetKeymap(name string) (Keymap, error) {
 // Keymap resolves keys to actions. Its zero value is the default keymap.
 type Keymap struct {
 	hash   uint64
-	keys   keyPreset
+	keys   keyPreset // without what no key press can spell
 	named  keyPreset // the keys that can run their action: what a screen may name
 	byKey  [numContexts]map[string]keyAction
 	prefix [numContexts]map[string]bool
@@ -320,11 +320,18 @@ func hashKeyPreset(bindings keyPreset) uint64 {
 }
 
 func newKeymap(bindings keyPreset) Keymap {
-	km := Keymap{
-		hash:  hashKeyPreset(bindings),
-		keys:  clonePreset(bindings),
-		named: clonePreset(bindings),
+	km := Keymap{hash: hashKeyPreset(bindings), keys: clonePreset(bindings)}
+	// No key press spells an empty or oddly spaced sequence, and ctrl+c is
+	// taken before any binding, so none of these may make a key wait for more.
+	for _, actions := range km.keys {
+		for act, seqs := range actions {
+			actions[act] = slices.DeleteFunc(slices.Clone(seqs), func(seq string) bool {
+				parts := splitSeq(seq)
+				return len(parts) == 0 || strings.Join(parts, " ") != seq || slices.Contains(parts, "ctrl+c")
+			})
+		}
 	}
+	km.named = clonePreset(km.keys)
 	for ctx := range numContexts {
 		km.byKey[ctx] = map[string]keyAction{}
 		km.prefix[ctx] = map[string]bool{}
@@ -332,7 +339,11 @@ func newKeymap(bindings keyPreset) Keymap {
 	for _, def := range actionDefs {
 		for ctx := range def.help {
 			for _, seq := range bindings[ctx][def.act] {
-				km.byKey[ctx][seq] = def.act
+				if seq != "" {
+					km.byKey[ctx][seq] = def.act
+				}
+			}
+			for _, seq := range km.keys[ctx][def.act] {
 				parts := splitSeq(seq)
 				for i := 1; i < len(parts); i++ {
 					km.prefix[ctx][strings.Join(parts[:i], " ")] = true
@@ -340,8 +351,8 @@ func newKeymap(bindings keyPreset) Keymap {
 			}
 		}
 	}
-	// A key bound twice runs one action, a sequence ends at the first key that
-	// runs something, and ctrl+c is taken before any of them.
+	// A key bound twice runs one action, and a sequence ends at the first key
+	// that runs something.
 	for ctx, bindings := range km.named {
 		for act, seqs := range bindings {
 			bindings[act] = slices.DeleteFunc(slices.Clone(seqs), func(seq string) bool {
@@ -351,7 +362,7 @@ func newKeymap(bindings keyPreset) Keymap {
 						return true
 					}
 				}
-				return km.byKey[ctx][seq] != act || slices.Contains(parts, "ctrl+c") || strings.Join(parts, " ") != seq
+				return km.byKey[ctx][seq] != act
 			})
 		}
 	}

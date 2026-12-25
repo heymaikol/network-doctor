@@ -88,6 +88,11 @@ var plainTexts = map[DiagnosisID]plainText{
 		"No interface in the inspected scope matched the selected addresses. That does not establish whether a link is down.",
 		"Check the addresses assigned to the intended interface and the --iface selection.",
 	},
+	DiagnosisBlockedHere: {
+		"This computer is blocking Network Doctor",
+		"A firewall or security program on this computer stopped the test connections before they left it. Other programs may still be online.",
+		"Allow Network Doctor in the firewall or security program on this computer. On a work computer, ask the IT team.",
+	},
 	DiagnosisCaptivePortal: {
 		"This network may require sign-in",
 		"That reference reply does not identify who sent it or show whether a website works.",

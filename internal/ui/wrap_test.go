@@ -53,7 +53,7 @@ func TestWrapColumnFastParityAgainstLipgloss(t *testing.T) {
 		"supercalifragilisticexpialidociouswordwithoutspaces1234567890",
 		"leading   multiple   spaces   and   trailing   ",
 		"line one\nline two that wraps across multiple columns cleanly\n\nline four",
-		"✓✓!✓✗✓✓⊘– · failed 3 of 20 runs with extra trailing explanation text",
+		"✓✓!✓✗✓✓○– · failed 3 of 20 runs with extra trailing explanation text",
 		"日本語テスト wide CJK fallback with emoji 🔥🚀 and e\u0301 combining",
 		"tabs\tshould\tfallback\nand\rCR too",
 		"\x1b[31munclosed red should fallback safely",
@@ -129,7 +129,7 @@ func TestWrapColumnFastPathActivationAndFallback(t *testing.T) {
 		{"faint_prose", "\x1b[2mDNS and the general internet both work from here.\x1b[0m", 24},
 		{"truecolor_prose", "\x1b[38;2;136;136;136mExpect: Either a trace that stops or confirmation.\x1b[0m", 28},
 		{"bold_256_prose", "\x1b[1;38;5;208mFix: \x1b[0mVerify the destination service is listening on port 443.", 25},
-		{"narrow_ui_glyphs", "· Check whether the endpoint needs a VPN ✓ ✗ ⊘ –", 20},
+		{"narrow_ui_glyphs", "· Check whether the endpoint needs a VPN ✓ ✗ ○ –", 20},
 	}
 	for _, tc := range fastCases {
 		got, ok := appendWrappedColumnFast(nil, tc.input, tc.width)
@@ -179,7 +179,7 @@ func TestWrapColumnFastRandomizedDifferentialParity(t *testing.T) {
 	rng := rand.New(rand.NewPCG(20261220, 742)) //nolint:gosec // deterministic PRNG for differential parity test
 	tokens := []string{
 		"a", "bc", "word", "ifconfig", "example.com:443", " ", "  ", "   ",
-		"-", "--", "-a", "\n", "✓", "✗", "·", "–", "⊘", "日本語", "\t",
+		"-", "--", "-a", "\n", "✓", "✗", "·", "–", "○", "日本語", "\t",
 		"\x1b[2m", "\x1b[1m", "\x1b[31m", "\x1b[90m", "\x1b[38;5;242m",
 		"\x1b[38;2;120;200;255m", "\x1b[1;38;2;255;128;0m", "\x1b[0m", "\x1b[m",
 	}

@@ -69,6 +69,9 @@ class WalkTest(unittest.TestCase):
             "faded": page(link, STYLE + "a { opacity: 0; }"),
             "shadow": page(link, "a { outline: none; box-shadow: 0 0 0 3px #05c; }"),
             "always": page(link, "a { outline: 3px solid #05c; }"),
+            "white-on-white": page(link, STYLE + "a:focus-visible { outline-color: white; }"),
+            "faint": page(link, STYLE + "a:focus-visible { outline-color: rgb(0 85 204 / 0.1); }"),
+            "cut-off-by-its-box": page(f'<div style="overflow: hidden; width: max-content">{link}</div>', STYLE + "a { display: block; }"),
         })
         self.assertEqual(found.pop("seen"), [])
         for name, wrong in found.items():

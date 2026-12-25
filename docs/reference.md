@@ -1,21 +1,9 @@
 # Network Doctor reference
 
-<nav class="reference-tasks" aria-label="Common reference tasks">
-  <ul>
-    <li><a class="reference-primary" href="#usage-details">Find a command or flag</a></li>
-    <li><a href="#support-snapshots">Support reports</a></li>
-    <li><a href="#comparing-two-snapshots">Compare snapshots</a></li>
-    <li><a href="#route-path-explanation">Explain a route</a></li>
-    <li><a href="#remote-diagnosis-over-ssh">Diagnose over SSH</a></li>
-  </ul>
-</nav>
+Every check, flag, and output format. Where another page differs, this one counts. New here?
+[Understand a result](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis) first.
 
-This file is the authoritative reference for `netdoc`'s probes, flags, and
-output contracts, the detail that changes in the same commit as the code
-beside it. [README.md](../README.md) is the landing page; the wiki's
-[How Network Doctor Works](https://github.com/heymaikol/network-doctor/wiki/How-Network-Doctor-Works)
-and [Understanding Your Diagnosis](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis)
-explain why these probes are built this way and what a result means for you.
+**Most used:** [commands and flags](#usage-details) · [exit codes](#exit-codes) · [JSON output](#json-output)
 
 ## How it diagnoses
 

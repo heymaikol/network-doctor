@@ -466,6 +466,50 @@ func diagnosisMatrix() []matrixCase {
 			id: "partial_endpoint_reachability", evidence: []ProbeID{ProbeTargetTCP, ProbeDNS},
 		},
 		{
+			name: "generic blocked on this computer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusPass),
+			},
+			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
+			verdict: VerdictNetwork, focus: ProbeInternet,
+			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "targeted blocked on this computer without DNS", target: tls, order: webOrder,
+			res:     with(map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusFail)}),
+			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
+			verdict: VerdictNetwork, focus: ProbeInternet,
+			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP},
+		},
+		{
+			name: "targeted blocked on this computer", target: tls, order: webOrder,
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet:  {Status: StatusFail, Cause: ConnectionCauseBlockedHere},
+				ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseBlockedHere},
+			}),
+			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
+			verdict: VerdictNetwork, focus: ProbeInternet,
+			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeInternet, ProbeDNS, ProbeTargetTCP},
+		},
+		{
+			name: "one port blocked on this computer", target: tls, order: webOrder,
+			res:     with(map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}}),
+			summary: "This computer refused to start the connections: a rule in its own firewall or security program blocks them.",
+			verdict: VerdictNetwork, focus: ProbeTargetTCP,
+			id: "blocked_on_this_computer", evidence: []ProbeID{ProbeTargetTCP},
+		},
+		{
+			name: "local device refuses while this computer blocks the internet", target: local,
+			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusFail, Cause: ConnectionCauseBlockedHere}, ProbeDNS: ok(StatusNA),
+				ProbeTargetTCP: {Status: StatusFail, Cause: ConnectionCauseRefused},
+			},
+			summary: "Every TCP connection attempt to 192.168.1.10:9100 was explicitly refused: the service may not be listening, or a firewall or other device on the path may be rejecting the connection.",
+			verdict: VerdictService, focus: ProbeTargetTCP,
+			id: "tcp_connection_refused", evidence: []ProbeID{ProbeTargetTCP},
+		},
+		{
 			name: "local device refuses the port", target: local,
 			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
 			res: map[ProbeID]ProbeResult{

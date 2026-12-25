@@ -212,6 +212,9 @@ func Analyze(listener, connector EndpointIdentity, observations []Observation) C
 			alternatives = []string{"nothing is listening on the tested address and port", "a filter is actively rejecting the connection"}
 			verdict = diagnostic.VerdictService
 		}
+		if own, seen := translatedConnector(connector.ListenAddresses, observations); seen != "" && destination == "connector" {
+			alternatives = append([]string{"address translation between the two: the connector is " + own + ", the listener sees " + seen}, alternatives[:2]...)
+		}
 		return CombinedDiagnosis{
 			ID: DiagnosisDirectionalFailure, Verdict: verdict, Summary: summary,
 			Evidence: evidence(func(observation Observation) bool {
@@ -286,6 +289,24 @@ func Analyze(listener, connector EndpointIdentity, observations []Observation) C
 		Ambiguous:    true,
 		Alternatives: []string{"one direction or address family could not be tested", "the direct peer endpoint is not reachable from this topology"},
 	}
+}
+
+// translatedConnector returns the connector's own address and the one the
+// listener dialed instead, because the connector's traffic came from there.
+func translatedConnector(own []string, observations []Observation) (string, string) {
+	for _, observation := range observations {
+		seen, ok := endpointAddr(observation.Destination)
+		if !ok || observation.Direction != DirectionListenerToConnector || observation.Status != diagnostic.StatusFail.String() {
+			continue
+		}
+		for _, address := range own {
+			addr, ok := endpointAddr(address)
+			if ok && familyForAddr(addr) == observation.Family && addr.WithZone("") != seen.WithZone("") {
+				return addr.String(), seen.String()
+			}
+		}
+	}
+	return "", ""
 }
 
 func completeObservations(observations []Observation) []Observation {

@@ -400,9 +400,9 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 
 	// Non-blamed independent failure still displays its own Fix in Details.
 	indep := answerScenarios(t)[4].build(t)
-	indep.selected, indep.selMoved = probeIndex(t, indep, diagnostic.ProbeProxy), true
+	indep.selected, indep.selMoved = probeIndex(t, indep, diagnostic.ProbeQUIC), true
 	_, v := renderAt(t, indep)
-	if !containsRow(detailsRows(v), "Fix: "+indep.results[diagnostic.ProbeProxy].Fix) {
+	if !containsRow(detailsRows(v), "Fix: "+indep.results[diagnostic.ProbeQUIC].Fix) {
 		t.Error("independent failure lost its own Fix in Details")
 	}
 

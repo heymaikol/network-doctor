@@ -13,8 +13,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {step: 5 and 6a on Linux, os: ubuntu-latest, sha: a8d6c6d5031d4216e6217904d23b8a4770a782f8, what: ./...}
-          - {step: 6b on Linux, os: ubuntu-latest, sha: 2c6be2bc866c6e57dfdf6327c6c086fa45bbfe44, what: ./...}
+          - {step: B on Linux, os: ubuntu-latest, sha: 9c3f9e800611618eade397e8d2c6c9e7b1dbf5fc, what: ./...}
+          - {step: C on Linux, os: ubuntu-latest, sha: 2d3b6cb9d4ac77d53432e0c1ee14a85aed8ec465, what: ./...}
+          - {step: E on Linux, os: ubuntu-latest, sha: 6d4c0560597b92194c8fd599948da6c0a683cf15, what: ./...}
+          - {step: F on Linux, os: ubuntu-latest, sha: f3c383dbfbfc7acb9c759837377d70c29eb17af4, what: ./...}
+          - {step: G on Linux, os: ubuntu-latest, sha: 86773447990e32516e0c9db8a378532472f099da, what: ./...}
+          - {step: H on Linux, os: ubuntu-latest, sha: 7f7298fe15ff3252af74bac6907cf4b54f131612, what: ./...}
+          - {step: I on Linux, os: ubuntu-latest, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f, what: ./...}
+          - {step: E race of the screens, os: ubuntu-latest, sha: 6d4c0560597b92194c8fd599948da6c0a683cf15, what: -race ./internal/ui}
+          - {step: G race of the screens, os: ubuntu-latest, sha: 86773447990e32516e0c9db8a378532472f099da, what: -race ./internal/ui}
+          - {step: H race of the screens, os: ubuntu-latest, sha: 7f7298fe15ff3252af74bac6907cf4b54f131612, what: -race ./internal/ui}
+          - {step: I race of the screens, os: ubuntu-latest, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f, what: -race ./internal/ui}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,5 +33,20 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go vet ${{ matrix.what }}
       - run: go test ${{ matrix.what }}
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: b33a36fbe8bfa54bae01479c106de13e19f56c5f
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.14.0
+      - run: go -C tools build -o "$RUNNER_TEMP/gohawk" github.com/kojah/gohawk && "$RUNNER_TEMP/gohawk" ./...
+      - run: GOOS=windows go vet ./... && GOOS=darwin go vet ./...

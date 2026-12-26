@@ -29,22 +29,15 @@
   line-height: 1.53;
 }
 #content.home .hero-copy .home-platforms { max-width: none; margin: .7rem 0 .28rem; }
-#content.home .hero-secondary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 .8rem;
-}
-#content.home .hero-secondary a { min-height: 2.75rem; }
-#content.home .hero-secondary .terminal-transcript { margin: 0; }
-#content.home .hero-copy #common-symptoms {
-  display: inline-flex;
-  align-items: center;
-  gap: .45rem;
-  min-height: 2.75rem;
-  font-weight: 700;
-  text-underline-offset: .25em;
-}
+#content.home .home-symptoms { min-width: 0; }
+#content.home .home-symptoms :is(h2, p) { display: inline-block; margin: 0; }
+#content.home .home-symptoms h2 { margin-inline-end: .75rem; padding: 0; border: 0; font: 700 1.5rem/1.2 "Signal Serif", Georgia, serif; letter-spacing: -.02em; }
+#content.home .home-symptoms p { color: var(--muted); font-size: .95rem; }
+#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+@media (min-width: 38rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 60rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+#content.home .home-symptoms a { display: block; scroll-margin-block: 1rem; font-weight: 700; line-height: 1.3; text-underline-offset: .22em; overflow-wrap: anywhere; }
+#content.home .home-symptoms img { display: block; width: 100%; height: auto; margin-block-end: .45rem; }
 .home-page .home-button { border-radius: .25rem; }
 .home-page .primary.home-button { padding-inline: 1rem; }
 #content.home .home-demo {
@@ -202,6 +195,7 @@
 #content.home .recording-observations span { font-family: ui-monospace, monospace; color: var(--bay-accent); }
 #content.home .recording-observations div + div span { color: var(--bay-warning); }
 #content.home .recording-context { color: var(--bay-muted); font-size: .88em; }
+#content.home .recording-context a { min-height: 1.75rem; margin: 0; color: var(--bay-accent); outline-color: var(--bay-accent); }
 #content.home .signal-v2-options {
   display: block;
   margin-block-start: clamp(1.8rem, 4vw, 3.25rem);
@@ -371,7 +365,6 @@
 #content.home .home-run p { margin: 0; color: var(--muted); }
 #content.home .home-run p code { color: var(--fg); background: var(--surface); font-weight: 700; }
 #content.home .hero-start .home-platforms { margin-block: .33rem .17rem; }
-#content.home .hero-start .hero-secondary { column-gap: .72rem; }
 #content.home .signal-v2 .home-demo video { border-radius: 0 0 .4rem .4rem; }
 #content.home .signal-v2 .home-demo > .recording-next { border-radius: 0; border-block-start: 0; }
 @media(min-width: 48rem) {
@@ -472,14 +465,6 @@
   line-height: 1.25;
 }
 .docs-page .reference-tasks a:hover, .docs-fieldwork .guide-sequence a:hover { background: var(--docs-panel, var(--surface)); }
-
-.docs-page .reference-tasks a.reference-primary {
-  border-radius: .24rem;
-  background: var(--docs-action);
-  color: var(--docs-on-action);
-  text-decoration: none;
-}
-.docs-page .reference-tasks a.reference-primary:hover { text-decoration: underline; }
 
 .docs-fieldwork .prose .table-wrap {
   border: 1px solid var(--docs-line);

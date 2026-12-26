@@ -51,17 +51,18 @@ func TestDeferredToolboxAdvertisedRestartCancelsWithoutRunning(t *testing.T) {
 	}
 }
 func TestDeferredToolboxRejectsMalformedRestartBindings(t *testing.T) {
-	for _, seq := range []string{"g  x", "g \tx", "g \u2003x", " g x", "g x ", "g ctrl+c", "ctrl+c x"} {
+	for _, seq := range []string{"g  x", "g \tx", "g \u2003x", " g x", "g x ", "g ctrl+c", "ctrl+c x", "z x"} {
 		t.Run(seq, func(t *testing.T) {
+			good := seq == "z x" // shows that the fixture installs what can be typed
 			m := newModel(nil, true)
 			p := clonePreset(defaultPreset)
 			p[ctxList][actRestart] = []string{seq}
 			m.keys = newKeymap(p)
-			if act, ok := m.keys.lookupSeq(ctxList, seq); !ok || act != actRestart {
-				t.Fatal("malformed binding fixture was not installed")
+			if act, ok := m.keys.lookupSeq(ctxList, seq); ok != good || good && act != actRestart {
+				t.Fatalf("installed %v, want %v", ok, good)
 			}
-			if label := m.keys.label(ctxList, actRestart); label != "" {
-				t.Errorf("unreachable injected binding %q advertised as %q", seq, label)
+			if label := m.keys.label(ctxList, actRestart); (label != "") != good {
+				t.Errorf("binding %q advertised as %q", seq, label)
 			}
 		})
 	}

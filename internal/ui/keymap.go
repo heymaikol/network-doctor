@@ -338,12 +338,8 @@ func newKeymap(bindings keyPreset) Keymap {
 	}
 	for _, def := range actionDefs {
 		for ctx := range def.help {
-			for _, seq := range bindings[ctx][def.act] {
-				if seq != "" {
-					km.byKey[ctx][seq] = def.act
-				}
-			}
 			for _, seq := range km.keys[ctx][def.act] {
+				km.byKey[ctx][seq] = def.act
 				parts := splitSeq(seq)
 				for i := 1; i < len(parts); i++ {
 					km.prefix[ctx][strings.Join(parts[:i], " ")] = true

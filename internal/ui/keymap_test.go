@@ -158,6 +158,7 @@ func TestMalformedBindingsAreNotAdmitted(t *testing.T) {
 		{[]string{"g \tx"}, ""},
 		{[]string{"  "}, ""},
 		{[]string{"g ctrl+c"}, ""},
+		{[]string{"ctrl+c"}, ""},
 		{[]string{"g  x", "z x"}, "zx"},
 		{[]string{" "}, "space"},
 		{[]string{"z x"}, "zx"},
@@ -173,6 +174,11 @@ func TestMalformedBindingsAreNotAdmitted(t *testing.T) {
 			for _, key := range []string{"", "g", "ctrl+c"} {
 				if km.takes(ctxList, key) {
 					t.Errorf("%q: the key %q waits for something no one can type", tc.seqs, key)
+				}
+			}
+			for _, seq := range tc.seqs {
+				if got, ok := km.lookupSeq(ctxList, seq); ok && !slices.Contains(km.keysFor(ctxList, act), seq) {
+					t.Errorf("%q: %q still runs %d", tc.seqs, seq, got)
 				}
 			}
 			m := newModel(mustTarget(t, "example.com:443"), false)

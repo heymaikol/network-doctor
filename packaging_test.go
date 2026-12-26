@@ -271,9 +271,10 @@ func linuxInstallProblems(page string) (problems []string) {
 		{download, "`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported.", "uname names the kernel, and a 32-bit Debian often runs a 64-bit one"},
 		{download, "Anything else: **stop**, not supported.", "another processor has to stop here"},
 		{download, "does not end in `.sbom.json`", "the .sbom.json beside the package is not the package"},
-		{install, "Write the full name of your file and keep the `./`.", "the command needs the full name of the file"},
+		{download, "releases/latest), then **Assets**", "the files are under Assets"},
+		{install, "Put the full name of your file in place of `FILENAME` and keep the `./`.", "the command needs the full name of the file"},
 		{install, "you need to be an administrator", "the command needs an administrator"},
-		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n", "the install step needs the command for the downloaded .rpm"},
+		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./FILENAME\n   ```\n", "the install step needs the command for the downloaded .rpm"},
 		{install, "**`dnf` will not update it:** the package adds no update repository.", "nobody may wait for dnf to update it"},
 		{install, "**Installed from COPR before?** That repository is no longer updated. Your version may be old.", "a copy from COPR may be old"},
 		{linux, "The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", "the package does not need Go"},
@@ -298,12 +299,13 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	for _, problem := range linuxInstallProblems(page) {
 		t.Error("docs/installation.md: " + problem)
 	}
-	command := "   ```sh\n   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm\n   ```\n"
+	command := "   ```sh\n   sudo dnf install ./FILENAME\n   ```\n"
 	for name, edit := range map[string][]string{
 		"swapped processors":          {"`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`", "`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`"},
 		"a .deb for Fedora":           {"`…_arm64.rpm`", "`…_arm64.deb`"},
-		"a wildcard":                  {"_linux_ARCH.rpm", "_*.rpm"},
-		"no word on the file name":    {"Write the full name of your file and keep the `./`. ", ""},
+		"a wildcard":                  {"dnf install ./FILENAME", "dnf install ./*.rpm"},
+		"no word on the file name":    {"Put the full name of your file in place of `FILENAME` and keep the `./`. ", ""},
+		"no word on Assets":           {", then **Assets**", ""},
 		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
 		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
 		"uname on Alpine":             {"`apk --print-arch` prints", "`uname -m` prints"},

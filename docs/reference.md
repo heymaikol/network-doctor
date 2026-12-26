@@ -3,7 +3,13 @@
 Every check, flag, and output format. Where another page differs, this one counts. New here?
 [Understand a result](https://github.com/heymaikol/network-doctor/wiki/Understanding-Your-Diagnosis) first.
 
-**Most used:** [commands and flags](#usage-details) · [exit codes](#exit-codes) · [JSON output](#json-output)
+**What do you want to do?**
+
+| [<picture><img src="../site/assets/task-flag.svg" width="240" height="120" alt=""></picture><br>**Look up a command or flag**](#usage-details) | [<picture><img src="../site/assets/task-share.svg" width="240" height="120" alt=""></picture><br>**Make a report to share**](#support-snapshots) | [<picture><img src="../site/assets/task-compare.svg" width="240" height="120" alt=""></picture><br>**Compare before and after**](#comparing-two-snapshots) |
+| --- | --- | --- |
+| [<picture><img src="../site/assets/task-ssh.svg" width="240" height="120" alt=""></picture><br>**Check another computer**](#remote-diagnosis-over-ssh) | [<picture><img src="../site/assets/task-both-ends.svg" width="240" height="120" alt=""></picture><br>**Test from both ends**](#two-sided-diagnosis) | [<picture><img src="../site/assets/task-route.svg" width="240" height="120" alt=""></picture><br>**See which way traffic goes**](#route-path-explanation) |
+
+**For scripts:** [exit codes](#exit-codes) · [JSON output](#json-output)
 
 ## How it diagnoses
 

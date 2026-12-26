@@ -1,86 +1,34 @@
 <a name="network-doctor"></a>
 <h1><img src="assets/readme/field-wordmark-compact.svg" width="560" alt="Network Doctor"></h1>
 
-**Troubleshoot your connection.** A free terminal app.
+**Your internet doesn’t work? See where it stops.** Free, for Linux, macOS and Windows.
 
-**Install:** [Linux](#linux-packages) · [macOS](https://networkdoctor.dev/docs/installation/#choose-a-macos-install) · [Windows](#windows-zip-no-package-manager-needed)  
-[First run](#try-it) · [Documentation](#documentation)
+<a name="see-a-diagnosis"></a>For example, with a name that does not exist. It says nothing about other websites:
 
-## See a diagnosis
+<picture><img src="site/assets/result-dns.svg" width="368" height="150" alt="Example with four separate checks: this computer and the internet check passed, the name lookup failed, the website was not checked."></picture> <picture><img src="assets/readme/first-run-read-excerpt.png" width="324" height="150" alt="Recorded example, shortened: “Website names are not being found. Try first: Check that the name is spelled correctly.” The name was printer.invalid, which does not exist on purpose."></picture>
 
-**A check failed twice, then passed.** Watch recorded this simulated drop and recovery.
+**[Install it, step by step](https://networkdoctor.dev/docs/installation/)**
 
-<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the selected check shows pass, fail, fail, pass and the last incident recovered."></picture></a>
+## What do you see?
 
-[Play the 37-second recording](https://www.youtube.com/watch?v=t8G7p20Nuxc) · [Read the text walkthrough](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
-
-The still is from a separate simulated run. Watch shows what it observed, not what happened between checks.
-
-<details>
-<summary>Another example: a name that does not resolve</summary>
-
-**The example name didn’t resolve.** This recording uses the deliberately nonexistent `printer.invalid`. Checks that needed its address didn’t run. This result doesn’t establish a DNS outage or show whether other sites work.
-
-[Play the terminal recording](https://networkdoctor.dev/assets/hero.mp4) · [Read the diagnosis and next steps](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
-
-<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor recording: printer.invalid did not resolve, so checks that needed an address did not run." width="760"></a>
-
-</details>
+| [<picture><img src="site/assets/symptom-nothing-loads.svg" width="240" height="120" alt=""></picture><br>**Wi-Fi works, internet doesn’t**](https://networkdoctor.dev/wiki/WiFi-Connected-but-No-Internet/) | [<picture><img src="site/assets/symptom-drops.svg" width="240" height="120" alt=""></picture><br>**It keeps dropping**](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/) | [<picture><img src="site/assets/symptom-no-address.svg" width="240" height="120" alt=""></picture><br>**“DNS server not responding”**](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/) |
+| --- | --- | --- |
+| [<picture><img src="site/assets/symptom-some-sites.svg" width="240" height="120" alt=""></picture><br>**Some sites don’t load**](https://networkdoctor.dev/wiki/Ping-Works-but-Websites-Wont-Load/) | [<picture><img src="site/assets/symptom-vpn.svg" width="240" height="120" alt=""></picture><br>**It fails with the VPN**](https://networkdoctor.dev/wiki/VPN-Connected-but-Websites-Wont-Load/) | [<picture><img src="site/assets/result-marks.svg" width="240" height="128" alt=""></picture><br>**I have a result**](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/) |
 
 ## Install
 
-[Download a package or binary](https://github.com/heymaikol/network-doctor/releases/latest) if your instructions below say to use a release file.
-
-<a name="linux"></a>
-
-### Linux packages
-
-1. **Choose a package.** For Debian or Ubuntu, use the `.deb`. For Fedora, use the `.rpm`.
-2. **Choose a processor.** Run `uname -m` in Terminal. If it prints `x86_64` (Intel or AMD), choose `amd64`. If it prints `aarch64` (64-bit ARM), choose `arm64`.
-3. **Install the file.** [Verify the download](docs/installation.md#verify-your-download), then open Terminal in the download folder (`cd ~/Downloads` if that’s where it is). Replace `FILENAME` with the full filename, including its extension, and run just your system’s line:
-
-   - **Debian or Ubuntu:** `sudo apt install ./FILENAME`
-   - **Fedora:** `sudo dnf install ./FILENAME`
-
-The prebuilt `.deb`, `.rpm` and `.apk` packages install both `netdoc` and `netdoc-sim`. Run `netdoc --version` to check the install.
+[Download a package or binary](https://github.com/heymaikol/network-doctor/releases/latest), then open your system:
 
 <details>
-<summary>Alpine, Arch and standalone Linux</summary>
-
-The [other Linux installation methods](docs/installation.md#linux) cover Alpine’s `.apk`, community packages for Arch Linux, and running a standalone binary without installing a package.
-
-</details>
-
-### macOS and Linux (Homebrew)
-
-On a Mac, open Terminal. If you already use Homebrew, this installs `netdoc` on macOS or Linux:
-
-```sh
-brew install network-doctor
-netdoc --version
-```
-
-<details>
-<summary>Mac without Homebrew</summary>
-
-From the release above, download the standalone `netdoc_` file ending in `_darwin_arm64` for Apple silicon or `_darwin_amd64` for Intel. **Apple menu → About This Mac** says **Chip** for Apple silicon and **Processor** for Intel. Choose the binary itself, not the file ending in `.sbom.json`.
-
-[Verify the download](docs/installation.md#verify-the-standalone-mac-file). In Terminal, open the download folder (`cd ~/Downloads` if it’s there). Replace `FILENAME` below with the full filename:
-
-```sh
-chmod +x ./FILENAME
-./FILENAME --version
-```
-
-Use `./FILENAME` instead of `netdoc` in every example below. If macOS blocks the file, leave its protections on and [check your installation](docs/installation.md#check-your-installation).
-
-</details>
+<summary><b>Windows</b></summary>
 
 ### Windows ZIP (no package manager needed)
 
-In **Settings → System → About**, look for **System type**. From the release above, download the ZIP ending in `_windows_amd64.zip` for an x64-based PC or `_windows_arm64.zip` for an ARM-based PC. Neither ZIP works on 32-bit Windows.
-
-Extract the ZIP. In File Explorer, open the extracted folder containing `netdoc.exe`, type `powershell` in the address bar, and press Enter. Then run:
+1. Read **Settings → System → About → System type**, the operating system first:
+   - **32-bit** operating system → stop, it can’t run here, whatever the processor.
+   - 64-bit, **x64** → `_windows_amd64.zip` · 64-bit, **ARM** → `_windows_arm64.zip`
+2. Extract the ZIP and open the folder with `netdoc.exe`.
+3. Type `powershell` in the address bar, press Enter, and run:
 
 ```powershell
 .\netdoc.exe --version
@@ -88,156 +36,129 @@ Extract the ZIP. In File Explorer, open the extracted folder containing `netdoc.
 
 ### Windows (Scoop)
 
-Already use Scoop? In PowerShell, run:
+Already use Scoop?
 
 ```powershell
 scoop bucket add heymaikol https://github.com/heymaikol/scoop-bucket
 scoop install network-doctor
 ```
 
-<a name="everywhere-else"></a>
-<a name="verify-your-download"></a>
+</details>
 
-[Detailed installation and download verification](docs/installation.md#verify-your-download).
+<details>
+<summary><b>macOS</b></summary>
+
+### macOS and Linux (Homebrew)
+
+```sh
+brew install network-doctor
+netdoc --version
+```
+
+No Homebrew on this Mac? [Use the single file](docs/installation.md#run-the-standalone-mac-download).
+
+</details>
+
+<details>
+<summary><a name="linux"></a><b>Linux</b></summary>
+
+### Linux packages
+
+1. **System:** Debian or Ubuntu → `.deb` · Fedora → `.rpm`
+2. **Processor:** `uname -m` says `x86_64` → `amd64` · `aarch64` → `arm64`
+3. **Open a terminal in the download folder.** Write the full name of your file in place of `FILENAME`:
+   - Debian or Ubuntu: `sudo apt install ./FILENAME`
+   - Fedora: `sudo dnf install ./FILENAME`
+
+You get `netdoc` and the simulator `netdoc-sim`. [Alpine (`.apk`), Arch and single files](docs/installation.md#linux)
+
+### Any other computer
+
+[Every way to install](docs/installation.md)
+
+</details>
+
+<a name="everywhere-else"></a><a name="verify-your-download"></a>[Check that a download is genuine](docs/installation.md#verify-your-download)
 
 <a name="usage"></a>
-
 ## Try it
 
-**Only run diagnostics if this network allows them.** A normal run can contact your chosen target and public services.
-
-### 1. Run a diagnosis
-
-Already have a diagnosis from setup? Skip to **2. Read the result** below.
-
-Open Terminal (Linux/macOS) or PowerShell (Windows).
-
-<details>
-<summary>ZIP or standalone setup</summary>
-
-Follow the setup for [Windows ZIP](docs/installation.md#windows-zip-no-package-manager-needed), [standalone Linux](docs/installation.md#run-the-standalone-linux-binary), or [standalone Mac](docs/installation.md#run-the-standalone-mac-download) first. Run the examples from the folder containing the program. In every example under **Try it**, replace only `netdoc`: use `.\netdoc.exe` for Windows ZIP or `./FILENAME` for standalone Linux or Mac, using the exact filename.
-
-</details>
-
-<details>
-<summary>Local checks only</summary>
-
-If local checks are allowed, run `netdoc --no-reference-egress --public-dns=` with **no site name**. Using a download? Use the executable from ZIP or standalone setup above. This skips built-in online checks and cannot tell whether the internet is reachable. Adding a site name can contact it and use your configured DNS server, which may be outside your network.
-
-</details>
-
-**Package install, with online checks allowed:**
+**<a name="1-run-a-diagnosis"></a>At work or school, ask first.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version.
 
 ```sh
 netdoc
 ```
 
-### 2. Read the result
+| You want | Run |
+| --- | --- |
+| Check one website (replace `example.com`) | `netdoc example.com` |
+| Catch a connection that drops | `netdoc --watch` |
+| Stay offline: check only this computer, name **no site** | `netdoc --no-reference-egress --public-dns=` |
 
-Start at the **summary**. If there’s a **Try first** line, use it for the next step. Select a failed check for its explanation, or press `?` for the controls.
+The last one can’t tell whether the internet is reachable. If you add a site, it can contact that site and your DNS server, which may be outside your network.
 
-**Read without installing:** Recorded example from the deliberately nonexistent `printer.invalid`, not a test of your network.
+On Windows from the ZIP write `.\netdoc.exe` in place of `netdoc`, with a single file `./` and its name.
 
-![Cropped recorded example. The summary reads “Website names are not being found.” The first suggestion reads “Try first: Check that the name is spelled correctly.” The target is the deliberately nonexistent printer.invalid.](assets/readme/first-run-read-excerpt.png)
+**<a name="2-read-the-result"></a>Then read the diagnosis and take the step it names first.** `?` shows the keys. [What the results mean](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/)
 
-<details>
-<summary>One site, intermittent drops, or a skipped check</summary>
-
-Using a download? Use the executable from ZIP or standalone setup above.
-
-- **One website won’t load and online checks are allowed:** Run `netdoc github.com`, replacing `github.com` with that site’s name.
-- **The connection keeps dropping and online checks are allowed:** Run `netdoc --watch` to see when checks fail and recover. Press **q** on the results screen to stop. Very brief drops can happen between checks and go unnoticed.
-- **SKIP:** The check didn’t run, so you can’t tell whether it would have passed. If the line that starts with **This computer** shows it, follow that chain, or look up `deps` in a [saved snapshot](https://networkdoctor.dev/docs/reference/#snapshot-format-and-versioning) from the same run. The row above may be unrelated. Leave the reason unknown if you can’t establish the prerequisite.
-
-</details>
-
-**Before sharing:** Reports saved with `w` may contain private details. A [support report](https://networkdoctor.dev/docs/reference/#support-snapshots) reduces what is included but isn’t anonymous. Network Doctor doesn’t upload reports. Review yours before sharing.
+**Before you share a report,** read it. [It can contain private details.](https://networkdoctor.dev/docs/reference/#support-snapshots) Network Doctor doesn’t upload it.
 
 <a name="what-you-can-do"></a>
+## <a name="four-ways-to-investigate"></a>More it can do
 
-## Four ways to investigate
+| [<picture><img src="site/assets/symptom-drops.svg" width="240" height="120" alt=""></picture><br>**Watch for drops**](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries) | [<picture><img src="site/assets/feature-retest.svg" width="240" height="120" alt=""></picture><br>**Compare before and after**](https://networkdoctor.dev/docs/reference/#manual-retest-comparison) |
+| --- | --- |
+| [<picture><img src="site/assets/feature-map.svg" width="240" height="120" alt=""></picture><br>**See devices on your network**](https://networkdoctor.dev/docs/reference/#usage-details) | [<picture><img src="site/assets/challenge-round.svg" width="240" height="154" alt=""></picture><br>**Find a hidden fault yourself**](https://networkdoctor.dev/wiki/Challenge-Mode/) |
 
-### Catch the change with Watch
+<details>
+<summary>See the real screens</summary>
 
-For a connection that drops and comes back, open the incident to see when the change was recorded. **What to notice:** The same example records two failing passes and a recovery. It does not show what happened between checks.
+These are controlled examples, not measurements of your network.
+
+**<a name="catch-the-change-with-watch"></a>Watch** recorded two failed checks and the recovery. It cannot see what happens between two checks.
 
 <a href="assets/readme/watch-details-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-details-desktop.svg"><img src="assets/readme/watch-details-mobile.svg" alt="Open the full Watch incident capture: the record lists two failing passes and a recovery." width="660"></picture></a>
 
-[Use Watch for intermittent drops](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
-
-### Compare what the retest measured
-
-See which checks changed. **What to notice:** DNS changed from fail to pass between two runs. That does not prove what caused the change or whether your fix worked.
+**<a name="compare-what-the-retest-measured"></a>Compare:** DNS failed, then passed. That does not prove what repaired it.
 
 <a href="assets/readme/retest-result-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/retest-result-desktop.svg"><img src="assets/readme/retest-result-mobile.svg" alt="Open the full Retest capture: the selected DNS check passed after failing in the earlier run." width="660"></picture></a>
 
-[Understand retest comparisons](https://networkdoctor.dev/docs/reference/#manual-retest-comparison)
-
-### See devices in a network snapshot
-
-View a snapshot of a network you’re authorized to check. **What to notice:** This saved scan marked one host reachable. The other entries were cached neighbors. This does not show which devices are online now.
+**<a name="see-devices-in-a-network-snapshot"></a>Map:** one device answered. The others are only remembered by this computer, and may be off. Scan only networks you are allowed to.
 
 <a href="assets/readme/map-snapshot-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/map-snapshot-desktop.svg"><img src="assets/readme/map-snapshot-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
 
-[Read the Network Map controls](https://networkdoctor.dev/docs/reference/#usage-details)
+**<a name="practice-on-a-simulated-network"></a><a name="think-you-can-beat-network-doctor"></a><a name="challenge-mode"></a>Challenge Mode** runs on Linux, or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS and Windows. Your own network stays as it is. [Examples](docs/simulation.md#challenge-mode)
 
-### Practice on a simulated network
+</details>
 
-Challenge Mode gives you a simulated network to investigate. **What to notice:** Read the question and target, investigate, then commit to a diagnosis. The briefing does not give you the solution. It runs on Linux or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS or Windows.
+<details>
+<summary>Watch a recording</summary>
 
-<img src="assets/readme/challenge-practice-route.svg" width="380" alt="Challenge Mode practice route: read the briefing, investigate the simulated network, then commit to a diagnosis. No solution is shown.">
+**A connection that drops and comes back,** simulated, 37 seconds. The still is from a separate run. [The same as text](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
 
-[See how Challenge Mode works](https://networkdoctor.dev/wiki/Challenge-Mode/)
+<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the selected check shows pass, fail, fail, pass and the last incident recovered."></picture></a>
 
-The terminal examples show Network Doctor’s Harbor theme in controlled runs, not measurements from your network. The practice diagram illustrates the steps; it is not a terminal capture.
+**A name that is not found.** `printer.invalid` does not exist on purpose. [What the result says](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
+
+<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor recording: printer.invalid did not resolve, so checks that needed an address did not run." width="760"></a>
+
+</details>
 
 <a name="what-can-network-doctor-help-with"></a>
-
 ## Documentation
 
-Start with the [Getting Started guide](https://networkdoctor.dev/wiki/Getting-Started/) if a command won’t start or you need help reading your first result. [Project website](https://networkdoctor.dev/).
-
-<a name="drill-down-tools"></a>
-<a name="json-output"></a>
-<a name="exit-codes"></a>
-<a name="how-it-diagnoses"></a>
-
-For diagnostic behavior, extra tools, JSON and exit codes, see the [technical reference](https://networkdoctor.dev/docs/reference/).
-
-<details>
-<summary>Troubleshooting and advanced reference</summary>
-
-- [Troubleshooting and FAQ](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) and [how to read your results](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/).
-- [How it diagnoses](https://networkdoctor.dev/docs/reference/#how-it-diagnoses), [extra tools](https://networkdoctor.dev/docs/reference/#drill-down-tools), [JSON output](https://networkdoctor.dev/docs/reference/#json-output), and [exit codes](https://networkdoctor.dev/docs/reference/#exit-codes).
-- [Bluetooth diagnostics on Linux](https://networkdoctor.dev/docs/reference/#bluetooth-on-linux).
-- [Reference Markdown source](docs/reference.md).
-
-</details>
-
-<a name="think-you-can-beat-network-doctor"></a>
-
-## Challenge Mode
-
-Practice on a deliberately broken network without changing your own. The [Challenge Mode guide](https://networkdoctor.dev/wiki/Challenge-Mode/) explains how to play.
-
-<details>
-<summary>Simulator commands</summary>
-
-The [simulator reference](docs/simulation.md#challenge-mode) has the maintained command examples.
-
-</details>
+<a name="drill-down-tools"></a><a name="json-output"></a><a name="exit-codes"></a><a name="how-it-diagnoses"></a>[Website](https://networkdoctor.dev/) · [First steps](https://networkdoctor.dev/wiki/Getting-Started/) · [Questions](https://networkdoctor.dev/wiki/Troubleshooting-and-FAQ/) · [All commands, JSON and exit codes](https://networkdoctor.dev/docs/reference/) · [Simulator](https://networkdoctor.dev/docs/simulation/)
 
 <a name="tests"></a>
-
 ## Contributing
 
-If this open-source project helped you, use **Star** at the top of this repository to help others discover it.
+Run `./scripts/check.sh` before you send a change. [How to contribute](CONTRIBUTING.md#validation) · [Report a security problem privately](SECURITY.md)
 
-See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/check.sh` before submitting changes. Report security issues privately via [SECURITY.md](SECURITY.md).
+Did it help you? A **Star** helps others find it.
 
 ## Support
 
-Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
+Requests for the optional paid [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) service are paused.
 
 [Sponsor once](https://github.com/sponsors/heymaikol?frequency=one-time) or [sponsor monthly](https://github.com/sponsors/heymaikol).
 

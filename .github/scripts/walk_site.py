@@ -314,33 +314,38 @@ def main(site, pages):
         def log_message(self, *_):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=root))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    failed, address = 0, f"http://127.0.0.1:{server.server_port}/"
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        with Browser(profile, address) as browser:
-            print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
-            for page in pages:
-                for width, height in SIZES:
-                    for back in (False, True):
-                        here = address + urllib.parse.quote(page.removeprefix("./"))
-                        size = browser.show(here, width, height)
-                        if not size:
-                            failed += 1
-                            print(f"FAIL  {page}  not walked\n      sends the reader on to another page", flush=True)
-                            continue
-                        # Before the walk, which opens parts and may end on another page.
-                        wrong = [] if back else on_paper(browser)
-                        if not browser.js("return document.querySelector('main')?.innerText.trim()"):
-                            wrong.append("has no main part, or nothing in it")
-                        stops, lost = walk(browser, here, back)
-                        wrong += lost
-                        if not stops:
-                            wrong.append("no control was reached")
-                        failed += bool(wrong)
-                        print(f"{'FAIL' if wrong else 'ok'}  {page}  {size}  {'Shift+Tab' if back else 'Tab'}, {stops} stops", flush=True)
-                        for line in wrong:
-                            print("      " + line)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=root)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            failed, address = 0, f"http://127.0.0.1:{server.server_port}/"
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+                with Browser(profile, address) as browser:
+                    print(f"Firefox {browser.version}, zoom {ZOOM * 100} percent", flush=True)
+                    for page in pages:
+                        for width, height in SIZES:
+                            for back in (False, True):
+                                here = address + urllib.parse.quote(page.removeprefix("./"))
+                                size = browser.show(here, width, height)
+                                if not size:
+                                    failed += 1
+                                    print(f"FAIL  {page}  not walked\n      sends the reader on to another page", flush=True)
+                                    continue
+                                # Before the walk, which opens parts and may end on another page.
+                                wrong = [] if back else on_paper(browser)
+                                if not browser.js("return document.querySelector('main')?.innerText.trim()"):
+                                    wrong.append("has no main part, or nothing in it")
+                                stops, lost = walk(browser, here, back)
+                                wrong += lost
+                                if not stops:
+                                    wrong.append("no control was reached")
+                                failed += bool(wrong)
+                                print(f"{'FAIL' if wrong else 'ok'}  {page}  {size}  {'Shift+Tab' if back else 'Tab'}, {stops} stops", flush=True)
+                                for line in wrong:
+                                    print("      " + line)
+        finally:
+            server.shutdown()
+            thread.join()
     print(f"{failed} of {len(pages) * len(SIZES) * 2} walks failed")
     return 1 if failed else 0
 

@@ -209,6 +209,33 @@ class WalkTest(unittest.TestCase):
                 browser.__enter__()
             self.assertIsNotNone(browser.process.returncode)
 
+    def test_server_cleanup(self):
+        for failure in (None, RuntimeError("browser start failed")):
+            with self.subTest(failure=failure):
+                calls = []
+                server = unittest.mock.MagicMock(server_port=1234)
+                server.__enter__.return_value = server
+                server.shutdown.side_effect = lambda: calls.append("shutdown")
+                server.__exit__.side_effect = lambda *_: calls.append("close")
+                thread = unittest.mock.Mock()
+                thread.start.side_effect = lambda: calls.append("start")
+                thread.join.side_effect = lambda: calls.append("join")
+                profile = unittest.mock.MagicMock()
+                browser = unittest.mock.MagicMock()
+                browser.__enter__.side_effect = failure
+                with patch.object(walk_site.shutil, "which", return_value="fake-firefox"), \
+                     patch.object(walk_site.http.server, "ThreadingHTTPServer", return_value=server), \
+                     patch.object(walk_site.threading, "Thread", return_value=thread), \
+                     patch.object(walk_site.tempfile, "TemporaryDirectory", return_value=profile), \
+                     patch.object(walk_site, "Browser", return_value=browser), \
+                     patch.object(walk_site, "SIZES", ()), contextlib.redirect_stdout(io.StringIO()):
+                    if failure is None:
+                        self.assertEqual(walk_site.main(".", ["index.html"]), 0)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            walk_site.main(".", ["index.html"])
+                self.assertEqual(calls, ["start", "shutdown", "join", "close"])
+
     def test_names_what_it_leaves_out(self):
         for name, says in (("google", "google.html"), ("page", "nothing")):
             with tempfile.TemporaryDirectory() as site, contextlib.redirect_stdout(io.StringIO()) as out:

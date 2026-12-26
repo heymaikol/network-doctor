@@ -311,7 +311,7 @@ A downloaded file needs its path: `.\netdoc.exe --version` on Windows, `./FILENA
 <details markdown="1">
 <summary><h3 id="verify-your-download"><span id="verify-a-windows-zip-in-powershell"><span id="verify-the-standalone-mac-file">Verify a download</span></span></h3></summary>
 
-A signed attestation ties each release file to the workflow run that built it. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Open the folder with the download, for example with `cd ~/Downloads`, and replace `FILENAME`:
+A signed attestation ties the files listed in the release’s `checksums.txt` to the workflow run that built them. You need [GitHub CLI](https://cli.github.com/) 2.102.0 or newer and `gh auth login`. Open the folder with the download, for example with `cd ~/Downloads`, and replace `FILENAME`:
 
 ```sh
 gh attestation verify "./FILENAME" \
@@ -327,7 +327,7 @@ gh attestation verify ".\FILENAME" --repo heymaikol/network-doctor --signer-work
 
 **macOS:** the same command as on Linux. It does not mean that Apple notarized the file.
 
-It works for every release file: programs, packages, the Windows ZIP, the source and `*-vendor.tar.gz` (dependencies for offline source builds with the RPM spec). Versions up to v1.8.4 have no attestation.
+It works for the listed programs, packages, Windows ZIPs, SBOMs, the uploaded source archive and `*-vendor.tar.gz` (dependencies for offline source builds with the RPM spec). `checksums.txt` itself and GitHub’s automatically generated “Source code” ZIP and tar.gz archives are not attested this way. Versions up to v1.8.4 have no attestation.
 
 </details>
 

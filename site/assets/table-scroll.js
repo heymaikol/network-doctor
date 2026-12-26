@@ -1,17 +1,20 @@
-const tables = document.querySelectorAll(".table-wrap");
+// Everything that scrolls sideways: tables, and code with long lines.
+const boxes = ".table-wrap, .prose pre";
+const tables = document.querySelectorAll(boxes);
+const kind = (box) => box.matches("pre") ? "code" : "table";
 const labels = new Map();
 for (const table of tables) {
   const caption = table.querySelector("caption")?.textContent.trim();
   if (caption) {
-    labels.set(table, caption);
+    labels.set(table, `${kind(table)}: ${caption}`);
     continue;
   }
-  let heading = table.previousElementSibling;
+  let heading = (table.closest("[class*=language-]") ?? table).previousElementSibling;
   while (heading && !heading.matches("summary, h2, h3, h4, h5, h6")) {
     heading = heading.previousElementSibling;
   }
   const section = heading?.textContent.trim();
-  if (section) labels.set(table, section);
+  if (section) labels.set(table, `${kind(table)}: ${section}`);
 }
 const labelCounts = new Map();
 for (const label of labels.values()) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
@@ -21,9 +24,7 @@ const markScrollable = (table) => {
     table.tabIndex = 0;
     table.setAttribute("role", "group");
     const label = labels.get(table);
-    table.setAttribute("aria-label", label && labelCounts.get(label) === 1
-      ? `Scrollable table: ${label}`
-      : "Scrollable table");
+    table.setAttribute("aria-label", `Scrollable ${label && labelCounts.get(label) === 1 ? label : kind(table)}`);
   } else {
     table.removeAttribute("tabindex");
     table.removeAttribute("role");
@@ -39,6 +40,6 @@ if (typeof ResizeObserver === "function") {
     observer.observe(table);
   }
   addEventListener("toggle", (e) => {
-    for (const table of e.target.querySelectorAll?.(".table-wrap") ?? []) markScrollable(table);
+    for (const table of e.target.querySelectorAll?.(boxes) ?? []) markScrollable(table);
   }, true);
 }

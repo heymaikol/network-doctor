@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {step: A with the proposed wiki, sha: a7d0ec705b3ab64153db486feb5cb672284d23ee}
-          - {step: I with the proposed wiki, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f}
+          - {step: website batches 1 and 2 with the proposed wiki, sha: 61af8b48e7b55f1c02801973750ca1af7544b869}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,6 +25,7 @@ jobs:
       - name: Check out the wiki
         run: |
           git clone "${{ github.server_url }}/${{ github.repository }}.wiki.git" wiki
+          git -C wiki checkout --detach 2b6362bee91cfa1cc828c07e30043481e11eed7a
           git fetch --depth 1 origin f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180
           git archive f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180 wiki-text | tar x -C "$RUNNER_TEMP"
           cp "$RUNNER_TEMP"/wiki-text/*.md wiki/
@@ -38,8 +38,13 @@ jobs:
       # is grep for "no match", which is the passing case.
       - name: Check the wiki for em dashes
         run: |
-          if git -C wiki grep -In --fixed-strings -e $'\u2014'; then
+          found=0
+          git -C wiki grep -In --fixed-strings -e $'\u2014' || found=$?
+          if [ "$found" -eq 0 ]; then
             echo "::error::em dash on the wiki, reword the sentence rather than swapping the character"
+            exit 1
+          elif [ "$found" -ne 1 ]; then
+            echo "::error::git grep failed with $found, so the wiki was not checked"
             exit 1
           fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

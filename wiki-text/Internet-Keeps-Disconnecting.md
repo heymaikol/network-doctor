@@ -56,6 +56,12 @@ Write down the time, how long it lasted, and what stopped. It drops at similar t
 <details markdown="1">
 <summary><h3><a id="3-use-watch-mode-to-record-failures-and-recoveries" name="3-use-watch-mode-to-record-failures-and-recoveries">Let Network Doctor watch</a></h3></summary>
 
+| 10:00 | 10:01 | 10:02 |
+| --- | --- | --- |
+| ✓ DNS works | ✗ DNS fails | ✓ DNS works again |
+
+An example, not a recording. Between the checks, nobody looked.
+
 [Watch the Watch Mode demonstration (37 seconds)](https://youtu.be/t8G7p20Nuxc)
 
 A simulated device loses its connection and gets it back, while the internet keeps working.
@@ -81,7 +87,7 @@ Save what you need while it is there: the list of incidents is limited.
 
 It starts again five seconds after each run, and a run takes time. A short break between two runs stays unseen, so a quiet period does not prove that everything worked. Paused time is not observed.
 
-Some good results are reused for up to a minute and show when they were measured. A full run happens at least once a minute and after certain changes. A recovery is only recorded when a later run confirms it.
+Some good results are reused for up to a minute and show when they were measured. A full run happens at least once a minute and after certain changes. A recovery is only recorded when a later run confirms it, so not if you stop first.
 
 Fewer checks:
 

@@ -280,7 +280,7 @@ Not in the id: your time, the date of a daily challenge, and which `netdoc` answ
 
 </details>
 
-## <a id="still-stuck" name="still-stuck">Still stuck?</a>
+## Still stuck?
 
 | What is stuck? | Go here |
 |---|---|

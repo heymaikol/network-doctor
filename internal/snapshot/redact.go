@@ -1871,14 +1871,23 @@ func secretSpans(value string, names []span) []span {
 		at = scheme
 	}
 	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, codeKeyRE, joinedKeyRE, flagRE} {
-		for _, loc := range key.FindAllStringSubmatchIndex(value, -1) {
+		var closing [3]int // the next closing quote of each kind, found once as keys come in order
+		locs := key.FindAllStringSubmatchIndex(value, -1)
+		spans = slices.Grow(spans, len(locs))
+		for _, loc := range locs {
 			n := t.valueEnd(loc[1])
 			// The quotes that are not a value's in any code or shell, but are
 			// in prose.
-			for _, quote := range [...][2]string{{"`", "`"}, {"\u201c", "\u201d"}, {"\u2018", "\u2019"}} {
+			for i, quote := range [...][2]string{{"`", "`"}, {"\u201c", "\u201d"}, {"\u2018", "\u2019"}} {
 				if rest, ok := strings.CutPrefix(value[loc[1]:], quote[0]); ok {
-					if inside, after, ok := strings.Cut(rest, quote[1]); ok {
-						n = max(n, len(quote[0]+inside+quote[1])+t.valueEnd(len(value)-len(after)))
+					if inside := len(value) - len(rest); closing[i] < inside {
+						closing[i] = len(value)
+						if at := strings.Index(rest, quote[1]); at >= 0 {
+							closing[i] = inside + at
+						}
+					}
+					if end := closing[i] + len(quote[1]); end <= len(value) {
+						n = max(n, end-loc[1]+t.valueEnd(end))
 					}
 				}
 			}

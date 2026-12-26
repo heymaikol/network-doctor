@@ -40,7 +40,7 @@ func TestSupportReadsWhatFollowsASchemeOnce(t *testing.T) {
 // and not from each beginning to the end of the text.
 func TestSupportReadsARepeatedBeginningOnce(t *testing.T) {
 	pinLocalIdentity(t)
-	for _, text := range []string{"Cookie: ", "user=", "http://", "nas."} {
+	for _, text := range []string{"Cookie: ", "user=", "http://", "nas.", "token=\u201c", "--token \u2018"} {
 		read := func(size int) time.Duration {
 			r := newRedactor()
 			r.collectAlias("host", "nas")

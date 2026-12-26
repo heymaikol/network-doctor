@@ -78,12 +78,13 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 // much. In "machine=machine=..." each name holds all that follow it, and
 // learning every one took 24 seconds for 128 KB. So does each URL and each path
 // in the next three, where two finds cross: 32 KB took 850 MB. The word after a
-// scheme can be the rest of the text as well.
+// scheme can be the rest of the text as well, and so can what each key holds up
+// to the one quote that closes them all.
 func TestSupportLearnsNoEndlessNames(t *testing.T) {
-	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`, `bearer "`} {
+	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`, `bearer "`, "token=\u201c", "--token \u2018"} {
 		took := func(size int) uint64 {
 			s := supportFixture()
-			s.Checks[0].Detail = strings.Repeat(words, size/len(words))
+			s.Checks[0].Detail = strings.Repeat(words, size/len(words)) + "\u201d\u2019"
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			SanitizeForSupport(s)

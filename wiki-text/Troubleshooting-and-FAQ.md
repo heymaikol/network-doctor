@@ -91,11 +91,11 @@ Windows cannot confirm that the packets arrived, so a good result reads `N/A` th
 <details markdown="1">
 <summary><a id="--public-dns-and-privacy" name="--public-dns-and-privacy">I may not ask a public DNS server</a></summary>
 
+This asks no fixed public server. Your own DNS and the site you name are still asked:
+
 ```sh
 netdoc --no-reference-egress --public-dns= example.com
 ```
-
-No fixed public server is asked. Your own DNS and the site you name still are.
 
 `--public-dns=` alone leaves out only the comparison with public DNS. `--public-dns 192.0.2.53` compares with a server of your choice, given as an IP address. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
 

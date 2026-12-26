@@ -16,7 +16,7 @@
 **At home:**
 
 1. Over another connection, check your provider’s outage page.
-2. If everyone can be offline for a moment, **restart the router**. Unplug the power, wait about 30 seconds, plug it in, and wait for the usual lights.
+2. Is it your router, and can everyone be offline for a moment? **Restart it.** Unplug the power, wait about 30 seconds, plug it in, and wait for the usual lights.
 3. Try the same sites again.
 
 **Don’t press Reset.** That can erase the Wi-Fi name, the password and other settings. Not sure which box or cable? Follow your provider’s instructions.
@@ -67,7 +67,7 @@ A good result does not repeat a whole visit, and does not prove that a sign-in w
 <details markdown="1">
 <summary><a id="test-a-phone" name="test-a-phone">How do I test a phone on the same Wi-Fi?</a></summary>
 
-Check that both devices show the same network name. Then keep Wi-Fi on and turn mobile data off: **Settings > Cellular > Cellular Data** on iPhone, or search the settings for **Mobile data** on Android. Turn it on again afterwards.
+Check that both devices show the same network name. Then keep Wi-Fi on and turn mobile data off: **Settings > Cellular > Cellular Data** on iPhone, or search the settings for **Mobile data** on Android. If it was on before, turn it on again afterwards.
 
 You need mobile data now? Use another device. No second device? A second site still helps, but can’t tell you how many devices are affected.
 
@@ -75,10 +75,10 @@ You need mobile data now? Use another device. No second device? A second site st
 
 ## Find out more
 
+**At work or school?** Ask before you run a check, and test only what you may test. It can contact the site, your DNS server, public test services and a public DNS resolver. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
+
 <details markdown="1">
 <summary><h3><a id="2-run-a-general-connection-diagnosis" name="2-run-a-general-connection-diagnosis">Let Network Doctor check it</a></h3></summary>
-
-**At work or school?** Ask first. It can contact public test services and a public DNS resolver.
 
 [Install it](https://networkdoctor.dev/docs/installation/) (free, runs without administrator rights). This device is offline? Download the file with another one and copy it over.
 
@@ -142,7 +142,7 @@ Your system’s “No internet” sign and Network Doctor each test a sample. A 
 
 Write down when it dropped, what stopped, and whether another device lost it too. [Internet keeps disconnecting?](Internet-Keeps-Disconnecting)
 
-Where you are allowed to, watch the site that fails. `q` stops it:
+Watch the site that fails. `q` stops it:
 
 ```sh
 netdoc --watch example.com

@@ -140,7 +140,7 @@ Perhaps only the target did not answer. This result does not say whose fault it 
 | **HTTP** (on a TLS target) | The plain HTTP check got no usable answer. | If HTTPS passed, only plain HTTP may be unavailable. |
 | **SSH / SMTP banner** | Connected, but the banner check failed. | Another service on this port, or it refuses before it speaks. |
 
-A **warning** on a banner row is not a failure. Some services wait for the client to speak first:
+A **warning** on a banner row is not a failure. Some services wait for the client to speak first.
 
 This result does not say who owns the fault.
 

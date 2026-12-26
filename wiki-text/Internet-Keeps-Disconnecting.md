@@ -8,12 +8,12 @@
 
 <div class="results" markdown="1">
 <details class="result" markdown="1">
-<summary><picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/symptom-wifi-lost.svg" width="240" height="120" alt=""></picture><h2><a id="only-one-device-drops" name="only-one-device-drops">This device loses Wi-Fi</a></h2></summary>
+<summary><picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/symptom-one-device.svg" width="240" height="120" alt=""></picture><h2><a id="only-one-device-drops" name="only-one-device-drops">Only one device drops</a></h2></summary>
 
-**Compare it with another device** on the same network: the Wi-Fi or cable connection and the network settings.
+**Look at its Wi-Fi sign when it drops.**
 
-- **It happens when you walk around?** Check the signal, and what happens when the device changes to another access point.
-- **It stays on Wi-Fi, but never gets internet?** [Wi-Fi connected, but no internet?](WiFi-Connected-but-No-Internet)
+- **The sign goes away:** the device loses its Wi-Fi or cable connection. Compare the signal and the settings with a device that stays on. Does it happen when you walk around? It may be changing to another access point.
+- **The sign stays, but nothing loads:** it is still on Wi-Fi. [Wi-Fi connected, but no internet?](WiFi-Connected-but-No-Internet)
 
 Power saving or a driver can play a part. First find out what drops, then change one setting at a time.
 
@@ -53,6 +53,8 @@ Write down the time, how long it lasted, and what stopped. It drops at similar t
 
 ## Catch it
 
+**At work or school?** Ask before you run a check, and test only what you may test. It can contact the site, your DNS server, public test services and a public DNS resolver. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
+
 <details markdown="1">
 <summary><h3><a id="3-use-watch-mode-to-record-failures-and-recoveries" name="3-use-watch-mode-to-record-failures-and-recoveries">Let Network Doctor watch</a></h3></summary>
 
@@ -65,8 +67,6 @@ An example, not a recording. Between the checks, nobody looked.
 [Watch the Watch Mode demonstration (37 seconds)](https://youtu.be/t8G7p20Nuxc)
 
 A simulated device loses its connection and gets it back, while the internet keeps working.
-
-**At work or school?** Ask first. It repeats its checks and can contact public test services. [What it contacts](How-Network-Doctor-Works)
 
 [Install it](https://networkdoctor.dev/docs/installation/) (free, runs without administrator rights), then use the site that drops in place of `example.com`:
 

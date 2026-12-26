@@ -52,7 +52,7 @@ Don’t replace them with a public DNS server. Public servers can’t answer pri
 <details class="result" markdown="1">
 <summary><picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/symptom-name-found.svg" width="240" height="120" alt=""></picture><h2><a id="dns-resolves-but-the-browser-still-cannot-load-the-page" name="dns-resolves-but-the-browser-still-cannot-load-the-page">The name is found, but the page doesn’t load</a></h2></summary>
 
-**DNS did its job.** Leave the DNS settings alone.
+**The name lookup gave an address.** Check what comes after it before you change a DNS setting.
 
 - **One site:** [check the connection to that site](Ping-Works-but-Websites-Wont-Load). You don’t need to run ping first.
 - **Several sites:** [Wi-Fi connected, but no internet?](WiFi-Connected-but-No-Internet)
@@ -67,10 +67,10 @@ What can fail after DNS: the port, the secure connection (TLS), the web server, 
 
 ## Find out more
 
+**At work or school?** Ask before you run a check, and test only what you may test. It can contact the site, your DNS server, public test services and a public DNS resolver. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
+
 <details markdown="1">
 <summary><h3><a id="3-use-network-doctor-to-separate-dns-from-internet-access" name="3-use-network-doctor-to-separate-dns-from-internet-access">Let Network Doctor check it</a></h3></summary>
-
-**At work or school?** Ask first, and test only names you may test. It can contact the site, your DNS server, a public DNS resolver and built-in test services. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
 
 [Install it](https://networkdoctor.dev/docs/installation/) (free, runs without administrator rights), then use your site in place of `example.com`:
 
@@ -160,7 +160,7 @@ Let it watch, and note when the browser shows the error:
 netdoc --watch example.com
 ```
 
-Stop it when you have seen enough. It repeats its checks, so follow the rules of the network. [Internet keeps disconnecting?](Internet-Keeps-Disconnecting)
+It repeats its checks. Stop it when you have seen enough. [Internet keeps disconnecting?](Internet-Keeps-Disconnecting)
 
 A technician you trust wants a report? This writes one on your computer and uploads nothing:
 

@@ -50,10 +50,10 @@ A difference shows where to look next. It does not prove which device or network
 
 ## Find out more
 
+**At work, test only what you are allowed to test.** A check changes nothing in your VPN, but it sends requests.
+
 <details markdown="1">
 <summary><h3><a id="1-test-the-exact-destination-thats-failing" name="1-test-the-exact-destination-thats-failing">Let Network Doctor check it</a></h3></summary>
-
-It changes nothing in your VPN, but it sends requests. At work, test only what you are allowed to test.
 
 [Install it](https://networkdoctor.dev/docs/installation/) (free, runs without administrator rights). With the VPN on, use the name that fails:
 

@@ -37,10 +37,10 @@ At work, show the warning to your IT team.
 <details class="result" markdown="1">
 <summary><picture><img src="https://raw.githubusercontent.com/heymaikol/network-doctor/main/site/assets/symptom-number.svg" width="240" height="120" alt=""></picture><h2>It shows a number like 403, 404 or 503</h2></summary>
 
-**Something answered, so the connection works.**
+**Something that speaks HTTP answered.** That can be the site, or something in front of it.
 
-- **403:** you have no access to this page. Check that you are signed in.
-- **404:** this page does not exist. Check the address.
+- **403:** the request was refused. Check that you are signed in.
+- **404:** nothing was found at this address. Check it for typing mistakes.
 - **503:** the service is not ready. Try again later.
 
 </details>
@@ -61,6 +61,8 @@ It works again already? [Catch the next drop](Internet-Keeps-Disconnecting#1-wor
 
 ## Find out more
 
+**At work or school?** Ask before you run a check, and test only what you may test. It can contact the site, your DNS server, public test services and a public DNS resolver. [What it contacts](How-Network-Doctor-Works#what-it-contacts-and-what-it-does-not)
+
 <details markdown="1">
 <summary><h3>Let Network Doctor check it</h3></summary>
 
@@ -70,7 +72,7 @@ It works again already? [Catch the next drop](Internet-Keeps-Disconnecting#1-wor
 netdoc example.com
 ```
 
-It can also contact public test services and a public DNS resolver. A port of its own? `netdoc https://example.com:8443`
+A port of its own? `netdoc https://example.com:8443`
 
 <details markdown="1">
 <summary>At work, or on a restricted network</summary>
@@ -144,7 +146,7 @@ Network Doctor is not a browser. Its direct checks go around a configured proxy,
 <details markdown="1">
 <summary><h3><a id="5-catch-failures-that-come-and-go" name="5-catch-failures-that-come-and-go">It comes and goes</a></h3></summary>
 
-Watch the same site for a while, where you may. `q` stops it:
+Watch the same site for a while. `q` stops it:
 
 ```sh
 netdoc --watch example.com

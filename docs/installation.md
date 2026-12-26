@@ -19,7 +19,7 @@ Use Scoop? [Two commands](#already-use-scoop).
    | 64-bit, x64-based | <code>…_windows_<wbr>amd64.zip</code> |
    | 64-bit, ARM-based | <code>…_windows_<wbr>arm64.zip</code> |
 
-   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**
 
 2. **Extract it** ([verify it first](#verify-a-windows-zip-in-powershell), if you like)
 
@@ -115,7 +115,7 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
 
    Not sure? A terminal tells you: `dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported. The name starts with `network-doctor_` and does not end in `.sbom.json`.
 
-   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**
 
 2. **Open a terminal in that folder**
 
@@ -125,18 +125,18 @@ Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? 
 
 3. **Install it** ([verify it first](#verify-your-download), if you like)
 
-   Write the full name of your file and keep the `./`. `sudo` asks for your password: you need to be an administrator.
+   Put the full name of your file in place of `FILENAME` and keep the `./`. `sudo` asks for your password: you need to be an administrator.
 
    **Debian, Ubuntu, Mint:**
 
    ```sh
-   sudo apt install ./network-doctor_X.Y.Z_linux_ARCH.deb
+   sudo apt install ./FILENAME
    ```
 
    **Fedora, RHEL, Rocky, Alma:**
 
    ```sh
-   sudo dnf install ./network-doctor_X.Y.Z_linux_ARCH.rpm
+   sudo dnf install ./FILENAME
    ```
 
    - **`dnf` will not update it:** the package adds no update repository.
@@ -213,7 +213,7 @@ Only if you may run downloaded software. If not, the [troubleshooting guides](ht
 
    Not `netdoc-sim_`, not `.sbom.json`, not the source code.
 
-   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest)
+   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**
 
 2. **[Verify it](#verify-the-standalone-mac-file)**
 

@@ -103,6 +103,20 @@ func TestSupportSearchGrowsWithTheText(t *testing.T) {
 	}
 }
 
+// Each address is looked up once for each width of a network, so a width that
+// a thousand networks share is held once.
+func TestSupportHoldsEachWidthOnce(t *testing.T) {
+	pinLocalIdentity(t)
+	o := Observed{}
+	for i := range 1000 {
+		o.Routes = append(o.Routes, Route{Prefix: fmt.Sprintf("10.%d.%d.0/%d", i>>8, i&255, 24+i%2)})
+	}
+	_, r := inspectSupport(t, Snapshot{Checks: []Check{{Observed: &o}}})
+	if len(r.prefixWidths) != 2 {
+		t.Fatalf("2 widths are held %d times", len(r.prefixWidths))
+	}
+}
+
 // Names that each have a length of their own are looked for one by one. Past
 // maxKnownWork the texts go, and no name in them stays.
 func TestSupportSearchStopsAtItsBound(t *testing.T) {

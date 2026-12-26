@@ -1,6 +1,6 @@
 //go:build !race
 
-// These two measure time, which the race detector stretches about sixfold. The
+// These measure time, which the race detector stretches about sixfold. The
 // sanitizer runs on one goroutine, so there is nothing for it to find here.
 
 package snapshot
@@ -33,5 +33,31 @@ func TestSupportReadsWhatFollowsASchemeOnce(t *testing.T) {
 	SanitizeForSupport(s)
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("448 KB of schemes took %v", took)
+	}
+}
+
+// A text that repeats one beginning is read on from where the last one ended,
+// and not from each beginning to the end of the text.
+func TestSupportReadsARepeatedBeginningOnce(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, text := range []string{"Cookie: ", "user=", "http://", "nas."} {
+		read := func(size int) time.Duration {
+			r := newRedactor()
+			r.collectAlias("host", "nas")
+			r.finishCollection()
+			start := time.Now()
+			r.read(strings.Repeat(text, size/len(text)))
+			return time.Since(start)
+		}
+		few := min(read(2_000), read(2_000), read(2_000))
+		many := make(chan time.Duration, 1)
+		go func() { many <- read(200_000) }()
+		// 100 times the text takes about 100 times as long, and not 10,000 times.
+		select {
+		case took := <-many:
+			t.Logf("%q: %v and %v", text, few, took)
+		case <-time.After(400*few + time.Second/2):
+			t.Fatalf("%q: 100 times the text takes more than 400 times as long as %v", text, few)
+		}
 	}
 }

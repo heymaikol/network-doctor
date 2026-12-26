@@ -2,6 +2,7 @@
 layout: default
 ---
 <article class="prose">
+  {%- capture body -%}
   {%- assign table_parts = content | split: '<table' -%}
   {%- assign has_tables = false -%}
   {{- table_parts.first -}}
@@ -23,6 +24,45 @@ layout: default
     {%- endif -%}
     {{- '<table' -}}{{- tail -}}
   {%- endfor -%}
+  {%- endcapture -%}
+  {%- comment -%}
+    A long page of the docs or the wiki, which all have a source, starts as a
+    list of its section titles. Each h2 section becomes a closed <details>, and
+    so does each h3 inside a section with three or more. What puts its titles in
+    <summary> itself is left alone, a page or a section.
+  {%- endcomment -%}
+  {%- assign sections = body | split: '<h2' -%}
+  {%- if page.source == nil or sections.size < 2 or body contains '</h2></summary>' -%}
+    {{- body -}}
+  {%- else -%}
+    {{- sections.first -}}
+    <div class="parts">
+    {%- for section in sections offset: 1 -%}
+      {%- assign heading = section | split: '</h2>' | first -%}
+      {%- assign head = heading | append: '</h2>' -%}
+      {%- assign rest = section | remove_first: head -%}
+      <details class="part"><summary><h2{{ head }}</summary>
+      {%- assign topics = rest | split: '<h3' -%}
+      {%- if topics.size < 4 or rest contains '</h3></summary>' -%}
+        {{- rest -}}
+      {%- else -%}
+        {{- topics.first -}}
+        {%- for topic in topics offset: 1 -%}
+          {%- assign heading = topic | split: '</h3>' | first -%}
+          {%- assign head = heading | append: '</h3>' -%}
+          <details class="part"><summary><h3{{ head }}</summary>{{ topic | remove_first: head }}</details>
+        {%- endfor -%}
+      {%- endif -%}
+      </details>
+    {%- endfor -%}
+    </div>
+  {%- endif -%}
+  {%- if content contains '<details' or sections.size > 1 %}
+  <script src="{{ '/assets/disclose.js' | relative_url }}" defer></script>
+  {%- endif %}
+  {%- if page.url == '/docs/installation/' %}
+  <script src="{{ '/assets/copy.js' | relative_url }}" defer></script>
+  {%- endif %}
   {%- if has_tables %}
   <script src="{{ '/assets/table-scroll.js' | relative_url }}" defer></script>
   {%- endif -%}
@@ -31,9 +71,6 @@ layout: default
   {% endif %}
   {%- if page.source %}
   <hr>
-  <p class="editlink">
-    This page has one editable copy:
-    <a href="{{ page.source }}">edit it at the source</a>.
-  </p>
+  <p class="editlink"><a href="{{ page.source }}">Edit this page</a></p>
   {%- endif -%}
 </article>

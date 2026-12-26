@@ -1,10 +1,10 @@
 """What Safari and VoiceOver say about the symptom cards on the front page."""
-import json, subprocess, sys, time, urllib.request
+import json, os, signal, subprocess, sys, time, urllib.request
 
 BASE = "http://127.0.0.1:8000"
 
 
-def osa(text, wait=20):
+def osa(text, wait=8):
     try:
         r = subprocess.run(["osascript", "-e", text], capture_output=True, text=True, timeout=wait)
     except subprocess.TimeoutExpired:
@@ -42,10 +42,14 @@ def safari():
 
 
 def voiceover():
+    signal.signal(signal.SIGALRM, lambda *_: (print("VOICEOVER stopped after four minutes", flush=True), os._exit(3)))
+    signal.alarm(240)
     print("macOS", subprocess.run(["sw_vers", "-productVersion"], capture_output=True, text=True).stdout.strip())
-    subprocess.run(["open", "-a", "Safari", BASE + "/"])
+    subprocess.run(["open", "-a", "Safari", BASE + "/"], timeout=30)
+    print("Safari opened", flush=True)
     time.sleep(8)
     subprocess.run(["/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"], timeout=30)
+    print("VoiceOver started:", subprocess.run(["pgrep", "-lx", "VoiceOver"], capture_output=True, text=True, timeout=10).stdout.strip() or "no process", flush=True)
     time.sleep(10)
     osa('tell application "Safari" to activate')
     time.sleep(4)
@@ -55,7 +59,7 @@ def voiceover():
         phrase, under = vo("get content of last phrase"), vo("tell vo cursor to get text under cursor")
         print(f"VOICEOVER {i:2} says {phrase!r} cursor on {under!r}", flush=True)
         heard.append(phrase)
-        if i == 0 and phrase.startswith(("ERROR", "(no answer)")):
+        if i == 2 and all(h.startswith(("ERROR", "(no answer)")) for h in heard):
             print("VoiceOver cannot be driven here")
             return 2
         if "Something else" in phrase:

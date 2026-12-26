@@ -85,9 +85,10 @@ jobs:
       # Only on this machine, which is thrown away after the run.
       - name: VoiceOver
         if: always()
+        timeout-minutes: 6
         run: |
           sudo mkdir -p /private/var/db/Accessibility
           printf a | sudo tee /private/var/db/Accessibility/.VoiceOverAppleScriptEnabled >/dev/null
           defaults write com.apple.VoiceOver4/default SCREnableAppleScript -bool true
           defaults write com.apple.VoiceOverTraining doNotShowSplashScreen -bool true
-          python3 voice.py voiceover
+          python3 -u voice.py voiceover

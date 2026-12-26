@@ -32,7 +32,7 @@ EOF
 	case "$status $conclusion" in "completed failure" | "completed cancelled") ;; *) continue ;; esac
 	[ "$attempt" -lt "$attempts" ] || continue
 
-	bad=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" \
+	bad=$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?per_page=100" \
 		--jq '.jobs[] | select(.conclusion | IN("success", "skipped") | not) | "\(.id) \(.runner_id) \(.name)"')
 	dropped=yes
 	while read -r job runner name; do

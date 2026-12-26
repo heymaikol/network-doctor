@@ -9,6 +9,25 @@ import (
 	"testing"
 )
 
+// A search that breaks off has found some targets. Running only those must not
+// pass for running them all.
+func TestFuzzScriptStopsWhenTheSearchBreaksOff(t *testing.T) {
+	scripts, bin := copyScripts(t, "fuzz.sh"), t.TempDir()
+	for name, stub := range map[string]string{
+		"git": "#!/bin/sh\nprintf 'a_test.go\\nfunc FuzzA(f *testing.F) {\\n'\nexit 1\n",
+		"go":  "#!/bin/sh\necho linux\n",
+	} {
+		// #nosec G306 -- owner execution is needed for these fixed stubs in t.TempDir.
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := runSh(t, t.TempDir(), filepath.Join(scripts, "fuzz.sh"), []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")})
+	if code != 1 || !strings.Contains(out, "search for fuzz targets failed") {
+		t.Fatalf("exit %d, want 1:\n%s", code, out)
+	}
+}
+
 // CI's fuzz job is this script, so it must run every target there is and must
 // not pass when a target failed or was never run.
 func TestFuzzScriptRunsEveryTarget(t *testing.T) {

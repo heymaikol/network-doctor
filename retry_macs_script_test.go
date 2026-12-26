@@ -47,10 +47,10 @@ case "$*" in
 16 mmm completed cancelled 1 closed-with-the-revision-of-main
 RUNS
 ;;
-*runs/2/jobs*) printf '%s\n' '10 0 test (macos-latest)' '20 77 linux (race)' ;;
-*runs/3/jobs*) echo '30 0 test (macos-latest)' ;;
-*runs/10/jobs*) echo '40 0 test (macos-latest)' ;;
-*runs/*/jobs*) echo '10 0 test (macos-latest)' ;;
+*--paginate*runs/2/jobs*) printf '%s\n' '10 0 test (macos-latest)' '20 77 linux (race)' ;;
+*--paginate*runs/3/jobs*) echo '30 0 test (macos-latest)' ;;
+*--paginate*runs/10/jobs*) echo '40 0 test (macos-latest)' ;;
+*--paginate*runs/*/jobs*) echo '10 0 test (macos-latest)' ;;
 *check-runs/10/*) echo 'The job was not acquired by Runner of type hosted even after multiple attempts' ;;
 *check-runs/30/*) echo 'The run was canceled by @someone.' ;;
 *check-runs/40/*) echo 'The job was not acquired by Runner of type hosted even after multiple attempts'; exit 1 ;;

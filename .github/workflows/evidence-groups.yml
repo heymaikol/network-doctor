@@ -5,48 +5,76 @@ on:
 permissions:
   contents: read
 jobs:
-  step:
+  build:
     name: ${{ matrix.step }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {step: B on Linux, os: ubuntu-latest, sha: 9c3f9e800611618eade397e8d2c6c9e7b1dbf5fc, what: ./...}
-          - {step: C on Linux, os: ubuntu-latest, sha: 2d3b6cb9d4ac77d53432e0c1ee14a85aed8ec465, what: ./...}
-          - {step: E on Linux, os: ubuntu-latest, sha: 6d4c0560597b92194c8fd599948da6c0a683cf15, what: ./...}
-          - {step: F on Linux, os: ubuntu-latest, sha: f3c383dbfbfc7acb9c759837377d70c29eb17af4, what: ./...}
-          - {step: G on Linux, os: ubuntu-latest, sha: 86773447990e32516e0c9db8a378532472f099da, what: ./...}
-          - {step: H on Linux, os: ubuntu-latest, sha: 7f7298fe15ff3252af74bac6907cf4b54f131612, what: ./...}
-          - {step: I on Linux, os: ubuntu-latest, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f, what: ./...}
-          - {step: E race of the screens, os: ubuntu-latest, sha: 6d4c0560597b92194c8fd599948da6c0a683cf15, what: -race ./internal/ui}
-          - {step: G race of the screens, os: ubuntu-latest, sha: 86773447990e32516e0c9db8a378532472f099da, what: -race ./internal/ui}
-          - {step: H race of the screens, os: ubuntu-latest, sha: 7f7298fe15ff3252af74bac6907cf4b54f131612, what: -race ./internal/ui}
-          - {step: I race of the screens, os: ubuntu-latest, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f, what: -race ./internal/ui}
+          - {step: A with the proposed wiki, sha: a7d0ec705b3ab64153db486feb5cb672284d23ee}
+          - {step: I with the proposed wiki, sha: b33a36fbe8bfa54bae01479c106de13e19f56c5f}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.sha }}
-          fetch-depth: 0
           persist-credentials: false
+      # The wiki is a public repository of its own, so this needs no token. A
+      # failure here fails the build, which is the point: the site is not
+      # complete without it.
+      - name: Check out the wiki
+        run: |
+          git clone "${{ github.server_url }}/${{ github.repository }}.wiki.git" wiki
+          git fetch --depth 1 origin f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180
+          git archive f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180 wiki-text | tar x -C "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP"/wiki-text/*.md wiki/
+          git -C wiki status --short
+      # This repository keeps itself em dash free with
+      # TestNoEmDashInTrackedTextFiles. The wiki is a git repository of its own
+      # and GitHub runs no Actions in it, so the same rule is enforced from
+      # here, on the `gollum` trigger that already fires on every wiki edit,
+      # including the browser ones no local hook would ever see. Exit status 1
+      # is grep for "no match", which is the passing case.
+      - name: Check the wiki for em dashes
+        run: |
+          if git -C wiki grep -In --fixed-strings -e $'\u2014'; then
+            echo "::error::em dash on the wiki, reword the sentence rather than swapping the character"
+            exit 1
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test ${{ matrix.what }}
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The generator's own tests, so a broken generator fails before it has
+      # written a broken site.
+      - run: go test . ./cmd/docsite/...
+      - name: Test preview capture with public fixtures
+        run: python3 .github/scripts/test_capture_pages_preview.py
+      - name: Stage the Jekyll source from docs/ and the wiki
+        run: go run ./cmd/docsite -wiki wiki -out _docsite
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
         with:
-          ref: b33a36fbe8bfa54bae01479c106de13e19f56c5f
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27.5"
-      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
-        with:
-          version: v2.14.0
-      - run: go -C tools build -o "$RUNNER_TEMP/gohawk" github.com/kojah/gohawk && "$RUNNER_TEMP/gohawk" ./...
-      - run: GOOS=windows go vet ./... && GOOS=darwin go vet ./...
+          source: _docsite
+          destination: _site
+      # Checks the bytes that would be published: every internal link resolves
+      # to a page the site serves at the domain root, every anchor exists,
+      # nothing still points under the retired /network-doctor base path, and
+      # the sitemap was written.
+      - name: Verify the built site
+        run: go run ./cmd/docsite -verify _site
+      - name: Test the keyboard walk on broken pages
+        run: python3 .github/scripts/test_walk_site.py
+      # The second walk has to fail: without its scroll margin and the script that
+      # does the same for Firefox, the page cuts off links that have the focus. A
+      # check that misses this is no check.
+      - name: Walk every page with the keyboard at 200 percent zoom
+        run: |
+          python3 .github/scripts/walk_site.py _site
+          cp -r _site "$RUNNER_TEMP/cut-off"
+          sed -i '/scroll-padding-block/d' "$RUNNER_TEMP/cut-off/assets/style.css"
+          rm "$RUNNER_TEMP/cut-off/assets/disclose.js"
+          python3 .github/scripts/walk_site.py "$RUNNER_TEMP/cut-off" docs/installation/ | tee "$RUNNER_TEMP/walk.txt" || true
+          if ! grep -q 'is cut off' "$RUNNER_TEMP/walk.txt"; then
+            echo "::error::the walk did not notice a page that cuts off the focused link"
+            exit 1
+          fi

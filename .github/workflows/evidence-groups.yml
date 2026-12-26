@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {step: website batches 1 and 2 with the proposed wiki, sha: 61af8b48e7b55f1c02801973750ca1af7544b869}
+          - {step: website batches 1 and 2 with the proposed wiki, sha: 82259abc2944d3f97b13b1e24ce438bddd112781}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,8 +26,8 @@ jobs:
         run: |
           git clone "${{ github.server_url }}/${{ github.repository }}.wiki.git" wiki
           git -C wiki checkout --detach 2b6362bee91cfa1cc828c07e30043481e11eed7a
-          git fetch --depth 1 origin f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180
-          git archive f3895ea8d2c1b6fbdae19e355f4dfb1a300ee180 wiki-text | tar x -C "$RUNNER_TEMP"
+          git fetch --depth 1 origin a1fad57c086de5b40b6248b40c8b182d20b1d0c2
+          git archive a1fad57c086de5b40b6248b40c8b182d20b1d0c2 wiki-text | tar x -C "$RUNNER_TEMP"
           cp "$RUNNER_TEMP"/wiki-text/*.md wiki/
           git -C wiki status --short
       # This repository keeps itself em dash free with

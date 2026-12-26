@@ -36,7 +36,7 @@
 #content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: .75rem 0 0; padding: 0; list-style: none; }
 @media (min-width: 38rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 60rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-#content.home .home-symptoms a { display: block; scroll-margin-block: 1rem; font-weight: 700; line-height: 1.3; text-underline-offset: .22em; overflow-wrap: anywhere; }
+#content.home .home-symptoms a { display: block; height: 100%; scroll-margin-block: 1rem; font-weight: 700; line-height: 1.3; text-underline-offset: .22em; overflow-wrap: anywhere; }
 #content.home .home-symptoms img { display: block; width: 100%; height: auto; margin-block-end: .45rem; }
 .home-page .home-button { border-radius: .25rem; }
 .home-page .primary.home-button { padding-inline: 1rem; }

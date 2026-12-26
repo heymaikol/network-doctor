@@ -8,8 +8,9 @@ to be on the screen in full, show the focus and lie under nothing, and every
 control has to be reached. Of a video, a box that scrolls or anything taller
 than half the window a part is enough. Uses the browser's own page zoom, not a
 style.
-Needs Python and Firefox, nothing else. Firefox reaches the pages served here
-and no other address: neither a page nor Firefox itself loads anything from outside.
+Needs Python and Firefox, nothing else. The proxy settings below send every other
+web address, asked for by a page or by Firefox itself, to a port where nothing
+listens. That is no general lock on the network.
 """
 
 import functools

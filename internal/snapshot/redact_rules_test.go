@@ -36,6 +36,10 @@ func TestSupportNeedsEachRule(t *testing.T) {
 	for _, text := range []string{
 		"zqab9://h", "</home/zqab", ":/zqa", "ls ~zqab/x", "\x1b[yauth=zqab", "eyJbzqabcde.", "A-a7-d4-18zqpass0247", "2/home/zqal6okuxn--x",
 		"sid=,'zqab'", "https://h/?token=x = zqab", "io10.77.3.9: x", "bfd00:77::95sid",
+		"dial [fd00:77::9]:443/zqab", "h.example#zqab", "gw::77:9%zqab", "gw:::77:9%zqab",
+		`password=-----BEGIN\u0020PRIVATE KEY-----a-----END\u0020PRIVATE KEY-----{a zqab}`,
+		"https://h/a.b.example,-----BEGIN PRIVATE KEY-----a-----END PRIVATE KEY-----)zqab",
+		"zqAbCdEfGhIjKlMnOpQr" + strings.Repeat("-", 40), "zqAbCdEfGhIjKlMnOpQr" + strings.Repeat("_", 40),
 	} {
 		if leaves(text, "") {
 			t.Errorf("%q is left as it is", text)
@@ -58,6 +62,24 @@ func TestSupportNeedsEachRule(t *testing.T) {
 	}
 }
 
+// TestValueEndNeedsEachRule holds where a value with escaped quotes ends. What
+// one reading leaves of it another one hides, so no whole text shows it.
+func TestValueEndNeedsEachRule(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		end  int
+	}{
+		{`\"\"" "`, 7},
+		{`\"\\\\" `, 8},
+		{`'\\''' `, 7},
+		{`a x`, 1},
+	} {
+		if got := newValueText(c.text).valueEnd(0); got != c.end {
+			t.Errorf("%s ends at %d and not at %d", c.text, got, c.end)
+		}
+	}
+}
+
 // TestSupportNeedsEachRuleBesideKnownNames does the same for a name the
 // snapshot holds in a field of its own.
 func TestSupportNeedsEachRuleBesideKnownNames(t *testing.T) {
@@ -65,6 +87,7 @@ func TestSupportNeedsEachRuleBesideKnownNames(t *testing.T) {
 		{"zq\xffx", "", "a\\tzq\xffx up"},
 		{"", "zqé.example", `zq\u00e9.example`},
 		{"", "ⓐzq", "Ⓐzq"},
+		{"", "nas", "nas.7ézq"},
 		{"", "", "at mongodb+srv://zqh/x, zqh"},
 		{"", "", "user:\u2029zqal"},
 		{"", "", "Bearer\u0085zqpass"},

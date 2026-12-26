@@ -26,8 +26,8 @@ jobs:
         run: |
           git clone "${{ github.server_url }}/${{ github.repository }}.wiki.git" wiki
           git -C wiki checkout --detach 2b6362bee91cfa1cc828c07e30043481e11eed7a
-          git fetch --depth 1 origin a1fad57c086de5b40b6248b40c8b182d20b1d0c2
-          git archive a1fad57c086de5b40b6248b40c8b182d20b1d0c2 wiki-text | tar x -C "$RUNNER_TEMP"
+          git fetch --depth 1 origin 2c201ddbfa322a2658c845872af5024f626aff2a
+          git archive 2c201ddbfa322a2658c845872af5024f626aff2a wiki-text | tar x -C "$RUNNER_TEMP"
           cp "$RUNNER_TEMP"/wiki-text/*.md wiki/
           git -C wiki status --short
       # This repository keeps itself em dash free with

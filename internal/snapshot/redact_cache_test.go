@@ -176,7 +176,7 @@ func scannedSpans(r *redactor, value string) []span {
 
 func TestReplacementTableFindsWhatAScanFinds(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 1)) //nolint:gosec // G404: the tables have to be the same in every run.
-	parts := []string{"nas", "NAS", "Nas", "a", "A", "b", ".", "-", " ", "_", "1", "10.0.0.1", "ſ", "s", "S", "k", "K", "\u212a", "é", "É", "\xff", ":", "/", "\n"}
+	parts := []string{"nas", "NAS", "Nas", "a", "A", "b", ".", "-", " ", "_", "1", "10.0.0.1", "ſ", "s", "S", "k", "K", "\u212a", "é", "É", "\xff", "\ufffd", "\u201c", ":", "/", "\n"}
 	word := func(n int) string {
 		var b strings.Builder
 		for range 1 + random.IntN(n) {
@@ -217,4 +217,25 @@ func (r *redactor) replaceKnown(value string) string {
 		written = s.end
 	}
 	return b.String() + value[written:]
+}
+
+// TestFoldPlacesCutsAFoldedTextWhereItsCharactersBegin holds that a part of a
+// text folded whole is what the part folds to. Two cases of a letter can differ
+// in length, and a byte that is no character is folded to three.
+func TestFoldPlacesCutsAFoldedTextWhereItsCharactersBegin(t *testing.T) {
+	text := "Nas \u212a\u017fK\u0130i\u201cz\u023a\u2c65\xe9\xff\xe2\x80q\U0001f600Z"
+	folded, at := foldPlaces(text)
+	for from := range text {
+		for n := range text[from:] {
+			if part := text[from : from+n]; folded[at[from]:at[from+n]] != foldCase(part) {
+				t.Errorf("%q folds to %q, want %q", part, folded[at[from]:at[from+n]], foldCase(part))
+			}
+		}
+		if folded[at[from]:at[len(text)]] != foldCase(text[from:]) {
+			t.Errorf("%q folds to %q, want %q", text[from:], folded[at[from]:at[len(text)]], foldCase(text[from:]))
+		}
+	}
+	if inside := strings.Index(text, "\u201c") + 1; at[inside] != -1 || at[inside+1] != -1 {
+		t.Errorf("the bytes inside a quote are at %d and %d, want -1", at[inside], at[inside+1])
+	}
 }

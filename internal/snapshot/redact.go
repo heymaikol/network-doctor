@@ -2380,6 +2380,9 @@ type knownTable struct {
 	lengths [256][]int
 	exact   map[string]replacement
 	folded  map[foldedName]replacement
+	// cut is whether a value has a byte that is no character, as one has that
+	// was cut inside a character. Only it can end inside one of a text.
+	cut bool
 }
 
 // A foldedName is a name in any case. Two cases of a letter can differ in
@@ -2406,6 +2409,7 @@ func (t *knownTable) add(pair replacement, old string) {
 	if letter(c) {
 		t.addLength(c^0x20, n)
 	}
+	t.cut = t.cut || strings.ContainsRune(pair.from, utf8.RuneError)
 	key := foldedName{n, foldCase(pair.from)}
 	if held, ok := t.folded[key]; !ok || pair.replaces(held, old) {
 		t.folded[key] = pair
@@ -2441,16 +2445,33 @@ func (a replacement) before(b replacement) bool {
 
 // foldCase returns one spelling for all the texts strings.EqualFold calls equal.
 func foldCase(s string) string {
-	return strings.Map(func(c rune) rune {
-		if c < utf8.RuneSelf && !unicode.IsLetter(c) {
-			return c
-		}
-		least := c
-		for f := unicode.SimpleFold(c); f != c; f = unicode.SimpleFold(f) {
-			least = min(least, f)
-		}
-		return least
-	}, s)
+	return strings.Map(foldRune, s)
+}
+
+func foldRune(c rune) rune {
+	if c < utf8.RuneSelf && !unicode.IsLetter(c) {
+		return c
+	}
+	least := c
+	for f := unicode.SimpleFold(c); f != c; f = unicode.SimpleFold(f) {
+		least = min(least, f)
+	}
+	return least
+}
+
+// foldPlaces returns foldCase(s) and where in it each byte of s that begins a
+// character is written. A byte inside a character is at -1.
+func foldPlaces(s string) (string, []int) {
+	at, to := make([]int, len(s)+1), 0
+	for i := range at {
+		at[i] = -1
+	}
+	for i, c := range s {
+		at[i] = to
+		to += utf8.RuneLen(foldRune(c))
+	}
+	at[len(s)] = to
+	return foldCase(s), at
 }
 
 func (r *redactor) replacementTable() *knownTable {
@@ -2484,7 +2505,7 @@ func (r *redactor) knownSpans(value string) []span {
 	if len(table.exact)+len(table.folded) == 0 {
 		return nil
 	}
-	folded, ascii := foldCase(value), !strings.ContainsFunc(value, func(c rune) bool { return c >= utf8.RuneSelf })
+	folded, at := foldPlaces(value)
 	var spans, hosts []span
 	for i := 0; i < len(value); {
 		// No known value stands alone from inside a word: standsAlone's test
@@ -2502,11 +2523,10 @@ func (r *redactor) knownSpans(value string) []span {
 			}
 			// Looking a long text up takes longer.
 			r.knownWork += n / 16
-			text := value[i : i+n]
-			fold := ""
-			if ascii {
-				fold = folded[i : i+n]
-			} else {
+			text, fold := value[i:i+n], ""
+			if at[i] >= 0 && at[i+n] >= 0 {
+				fold = folded[at[i]:at[i+n]]
+			} else if table.cut {
 				fold = foldCase(text)
 			}
 			pair, ok := table.find(text, fold)

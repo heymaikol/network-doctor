@@ -8,8 +8,13 @@ cd "$(dirname "$0")/.." || exit 1
 fuzztime=${1:-10s}
 goos=$(go env GOOS)
 
+# Not in one pipe: a search that broke off would look like a short list.
+if ! found=$(git grep --untracked -hE --heading --full-name '^func Fuzz[A-Za-z0-9_]*\(' -- '*_test.go'); then
+	echo "the search for fuzz targets failed or found none" >&2
+	exit 1
+fi
 # One "package-directory name" line for each target.
-targets=$(git grep --untracked -hE --heading --full-name '^func Fuzz[A-Za-z0-9_]*\(' -- '*_test.go' |
+targets=$(printf '%s\n' "$found" |
 	awk '/^func / { sub(/^func /, ""); sub(/\(.*/, ""); print dir, $0; next }
 	     { dir = $0; if (!sub(/\/[^\/]*$/, "", dir)) dir = "." }')
 if [ -z "$targets" ]; then

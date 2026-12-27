@@ -1,0 +1,12 @@
+d4e9ccaaf4bdc65454b93a3ca1a4bccf4f0632ee15b320869251ba134e3f2ced  sigcache/7zip-26.04-1.fc44.x86_64.rpm.sig
+cef4e01138c8e1b6802f6f78a0896947e7b75db25fa6467d0797709f58329022  sigcache/kernel-headers-7.2.4-200.fc44.x86_64.rpm.sig
+d88250072ac0e910bd5caabe120be8d2f4c3cbe2fdd20c3a39c52351381faea3  sigcache/python-unversioned-command-3.14.8-1.fc44.noarch.rpm.sig
+70682ef65ae770b6501c08146e3adfd413bc6f1f405773af59407ecc8a08c1dd  sigcache/python3-3.14.8-1.fc44.x86_64.rpm.sig
+bf1a06487f2e7476d1f43ea3437e9b76af661b74063c960733b7887a2efb26f6  sigcache/python3-devel-3.14.8-1.fc44.x86_64.rpm.sig
+1878671eceb5f1be448da93529e3477a8fde20de94694850880fe9c80869e325  sigcache/python3-libs-3.14.8-1.fc44.x86_64.rpm.sig
+24023cbf42d6250cc7d4a862401cf4e3f8f0f515a31aed3ec3c8fd7238e2abdd  signed/7zip-26.04-1.fc44.x86_64.rpm
+60801d00dce8a4b6bd54d3c50b806c209af1c8389a6e3e7c15939e3b0c30987d  signed/kernel-headers-7.2.4-200.fc44.x86_64.rpm
+3ed4e4c1698e8689eb250dac9b630152f25204c4377446865d65faf0a26956c7  signed/python-unversioned-command-3.14.8-1.fc44.noarch.rpm
+69d73f1529756aff42a9d5f200f3bd6abbefd9006b36f3345aaaff741ce18332  signed/python3-3.14.8-1.fc44.x86_64.rpm
+579237b12bf4416bc9f5b6733d24e3f93c583f1bc283ec2514b9d296a2bd13bf  signed/python3-devel-3.14.8-1.fc44.x86_64.rpm
+a7abe16ab0476c3c1dcf9f85df021a1bd1751129184385d8427c14d425ea05b2  signed/python3-libs-3.14.8-1.fc44.x86_64.rpm

@@ -1,0 +1,32 @@
+name: live-terminal-evidence
+on:
+  push:
+    branches: [evidence/live-terminals]
+permissions:
+  contents: read
+jobs:
+  screen:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults: {run: {shell: bash}}
+    env: {PYTHONUTF8: "1", PYTHONIOENCODING: utf-8}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: {go-version-file: go.mod, cache: false}
+      - run: go build -o netdoc.exe ./cmd/netdoc
+      - run: |
+          PY=python3; [ "$RUNNER_OS" = Windows ] && PY=python
+          $PY -m venv v; [ -d v/bin ] && B=v/bin || B=v/Scripts
+          $B/python -m pip -q install pyte $([ "$RUNNER_OS" = Windows ] && echo pywinpty || echo ptyprocess)
+          $B/python term.py "$PWD/netdoc.exe"
+      - name: control, has to fail
+        if: always()
+        run: |
+          [ -d v/bin ] && B=v/bin || B=v/Scripts
+          if $B/python term.py "$PWD/netdoc.exe" cut > control.txt 2>&1; then echo "RESULT CONTROL DID NOT FAIL"; exit 1; fi
+          echo "RESULT control fails as it has to: $(grep -c 'RESULT BAD' control.txt) lines"

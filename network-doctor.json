@@ -1,0 +1,33 @@
+{
+    "version": "2.6.0",
+    "description": "Terminal UI that diagnoses network connectivity and names the layer where the connection breaks",
+    "homepage": "https://networkdoctor.dev/",
+    "license": "Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/heymaikol/network-doctor/releases/download/v2.6.0/netdoc_2.6.0_windows_amd64.zip",
+            "hash": "2066f4da796d155589421fdfbc2e6971f3ce594154ecb3500c806d6ef3f424ff"
+        },
+        "arm64": {
+            "url": "https://github.com/heymaikol/network-doctor/releases/download/v2.6.0/netdoc_2.6.0_windows_arm64.zip",
+            "hash": "570523f306bf7c76d1bd0e18a7376e687522f7881e5cb4d85a9795b8170b4082"
+        }
+    },
+    "bin": "netdoc.exe",
+    "checkver": {
+        "github": "https://github.com/heymaikol/network-doctor"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/heymaikol/network-doctor/releases/download/v$version/netdoc_$version_windows_amd64.zip"
+            },
+            "arm64": {
+                "url": "https://github.com/heymaikol/network-doctor/releases/download/v$version/netdoc_$version_windows_arm64.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/checksums.txt"
+        }
+    }
+}

@@ -1,0 +1,43 @@
+name: package-channel-evidence
+on:
+  push:
+    branches: [evidence/package-channels]
+permissions: {}
+jobs:
+  scoop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - shell: powershell
+        run: |
+          Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/network-doctor.json" -OutFile network-doctor.json
+          Invoke-WebRequest -UseBasicParsing https://get.scoop.sh -OutFile install.ps1; .\install.ps1 -RunAsAdmin | Out-Null
+          $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          scoop install .\network-doctor.json 2>&1 | ForEach-Object { "SCOOP $_" }
+          "RESULT start: $(netdoc --version) exit=$LASTEXITCODE"
+          $o = netdoc --json example.com; "RESULT run: exit=$LASTEXITCODE lines=$(($o | Measure-Object -Line).Lines)"
+          scoop uninstall network-doctor 2>&1 | ForEach-Object { "SCOOP $_" }
+          if (Get-Command netdoc -ErrorAction SilentlyContinue) { "RESULT uninstall: still there"; exit 1 } else { "RESULT uninstall: gone" }
+  homebrew:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_FROM_API: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - run: |
+          brew update >/dev/null 2>&1 || true
+          brew tap --force homebrew/core >/dev/null 2>&1
+          cd "$(brew --repository homebrew/core)"; f=Formula/n/network-doctor.rb
+          curl -sfL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/network-doctor.rb" -o $f
+          git diff --stat | sed 's/^/RESULT /'
+          for c in "style network-doctor" "audit --strict --online network-doctor" "install --build-from-source network-doctor" "test network-doctor"; do
+            if brew $c > out.txt 2>&1; then echo "RESULT ok: brew $c"; else echo "RESULT FAILED: brew $c"; tail -15 out.txt | sed 's/^/RESULT   /'; fi
+          done
+          echo "RESULT $(netdoc --version)"
+          brew search --desc diagnoses | grep -i network-doctor | sed 's/^/RESULT found by "diagnoses": /'

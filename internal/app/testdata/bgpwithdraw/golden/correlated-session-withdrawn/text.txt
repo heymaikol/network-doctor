@@ -1,0 +1,85 @@
+FRR BGP import: manifest.json
+Result: valid. Every capture was read and checked. Exit 0 does not mean any session is up.
+
+Captures (1)
+  r1-withdrawn-show_ip_bgp_summary_json
+    file: r1-withdrawn-show_ip_bgp_summary_json.raw
+    declared (not verified): node r1, vrf default, FRR 10.7.0, command "show ip bgp summary json", collected 2026-10-26T16:13:12.050242531Z
+    router ID 1.1.1.1, local AS 65001
+    observed family: IPv4 unicast (summary section ipv4Unicast); no peer's negotiated families are read
+    peer 10.0.1.2: remote AS 65002, local AS 65001, state Established
+    peer 10.0.3.3: remote AS 65002, local AS 65001, state Established
+
+Route tables (1)
+  FRR's BGP table, not the zebra RIB or the kernel FIB. Prefixes are sorted by address and prefix length. Paths within each prefix keep FRR's order, which does not imply preference.
+  r1-withdrawn-show_ip_bgp_json
+    file: r1-withdrawn-show_ip_bgp_json.raw
+    declared (not verified): node r1, vrf default, FRR 10.7.0, command "show ip bgp json", collected 2026-10-26T16:13:15.206076374Z
+    printed by FRR: router ID 1.1.1.1, local AS 65001, VRF default
+    prefixes: 3; learned paths: 4; not learned: 1 with peerId (unspec), 0 with no peer ID naming a peer
+    learned route 10.10.1.0/24 from peer 10.0.1.2: path from external, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+    learned route 10.10.2.0/24 from peer 10.0.1.2: path from external, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+    learned route 10.10.2.0/24 from peer 10.0.3.3: path from external, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+    learned route 10.10.3.0/24 from peer 10.0.3.3: path from external, AS path 65002, BGP origin IGP, next hops 10.0.3.3
+
+BGP session loss (hypothetical, against the recorded BGP table; nothing was sent):
+  peer 10.0.1.2 at r1 (vrf default, IPv4 unicast)
+  observed: r1's summary printed state Established for peer 10.0.1.2; the loss of this session is assumed, not observed
+  assumed: every path r1's recorded BGP table attributes to peer 10.0.1.2, for every prefix, is removed, and nothing else in the table changes; the outcomes rest on this assumption, not on an observed session loss
+  recorded: r1's recorded table attributes 2 paths for 2 prefixes to peer 10.0.1.2
+  stale flags on the removed paths: 0 recorded true, 0 recorded false, 2 not recorded
+  outcomes: 2 paths_remain, 0 unknown, 0 no_recorded_path
+  stale retention unknown: whether r1 would keep these paths as stale, and for how long, depends on the graceful-restart and long-lived graceful-restart capabilities the session negotiated and on how it ends; no capture read shows either
+  prefix 10.10.1.0/24 paths_remain: if r1 removes peer 10.0.1.2's paths, its recorded table still lists a path for 10.10.1.0/24 from no peer or from another peer, not recorded stale; which path FRR would select, and whether it is valid or installed, is not read
+    removed: learned path from peer 10.0.1.2, session Established, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+    remains: no_peer path from no peer recorded, AS path (empty), BGP origin IGP, next hops 0.0.0.0
+  prefix 10.10.2.0/24 paths_remain: if r1 removes peer 10.0.1.2's paths, its recorded table still lists a path for 10.10.2.0/24 from no peer or from another peer, not recorded stale; which path FRR would select, and whether it is valid or installed, is not read
+    removed: learned path from peer 10.0.1.2, session Established, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+    remains: learned path from peer 10.0.3.3, session Established, AS path 65002, BGP origin IGP, next hops 10.0.1.2
+  forwarding impact redundancy_lost: read from the declared correlation bundle at the route table's collection time, not authenticated: of 8 selected rows in table 254, 0 reachability_lost, 1 redundancy_lost, 0 unknown, and 0 listed none; the rest are untouched, and 9 other selected rows are outside the rated scope
+  forwarding read from correlation bundle r1-bundle, collected 2026-12-11T01:23:00Z, at 2026-10-26T16:13:15.206076374Z: declared evidence, not authenticated; producer build 89f0152ef221c716119b8b739a6464a96eaf3ff526d54e5e6e0822bea0dc179d
+  forwarding row 10.10.2.0/24 (bgp) redundancy_lost: 1 of the 2 paths the selected row rests on are removed; the surviving ones, the paths that stay, and its installed legs all use next hop 10.0.1.2, and the route table lists no other path for 10.10.2.0/24, so the row keeps its next hop with fewer sources
+    recorded source: path from peer 10.0.1.2, next hop 10.0.1.2, removed
+    recorded source: path from peer 10.0.3.3, next hop 10.0.1.2, kept
+  evidence: r1-withdrawn-show_ip_bgp_json, collected 2026-10-26T16:13:15.206076374Z
+  evidence: r1-withdrawn-show_ip_bgp_summary_json, collected 2026-10-26T16:13:12.050242531Z
+
+BGP findings (from recorded summaries; nothing was probed):
+  session_state [reported] r1 to 10.0.1.2 (vrf default): FRR reported state Established for the session with peer 10.0.1.2, remote AS 65002
+    evidence: r1-withdrawn-show_ip_bgp_summary_json, collected 2026-10-26T16:13:12.050242531Z
+    limit: Established means the session was up when the capture was taken. It does not show that any route was exchanged, accepted, or installed, or that the session stayed up. The state alone does not show whether the peer is reachable. The far end is not identified; the summary maps no address to a node.
+  session_state [reported] r1 to 10.0.3.3 (vrf default): FRR reported state Established for the session with peer 10.0.3.3, remote AS 65002
+    evidence: r1-withdrawn-show_ip_bgp_summary_json, collected 2026-10-26T16:13:12.050242531Z
+    limit: Established means the session was up when the capture was taken. It does not show that any route was exchanged, accepted, or installed, or that the session stayed up. The state alone does not show whether the peer is reachable. The far end is not identified; the summary maps no address to a node.
+
+Not read:
+  routes: read only from the show ip bgp json captures named; a node with no such capture has its routes not read, which is not the same as having none, and a missing capture does not show that a route was withdrawn
+  summary prefix counters (pfxRcd): not read; they identify no route
+  paths with no peer recorded (peerId absent, "(unspec)", or an unspecified address): counted, never reported as learned
+  best path, multipath, and the valid, bestpath, used, and selectionReason fields: not read; a learned route is one FRR listed, not the path it selected
+  kernel routing table and FIB: not read; installation is read only from the correlation bundle's declared records, for forwarding ratings, and a learned route is FRR's BGP table, not an installed route
+  nodes and peers that no capture names: unknown, not down
+  session state after its collection time: not observed
+
+Limitations:
+  declared metadata (source, node, VRF, FRR version, command, collection time) is the manifest's claim; netdoc checks the FRR version, the command, the VRF, and that the transcript prompt names the declared node, but cannot verify which router produced a capture
+  each state is the JSON state field FRR printed at collection; peerState is not read
+  the observed family names the summary section FRR printed; it does not establish which address families any session negotiated
+  exit 0 means every capture is valid; it does not mean any session is Established or that the network is healthy
+  an empty peer collection is observed empty; it is not reported as a down session
+  a learned route names the peer FRR recorded at the table's collection time; the table does not show that the session was Established
+  route tables and summaries are separate commands with their own collection times; netdoc does not check that they describe one moment
+  the BGP origin names no protocol, so the protocol that first carried a route is not identified beyond FRR's BGP table
+  pathFrom is the label FRR printed for the path; it is not checked against the session type
+  an empty table is observed empty at collection time; neither it nor a missing capture shows that a route was withdrawn
+  a session loss is an assumption applied to the named node's recorded BGP table only: every path the table attributes to the peer, for every prefix, is removed, and nothing else changes; no NOTIFICATION is sent, no best path is recomputed, and nothing propagates
+  the peer's session state is what the summary printed at its collection time; a state other than Established is reported as observed and is not treated as a session newly lost
+  whether and when the node would remove the peer's paths is not modeled: it depends on how the session ends and when the node detects it, and graceful restart or long-lived graceful restart may keep them as stale for a negotiated time; no capture read shows those capabilities
+  a stale flag is reported as FRR printed it; what set it is not read, and a path recorded stale is not counted as remaining
+  a remaining path is a candidate FRR listed; whether it is valid, selected, or installed is not read, and no alternate path is invented
+  no_recorded_path is not a route loss: another peer may send a path once the loss propagates; an empty result means the table attributes no path to the peer, not that the peer advertised nothing
+  forwarding is read from a correlation bundle as the manifest declares it: netdoc checks its form, its internal references, its clock, and that it records no route event within a second of the route table's collection time, read on the producer's wall clock, but it cannot authenticate which router, build, or capture produced it, so a rating is evidence-relative and is not independently verified forwarding state
+  a rating ties a selected row to BGP paths only through edges the producer recorded: a path submitted as that route generation, its kernel-acknowledged installation as the last operation before the table's collection time, and the next-hop resolutions that installation used; equal prefixes and addresses tie nothing, and a row missing an edge is unknown
+  only selected rows in table 254 (main), VRF 0, IPv4 unicast are rated; other tables, VRFs, families, and policy routing rules are not read, and their rows are counted as not rated
+  a rating is the node's own rows, as zebra recorded them, right after the removal; a kernel change zebra did not record is not seen, and best-path selection among other remaining paths, zebra's choice among other protocols' routes, and resolution through another route are not computed, each making a row unknown; paths other peers may send later are not in the evidence, and reachability_lost names no other node's forwarding
+  only IPv4 unicast in the default VRF is read, though the same session may carry other families or VRFs; routes at other routers, aggregates, and conditional advertisement are not rated, and a next hop that resolves through a removed prefix is rated only at this node, through the correlation bundle's recorded resolutions

@@ -1,0 +1,38 @@
+{
+  "7zip-26.04-1.fc44.x86_64": {
+    "koji_payloadhash": "e1f0dad8f53788b076c2cc13386c3e60",
+    "match": true,
+    "sigmd5": "e1f0dad8f53788b076c2cc13386c3e60",
+    "url": "https://kojipkgs.fedoraproject.org/packages/7zip/26.04/1.fc44/x86_64/7zip-26.04-1.fc44.x86_64.rpm"
+  },
+  "kernel-headers-7.2.4-200.fc44.x86_64": {
+    "koji_payloadhash": "1dd3e0d13ec3d3774630cfbaf5e58ad7",
+    "match": true,
+    "sigmd5": "1dd3e0d13ec3d3774630cfbaf5e58ad7",
+    "url": "https://kojipkgs.fedoraproject.org/packages/kernel-headers/7.2.4/200.fc44/x86_64/kernel-headers-7.2.4-200.fc44.x86_64.rpm"
+  },
+  "python-unversioned-command-3.14.8-1.fc44.noarch": {
+    "koji_payloadhash": "c941f62ece651c5516c2fe486a95561f",
+    "match": true,
+    "sigmd5": "c941f62ece651c5516c2fe486a95561f",
+    "url": "https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.8/1.fc44/noarch/python-unversioned-command-3.14.8-1.fc44.noarch.rpm"
+  },
+  "python3-3.14.8-1.fc44.x86_64": {
+    "koji_payloadhash": "f9ffc5e2996ca16a6b808798889732e1",
+    "match": true,
+    "sigmd5": "f9ffc5e2996ca16a6b808798889732e1",
+    "url": "https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.8/1.fc44/x86_64/python3-3.14.8-1.fc44.x86_64.rpm"
+  },
+  "python3-devel-3.14.8-1.fc44.x86_64": {
+    "koji_payloadhash": "6b629b1e373ba98ea735468cd20f012d",
+    "match": true,
+    "sigmd5": "6b629b1e373ba98ea735468cd20f012d",
+    "url": "https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.8/1.fc44/x86_64/python3-devel-3.14.8-1.fc44.x86_64.rpm"
+  },
+  "python3-libs-3.14.8-1.fc44.x86_64": {
+    "koji_payloadhash": "d780edc59aaade54e854d1e1a4a3237d",
+    "match": true,
+    "sigmd5": "d780edc59aaade54e854d1e1a4a3237d",
+    "url": "https://kojipkgs.fedoraproject.org/packages/python3.14/3.14.8/1.fc44/x86_64/python3-libs-3.14.8-1.fc44.x86_64.rpm"
+  }
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Press Command and Space, type Terminal and press Return.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<rect class="g" x="88" y="28" width="64" height="38" rx="7"/><text class="b" x="120.0" y="53" text-anchor="middle">⌘</text><text class="b" x="169" y="54" text-anchor="middle">+</text><rect class="g" x="186" y="28" width="126" height="38" rx="7"/><text class="b" x="249.0" y="53" text-anchor="middle">Space</text>
+<rect class="g" x="32" y="94" width="336" height="50" rx="12"/><circle class="l" cx="62" cy="117" r="9" style="stroke:#c1d4c9"/><path class="l" style="stroke:#c1d4c9" d="m69 124 7 7"/><text class="b" x="92" y="125">Terminal<tspan style="font-weight:400">|</tspan></text>
+<text class="d" x="200" y="180" text-anchor="middle">Return ↵</text>
+</svg>

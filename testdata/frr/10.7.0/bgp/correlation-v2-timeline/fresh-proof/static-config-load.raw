@@ -1,0 +1,11 @@
+% Can't open configuration file /etc/frr/vtysh.conf due to 'No such file or directory'.
+Configuration file[/etc/frr/frr.conf] processing failure: 11
+[244392|mgmtd] sending configuration
+[244393|zebra] sending configuration
+[244399|bgpd] sending configuration
+[244408|staticd] sending configuration
+Waiting for children to finish applying config...
+[244393|zebra] done
+[244399|bgpd] done
+[244408|staticd] done
+[244392|mgmtd] done

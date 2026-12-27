@@ -1,0 +1,19 @@
+name: windows-pictures-evidence
+on:
+  push:
+    branches: [evidence/windows-pictures]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: {go-version-file: go.mod, cache: false}
+      - run: go build -o netdoc.exe ./cmd/netdoc
+      - run: .\win.ps1
+        shell: powershell
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: {name: pictures, path: pic, retention-days: 14}

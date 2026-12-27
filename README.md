@@ -237,7 +237,7 @@ See the [contribution guide](CONTRIBUTING.md#validation) and run `./scripts/chec
 
 ## Support
 
-Still stuck after the free guides? [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) explains the optional paid service and its limits.
+Requests for the optional paid [Personal Network Diagnosis](https://networkdoctor.dev/personal-network-diagnosis/) service are paused.
 
 [Sponsor once](https://github.com/sponsors/heymaikol?frequency=one-time) or [sponsor monthly](https://github.com/sponsors/heymaikol).
 

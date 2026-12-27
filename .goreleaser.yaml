@@ -84,6 +84,16 @@ checksum:
     - glob: ./network-doctor-*-vendor.tar.gz
 
 release:
+  # The page lists over 30 files, checksums first. Name the right one. The
+  # amd64 ZIP leads because it also runs on Windows 11 for ARM; the arm64 one
+  # does not start on an x64 PC.
+  header: |
+    | Your computer | Get it |
+    | --- | --- |
+    | **Windows** | [Download the ZIP](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_amd64.zip) · [How to start it](https://networkdoctor.dev/docs/installation/#windows) · ARM processor: [ARM ZIP](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_arm64.zip) |
+    | **Mac** | `brew install network-doctor` · [How to start it](https://networkdoctor.dev/docs/installation/#macos) |
+    | **Linux** | [Pick your package](https://networkdoctor.dev/docs/installation/#linux) |
+
   footer: |
 
     If Network Doctor saves you time, you can [support its development on GitHub Sponsors](https://github.com/sponsors/heymaikol).

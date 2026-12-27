@@ -39,9 +39,13 @@ type goreleaserBuild struct {
 type goreleaserConfig struct {
 	Builds   []goreleaserBuild `yaml:"builds"`
 	Archives []struct {
-		ID  string   `yaml:"id"`
-		IDs []string `yaml:"ids"`
+		ID           string   `yaml:"id"`
+		IDs          []string `yaml:"ids"`
+		NameTemplate string   `yaml:"name_template"`
 	} `yaml:"archives"`
+	Release struct {
+		Header string `yaml:"header"`
+	} `yaml:"release"`
 	NFPMs []struct {
 		IDs      []string      `yaml:"ids"`
 		Bindir   string        `yaml:"bindir"`
@@ -69,6 +73,23 @@ func loadGoreleaserConfig(t *testing.T) goreleaserConfig {
 		t.Fatalf("unexpected config shape: %d builds, %d nfpms", len(cfg.Builds), len(cfg.NFPMs))
 	}
 	return cfg
+}
+
+// The release page links straight to the Windows ZIPs. Those links hold only
+// while the archives keep goreleaser's default names.
+func TestReleaseHeaderLinksTheWindowsZips(t *testing.T) {
+	cfg := loadGoreleaserConfig(t)
+	for _, a := range cfg.Archives {
+		if a.NameTemplate != "" {
+			t.Errorf("archive %s has its own name_template; update the links in release.header", a.ID)
+		}
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		want := "/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_" + arch + ".zip)"
+		if !strings.Contains(cfg.Release.Header, want) {
+			t.Errorf("release.header does not link %s", want)
+		}
+	}
 }
 
 // linuxBinaries is the contract every Linux install path owes the user.

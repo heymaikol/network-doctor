@@ -91,6 +91,7 @@
 .docs-page .prose :is(h2, h3) { scroll-margin-block-start: 1rem; }
 .docs-page .prose > h1 + p { font-size: 1.08em; line-height: 1.55; }
 .docs-page .prose a { text-underline-offset: 0.18em; }
+.docs-page .prose a:not([href]) { color: inherit; }
 
 .docs-page .prose pre {
   margin-block: 1rem 1.25rem;
@@ -223,3 +224,116 @@
 .docs-page .prose .map-run-scope > p { margin: 0; }
 .docs-page .prose .map-run-scope > p + p { margin-block-start: 0.45rem; }
 .docs-page .prose .map-run-scope + .map-evidence-legend { margin-block-start: 0.75rem; }
+
+/* A long page is a list of closed parts until the reader opens one. */
+.docs-page .prose .parts { margin-block-start: 1.5rem; }
+.docs-page .prose .part { margin: 0; border-block-start: 1px solid var(--rule); }
+.docs-page .prose .part[open] { padding-block-end: 1rem; }
+.docs-page .prose .part > summary:hover { background: var(--doc-wash); }
+.docs-page .prose .open-all {
+  display: block;
+  min-block-size: 2.75rem;
+  margin-inline-start: auto;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.docs-page .prose .part .part { margin-inline-start: 1.1rem; }
+.docs-page .prose .heard { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Installation: one row per system, and inside it numbered steps with a picture. */
+.docs-page .prose:has(summary :is(h2, h3)) summary { min-block-size: 2.75rem; padding-block: .55rem; cursor: pointer; }
+.docs-page .prose:has(summary :is(h2, h3)) summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.docs-page .prose:has(summary :is(h2, h3)) summary :is(h2, h3) { display: inline; margin: 0; border: 0; padding: 0; }
+.docs-page .prose:has(summary :is(h2, h3)) summary h3 { font-size: 1em; }
+.docs-page .prose .install-os > summary img { inline-size: 1.75rem; block-size: 1.75rem; margin-inline: .4rem .3rem; vertical-align: -.4rem; }
+.docs-page .prose:has(summary :is(h2, h3)) details { margin-block: .25rem; }
+.docs-page .prose:has(summary :is(h2, h3)) details details { border-block-start: 1px solid var(--rule); }
+.docs-page .prose .install-os {
+  margin-block: .75rem;
+  padding-inline: clamp(.75rem, 2.5vw, 1.35rem);
+  border: 2px solid var(--rule);
+  border-radius: .6rem;
+}
+.docs-page .prose .install-os:is([open], :hover) { border-color: var(--doc-accent); }
+.docs-page .prose .install-os > summary { padding-block: .9rem; }
+/* All three systems on the first screen of a phone, 320 by 568 pixels. */
+@media (max-width: 24rem) {
+  .docs-page .prose:has(.install-os) h1 { font-size: 2rem; }
+  .docs-page .prose .install-os > summary { padding-block: .7rem; }
+}
+.docs-page .prose .install-os ol { display: grid; gap: 1.5rem clamp(1rem, 3vw, 2rem); padding: 0; list-style: none; counter-reset: step; }
+.docs-page .prose .install-os ol > li { min-inline-size: 0; max-inline-size: none; margin: 0; counter-increment: step; }
+.docs-page .prose .install-os ol > li > p { margin-block: 0 .7rem; }
+.docs-page .prose .install-os ol > li > p:first-child::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  margin-inline-end: .55rem;
+  border-radius: 50%;
+  background: var(--doc-accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+.docs-page .prose .install-os ol img { display: block; inline-size: 100%; max-inline-size: 25rem; block-size: auto; }
+@media (min-width: 40rem) { .docs-page .prose .install-os ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.docs-page .prose .install-os ol > li > p > strong:focus { outline: none; }
+/* Which file to take: the same boxes as in the pictures, but as text. */
+.docs-page .prose:has(.install-os) td code { padding-inline: 0; background: none; font-weight: 700; white-space: nowrap; }
+.docs-page .prose:has(.install-os) :is(th, td) { padding-inline: .55rem; }
+/* The copy button sits on the command. */
+.docs-page .prose div.highlight:has(> .copy) { position: relative; }
+.docs-page .prose .copy {
+  position: absolute;
+  inset-block-start: .3rem;
+  inset-inline-end: .3rem;
+  min-block-size: 2.2rem;
+  padding-inline: .8rem;
+  border: 1px solid var(--doc-command-border);
+  border-radius: .3rem;
+  background: var(--doc-command-ink);
+  color: var(--doc-command-bg);
+  font: 600 .85rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+/* The ring lies on the dark command, not on the page. */
+.docs-page .prose .copy:focus-visible { outline: 3px solid var(--doc-command-ink); outline-offset: 1px; }
+.docs-page .prose pre:has(+ .copy) { padding-inline-end: 5.5rem; }
+.docs-page .prose .copy-status { margin: 0; font-weight: 600; }
+/* The one thing to click in a step. */
+.docs-page .prose .install-os ol a[href$="/releases/latest"] {
+  display: inline-block;
+  padding: .55rem 1rem;
+  border-radius: .4rem;
+  background: var(--doc-accent);
+  color: var(--bg);
+  font-weight: 700;
+  text-decoration: none;
+}
+.docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
+@media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+
+/* Pictures to choose from. The chosen one takes the whole width. */
+.docs-page .prose .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+/* Symptom pictures have no words in them, so they can be small and all be seen at once. */
+.docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 64rem) {
+  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .docs-page .prose .results:has(> .result > summary [src*="symptom-"]):has(> :nth-child(4 of .result):nth-last-child(1 of .result)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.docs-page .prose .result { margin: 0; padding: .6rem; border: 2px solid var(--rule); border-radius: .6rem; }
+.docs-page .prose .result:is([open], :hover) { border-color: var(--doc-accent); }
+.docs-page .prose .result[open] { grid-column: 1 / -1; padding-inline: clamp(.6rem, 2.5vw, 1.35rem); }
+.docs-page .prose .result > summary { display: block; padding: 0; }
+.docs-page .prose .result > summary::-webkit-details-marker { display: none; }
+.docs-page .prose .result > summary img { display: block; inline-size: 100%; max-inline-size: 23rem; block-size: auto; margin-block-end: .5rem; }
+.docs-page .prose .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0 1.5rem; }
+.docs-page .prose .choices img { inline-size: 9rem; block-size: auto; }
+.docs-page .prose .result h2 { font-size: 1.15rem; }
+.docs-page .prose .result h2::before { content: "▸ " / ""; }
+.docs-page .prose .result[open] h2::before { content: "▾ " / ""; }

@@ -26,6 +26,12 @@
 
 * { box-sizing: border-box; }
 
+/* Firefox stops scrolling to a focused link as soon as a little of it shows. */
+html { scroll-padding-block: 3rem; }
+
+/* Paper cannot be opened, so it shows the folded parts, with or without a script. */
+@media print { main details::details-content { content-visibility: visible; } }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -126,8 +132,8 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 
 main { min-width: 0; max-width: var(--max); }
 @media (width > 52rem) {
-  .prose > p, .prose blockquote > p { max-inline-size: 65ch; }
-  .prose > :is(ul, ol) > li:not(:has(pre, table, ul, ol, img, video)) {
+  :is(.prose, .part) > p, .prose blockquote > p { max-inline-size: 65ch; }
+  :is(.prose, .part) > :is(ul, ol) > li:not(:has(pre, table, ul, ol, img, video)) {
     max-inline-size: 65ch;
   }
 }

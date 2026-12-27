@@ -311,9 +311,17 @@ type stager struct {
 
 var linkRE = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 
-// Repository docs use an adjacent asset path for GitHub. In generated Pages,
+// For GitHub, repository docs use an adjacent asset path, and the wiki, which is
+// a repository of its own, the address of the file on main. In generated Pages,
 // point at the staged site asset so previews work and verify checks it.
-var docImageRE = regexp.MustCompile(`(<img[ \t]+src=")\.\./site/assets/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:svg|png|webp|jpe?g|gif|avif))"`)
+var docImageRE = map[string]*regexp.Regexp{
+	"docs": siteImage(`\.\./site/assets/`),
+	"wiki": siteImage(`https://raw\.githubusercontent\.com/heymaikol/network-doctor/main/site/assets/`),
+}
+
+func siteImage(prefix string) *regexp.Regexp {
+	return regexp.MustCompile(`(<img[ \t]+src=")` + prefix + `([A-Za-z0-9][A-Za-z0-9._-]*\.(?:svg|png|webp|jpe?g|gif|avif))"`)
+}
 
 // stage copies one document, rewriting the links that would not resolve on the
 // site and adding the front matter that points an editor at the one copy of
@@ -336,9 +344,9 @@ func (s *stager) stage(section, src, dst, source string) error {
 	if bad != nil {
 		return bad
 	}
-	if section == "docs" {
-		body = docImageRE.ReplaceAllStringFunc(body, func(tag string) string {
-			fields := docImageRE.FindStringSubmatch(tag)
+	if image := docImageRE[section]; image != nil {
+		body = image.ReplaceAllStringFunc(body, func(tag string) string {
+			fields := image.FindStringSubmatch(tag)
 			return fields[1] + s.baseurl + "/assets/" + fields[2] + `"`
 		})
 	}

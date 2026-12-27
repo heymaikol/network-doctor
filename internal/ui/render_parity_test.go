@@ -486,9 +486,10 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
 		tail = m.promptView(false) + "\n"
 	}
+	shortHelp := false
 	if m.height > 0 && ordinaryHelp && path == strip && avail() < minAvail {
 		if short := m.compactHelpView(deferred) + "\n"; lipgloss.Height(short) < lipgloss.Height(tail) {
-			tail = short
+			tail, shortHelp = short, true
 		}
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
@@ -524,6 +525,9 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 			rows := m.height - strings.Count(answer+gap+header+path+inline, "\n")
 			tail = m.collapsedRegionHelp(deferred, rows) + "\n"
 		}
+	}
+	if full := help + "\n"; shortHelp && bodyKept && !m.hasJob() && avail() >= strings.Count(full, "\n")-strings.Count(tail, "\n") {
+		tail = full
 	}
 	job := m.jobView(avail())
 	if m.networkMap && m.cur.name == lanDiscoveryName {
@@ -1150,5 +1154,31 @@ func TestResizeAndClipLinesClearingParity(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A small window drops the path, and the rows it leaves are free. Help and quit
+// must come back into them instead of leaving them empty.
+func TestHelpAndQuitTakeTheRowsThatTheDroppedPathLeaves(t *testing.T) {
+	m := parityChecksModel(t, 11)
+	m.expanded = false
+	lost, seen := 0, 0
+	for m.width = 40; m.width <= 62; m.width++ {
+		for m.height = 12; m.height <= 24; m.height++ {
+			view := ansi.Strip(m.View())
+			if !strings.Contains(view, "select") || strings.Contains(view, "Check 1/") {
+				continue
+			}
+			seen++
+			full := lipgloss.Height(m.helpView(false))
+			free := m.height - lipgloss.Height(strings.TrimRight(view, "\n"))
+			if !strings.Contains(view, "quit") && free >= full {
+				lost++
+				t.Logf("%dx%d: %d free rows and no way out:\n%s", m.width, m.height, free, view)
+			}
+		}
+	}
+	if seen == 0 || lost > 0 {
+		t.Fatalf("%d of %d windows hide quit beside free rows", lost, seen)
 	}
 }

@@ -30,3 +30,16 @@ jobs:
           [ -d v/bin ] && B=v/bin || B=v/Scripts
           if $B/python term.py "$PWD/netdoc.exe" cut > control.txt 2>&1; then echo "RESULT CONTROL DID NOT FAIL"; exit 1; fi
           echo "RESULT control fails as it has to: $(grep -c 'RESULT BAD' control.txt) lines"
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: {go-version-file: go.mod, cache: false}
+      - run: go vet ./internal/ui; set -o pipefail; go test ./internal/ui ./internal/app 2>&1 | tail -40 | sed "s/^/RESULT /"
+        shell: bash

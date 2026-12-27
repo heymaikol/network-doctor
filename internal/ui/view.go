@@ -938,7 +938,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 
 	var body string
 	bodyH := 0
-	bodyKept := true
+	bodyKept, shortHelp := true, false
 
 	if m.height <= 0 {
 		body = shrink(0)
@@ -1033,7 +1033,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		if ordinaryHelp && path == strip && overflows() {
 			// The short key list leaves out help and quit, so it has to save a row.
 			if short := m.compactHelpView(deferred) + "\n"; strings.Count(short, "\n") < tailLines {
-				tail = short
+				tail, shortHelp = short, true
 				tailLines = strings.Count(tail, "\n")
 				tryFull()
 			}
@@ -1109,6 +1109,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		fixedLines += bodyH + bodyExtra
 	}
 	avail := m.height - fixedLines - tailLines - 1
+	// A part that gave way later may have left the row that help and quit need.
+	if more := strings.Count(help+"\n", "\n") - tailLines; shortHelp && bodyKept && !m.hasJob() && avail >= more {
+		tail = help + "\n"
+		avail -= more
+	}
 	job := m.jobView(avail)
 	if m.networkMap && m.cur.name == lanDiscoveryName {
 		job = ""

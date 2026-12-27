@@ -365,7 +365,7 @@
 #content.home .home-run p { margin: 0; color: var(--muted); }
 #content.home .home-run p code { color: var(--fg); background: var(--surface); font-weight: 700; }
 #content.home .hero-start .home-platforms { margin-block: .33rem .17rem; }
-#content.home .hero-start code { white-space: nowrap; }
+#content.home .hero-start code { display: inline-block; max-width: 100%; }
 #content.home .signal-v2 .home-demo video { border-radius: 0 0 .4rem .4rem; }
 #content.home .signal-v2 .home-demo > .recording-next { border-radius: 0; border-block-start: 0; }
 @media(min-width: 48rem) {

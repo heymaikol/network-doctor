@@ -103,6 +103,8 @@ On Windows from the ZIP write `.\netdoc.exe` in place of `netdoc`, with a single
 
 **Before you share a report,** read it. [It can contain private details.](https://networkdoctor.dev/docs/reference/#support-snapshots) Network Doctor doesn’t upload it.
 
+**Was the diagnosis right?** [Tell us](https://github.com/heymaikol/network-doctor/issues/new?template=field_report.yml), also when it was wrong. Your answer is public.
+
 <a name="what-you-can-do"></a>
 ## <a name="four-ways-to-investigate"></a>More it can do
 

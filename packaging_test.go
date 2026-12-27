@@ -84,8 +84,8 @@ func TestReleaseHeaderLinksTheWindowsZips(t *testing.T) {
 			t.Errorf("archive %s has its own name_template; update the links in release.header", a.ID)
 		}
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		want := "/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_" + arch + ".zip)"
+	for label, arch := range map[string]string{"Windows x64 (most PCs)": "amd64", "Windows ARM64": "arm64"} {
+		want := "[" + label + "](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_" + arch + ".zip)"
 		if !strings.Contains(cfg.Release.Header, want) {
 			t.Errorf("release.header does not link %s", want)
 		}

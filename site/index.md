@@ -19,7 +19,7 @@ permalink: /
         <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install<span class="install-product-name"> Network Doctor</span></a>
       </div>
       <p class="home-platforms">Free, open-source app for Windows, macOS, and Linux. One typed command starts it.</p>
-      <p class="home-platforms">Mac with Homebrew: <code>brew install network-doctor</code>, then <a href="{{ '/docs/installation/' | relative_url }}#macos">start it</a></p>
+      <p class="home-platforms">Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows">get the ZIP</a> · Mac: <a href="{{ '/docs/installation/' | relative_url }}#macos"><code>brew install network-doctor</code></a></p>
     </div>
   </div>
 

@@ -90,8 +90,8 @@ release:
   header: |
     | Your computer | Get it |
     | --- | --- |
-    | **Windows** | [Download the ZIP](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_amd64.zip) · [How to start it](https://networkdoctor.dev/docs/installation/#windows) · ARM processor: [ARM ZIP](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_arm64.zip) |
-    | **Mac** | `brew install network-doctor` · [How to start it](https://networkdoctor.dev/docs/installation/#macos) |
+    | **Windows** | [Windows x64 (most PCs)](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_amd64.zip) · [Windows ARM64](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_arm64.zip) · [Which one, and how to start it](https://networkdoctor.dev/docs/installation/#windows) |
+    | **Mac** | With Homebrew: `brew install network-doctor` · [How to start it](https://networkdoctor.dev/docs/installation/#macos) |
     | **Linux** | [Pick your package](https://networkdoctor.dev/docs/installation/#linux) |
 
   footer: |

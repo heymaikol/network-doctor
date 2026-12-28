@@ -12,7 +12,7 @@ import (
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 G703 -- a path this test made or was handed
 	if err != nil {
 		t.Fatal(err)
 	}

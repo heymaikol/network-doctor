@@ -91,6 +91,52 @@ func TestRunWritesTheVersionAndTheIcon(t *testing.T) {
 		if len(got) != len(images)+1 || !bytes.Contains(got[[2]uint32{rtVersion, 1}], wide) {
 			t.Errorf("%s: %d resources, or no version %s", name, len(got), version)
 		}
+		checkGroup(t, got)
+		f, err := pe.NewFile(bytes.NewReader(obj))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range f.Sections[0].Relocs {
+			if r.Type != target.reloc || r.SymbolTableIndex != 0 {
+				t.Errorf("%s: relocation type %d, symbol %d", name, r.Type, r.SymbolTableIndex)
+			}
+		}
+	}
+}
+
+// checkGroup reads the group list as Windows does, rather than comparing it
+// with what icons built: 14 bytes for each image, with its width, size and ID.
+func checkGroup(t *testing.T, got map[[2]uint32][]byte) {
+	t.Helper()
+	group := got[[2]uint32{rtGroupIcon, 1}]
+	widths := []byte{16, 32, 48, 64, 0} // 0 means 256
+	if len(group) != 6+14*len(widths) || int(le.Uint16(group[4:])) != len(widths) {
+		t.Fatalf("group list is %d bytes", len(group))
+	}
+	for i, width := range widths {
+		e := group[6+14*i:]
+		id := uint32(le.Uint16(e[12:]))
+		if e[0] != width || e[1] != width || int(le.Uint32(e[8:])) != len(got[[2]uint32{rtIcon, id}]) {
+			t.Errorf("group entry %d: %dx%d, %d bytes, image %d", i, e[0], e[1], le.Uint32(e[8:]), id)
+		}
+	}
+}
+
+// Windows compares versions by these numbers, not by the text.
+func TestVersionNumbers(t *testing.T) {
+	v, err := versionResource("12.34.56")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := bytes.Index(v.data, []byte{0xbd, 0x04, 0xef, 0xfe})
+	if at < 0 || at%4 != 0 {
+		t.Fatalf("fixed version block at %d", at)
+	}
+	want := []uint32{0xfeef04bd, 0x10000, 12<<16 | 34, 56 << 16, 12<<16 | 34, 56 << 16, 0x3f, 0, 0x40004, 1}
+	for i, w := range want {
+		if got := le.Uint32(v.data[at+4*i:]); got != w {
+			t.Errorf("field %d is %#x, want %#x", i, got, w)
+		}
 	}
 }
 
@@ -116,13 +162,14 @@ func TestIconKeepsTheWebsiteImages(t *testing.T) {
 }
 
 // Set GOWINRES_OUT to a folder where go-winres v0.3.3 wrote version details
-// only, for version 0.0.0, to compare the two byte for byte.
+// only, for version 12.34.56, to compare the two byte for byte. A version of
+// zeros would not show a number in the wrong place.
 func TestMatchesGoWinres(t *testing.T) {
 	dir := os.Getenv("GOWINRES_OUT")
 	if dir == "" {
 		t.Skip("GOWINRES_OUT is not set")
 	}
-	v, err := versionResource("0.0.0")
+	v, err := versionResource("12.34.56")
 	if err != nil {
 		t.Fatal(err)
 	}

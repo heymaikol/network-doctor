@@ -31,3 +31,5 @@ package-lock.json
 .codex/
 .claude/
 CLAUDE.local.md
+# Written by scripts/winres for the Windows builds
+/rsrc_windows_*.syso

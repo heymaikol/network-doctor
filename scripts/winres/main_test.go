@@ -1,0 +1,148 @@
+package main
+
+import (
+	"bytes"
+	"debug/pe"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"testing"
+	"unicode/utf16"
+)
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// read walks the resource directory of an object, as Windows would, and returns
+// each resource by type and ID.
+func read(t *testing.T, obj []byte) map[[2]uint32][]byte {
+	t.Helper()
+	f, err := pe.NewFile(bytes.NewReader(obj))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Sections) != 1 || f.Sections[0].Name != ".rsrc" || len(f.COFFSymbols) != 1 {
+		t.Fatalf("sections %v, symbols %v", f.Sections, f.COFFSymbols)
+	}
+	data, err := f.Sections[0].Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relocated := map[uint32]bool{}
+	for _, r := range f.Sections[0].Relocs {
+		relocated[r.VirtualAddress] = true
+	}
+	entries := func(off uint32) (out [][2]uint32) {
+		off &^= sub
+		for i := range uint32(le.Uint16(data[off+14:])) {
+			out = append(out, [2]uint32{le.Uint32(data[off+16+8*i:]), le.Uint32(data[off+20+8*i:])})
+		}
+		return out
+	}
+	out := map[[2]uint32][]byte{}
+	for _, typ := range entries(0) {
+		for _, id := range entries(typ[1]) {
+			lang := entries(id[1])
+			if len(lang) != 1 || lang[0][0] != enUS {
+				t.Fatalf("resource %d/%d: languages %v", typ[0], id[0], lang)
+			}
+			e := lang[0][1]
+			if !relocated[e] {
+				t.Fatalf("resource %d/%d: its address is not relocated", typ[0], id[0])
+			}
+			rva, size := le.Uint32(data[e:]), le.Uint32(data[e+4:])
+			out[[2]uint32{typ[0], id[0]}] = data[rva : rva+size]
+		}
+	}
+	return out
+}
+
+func TestRunWritesTheVersionAndTheIcon(t *testing.T) {
+	dir := t.TempDir()
+	const version = "2.6.0-SNAPSHOT-1a2b3c4" // what the snapshot build passes
+	if err := run(version, "netdoc.ico", dir); err != nil {
+		t.Fatal(err)
+	}
+	images, err := icons(readFile(t, "netdoc.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wide []byte
+	for _, u := range utf16.Encode([]rune(version + "\x00")) {
+		wide = binary.LittleEndian.AppendUint16(wide, u)
+	}
+	for name, target := range targets {
+		obj := readFile(t, filepath.Join(dir, name))
+		if le.Uint16(obj) != target.machine {
+			t.Errorf("%s: machine %#x", name, le.Uint16(obj))
+		}
+		got := read(t, obj)
+		for _, want := range images {
+			if !bytes.Equal(got[[2]uint32{want.typ, want.id}], want.data) {
+				t.Errorf("%s: resource %d/%d differs from the icon file", name, want.typ, want.id)
+			}
+		}
+		if len(got) != len(images)+1 || !bytes.Contains(got[[2]uint32{rtVersion, 1}], wide) {
+			t.Errorf("%s: %d resources, or no version %s", name, len(got), version)
+		}
+	}
+}
+
+// The icon is the website's: its images are copied, not redrawn.
+func TestIconKeepsTheWebsiteImages(t *testing.T) {
+	site, err := icons(readFile(t, "../../site/assets/favicon.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours, err := icons(readFile(t, "netdoc.ico"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last resource of each is the group list; netdoc.ico adds the 256 px image.
+	if len(ours) != len(site)+1 {
+		t.Fatalf("%d images, the website has %d", len(ours)-1, len(site)-1)
+	}
+	for i := range site[:len(site)-1] {
+		if !bytes.Equal(ours[i].data, site[i].data) {
+			t.Errorf("image %d differs from the website's", i+1)
+		}
+	}
+}
+
+// Set GOWINRES_OUT to a folder where go-winres v0.3.3 wrote version details
+// only, for version 0.0.0, to compare the two byte for byte.
+func TestMatchesGoWinres(t *testing.T) {
+	dir := os.Getenv("GOWINRES_OUT")
+	if dir == "" {
+		t.Skip("GOWINRES_OUT is not set")
+	}
+	v, err := versionResource("0.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range targets {
+		if !bytes.Equal(object(target.machine, target.reloc, []resource{v}), readFile(t, filepath.Join(dir, name))) {
+			t.Errorf("%s differs from go-winres", name)
+		}
+	}
+}
+
+func TestRejectsBadInput(t *testing.T) {
+	for _, version := range []string{"", "2.7", "v2.7.0", "2.7.0;x", "2.7.99999"} {
+		if _, err := versionResource(version); err == nil {
+			t.Errorf("accepted version %q", version)
+		}
+	}
+	ico := readFile(t, "netdoc.ico")
+	for _, b := range [][]byte{nil, ico[:6], ico[:len(ico)-1], []byte("not an icon")} {
+		if _, err := icons(b); err == nil {
+			t.Errorf("accepted %d bytes as an icon file", len(b))
+		}
+	}
+}

@@ -18,6 +18,14 @@ builds:
     binary: netdoc
     env:
       - CGO_ENABLED=0
+    # Stops the release if a netdoc.exe lacks the details for this version.
+    # GOOS and GOARCH are cleared so the checker is built for this machine.
+    hooks:
+      post:
+        - cmd: go run ./scripts/winres -check {{ .Version }} "{{ .Path }}"
+          env:
+            - GOOS=
+            - GOARCH=
     goos:
       - linux
       - darwin

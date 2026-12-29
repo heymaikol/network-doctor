@@ -4,12 +4,18 @@
 // code to produce them.
 //
 //	go run ./scripts/winres X.Y.Z scripts/winres/netdoc.ico
+//	go run ./scripts/winres -check X.Y.Z path/to/netdoc.exe
+//
+// The second form reads a finished program and fails unless it carries the
+// version details for that version.
 //
 // netdoc.ico is the website's favicon images, unchanged, plus one 256 px image
 // of the same logo. The object layout follows github.com/tc-hib/winres (0BSD).
 package main
 
 import (
+	"bytes"
+	"debug/pe"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,6 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -235,12 +242,47 @@ func run(version, icoPath, dir string) error {
 	return nil
 }
 
+// check fails unless the program carries exactly the version block for version,
+// so a missing or leftover resource file stops a build. The build hook runs for
+// every target, so a file that is not an .exe passes.
+func check(version, exe string) error {
+	if !strings.HasSuffix(exe, ".exe") {
+		return nil
+	}
+	v, err := versionResource(version)
+	if err != nil {
+		return err
+	}
+	f, err := pe.Open(exe)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if s := f.Section(".rsrc"); s != nil {
+		data, err := s.Data()
+		if err != nil {
+			return err
+		}
+		// The linker copies the block as it is; only its address is relocated.
+		if bytes.Contains(data, v.data) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s does not carry the version details for %s", exe, version)
+}
+
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: winres X.Y.Z file.ico")
+	var err error
+	switch {
+	case len(os.Args) == 4 && os.Args[1] == "-check":
+		err = check(os.Args[2], os.Args[3])
+	case len(os.Args) == 3:
+		err = run(os.Args[1], os.Args[2], ".")
+	default:
+		fmt.Fprintln(os.Stderr, "usage: winres X.Y.Z file.ico | winres -check X.Y.Z program.exe")
 		os.Exit(2)
 	}
-	if err := run(os.Args[1], os.Args[2], "."); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

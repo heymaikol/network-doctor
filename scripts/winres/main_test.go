@@ -5,7 +5,10 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -220,6 +223,58 @@ func TestPublisherCopyrightAndPrerelease(t *testing.T) {
 		at := bytes.Index(v.data, []byte{0xbd, 0x04, 0xef, 0xfe})
 		if got := le.Uint32(v.data[at+28:]); got != flags {
 			t.Errorf("%s: file flags %#x, want %#x", version, got, flags)
+		}
+	}
+}
+
+// The linker must carry the version block into a finished program, and Windows
+// must read it as written. CI runs this on Windows too, where PowerShell asks
+// Windows itself. The program is an empty one, so nothing is downloaded.
+func TestLinkedProgramCarriesTheVersion(t *testing.T) {
+	const version = "2.7.0-SNAPSHOT-1a2b3c4"
+	for _, arch := range []string{"amd64", "arm64"} {
+		dir := t.TempDir()
+		for name, text := range map[string]string{"go.mod": "module empty\n\ngo 1.24\n", "main.go": "package main\n\nfunc main() {}\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exe := filepath.Join(dir, "netdoc.exe")
+		build := func() {
+			cmd := exec.Command("go", "build", "-o", exe, ".") // #nosec G204 -- fixed arguments
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v\n%s", arch, err, out)
+			}
+		}
+		build()
+		if check(version, exe) == nil {
+			t.Errorf("%s: accepted a program without version details", arch)
+		}
+		if err := run(version, "netdoc.ico", dir); err != nil {
+			t.Fatal(err)
+		}
+		build()
+		if err := check(version, exe); err != nil {
+			t.Errorf("%s: %v", arch, err)
+		}
+		if check("2.7.0", exe) == nil {
+			t.Errorf("%s: accepted another version's details", arch)
+		}
+		if runtime.GOOS != "windows" {
+			continue
+		}
+		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
+			`$v = (Get-Item -LiteralPath $env:EXE).VersionInfo; @($v.ProductName, $v.FileDescription, $v.CompanyName, $v.InternalName, $v.OriginalFilename, $v.LegalCopyright, $v.ProductVersion, $v.FileVersion, $v.IsPreRelease, $v.FileMajorPart, $v.FileMinorPart) -join '|'`)
+		cmd.Env = append(os.Environ(), "EXE="+exe)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Join([]string{"Network Doctor", "Network Doctor", "Michael Placzek", "netdoc", "netdoc.exe", copyright, version, version, "True", "2", "7"}, "|")
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Errorf("%s: Windows reads %q, want %q", arch, got, want)
 		}
 	}
 }

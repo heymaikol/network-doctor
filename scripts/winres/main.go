@@ -90,8 +90,8 @@ func versionResource(version string) (resource, error) {
 	}
 	var n [3]uint32
 	for i := range n {
-		x, _ := strconv.Atoi(v[i+1])
-		n[i] = uint32(x) // #nosec G115 -- at most four digits
+		x, _ := strconv.ParseUint(v[i+1], 10, 16) // the pattern allows four digits
+		n[i] = uint32(x)                          // #nosec G115 -- parsed as 16 bits
 	}
 	ms, ls := n[0]<<16|n[1], n[2]<<16
 	str := func(key, value string) []byte {

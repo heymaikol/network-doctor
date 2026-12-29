@@ -27,12 +27,16 @@
 1. Read **Settings → System → About → System type**, the operating system first:
    - **32-bit** operating system → stop, it can’t run here, whatever the processor.
    - 64-bit, **x64** → `_windows_amd64.zip` · 64-bit, **ARM** → `_windows_arm64.zip`
-2. Extract the ZIP and open the folder with `netdoc.exe`.
+2. Right-click the ZIP, choose **Extract All**, and open the new folder with `netdoc.exe`.
 3. Type `powershell` in the address bar, press Enter, and run:
 
 ```powershell
 .\netdoc.exe --version
 ```
+
+A version number means the program starts. If [online checks](#try-it) are allowed, run `.\netdoc.exe` in the same window. Press `q` on the results screen to quit.
+
+[Update or remove the ZIP version](docs/installation.md#windows-zip-maintenance)
 
 ### Windows (Scoop)
 
@@ -85,6 +89,8 @@ You get `netdoc` and the simulator `netdoc-sim`. [Alpine (`.apk`), Arch and sing
 
 **<a name="1-run-a-diagnosis"></a>At work or school, ask first.** This goes online: to public test services, a public DNS server, and GitHub to look for a newer version.
 
+**Using the Windows ZIP?** In PowerShell, open the extracted folder and use `.\netdoc.exe` in place of `netdoc`. For a standalone Mac or Linux file, use `./` and its filename.
+
 ```sh
 netdoc
 ```
@@ -92,14 +98,14 @@ netdoc
 | You want | Run |
 | --- | --- |
 | Check one website (replace `example.com`) | `netdoc example.com` |
-| Catch a connection that drops | `netdoc --watch` |
+| Catch a connection that drops | `netdoc --watch` (Windows ZIP `.\netdoc.exe --watch`) |
 | Stay offline: check only this computer, name **no site** | `netdoc --no-reference-egress --public-dns=` |
 
 The last one can’t tell whether the internet is reachable. If you add a site, it can contact that site and your DNS server, which may be outside your network.
 
-On Windows from the ZIP write `.\netdoc.exe` in place of `netdoc`, with a single file `./` and its name.
-
 **<a name="2-read-the-result"></a>Then read the diagnosis and take the step it names first.** `?` shows the keys. [What the results mean](https://networkdoctor.dev/wiki/Understanding-Your-Diagnosis/)
+
+Press `q` on the results screen to quit. If you opened a Watch incident, press `Esc` first.
 
 **Before you share a report,** read it. [It can contain private details.](https://networkdoctor.dev/docs/reference/#support-snapshots) Network Doctor doesn’t upload it.
 

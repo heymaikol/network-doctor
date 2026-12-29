@@ -7,19 +7,19 @@ At work or school, [ask first](#restricted-networks).
 <details class="install-os" markdown="1">
 <summary><h2 id="windows"><picture><img src="../site/assets/os-windows.svg" width="28" height="28" alt=""></picture> <span id="windows-zip-no-package-manager-needed">Windows</span></h2></summary>
 
-Use Scoop? [Two commands](#already-use-scoop).
+No administrator rights needed. If this PC is offline, download the ZIP on another device and copy it over.
 
 1. **Download the ZIP**
 
-   Look at **Settings → System → About → System type**:
+   Check **Settings → System → About → System type**. If it says **32-bit operating system**, stop. Network Doctor requires 64-bit Windows.
 
-   | It says | Pick |
-   | --- | --- |
-   | **32-bit** operating system | **Stop.** Not supported, whatever the processor. |
-   | 64-bit, x64-based | <code>…_windows_<wbr>amd64.zip</code> |
-   | 64-bit, ARM-based | <code>…_windows_<wbr>arm64.zip</code> |
+   **x64-based processor** (Intel or AMD)<br>
+   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-windows-zip="amd64">Get x64 ZIP</a>
 
-   [Open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**
+   **ARM-based processor**<br>
+   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-windows-zip="arm64">Get ARM64 ZIP</a>
+
+   These links ask GitHub for the latest release. Or [open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**, and choose the file ending in <code>_windows_<wbr>amd64.zip</code> (x64) or <code>_windows_<wbr>arm64.zip</code> (ARM64). Skip **Source code** and `.sbom.json`.
 
 2. **Extract it** ([verify it first](#verify-a-windows-zip-in-powershell), if you like)
 
@@ -29,7 +29,7 @@ Use Scoop? [Two commands](#already-use-scoop).
 
 3. **Open PowerShell in that folder**
 
-   Click the address bar, type `powershell`, press Enter.
+   Open the new folder in File Explorer. Click the address bar, type `powershell` and press Enter.
 
    <img src="../site/assets/install-address-bar.svg" width="400" height="210" alt="Click the address bar at the top of the folder, not the search box. Type powershell and press Enter.">
 
@@ -41,16 +41,33 @@ Use Scoop? [Two commands](#already-use-scoop).
    .\netdoc.exe
    ```
 
-   An example. Yours can look different:
+   Press Enter. Read the top lines for what happened and what to try next. In this example the computer is online but the site name didn’t resolve.
 
    <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
+
+   [Read your first result](https://github.com/heymaikol/network-doctor/wiki/Getting-Started#3-read-the-screen). Press `q` on the results screen to return to PowerShell.
+
+   **Connection keeps dropping?** If online checks are allowed, run `.\netdoc.exe --watch` in the same window. Press `q` on the results screen to stop. If you opened an incident, press `Esc` first.
 
 <details markdown="1">
 <summary>PowerShell can’t find netdoc.exe</summary>
 
-PowerShell is in another folder. Close it and repeat step 3 in the folder that shows `netdoc.exe`. No reinstall needed.
+Check that you used **Extract All**. Repeat step 3 in the folder containing `netdoc.exe` and type `.\netdoc.exe` including the dot and backslash. If Windows blocks the program, leave its protections on and [verify the ZIP](#verify-a-windows-zip-in-powershell).
 
 </details>
+
+<details markdown="1">
+<summary id="windows-zip-maintenance">Update or remove the ZIP version</summary>
+
+**To update**, quit Network Doctor. Repeat steps 1 to 3 using a new folder. Run `.\netdoc.exe --version` to check the new copy. Use that folder from now on.
+
+**To remove**, quit Network Doctor. Move any reports, `.ndoc` files and other files you want to keep out of the extracted folder. If it contains only the ZIP contents, delete that folder and the ZIP.
+
+Your target history, theme and update cache may remain in `%AppData%\netdoc`. Other copies use these too. Remove those files only if you want to clear them for all copies.
+
+</details>
+
+Already use Scoop? [Install with Scoop](#already-use-scoop).
 
 </details>
 

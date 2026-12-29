@@ -65,6 +65,57 @@ test("Windows ZIP links resolve only matching published assets on click", async 
   }
 });
 
+test("only the download clicked last acts", async () => {
+  const base = "https://github.com/heymaikol/network-doctor/releases";
+  const archs = ["amd64", "arm64"];
+  const url = (arch) => `${base}/download/v1.2.3/netdoc_1.2.3_windows_${arch}.zip`;
+  const published = {
+    ok: true,
+    json: async () => ({
+      tag_name: "v1.2.3",
+      assets: archs.map((arch) => ({ name: `netdoc_1.2.3_windows_${arch}.zip`, browser_download_url: url(arch) })),
+    }),
+  };
+  const [x64, arm] = [0, 1];
+  // Each row: the links clicked, then the order GitHub answers in.
+  for (const [what, clicks, answers, visited] of [
+    ["the older answer comes last", [x64, arm], [[arm, true], [x64, true]], [url("arm64")]],
+    ["the older answer comes first", [x64, arm], [[x64, true], [arm, true]], [url("arm64")]],
+    ["the older lookup fails late", [x64, arm], [[arm, true], [x64, false]], [url("arm64")]],
+    ["back to the first choice", [x64, arm, x64], [[x64, true], [arm, true]], [url("amd64")]],
+    ["the latest lookup fails", [x64, arm], [[x64, true], [arm, false]], [base + "/latest"]],
+  ]) {
+    const waiting = [];
+    const visits = [];
+    const links = archs.map((arch) => {
+      const attributes = {};
+      return {
+        href: base + "/latest",
+        textContent: arch,
+        dataset: { asset: `netdoc_{v}_windows_${arch}.zip` },
+        querySelector: () => null,
+        addEventListener(type, fn) { this[type] = fn; },
+        getAttribute: (name) => attributes[name],
+        setAttribute: (name, value) => (attributes[name] = value),
+        removeAttribute: (name) => delete attributes[name],
+      };
+    });
+    load({
+      document: { querySelectorAll: () => links, getElementById: () => null },
+      location: { assign: (target) => visits.push(target) },
+      // One lookup per link, so they are answered in the order first clicked.
+      fetch: () => new Promise((resolve) => waiting.push(resolve)),
+    });
+    const pending = clicks.map((i) => links[i].click({ currentTarget: links[i], preventDefault() {} }));
+    for (const [i, ok] of answers) {
+      waiting[i](ok ? published : { ok: false, status: 403 });
+      await pending[clicks.indexOf(i)];
+    }
+    assert.deepEqual(visits, visited, what);
+    assert.deepEqual(links.map((link) => [link.textContent, link.getAttribute("aria-busy")]), archs.map((arch) => [arch, undefined]), what);
+  }
+});
+
 test("the home button follows the device and guesses nothing", async () => {
   const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36";
   const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";

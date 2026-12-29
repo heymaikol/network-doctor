@@ -39,6 +39,9 @@ var (
 	}
 )
 
+// The copyright line of NOTICE; a test keeps the two the same.
+const copyright = "Copyright 2026 Michael Placzek"
+
 type resource struct {
 	typ, id uint32
 	data    []byte
@@ -88,12 +91,20 @@ func versionResource(version string) (resource, error) {
 		w := utf16.Encode([]rune(value + "\x00"))
 		return node(key, 1, len(w), put(nil, w))
 	}
+	var flags uint32
+	if v[4] != "" {
+		flags = 2 // VS_FF_PRERELEASE
+	}
 	// signature, struct version, file, product, flags mask, flags, OS, type, subtype, date
-	fixed := put(nil, []uint32{0xfeef04bd, 0x10000, ms, ls, ms, ls, 0x3f, 0, 0x40004, 1, 0, 0, 0})
+	fixed := put(nil, []uint32{0xfeef04bd, 0x10000, ms, ls, ms, ls, 0x3f, flags, 0x40004, 1, 0, 0, 0})
 	data := node("VS_VERSION_INFO", 0, len(fixed), fixed,
 		node("StringFileInfo", 1, 0, node("040904b0", 1, 0,
+			// Keys in alphabetical order, as go-winres writes them.
+			str("CompanyName", "Michael Placzek"),
 			str("FileDescription", "Network Doctor"),
 			str("FileVersion", version),
+			str("InternalName", "netdoc"),
+			str("LegalCopyright", copyright),
 			str("OriginalFilename", "netdoc.exe"),
 			str("ProductName", "Network Doctor"),
 			str("ProductVersion", version))),

@@ -193,3 +193,33 @@ func TestRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+// The publisher and copyright come from NOTICE, and only a suffixed version
+// is marked as a prerelease.
+func TestPublisherCopyrightAndPrerelease(t *testing.T) {
+	if !bytes.Contains(readFile(t, "../../NOTICE"), []byte(copyright)) {
+		t.Errorf("NOTICE does not say %q", copyright)
+	}
+	wide := func(s string) []byte {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s + "\x00")) {
+			b = binary.LittleEndian.AppendUint16(b, u)
+		}
+		return b
+	}
+	for version, flags := range map[string]uint32{"2.7.0": 0, "2.7.0-SNAPSHOT-1a2b3c4": 2} {
+		v, err := versionResource(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"CompanyName", "Michael Placzek", "InternalName", "LegalCopyright", copyright} {
+			if !bytes.Contains(v.data, wide(want)) {
+				t.Errorf("%s: no %q", version, want)
+			}
+		}
+		at := bytes.Index(v.data, []byte{0xbd, 0x04, 0xef, 0xfe})
+		if got := le.Uint32(v.data[at+28:]); got != flags {
+			t.Errorf("%s: file flags %#x, want %#x", version, got, flags)
+		}
+	}
+}

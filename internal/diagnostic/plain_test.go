@@ -331,3 +331,14 @@ func TestPlainSilentPortAllowsBlocking(t *testing.T) {
 		t.Errorf("silent port: %q / %q, want it to allow blocking and name the port", e.Meaning, e.TryFirst)
 	}
 }
+
+// A silent or failing name server is not a spelling mistake.
+func TestPlainSpellingAdviceNeedsAnAnswer(t *testing.T) {
+	for cause, wantSpelling := range map[string]bool{"": true, DNSCauseTimeout: false, DNSCauseTemporaryFailure: false} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDNSFailure}}}.Explain(&Target{Host: "example.test", Port: 443},
+			[]ProbeID{ProbeDNS}, map[ProbeID]ProbeResult{ProbeDNS: {Status: StatusFail, Cause: cause}})
+		if got := strings.Contains(e.TryFirst, "spelling"); got != wantSpelling {
+			t.Errorf("cause %q: next step %q, spelling advice = %v, want %v", cause, e.TryFirst, got, wantSpelling)
+		}
+	}
+}

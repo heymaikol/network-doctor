@@ -457,6 +457,13 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.TryFirst = "At work or school, ask IT. Otherwise, run the check again."
 		}
 	}
+	// A lookup that got no usable answer says nothing about the spelling.
+	if f.ID == DiagnosisDNSFailure && e.TryFirst == plainTryDNSName && res[ProbeDNS].Cause != "" {
+		e.TryFirst = "Try again in a minute. If it still fails, check your VPN and DNS settings."
+		if res[ProbeDNS].Cause == DNSCauseTimeout {
+			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
+		}
+	}
 	switch f.Confidence {
 	case ConfidenceLow:
 		e.Meaning += " The cause is unclear."

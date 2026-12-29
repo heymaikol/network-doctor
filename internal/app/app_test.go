@@ -321,7 +321,7 @@ func TestInvalidTargetExplainsHowToCorrectItWithoutEchoingSecrets(t *testing.T) 
 		{marker + "://example.invalid", "http, https, ssh, or smtp"},
 		{"example.com:99999", "1 to 65535"},
 		{"ssh://user:" + marker + "@example.invalid", "remove any username or password"},
-		{"https://example.invalid:letters/path?token=" + marker, "example.com"},
+		{"https://example.invalid:letters/path?token=" + marker, "1 to 65535"},
 		{"https://[fe80::1]/path?token=" + marker, "fe80::1%eth0"},
 	} {
 		var stdout, stderr bytes.Buffer

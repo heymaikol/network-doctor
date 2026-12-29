@@ -22,7 +22,7 @@ permalink: /
       <p class="home-platforms" id="download-status" role="status"></p>
       <p class="home-platforms" id="home-also-windows" hidden><a href="{{ '/docs/installation/' | relative_url }}#already-use-scoop">Also available on Scoop</a>.</p>
       <p class="home-platforms" id="home-also-macos" hidden><a href="{{ '/docs/installation/' | relative_url }}#macos">Also available on Homebrew</a>: <code>brew install network-doctor</code></p>
-      <p class="home-platforms" id="home-also-linux" hidden><a href="{{ '/docs/installation/' | relative_url }}#already-use-scoop">Also available through package managers</a>.</p>
+      <p class="home-platforms" id="home-also-linux" hidden><a href="{{ '/docs/installation/' | relative_url }}#linux-package-managers">Also available through package managers</a>.</p>
       <p class="home-platforms">Free, open-source app for Windows, macOS, and Linux. One typed command starts it.</p>
       <details class="home-other">
         <summary>Other downloads</summary>

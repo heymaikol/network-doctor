@@ -285,7 +285,7 @@ scoop install network-doctor
 
 Update: `scoop update network-doctor`
 
-**Homebrew on Linux**
+**<span id="linux-package-managers">Homebrew on Linux</span>**
 
 ```sh
 brew install network-doctor

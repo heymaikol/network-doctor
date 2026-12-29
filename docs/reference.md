@@ -1769,7 +1769,9 @@ read in three ways:
   signatures, private-key blocks, userinfo, hardware addresses, URLs of any
   scheme, paths, addresses, account names before an `@`, and hostnames. A
   credential value is read to its closing quote or bracket, then on to the next
-  space. Where the usual quoting conventions disagree about where a quoted
+  space. A quote right after a value opens more of it, also before a space, if
+  no quote of its kind was open and the next one closes it: in
+  `password=x' y'` all of `x' y'` is the value. Where the usual quoting conventions disagree about where a quoted
   value ends, the later end is used, so a few words after such a value can be
   redacted with it.
 - **By looking generated.** A run of 20 or more characters in which digits,

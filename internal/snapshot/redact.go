@@ -2337,6 +2337,8 @@ type valueText struct {
 	stops []int
 	// trims[i] is where the "," and ";" just before i begin.
 	trims []int
+	// spaced holds the quotes that open a run which begins with a space.
+	spaced map[int]bool
 	// ends[i] is one past where a value read from i ends, or 0 before one is.
 	ends []int
 	path []int
@@ -2350,11 +2352,12 @@ func newValueText(s string) *valueText {
 // word: one a later quote of its kind can close. One that ends the word, as
 // the closing quote of the Go-quoted "token=abc" does, closes text around the
 // value instead, and one nothing closes, as in x'user, is part of the word.
+// Before a space it closes one as well, unless none is open: see spacedQuotes.
 func (t *valueText) opensQuote(i int) bool {
 	s := t.s
 	switch {
 	case s[i] == '"' && i < t.last[0], s[i] == '\'' && i < t.last[1]:
-		return i+1 < len(s) && strings.IndexByte(" \t\n\f\r,;:.)]}", s[i+1]) < 0
+		return i+1 < len(s) && (strings.IndexByte(" \t\n\f\r,;:.)]}", s[i+1]) < 0 || t.spaced[i])
 	}
 	return false
 }
@@ -2373,6 +2376,7 @@ func (t *valueText) index() {
 		return
 	}
 	s, n := t.s, len(t.s)
+	t.spaced = spacedQuotes(s)
 	t.runs, t.stops, t.trims, t.ends = make([]int, n+1), make([]int, n+1), make([]int, n+1), make([]int, n+1)
 	for i := range t.runs {
 		t.runs[i] = i
@@ -2415,6 +2419,62 @@ func (t *valueText) index() {
 			t.trims[i] = t.trims[i-1]
 		}
 	}
+}
+
+// spacedQuotes finds the quotes a word ends with that open a run beginning with
+// a space, as the first one in "password=x' y'" does. Such a quote mostly closes
+// what is around the value, as in "'password=x' and 'y'". It opens a run when
+// no quote of its kind is open before it and the next of its kind ends a word.
+// One that begins a word opens one more, as "token="x" then retry" is what a
+// quoted text reads as inside, and one that a backslash spells is of another
+// kind. A quote inside a word is an apostrophe in "don't" and none in 'ab'cd',
+// so it is read both ways. A doubled one there opens and closes nothing.
+func spacedQuotes(s string) map[int]bool {
+	spaced := map[int]bool{}
+	for _, quote := range []string{`"`, "'", `\"`, `\'`} {
+		for _, apostrophes := range []bool{true, false} {
+			open, reopens, last := 0, false, -1
+			for i := strings.Index(s, quote); i >= 0; {
+				at, end := i, i+len(quote)
+				double := strings.HasPrefix(s[end:], quote)
+				if double {
+					end += len(quote)
+				}
+				if i = strings.Index(s[end:], quote); i >= 0 {
+					i += end
+				}
+				if len(quote) == 1 && at > 0 && s[at-1] == '\\' {
+					continue
+				}
+				next := byte(' ')
+				if end < len(s) {
+					next = s[end]
+				}
+				spaceBefore := at == 0 || strings.IndexByte(" \t\n\f\r", s[at-1]) >= 0
+				ends := strings.IndexByte(" \t\n\f\r,;:.)]}", next) >= 0
+				inside := !ends && strings.IndexByte("\"'\\", next) < 0
+				waiting := last
+				last = -1
+				switch {
+				case !ends && (spaceBefore || strings.IndexByte("=:([{,;", s[at-1]) >= 0):
+					open += (end - at) / len(quote)
+				case double, inside && apostrophes:
+					last = waiting
+				case inside && reopens:
+					open, reopens = open+1, false
+				case inside:
+					open, reopens = max(open-1, 0), open > 0
+				case waiting >= 0 && !spaceBefore:
+					spaced[waiting] = true
+				case open > 0:
+					open--
+				case !spaceBefore && end < len(s) && strings.IndexByte(" \t\n\f\r", next) >= 0:
+					last = end - 1
+				}
+			}
+		}
+	}
+	return spaced
 }
 
 // quotedEnds sets ends[i], for each i of s, to where a quoted run whose content

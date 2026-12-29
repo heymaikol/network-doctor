@@ -591,7 +591,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "netdoc: --toolbox needs an interactive terminal on stdout")
 			return 2
 		}
-		if *watch || *casePreview {
+		if *casePreview {
+			fmt.Fprintln(stderr, "netdoc: --case-preview needs an interactive terminal on stdout; to write the result as text, remove --case-preview")
+			return 2
+		}
+		if *watch {
 			fmt.Fprintln(stderr, "netdoc: stdout is not a terminal; use --json for non-interactive output")
 			return 2
 		}

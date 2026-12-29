@@ -1360,12 +1360,15 @@ func TestRunRejectsInteractiveWithoutTerminalStdout(t *testing.T) {
 	}
 	const fallback = "netdoc: stdout is not a terminal; use --json for non-interactive output\n"
 	const toolbox = "netdoc: --toolbox needs an interactive terminal on stdout\n"
+	// Case preview refuses --json, so its message must not offer it.
+	const preview = "netdoc: --case-preview needs an interactive terminal on stdout; to write the result as text, remove --case-preview\n"
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"-toolbox"}, toolbox},
 		{[]string{"-watch"}, fallback},
+		{[]string{"-case-preview"}, preview},
 	} {
 		args, want := tc.args, tc.want
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

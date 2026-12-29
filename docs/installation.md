@@ -52,7 +52,26 @@ No administrator rights needed. If this PC is offline, download the ZIP on anoth
 <details markdown="1">
 <summary>PowerShell can’t find netdoc.exe</summary>
 
-Check that you used **Extract All**. Repeat step 3 in the folder containing `netdoc.exe` and type `.\netdoc.exe` including the dot and backslash. If Windows blocks the program, leave its protections on and [verify the ZIP](#verify-a-windows-zip-in-powershell).
+Check that you used **Extract All**. Repeat step 3 in the folder containing `netdoc.exe` and type `.\netdoc.exe` including the dot and backslash.
+
+</details>
+
+<details markdown="1">
+<summary>Windows warns about netdoc, or blocks it</summary>
+
+The program is not code-signed, so Windows cannot check who published it. Keep Windows protections on. A matching checksum does not show who built a file. [Verifying the ZIP](#verify-a-windows-zip-in-powershell) shows that it came from this project's release workflow on GitHub.
+
+| You see | What to do |
+| --- | --- |
+| "Windows protected your PC" | Choose **Don't run** unless the ZIP verifies. Even then the program is unsigned, and running it is your decision. |
+| "An Application Control policy has blocked this file", or "blocked by your organization's Device Guard policy" | Stop. Smart App Control can show this on your own PC too, and verifying does not lift the block. At work or school, ask your IT team. |
+
+**Rather not run it?** Windows has basic checks of its own. `TcpTestSucceeded : True` means this PC can connect to that site.
+
+```powershell
+ipconfig /all
+Test-NetConnection example.com -Port 443
+```
 
 </details>
 

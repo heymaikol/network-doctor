@@ -89,6 +89,9 @@ var evidenceProjection = map[string]decision{
 	"diagnostic.ProbeResult.clockOffset":      {category: replayed},
 	"diagnostic.ProbeResult.resolver":         {category: replayed},
 	"diagnostic.ProbeResult.ifaceAmbiguous":   {category: replayed},
+	"diagnostic.ProbeResult.slowDial": {category: transient, why: "the connect time when high latency was the row's " +
+		"only warning, read by the plain answer on a live run. The format has no field for it and no diagnosis rule " +
+		"reads it, so a replayed row keeps the general sentence."},
 	"diagnostic.ProbeResult.alternateDefaults": {category: transient, why: "reference-path selection state. " +
 		"reconcilePreferredPath consumes it inside Finalize, which runs before any snapshot is built, and what it " +
 		"concluded is persisted as the direct-egress row's cause. Restoring it would mean storing the routing table " +
@@ -354,6 +357,7 @@ func maximalResult() ProbeResult {
 		clockOffset:      90 * time.Second,
 		resolver:         "192.0.2.53",
 		ifaceAmbiguous:   true,
+		slowDial:         900 * time.Millisecond,
 	}
 }
 

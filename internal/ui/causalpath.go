@@ -409,8 +409,11 @@ func (m *model) pathBoxes() string {
 			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || m.shownStatus(id) == diagnostic.StatusWarn) {
 				last.status, last.root = m.shownStatus(id), id == root
 				last.note = strings.ToLower(m.pathLabel(id)) + " problem"
-				if r.HTTPStatusCode == 511 { // the network answered, not the site
-					last.note = "sign-in needed"
+				// A reply says less than a failed check: see the answer's words.
+				if r.HTTPStatusCode == 511 {
+					last.note = "may need sign-in"
+				} else if httpWarns(r.HTTPStatusCode) {
+					last.note = "error reply"
 				}
 			}
 			continue

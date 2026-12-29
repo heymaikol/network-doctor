@@ -4307,18 +4307,19 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
 		plain.Meaning = "Something answered. This did not test whether the app works."
-		who := "the site"
-		if label == "HTTP on port 80" {
-			who = "port 80" // HTTPS was not checked, so say no more than this
-		}
 		switch {
 		case code == 511:
 			plain.Headline = "This network may need you to sign in (511)"
-			plain.Meaning = "The network answered instead of the site."
-			plain.TryFirst = "Open a web page in your browser and sign in if asked."
+			plain.Meaning = "The network may have answered instead of the site."
+			plain.TryFirst = "Open a web page in your browser to check for a sign-in. Sign in only if you know this network."
 		case code >= 500:
-			plain.Headline = fmt.Sprintf("Connected, but %s has an error (%d)", who, code)
-			plain.Meaning = "Your connection works. The error was reported by the other end."
+			// A gateway can send 502 or 504 for a site it never reached, so
+			// name the error and not who is at fault.
+			plain.Headline = fmt.Sprintf("Connected, but got an error (%d)", code)
+			if label == "HTTP on port 80" { // HTTPS was not checked
+				plain.Headline = fmt.Sprintf("Connected, but port 80 answered with an error (%d)", code)
+			}
+			plain.Meaning = "Your connection reached a server, which answered with an error."
 			plain.TryFirst = "Open it in your browser. If you see an error there too, try again later."
 		}
 		summary = fmt.Sprintf("HEAD / received %s %d; application health was not tested.", label, code)

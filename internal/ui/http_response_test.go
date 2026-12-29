@@ -2,12 +2,14 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 )
@@ -35,11 +37,11 @@ func TestHTTPResponseScopeVisibleWithChecksCollapsed(t *testing.T) {
 				t.Fatalf("fixture lacks a collapsed check list:\n%s", ansi.Strip(view))
 			}
 			lines := viewLines(view)
-			anchor := lineWith(lines, "! Connected, but "+map[bool]string{true: "port 80", false: "the site"}[tc.label == "HTTP on port 80"]+" has an error (503)")
+			anchor := lineWith(lines, "! Connected, but "+map[bool]string{true: "port 80 answered with", false: "got"}[tc.label == "HTTP on port 80"]+" an error (503)")
 			if anchor < 0 || anchor >= firstBodyLine(lines) {
 				t.Fatalf("5xx clue did not appear above collapsed checks:\n%s", ansi.Strip(view))
 			}
-			for _, want := range []string{"Your connection works", "Open it in your browser",
+			for _, want := range []string{"Your connection reached a server", "Open it in your browser",
 				"application health was not tested"} {
 				if !strings.Contains(ansi.Strip(view), want) {
 					t.Errorf("missing %q in %s", want, ansi.Strip(view))
@@ -52,7 +54,7 @@ func TestHTTPResponseScopeVisibleWithChecksCollapsed(t *testing.T) {
 				t.Error("banner still asserts health")
 			}
 			t.Logf("collapsed %s answer:\n%s", tc.label, strings.Join(lines[:firstBodyLine(lines)], "\n"))
-			if !strings.Contains(ansi.Strip(m.bannerFor(false)), "has an error (503)") {
+			if !strings.Contains(ansi.Strip(m.bannerFor(false)), "got an error (503)") {
 				t.Error("compact banner lost the observation")
 			}
 			summary, verdict := m.diagnose()
@@ -100,7 +102,7 @@ func TestHTTPResponseScopeControlsAndSelectedChecks(t *testing.T) {
 	summary, verdict := m.diagnose()
 	_, view := renderAt(t, m)
 	if summary != "Selected checks passed." || verdict != diagnostic.VerdictOK || ExitCode(m) != 0 ||
-		!strings.Contains(ansi.Strip(view), "the site has an error (503)") {
+		!strings.Contains(ansi.Strip(view), "got an error (503)") {
 		t.Fatalf("selected behavior changed: %q %s %d\n%s", summary, verdict, ExitCode(m), ansi.Strip(view))
 	}
 	m.probes = []diagnostic.Probe{{ID: diagnostic.ProbeTLS, Name: "TLS"}}
@@ -142,7 +144,7 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 	m.pausedAt = m.lastPassAt.Add(time.Second)
 	for _, elaborate := range []bool{false, true} {
 		answer := ansi.Strip(m.bannerFor(elaborate))
-		for _, want := range []string{"Last completed pass: Connected, but the site has an error (504)",
+		for _, want := range []string{"Last completed pass: Connected, but got an error (504)",
 			"nothing is observed now"} {
 			if !strings.Contains(answer, want) {
 				t.Errorf("paused banner lacks %q:\n%s", want, answer)
@@ -219,7 +221,7 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 
 	m.buildPass()
 	m = settleWatch(t, m, m.Init())
-	check(m, "Connected, but the site has an error (503)", "application health was not tested", 1, false)
+	check(m, "Connected, but got an error (503)", "application health was not tested", 1, false)
 	code.Store(200)
 	clock.advance(5 * time.Second)
 	m = startWatchPass(t, m)
@@ -248,7 +250,8 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 	for code, want := range map[int]diagnostic.Status{
 		200: diagnostic.StatusPass, 301: diagnostic.StatusPass, 401: diagnostic.StatusPass,
 		403: diagnostic.StatusPass, 404: diagnostic.StatusPass, 405: diagnostic.StatusPass,
-		429: diagnostic.StatusPass, 500: diagnostic.StatusWarn, 503: diagnostic.StatusWarn,
+		429: diagnostic.StatusPass, 500: diagnostic.StatusWarn, 502: diagnostic.StatusWarn,
+		503: diagnostic.StatusWarn, 504: diagnostic.StatusWarn,
 		511: diagnostic.StatusWarn,
 	} {
 		m := answerScenario{
@@ -272,9 +275,27 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 		}) {
 			t.Errorf("%d row is folded away with the passing ones", code)
 		}
-		if code == 511 {
-			if _, view := renderAt(t, m); !strings.Contains(ansi.Strip(view), "sign-in needed") {
-				t.Errorf("511 map blames the site:\n%s", ansi.Strip(view))
+		if want == diagnostic.StatusWarn {
+			// A narrow screen wraps the sentence, so compare without the breaks.
+			head := fmt.Sprintf("got an error (%d)", code)
+			if code == 511 {
+				head = "may need you to sign in (511)"
+			}
+			for _, width := range []int{40, 100} {
+				u, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+				view := ansi.Strip(asModel(t, u).View())
+				if !strings.Contains(strings.Join(strings.Fields(view), " "), head) ||
+					strings.Contains(view, "website problem") {
+					t.Errorf("%d at %d columns:\n%s", code, width, view)
+				}
+			}
+			_, view := renderAt(t, m)
+			note := "error reply"
+			if code == 511 {
+				note = "may need sign-in"
+			}
+			if !strings.Contains(ansi.Strip(view), note) {
+				t.Errorf("%d map lacks %q:\n%s", code, note, ansi.Strip(view))
 			}
 		}
 		if line := m.verdictLine(); !strings.HasPrefix(line, want.String()+": ") {

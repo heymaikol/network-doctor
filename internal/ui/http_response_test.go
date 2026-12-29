@@ -213,6 +213,9 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 		if got, want := pass.shownStatus(diagnostic.ProbeHTTPS), pass.answerStatus(diagnostic.VerdictOK); got != want {
 			t.Errorf("row = %v, headline = %v", got, want)
 		}
+		if wantReuse && strings.Contains(pass.report(), "next action: Open ") {
+			t.Errorf("reused answer offers a fresh step:\n%s", pass.report())
+		}
 		if _, verdict := pass.diagnose(); verdict != diagnostic.VerdictOK || ExitCode(pass) != 0 ||
 			len(pass.incidents.Incidents()) != 0 {
 			t.Fatal("a response change affected the reachability verdict, exit code, or incident history")
@@ -301,6 +304,16 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 		if line := m.verdictLine(); !strings.HasPrefix(line, want.String()+": ") {
 			t.Errorf("%d report line = %q", code, line)
 		}
+		// The saved report marks the row as the screen does and keeps its step.
+		report := m.report()
+		for _, probe := range m.probes {
+			if probe.ID == diagnostic.ProbeHTTPS && !strings.Contains(report, fmt.Sprintf("[%s] %s: ", want, probe.Name)) {
+				t.Errorf("%d report row is not %v:\n%s", code, want, report)
+			}
+		}
+		if got := strings.Contains(report, "next action: Open "); got != (want == diagnostic.StatusWarn) {
+			t.Errorf("%d report next step = %v:\n%s", code, got, report)
+		}
 	}
 }
 
@@ -319,6 +332,9 @@ func TestHTTPCompanionErrorStaysQuiet(t *testing.T) {
 	}
 	if got := m.shownStatus(diagnostic.ProbeHTTP); got != diagnostic.StatusPass {
 		t.Errorf("companion row = %v", got)
+	}
+	if report := m.report(); strings.Contains(report, "[WARN]") || strings.Contains(report, "next action: Open ") {
+		t.Errorf("report blames the companion:\n%s", report)
 	}
 	_, view := renderAt(t, m)
 	if strings.Contains(ansi.Strip(view), "website problem") {

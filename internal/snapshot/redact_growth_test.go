@@ -146,3 +146,26 @@ func TestSupportSearchStopsAtItsBound(t *testing.T) {
 		t.Error("the bound is not reached at the same place each time")
 	}
 }
+
+// The bound counts a step for each place a known name could begin, and none
+// inside a word. A field that is empty stays so past it.
+func TestSupportSearchCountsWhereANameCanBegin(t *testing.T) {
+	pinLocalIdentity(t)
+	const text = "aaaa a.b a_a.b is up"
+	for _, test := range []struct {
+		left int
+		want string
+	}{{3, "aaaa ALIAS a_a.b is up"}, {2, "<redacted>"}, {0, "<redacted>"}, {-1, "<redacted>"}} {
+		r := newRedactor()
+		r.alias("host", "a.b")
+		r.finishCollection()
+		want := strings.Replace(test.want, "ALIAS", r.alias("host", "a.b"), 1)
+		r.knownWork = maxKnownWork - test.left
+		if got := r.text(text); got != want {
+			t.Errorf("%d steps left: %q, want %q", test.left, got, want)
+		}
+		if got := r.text(""); got != "" {
+			t.Errorf("%d steps left: an empty field reads %q", test.left, got)
+		}
+	}
+}

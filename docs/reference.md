@@ -1773,10 +1773,23 @@ read in three ways:
   no quote of its kind was open and the next one closes it: in
   `password=x' y'` all of `x' y'` is the value. Where the usual quoting conventions disagree about where a quoted
   value ends, the later end is used, so a few words after such a value can be
-  redacted with it.
+  redacted with it. If the value itself spells a second credential key with an
+  open quote, or the start of a terminal sequence, nothing says where it ends,
+  and the rest of the text goes with it.
+  A name or a secret can itself read as a credential key, as an SSID spelled
+  `home_password` does. What follows it after a `:` or `=` is then hidden as
+  that key's value, so a reader can tell how such a name is built, though not
+  what it is.
+  With `pwd`, `psk`, or `jwt` that is so only for a key the file shows. What
+  follows an SSID spelled `wifi_psk`, or a URL that ends in `/db_pwd`, stays.
 - **By looking generated.** A run of 20 or more characters in which digits,
   capitals, and small letters take turns the way they do in a session ID is
   redacted even when nothing names it.
+
+A name found only inside a secret is replaced wherever else it stands, and
+takes no number from the names that are shown. Texts are searched for known
+names up to a fixed amount of work. A recorded run stays far below it. In one
+that does not, every text after that point is written `<redacted>`.
 
 Causal-evidence values and counterfactual alternative values are not rewritten
 as text. Each one is whatever the observation or counterfactual variable beside
@@ -1820,7 +1833,9 @@ IP addresses follow an explicit policy:
   pseudonyms. Separate ranges preserve whether an original was loopback,
   link-local, private, multicast, or public. Equality is preserved, so a
   gateway that is also a resolver or an address repeated across DNS, attempts,
-  routes, and incident states still compares as one host.
+  routes, and incident states still compares as one host. `::1` and a
+  link-local IPv4 prefix are the exceptions: no other value has the class of
+  the first, and the second is written as a prefix of another range.
 - Route prefixes receive distinct repeatable pseudonyms. Default routes remain
   `0.0.0.0/0` or `::/0`. Prefix lengths of at least `/16` for IPv4 and `/48`
   for IPv6 are retained; broader prefixes are narrowed to those bounds so

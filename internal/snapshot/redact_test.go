@@ -382,6 +382,7 @@ func TestSupportCredentialBoundaryPairs(t *testing.T) {
 	//nolint:gosec // G101: made-up texts, no credentials.
 	for text, want := range map[string]string{
 		`token="SYNTH_CANARY b" refused by orchard`:                       "token=<redacted> refused by orchard",
+		"passphrase\uff1d\"SYNTH_CANARY\", 再試行":                           "passphrase=<redacted>",
 		`token=SYNTH_CANARY refused, "maple" said`:                        `token=<redacted> refused, "<redacted>" said`,
 		`token=SYNTH_CANARY refused, "maple said`:                         `token=<redacted> refused, <redacted>`,
 		`malformed HTTP status code "SYNTH_CANARY" after token=x refused`: `malformed HTTP status code "<redacted>" after token=<redacted> refused`,

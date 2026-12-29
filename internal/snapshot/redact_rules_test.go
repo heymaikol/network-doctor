@@ -88,6 +88,8 @@ func TestSupportNeedsEachRuleBesideKnownNames(t *testing.T) {
 		{"", "zqé.example", `zq\u00e9.example`},
 		{"", "ⓐzq", "Ⓐzq"},
 		{"", "nas", "nas.7ézq"},
+		{"", "nas", "nas.corp_zqb up"},
+		{"\xa9zq", "", "cafézq up"},
 		{"", "", "at mongodb+srv://zqh/x, zqh"},
 		{"", "", "user:\u2029zqal"},
 		{"", "", "Bearer\u0085zqpass"},

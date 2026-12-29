@@ -318,6 +318,9 @@ func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
 	})
 }
 
+// Nothing here counts lost packets, so they are named only as a possible cause.
+const plainSlowCauses = "Delay or lost packets can cause that. This check does not count lost packets."
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -328,6 +331,21 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case VerdictIncomplete:
 			return Explanation{Headline: "The checks have not finished"}
 		case VerdictDegraded:
+			var slow int64
+			for _, id := range order {
+				slow = max(slow, res[id].slowDial.Milliseconds())
+			}
+			if slow > 0 {
+				e := Explanation{
+					Headline: "Working, but a connection was slow to open",
+					Meaning:  "It took " + strconv.FormatInt(slow, 10) + " milliseconds. " + plainSlowCauses,
+				}
+				// The ping key exists only with a target.
+				if t != nil {
+					e.TryFirst = "Press p to ping the address. If only some replies come back, packets are being lost."
+				}
+				return e
+			}
 			return Explanation{
 				Headline: "Working, with some warnings",
 				Meaning:  "Nothing failed. The warnings matter only if you notice a problem.",
@@ -470,7 +488,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	// claim no more than that. A mixed warning keeps the general sentence.
 	if slow := res[ProbeInternet].slowDial; slow > 0 && f.ID == DiagnosisDirectEgressDegraded {
 		e.Headline = "Internet works, but one test connection was slow"
-		e.Meaning = "It took " + strconv.FormatInt(slow.Milliseconds(), 10) + " milliseconds to open. One slow connection does not mean all of them are."
+		e.Meaning = "It took " + strconv.FormatInt(slow.Milliseconds(), 10) + " milliseconds to open. " + plainSlowCauses
 		e.TryFirst = "Wait for any large download to finish, then test again."
 	}
 	switch f.Confidence {

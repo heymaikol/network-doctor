@@ -376,3 +376,19 @@ func TestPlainSlowLinkSaysSlow(t *testing.T) {
 		}
 	}
 }
+
+// A slow connection names lost packets, and offers the ping key only with a target.
+func TestPlainSlowConnectionNamesLostPackets(t *testing.T) {
+	r := ProbeResult{Status: StatusPass}
+	applyDialWarnings(&r, 1040*time.Millisecond)
+	res := map[ProbeID]ProbeResult{ProbeTargetTCP: r}
+	for _, target := range []*Target{nil, {Host: "example.test", Port: 443}} {
+		e := Diagnosis{Verdict: VerdictDegraded}.Explain(target, []ProbeID{ProbeTargetTCP}, res)
+		if !strings.Contains(e.Meaning, "1040 milliseconds") || !strings.Contains(e.Meaning, "lost packets") {
+			t.Errorf("meaning = %q", e.Meaning)
+		}
+		if got := strings.Contains(e.TryFirst, "Press p"); got != (target != nil) {
+			t.Errorf("target %v: next step %q", target != nil, e.TryFirst)
+		}
+	}
+}

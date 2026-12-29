@@ -580,3 +580,9 @@
   .docs-page .challenge-brief ol { grid-template-columns: minmax(0, 1fr); }
   .docs-page .challenge-brief li { padding: .3rem .65rem; border-block-start: none; border-inline-start: 2px solid var(--doc-accent); }
 }{% endif %}
+
+/* Device-aware download: the other choices, and what happens after the click. */
+#content.home .home-other summary { cursor: pointer; padding-block: .3rem; }
+#content.home .home-other ul { margin: .2rem 0 0; padding-inline-start: 1.1rem; }
+#content.home .home-other li { padding-block: .22rem; }
+#content.home #download-status:empty { display: none; }

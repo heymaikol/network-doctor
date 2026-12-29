@@ -16,10 +16,21 @@ permalink: /
     </div>
     <div class="hero-start">
       <div class="home-run">
-        <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} Install<span class="install-product-name"> Network Doctor</span></a>
+        <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} <span data-label>Install<span class="install-product-name"> Network Doctor</span></span></a>
       </div>
+      <p class="home-platforms" id="download-status" role="status"></p>
       <p class="home-platforms">Free, open-source app for Windows, macOS, and Linux. One typed command starts it.</p>
-      <p class="home-platforms">Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows">get the ZIP</a> · Mac: <a href="{{ '/docs/installation/' | relative_url }}#macos"><code>brew install network-doctor</code></a></p>
+      <p class="home-platforms" id="home-shortcuts"><span id="home-windows-shortcut">Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows">get the ZIP</a> · </span>Mac: <a href="{{ '/docs/installation/' | relative_url }}#macos"><code>brew install network-doctor</code></a></p>
+      <details class="home-other">
+        <summary>Other downloads</summary>
+        <ul>
+          <li>Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_amd64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows" aria-label="Windows, Intel or AMD">Intel or AMD</a> · <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_arm64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows" aria-label="Windows, ARM">ARM</a></li>
+          <li>Mac: <a href="{{ '/docs/installation/' | relative_url }}#macos"><code>brew install network-doctor</code></a></li>
+          <li>Debian, Ubuntu, Mint: <a href="{{ '/docs/installation/' | relative_url }}#linux" data-asset="network-doctor_{v}_linux_amd64.deb" data-next="{{ '/docs/installation/' | relative_url }}#linux" aria-label="Debian, Ubuntu, Mint, Intel or AMD">Intel or AMD</a> · <a href="{{ '/docs/installation/' | relative_url }}#linux" data-asset="network-doctor_{v}_linux_arm64.deb" data-next="{{ '/docs/installation/' | relative_url }}#linux" aria-label="Debian, Ubuntu, Mint, ARM">ARM</a></li>
+          <li>Fedora, RHEL: <a href="{{ '/docs/installation/' | relative_url }}#linux" data-asset="network-doctor_{v}_linux_amd64.rpm" data-next="{{ '/docs/installation/' | relative_url }}#linux" aria-label="Fedora, RHEL, Intel or AMD">Intel or AMD</a> · <a href="{{ '/docs/installation/' | relative_url }}#linux" data-asset="network-doctor_{v}_linux_arm64.rpm" data-next="{{ '/docs/installation/' | relative_url }}#linux" aria-label="Fedora, RHEL, ARM">ARM</a></li>
+          <li><a href="{{ '/docs/installation/' | relative_url }}">All ways to install, and how to check a download</a></li>
+        </ul>
+      </details>
     </div>
   </div>
 

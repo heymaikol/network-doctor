@@ -683,12 +683,12 @@ func TestNoStaleDocumentationSiteURL(t *testing.T) {
 		len(strings.Split(strings.TrimSpace(string(out)), "\n")), docsSite, out)
 }
 
-func TestWindowsZIPLinks(t *testing.T) {
+func TestDownloadLinks(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
 		t.Skip("Node.js is unavailable locally")
 	}
-	out, err := exec.Command("node", "--test", ".github/scripts/test_windows_zip.mjs").CombinedOutput()
+	out, err := exec.Command("node", "--test", ".github/scripts/test_download.mjs").CombinedOutput()
 	if err != nil {
-		t.Fatalf("Windows ZIP links: %v\n%s", err, out)
+		t.Fatalf("download links: %v\n%s", err, out)
 	}
 }

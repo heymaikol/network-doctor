@@ -317,6 +317,15 @@
 }
 .docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
 @media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+/* Beside two direct download buttons, the download page is an ordinary link. */
+.docs-page .prose .install-os ol li:has(a[data-asset]) a[href$="/releases/latest"]:not([data-asset]) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--doc-accent);
+  font-weight: inherit;
+  text-decoration: underline;
+}
 
 /* Pictures to choose from. The chosen one takes the whole width. */
 .docs-page .prose .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }

@@ -14,10 +14,10 @@ No administrator rights needed. If this PC is offline, download the ZIP on anoth
    Check **Settings → System → About → System type**. If it says **32-bit operating system**, stop. Network Doctor requires 64-bit Windows.
 
    **x64-based processor** (Intel or AMD)<br>
-   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-windows-zip="amd64">Get x64 ZIP</a>
+   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-asset="netdoc_{v}_windows_amd64.zip">Get x64 ZIP</a>
 
    **ARM-based processor**<br>
-   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-windows-zip="arm64">Get ARM64 ZIP</a>
+   <a href="https://github.com/heymaikol/network-doctor/releases/latest" data-asset="netdoc_{v}_windows_arm64.zip">Get ARM64 ZIP</a>
 
    These links ask GitHub for the latest release. Or [open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**, and choose the file ending in <code>_windows_<wbr>amd64.zip</code> (x64) or <code>_windows_<wbr>arm64.zip</code> (ARM64). Skip **Source code** and `.sbom.json`.
 

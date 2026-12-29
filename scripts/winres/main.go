@@ -257,7 +257,7 @@ func check(version, exe string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // only read from
 	if s := f.Section(".rsrc"); s != nil {
 		data, err := s.Data()
 		if err != nil {

@@ -392,3 +392,14 @@ func TestPlainSlowConnectionNamesLostPackets(t *testing.T) {
 		}
 	}
 }
+
+// Losing IPv4 alone is named with a step to take; losing IPv6 alone is not raised.
+func TestPlainBrokenIPv4IsNamed(t *testing.T) {
+	for cause, named := range map[string]bool{FamilyCauseIPv4Unreachable: true, FamilyCauseIPv6Unreachable: false} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Cause: cause}})
+		if got := strings.Contains(e.Headline, "not IPv4") && e.TryFirst != ""; got != named {
+			t.Errorf("%s: %+v, named = %v, want %v", cause, e, got, named)
+		}
+	}
+}

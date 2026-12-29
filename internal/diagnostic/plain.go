@@ -491,6 +491,13 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		e.Meaning = "It took " + strconv.FormatInt(slow.Milliseconds(), 10) + " milliseconds to open. " + plainSlowCauses
 		e.TryFirst = "Wait for any large download to finish, then test again."
 	}
+	// Much of the web is still IPv4 only, so losing it matters before anyone
+	// notices. The reverse, IPv6 alone failing, keeps the general words.
+	if f.ID == DiagnosisDirectEgressDegraded && res[ProbeInternet].Cause == FamilyCauseIPv4Unreachable {
+		e.Headline = "Internet works over IPv6, but not IPv4"
+		e.Meaning = "Test connections over IPv4 did not get through. Sites and apps that only use IPv4 may not load."
+		e.TryFirst = "Restart your router, then test again. If it stays, tell your internet provider or IT."
+	}
 	switch f.Confidence {
 	case ConfidenceLow:
 		e.Meaning += " The cause is unclear."

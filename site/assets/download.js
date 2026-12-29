@@ -33,10 +33,14 @@ async function latest(pattern) {
   }
 }
 
+// The link clicked last. An older lookup that answers late must not act.
+let chosen;
+
 async function download(event) {
   const link = event.currentTarget;
   if (!link.dataset.asset || modified(event)) return;
   event.preventDefault();
+  chosen = link;
   if (link.getAttribute("aria-busy")) return;
   const label = link.querySelector("[data-label]") || link;
   const before = label.textContent;
@@ -45,6 +49,7 @@ async function download(event) {
   const file = await latest(link.dataset.asset);
   link.removeAttribute("aria-busy");
   label.textContent = before;
+  if (chosen !== link) return;
   if (!file) return location.assign(link.href);
   say(`Your download should start: ${file.name}.`, "What to do next", link.dataset.next);
   location.assign(file.url);

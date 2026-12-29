@@ -337,12 +337,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			}
 			if slow > 0 {
 				e := Explanation{
-					Headline: "Working, but a connection was slow to open",
+					Headline: "Working, but one test connection was slow to open",
 					Meaning:  "It took " + strconv.FormatInt(slow, 10) + " milliseconds. " + plainSlowCauses,
-				}
-				// The ping key exists only with a target.
-				if t != nil {
-					e.TryFirst = "Press p to ping the address. If only some replies come back, packets are being lost."
+					TryFirst: "Try again. If the delay repeats, check whether another site is slow too.",
 				}
 				return e
 			}
@@ -494,9 +491,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	// Much of the web is still IPv4 only, so losing it matters before anyone
 	// notices. The reverse, IPv6 alone failing, keeps the general words.
 	if f.ID == DiagnosisDirectEgressDegraded && res[ProbeInternet].Cause == FamilyCauseIPv4Unreachable {
-		e.Headline = "Internet works over IPv6, but not IPv4"
-		e.Meaning = "Test connections over IPv4 did not get through. Sites and apps that only use IPv4 may not load."
-		e.TryFirst = "Restart your router, then test again. If it stays, tell your internet provider or IT."
+		e.Headline = "IPv6 tests worked, but IPv4 tests failed"
+		e.Meaning = "Sites and apps that only use IPv4 may not load."
+		e.TryFirst = "Try again. If it keeps happening, tell IT or your provider that IPv4 checks failed."
 	}
 	switch f.Confidence {
 	case ConfidenceLow:

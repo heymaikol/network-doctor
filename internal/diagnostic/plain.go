@@ -318,15 +318,30 @@ func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
 	})
 }
 
-// plainSlow explains one slow connection. A lost first packet is sent again
-// after about a second, so only a wait that long makes loss worth suspecting.
-// Nothing here counts lost packets.
-func plainSlow(ms int64) string {
-	words := "It took " + strconv.FormatInt(ms, 10) + " milliseconds to open. "
-	if ms < 1000 {
-		return words + "One slow connection does not mean all of them are."
+// slowRows counts the connections whose only complaint is delay, reports the
+// longest wait among them, and says whether nothing else is wrong.
+func slowRows(order []ProbeID, res map[ProbeID]ProbeResult) (n int, ms int64, only bool) {
+	only = true
+	for _, id := range order {
+		switch r := res[id]; {
+		case r.slowDial > 0:
+			n++
+			ms = max(ms, r.slowDial.Milliseconds())
+		case r.Status == StatusWarn || r.Status == StatusFail:
+			only = false
+		}
 	}
-	return words + "Packet loss is suspected from that wait, not measured."
+	return n, ms, only
+}
+
+// plainSlow words n slow connections. Elapsed time alone does not show why, so
+// lost packets are one possibility among others. Nothing here counts them.
+func plainSlow(n int, ms int64) (connections, meaning string) {
+	connections, meaning = "one test connection was slow", "It"
+	if n > 1 {
+		connections, meaning = "several test connections were slow", "The slowest"
+	}
+	return connections, meaning + " took " + strconv.FormatInt(ms, 10) + " milliseconds to open. Distance, a busy network or server, or lost packets are possible reasons. This check cannot tell which."
 }
 
 // Explain retells this diagnosis without interpreting the same inputs again.
@@ -339,17 +354,14 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case VerdictIncomplete:
 			return Explanation{Headline: "The checks have not finished"}
 		case VerdictDegraded:
-			var slow int64
-			for _, id := range order {
-				slow = max(slow, res[id].slowDial.Milliseconds())
-			}
-			if slow > 0 {
-				e := Explanation{
-					Headline: "Working, but one test connection was slow to open",
-					Meaning:  plainSlow(slow),
+			// Only when delay is all there is, so no other warning is hidden.
+			if n, ms, only := slowRows(order, res); n > 0 && only {
+				connections, meaning := plainSlow(n, ms)
+				return Explanation{
+					Headline: "Working, but " + connections + " to open",
+					Meaning:  meaning,
 					TryFirst: "Try again. If the delay repeats, check whether another site is slow too.",
 				}
-				return e
 			}
 			return Explanation{
 				Headline: "Working, with some warnings",
@@ -489,11 +501,13 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
 	}
-	// Delay alone is named as slowness. One connection was timed, so the words
-	// claim no more than that. A mixed warning keeps the general sentence.
-	if slow := res[ProbeInternet].slowDial; slow > 0 && f.ID == DiagnosisDirectEgressDegraded {
-		e.Headline = "Internet works, but one test connection was slow"
-		e.Meaning = plainSlow(slow.Milliseconds())
+	// Delay alone is named as slowness, and no more than the timed connections
+	// show. A mixed warning on the egress row keeps the general sentence.
+	if res[ProbeInternet].slowDial > 0 && f.ID == DiagnosisDirectEgressDegraded {
+		n, ms, _ := slowRows(order, res)
+		connections, meaning := plainSlow(n, ms)
+		e.Headline = "Internet works, but " + connections
+		e.Meaning = meaning
 		e.TryFirst = "Wait for any large download to finish, then test again."
 	}
 	switch f.Confidence {

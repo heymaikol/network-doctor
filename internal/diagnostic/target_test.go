@@ -123,19 +123,23 @@ func TestParseTargetErrors(t *testing.T) {
 // none repeats what was typed. Hosts that only resemble a mistake still parse.
 func TestParseTargetCatchesMistypedAddresses(t *testing.T) {
 	for want, inputs := range map[string][]string{
-		"https://example.com": {"https//example.com", "http:/example.com", "HTTPS:example.com", "ssh/example.com", "smtp:/", `http:\\example.com`},
+		"https://example.com": {"https//example.com", "https:/example.com", "HTTPS:example.com"},
+		" http://example.com": {"http:/example.com", "http/example.com", `http:\\example.com`},
+		"ssh://example.com":   {"ssh/example.com", "SSH:example.com", "ssh:/"},
+		"smtp://example.com":  {"smtp:/", "smtp/mail.example"},
+		"port number":         {"https://host.invalid:abc", "host.invalid:https", "host:8o/path", "ssh://192.0.2.1:22x", "[2001:db8::1]:abc", "host:0x50"},
 		"192.0.2.1":           {"300.1.1.1", "192.168.1", "1.2.3.4.5", "192.168.001.001", "192.0.2.1.", "https://300.1.1.1/x", "300.1.1.1:22", "３００.1.1.1"},
 	} {
 		for _, in := range inputs {
 			tg, err := ParseTarget(in)
 			if err == nil {
 				t.Errorf("ParseTarget(%q) = %+v, want a mistyped address rejected", in, tg)
-			} else if got := err.Error(); !strings.Contains(got, want) || strings.Contains(got, "300") {
+			} else if got := err.Error(); !strings.Contains(got, want) || strings.Contains(got, "300") || strings.Contains(got, "invalid:") || strings.Contains(got, "mail") {
 				t.Errorf("ParseTarget(%q) error = %q, want one that shows %s and not the input", in, got, want)
 			}
 		}
 	}
-	for _, in := range []string{"ssh", "http", "https.", "ssh:22", "http:8080", "https.example", "smtp-relay", "httpsy/x", "12345", "nas1", "db.123", "host.4a", "1.1.1.1", "4.3.2.1.example", "[::ffff:192.0.2.1]:80"} {
+	for _, in := range []string{"ssh", "http", "https.", "ssh:22", "http:8080", "https.example", "smtp-relay", "httpsy/x", "12345", "nas1", "db.123", "host.4a", "1.1.1.1", "4.3.2.1.example", "[::ffff:192.0.2.1]:80", "2001:db8::beef", "https://example.com/a:b", "https://example.com:443/a:b", "example.com?x:y"} {
 		if tg, err := ParseTarget(in); err != nil {
 			t.Errorf("ParseTarget(%q) = %+v, %v, want it accepted", in, tg, err)
 		}
@@ -351,7 +355,7 @@ func FuzzParseTarget(f *testing.F) {
 		"host:" + strings.Repeat("9", 256),
 
 		// Mistyped schemes and IPv4 addresses.
-		"https//example.com", "http:/example.com", "ssh:22", "ssh/", "300.1.1.1", "192.168.1", "1.1.1.1.",
+		"https//example.com", "http:/example.com", "ssh:22", "ssh/", "ssh/example.com", "host.example:abc", "[::1]:abc", "300.1.1.1", "192.168.1", "1.1.1.1.",
 
 		// Empty, whitespace, controls, punctuation, and bounded long inputs.
 		"", " ", "\t\r\n", " example.com ", "\x00", "\n", "\r", "\t", "\x1f",

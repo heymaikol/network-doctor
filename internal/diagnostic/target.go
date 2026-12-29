@@ -77,6 +77,13 @@ var hostnameRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])
 // without a port: ssh, ssh:22.
 var mistypedScheme = regexp.MustCompile(`(?i)^(https?|ssh|smtp)(/|:/([^/]|$)|:[^/0-9])`)
 
+// wordAsPort matches a name, an IPv4 address or a bracketed one followed by a
+// port that is no number, as in https://example.com:abc. url.Parse refuses it
+// without saying that the port is the mistake.
+var wordAsPort = regexp.MustCompile(`(?i)^((https?|ssh|smtp)://)?([^][:/?#@\\\s]+|\[[0-9a-f:.]+\]):[0-9]*[a-z][0-9a-z]*([/?#]|$)`)
+
+var errInvalidPort = errors.New("invalid port: enter a port number from 1 to 65535")
+
 // almostIPv4 matches numbers with dots between them. What does not parse as an
 // address then is a mistyped one, as in 300.1.1.1 or 192.168.1, and looking it
 // up would only blame DNS. A name with a letter in it, db.123, can be a local one.
@@ -137,8 +144,13 @@ func parseTarget(raw string) (*Target, error) {
 	if s == "" {
 		return nil, errors.New("empty target")
 	}
-	if mistypedScheme.MatchString(s) {
-		return nil, errors.New("invalid target: \"://\" is missing, write it like https://example.com")
+	if m := mistypedScheme.FindStringSubmatch(s); m != nil {
+		// Only one of the four known words can be here, so naming it repeats
+		// nothing private and keeps the check that was meant.
+		return nil, errors.New("invalid target: \"://\" is missing, write it like " + strings.ToLower(m[1]) + "://example.com")
+	}
+	if wordAsPort.MatchString(s) {
+		return nil, errInvalidPort
 	}
 	t := &Target{}
 	parseable := s
@@ -372,7 +384,7 @@ func (t *Target) Endpoint(scheme string, port int) (*Target, error) {
 func parsePort(s string) (int, error) {
 	port, err := strconv.Atoi(s)
 	if err != nil || port < 1 || port > 65535 {
-		return 0, errors.New("invalid port: enter a port number from 1 to 65535")
+		return 0, errInvalidPort
 	}
 	return port, nil
 }

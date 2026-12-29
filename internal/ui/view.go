@@ -573,14 +573,14 @@ func (m *model) account() techAccount {
 }
 
 func (m *model) glyph(id diagnostic.ProbeID) string {
-	r, ok := m.results[id]
+	_, ok := m.results[id]
 	if !ok {
 		if !m.started[id] {
 			return m.st.renderFaint("·")
 		}
 		return m.spinner.View()
 	}
-	return m.st.renderStatusGlyph(shownStatus(r))
+	return m.st.renderStatusGlyph(m.shownStatus(id))
 }
 
 func probeGlyph(s diagnostic.Status) string {
@@ -1831,7 +1831,7 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// diagnosis focuses, clipped to a single line; that is a pointer into
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
-		appendRow(m.outcomeLine(r))
+		appendRow(m.outcomeLine(probe.ID, r))
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -1927,8 +1927,9 @@ const observedTitle = "Observed"
 // status word stands alone when a probe recorded no prose, which is what a
 // replayed or synthetic result can look like; "PASS:" with nothing after the
 // colon is a line that promises a sentence it does not have.
-func (m *model) outcomeLine(r diagnostic.ProbeResult) string {
-	line := m.st.renderStatus(shownStatus(r), shownStatus(r).String())
+func (m *model) outcomeLine(id diagnostic.ProbeID, r diagnostic.ProbeResult) string {
+	st := m.shownStatus(id)
+	line := m.st.renderStatus(st, st.String())
 	if r.Detail == "" {
 		return line
 	}
@@ -4697,7 +4698,7 @@ func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 			shown = append(shown, i)
 			continue
 		}
-		switch status := shownStatus(m.results[probe.ID]); {
+		switch status := m.shownStatus(probe.ID); {
 		case status == diagnostic.StatusPass:
 			hidden.pass++
 		case status == diagnostic.StatusNA:

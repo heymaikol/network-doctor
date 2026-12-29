@@ -208,6 +208,9 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 				}
 			}
 		}
+		if got, want := pass.shownStatus(diagnostic.ProbeHTTPS), pass.answerStatus(diagnostic.VerdictOK); got != want {
+			t.Errorf("row = %v, headline = %v", got, want)
+		}
 		if _, verdict := pass.diagnose(); verdict != diagnostic.VerdictOK || ExitCode(pass) != 0 ||
 			len(pass.incidents.Incidents()) != 0 {
 			t.Fatal("a response change affected the reachability verdict, exit code, or incident history")
@@ -261,7 +264,7 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 		if got := m.answerStatus(verdict); got != want {
 			t.Errorf("%d answer = %v, want %v", code, got, want)
 		}
-		if got := shownStatus(m.results[diagnostic.ProbeHTTPS]); got != want {
+		if got := m.shownStatus(diagnostic.ProbeHTTPS); got != want {
 			t.Errorf("%d row = %v, want %v", code, got, want)
 		}
 		if rows, _ := m.compactRows(); want == diagnostic.StatusWarn && !slices.ContainsFunc(rows, func(i int) bool {
@@ -272,5 +275,27 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 		if line := m.verdictLine(); !strings.HasPrefix(line, want.String()+": ") {
 			t.Errorf("%d report line = %q", code, line)
 		}
+	}
+}
+
+// The port 80 companion says nothing about a selected HTTPS endpoint, so it
+// must not turn a row or a map box amber under a green answer.
+func TestHTTPCompanionErrorStaysQuiet(t *testing.T) {
+	m := answerScenario{
+		target: "https://example.com",
+		over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
+			diagnostic.ProbeHTTPS: {Status: diagnostic.StatusPass, Dur: time.Millisecond, HTTPStatusCode: 200},
+			diagnostic.ProbeHTTP:  {Status: diagnostic.StatusPass, Dur: time.Millisecond, HTTPStatusCode: 503},
+		},
+	}.build(t)
+	if _, ok := m.results[diagnostic.ProbeHTTP]; !ok {
+		t.Fatal("fixture has no companion check")
+	}
+	if got := m.shownStatus(diagnostic.ProbeHTTP); got != diagnostic.StatusPass {
+		t.Errorf("companion row = %v", got)
+	}
+	_, view := renderAt(t, m)
+	if strings.Contains(ansi.Strip(view), "website problem") {
+		t.Errorf("map blames the site:\n%s", ansi.Strip(view))
 	}
 }

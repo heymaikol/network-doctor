@@ -175,8 +175,8 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisLocalDeviceUnreachable: {
 		"{host} did not answer",
-		"The device may be off, asleep or using a new address.",
-		"Check that it is on and connected to the same network.",
+		"The device may be off or moved, or it may be blocking this connection.",
+		"Check that it is on and that nothing blocks the port ({port}).",
 	},
 	DiagnosisReachabilityUntested: {
 		"{host} did not answer",

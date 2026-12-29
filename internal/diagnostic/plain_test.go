@@ -322,3 +322,12 @@ func TestExpiredCertificateExplanationDefersToTheClock(t *testing.T) {
 		t.Errorf("headline %q states the expiry as fact", e.Headline)
 	}
 }
+
+// A silent port is not proof that the device is off.
+func TestPlainSilentPortAllowsBlocking(t *testing.T) {
+	e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisLocalDeviceUnreachable}}}.Explain(&Target{Host: "example.test", Port: 443},
+		[]ProbeID{ProbeTargetTCP}, map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail}})
+	if !strings.Contains(e.Meaning, "blocking") || !strings.Contains(e.TryFirst, "(443)") {
+		t.Errorf("silent port: %q / %q, want it to allow blocking and name the port", e.Meaning, e.TryFirst)
+	}
+}

@@ -179,6 +179,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.ifaceAmbiguous": {category: interpreted, why: "the source address having resolved to " +
 		"more than one interface. Iface carries the display text for that case and is published; the flag exists " +
 		"so the warning path is not triggered by a real interface whose name happens to match that text."},
+	"diagnostic.ProbeResult.slowDial": {category: transient, why: "the connect time when high latency was the row's " +
+		"only warning, read by the plain answer on screen. The document carries the same observation inside detail."},
 	"diagnostic.ProbeResult.alternateDefaults": {category: transient, why: "reference-path selection state. " +
 		"reconcilePreferredPath consumes it inside Finalize, before any report is built, and what it concluded is " +
 		"published as the direct-egress row's cause."},

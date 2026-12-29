@@ -1,5 +1,15 @@
 # Repository Guidelines
 
+## Product Principle
+
+Ease of use is how Network Doctor competes: it should be noticeably easier than other network troubleshooting tools. Less is more. Show, don't tell.
+
+- Remove clicks, commands, decisions and reading. Make the next correct action obvious.
+- Say what is wrong and what to do, in plain words. Keep raw output and advanced features one step away, not gone.
+- A user-visible change names the friction it removes, with a before and after number (steps, time, lines read) where one can be measured. Never claim people understand something without asking people.
+
+Security, accessibility, correctness and release safeguards are not friction.
+
 ## Build, Test, and Development Commands
 
 Before considering an ordinary change complete, run `./scripts/check.sh`. Use

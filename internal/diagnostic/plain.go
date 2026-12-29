@@ -149,8 +149,8 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisEncryptedDNSUnavailable: {
 		"Private name lookups failed during this check",
-		"Ordinary lookups worked, and apps normally use those, which this network can see. It may block private ones, or the connection was slow.",
-		"Run the check again. If it keeps failing, try another network or ask who runs this one.",
+		"The regular lookup worked. The network may block private ones, or it was slow. This test can't tell how your apps look up names.",
+		"Try again. If it keeps failing, ask who runs this network whether private lookups are allowed.",
 	},
 	DiagnosisQUICUnavailable: {
 		"A faster connection method failed",

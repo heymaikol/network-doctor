@@ -407,12 +407,19 @@ func TestPlainBrokenIPv4IsNamed(t *testing.T) {
 	}
 }
 
-// Blocked private lookups say what is exposed, what may cause it and what to try.
+// Blocked private lookups say what may cause it, what this run cannot know and
+// whom to ask. A managed user is not sent to another network.
 func TestPlainPrivateLookupsGiveAWayForward(t *testing.T) {
 	text := plainTexts[DiagnosisEncryptedDNSUnavailable]
-	for _, want := range []string{"can see", "may block", "another network"} {
-		if !strings.Contains(text.meaning+" "+text.try, want) {
+	words := text.meaning + " " + text.try
+	for _, want := range []string{"may block", "can't tell how your apps", "whether private lookups are allowed"} {
+		if !strings.Contains(words, want) {
 			t.Errorf("words lack %q: %+v", want, text)
+		}
+	}
+	for _, claim := range []string{"can see", "another network"} {
+		if strings.Contains(words, claim) {
+			t.Errorf("words say %q: %+v", claim, text)
 		}
 	}
 }

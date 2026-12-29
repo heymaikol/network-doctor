@@ -337,12 +337,9 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			}
 			if slow > 0 {
 				e := Explanation{
-					Headline: "Working, but a connection was slow to open",
+					Headline: "Working, but one test connection was slow to open",
 					Meaning:  "It took " + strconv.FormatInt(slow, 10) + " milliseconds. " + plainSlowCauses,
-				}
-				// The ping key exists only with a target.
-				if t != nil {
-					e.TryFirst = "Press p to ping the address. If only some replies come back, packets are being lost."
+					TryFirst: "Try again. If the delay repeats, check whether another site is slow too.",
 				}
 				return e
 			}

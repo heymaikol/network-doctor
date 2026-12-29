@@ -377,18 +377,21 @@ func TestPlainSlowLinkSaysSlow(t *testing.T) {
 	}
 }
 
-// A slow connection names lost packets, and offers the ping key only with a target.
+// A slow connection names lost packets as a possible cause only, reports the
+// slowest of several, and sends nobody to ping an address that was not slow.
 func TestPlainSlowConnectionNamesLostPackets(t *testing.T) {
-	r := ProbeResult{Status: StatusPass}
-	applyDialWarnings(&r, 1040*time.Millisecond)
-	res := map[ProbeID]ProbeResult{ProbeTargetTCP: r}
-	for _, target := range []*Target{nil, {Host: "example.test", Port: 443}} {
-		e := Diagnosis{Verdict: VerdictDegraded}.Explain(target, []ProbeID{ProbeTargetTCP}, res)
-		if !strings.Contains(e.Meaning, "1040 milliseconds") || !strings.Contains(e.Meaning, "lost packets") {
-			t.Errorf("meaning = %q", e.Meaning)
-		}
-		if got := strings.Contains(e.TryFirst, "Press p"); got != (target != nil) {
-			t.Errorf("target %v: next step %q", target != nil, e.TryFirst)
-		}
+	res := map[ProbeID]ProbeResult{}
+	for id, rtt := range map[ProbeID]time.Duration{ProbeTargetTCP: 600 * time.Millisecond, ProbeProxy: 1040 * time.Millisecond} {
+		r := ProbeResult{Status: StatusPass}
+		applyDialWarnings(&r, rtt)
+		res[id] = r
+	}
+	e := Diagnosis{Verdict: VerdictDegraded}.Explain(&Target{Host: "example.test", Port: 443}, []ProbeID{ProbeTargetTCP, ProbeProxy}, res)
+	if !strings.Contains(e.Meaning, "1040 milliseconds") || !strings.Contains(e.Meaning, "lost packets can cause") ||
+		!strings.Contains(e.Meaning, "does not count") {
+		t.Errorf("meaning = %q", e.Meaning)
+	}
+	if e.TryFirst == "" || strings.Contains(e.TryFirst, "ping") {
+		t.Errorf("next step = %q", e.TryFirst)
 	}
 }

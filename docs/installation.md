@@ -21,6 +21,8 @@ No administrator rights needed. If this PC is offline, download the ZIP on anoth
 
    These links ask GitHub for the latest release. Or [open the download page](https://github.com/heymaikol/network-doctor/releases/latest), then **Assets**, and choose the file ending in <code>_windows_<wbr>amd64.zip</code> (x64) or <code>_windows_<wbr>arm64.zip</code> (ARM64). Skip **Source code** and `.sbom.json`.
 
+   <p id="download-status" role="status"></p>
+
 2. **Extract it** ([verify it first](#verify-a-windows-zip-in-powershell), if you like)
 
    Right-click the ZIP → **Extract All**.

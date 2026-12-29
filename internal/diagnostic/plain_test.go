@@ -401,7 +401,7 @@ func TestPlainBrokenIPv4IsNamed(t *testing.T) {
 	for cause, named := range map[string]bool{FamilyCauseIPv4Unreachable: true, FamilyCauseIPv6Unreachable: false} {
 		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
 			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Cause: cause}})
-		if got := strings.Contains(e.Headline, "not IPv4") && e.TryFirst != ""; got != named {
+		if got := strings.Contains(e.Headline, "IPv4 tests failed") && e.TryFirst != ""; got != named {
 			t.Errorf("%s: %+v, named = %v, want %v", cause, e, got, named)
 		}
 	}

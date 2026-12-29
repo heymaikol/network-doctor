@@ -318,8 +318,16 @@ func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
 	})
 }
 
-// Nothing here counts lost packets, so they are named only as a possible cause.
-const plainSlowCauses = "Delay or lost packets can cause that. This check does not count lost packets."
+// plainSlow explains one slow connection. A lost first packet is sent again
+// after about a second, so only a wait that long makes loss worth suspecting.
+// Nothing here counts lost packets.
+func plainSlow(ms int64) string {
+	words := "It took " + strconv.FormatInt(ms, 10) + " milliseconds to open. "
+	if ms < 1000 {
+		return words + "One slow connection does not mean all of them are."
+	}
+	return words + "Packet loss is suspected from that wait, not measured."
+}
 
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
@@ -338,7 +346,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			if slow > 0 {
 				e := Explanation{
 					Headline: "Working, but one test connection was slow to open",
-					Meaning:  "It took " + strconv.FormatInt(slow, 10) + " milliseconds. " + plainSlowCauses,
+					Meaning:  plainSlow(slow),
 					TryFirst: "Try again. If the delay repeats, check whether another site is slow too.",
 				}
 				return e
@@ -485,7 +493,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	// claim no more than that. A mixed warning keeps the general sentence.
 	if slow := res[ProbeInternet].slowDial; slow > 0 && f.ID == DiagnosisDirectEgressDegraded {
 		e.Headline = "Internet works, but one test connection was slow"
-		e.Meaning = "It took " + strconv.FormatInt(slow.Milliseconds(), 10) + " milliseconds to open. " + plainSlowCauses
+		e.Meaning = plainSlow(slow.Milliseconds())
 		e.TryFirst = "Wait for any large download to finish, then test again."
 	}
 	switch f.Confidence {

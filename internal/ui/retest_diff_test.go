@@ -439,6 +439,46 @@ func TestCompareRetestVolatileEvidenceFiltering(t *testing.T) {
 		}
 	})
 
+	t.Run("which fixed address won the internet check", func(t *testing.T) {
+		inet := []diagnostic.Probe{{ID: diagnostic.ProbeInternet, Name: "Internet (TCP egress)"}}
+		at := func(ip string) ndoc.Attempt { return ndoc.Attempt{IP: ip, DurationMs: 17} }
+		cut := func(ip string) ndoc.Attempt {
+			return ndoc.Attempt{IP: ip, DurationMs: 259, Aborted: true, Cause: "canceled", Error: "dial tcp " + ip + ": operation was canceled"}
+		}
+		bad := func(ip, cause string) ndoc.Attempt {
+			return ndoc.Attempt{IP: ip, DurationMs: 1, Cause: cause, Error: "connect: " + cause}
+		}
+		// A Windows laptop without IPv6 recorded this shape: IPv6 fails in both runs.
+		row := func(selected string, attempts ...ndoc.Attempt) ndoc.Observed {
+			return ndoc.Observed{SelectedIP: selected, Attempts: append(attempts, bad("2606:4700:4700::1111", "unreachable"), bad("2001:4860:4860::8888", "unreachable"))}
+		}
+		first, second := row("1.1.1.1", at("1.1.1.1")), row("8.8.8.8", cut("1.1.1.1"), at("8.8.8.8"))
+		v6 := ndoc.Observed{SelectedIP: "2001:4860:4860::8888", Attempts: []ndoc.Attempt{at("2001:4860:4860::8888")}}
+		for _, tc := range []struct {
+			name          string
+			status        string
+			before, after ndoc.Observed
+			want          retestKind
+		}{
+			{"the other address won", ndoc.StatusPass, first, second, retestUnchanged},
+			{"the late address was cut off, not the first", ndoc.StatusPass, first, row("1.1.1.1", at("1.1.1.1"), cut("8.8.8.8")), retestUnchanged},
+			{"the first address was refused", ndoc.StatusPass, first, row("8.8.8.8", bad("1.1.1.1", "connection_refused"), at("8.8.8.8")), retestEvidenceChanged},
+			{"the first address timed out", ndoc.StatusPass, first, row("8.8.8.8", bad("1.1.1.1", "timeout"), at("8.8.8.8")), retestEvidenceChanged},
+			{"an unnamed abort", ndoc.StatusPass, first, row("8.8.8.8", ndoc.Attempt{IP: "1.1.1.1", Aborted: true}, at("8.8.8.8")), retestEvidenceChanged},
+			{"an IPv6 failure changed", ndoc.StatusPass, first, ndoc.Observed{SelectedIP: "1.1.1.1", Attempts: []ndoc.Attempt{at("1.1.1.1"), bad("2606:4700:4700::1111", "timeout"), bad("2001:4860:4860::8888", "unreachable")}}, retestEvidenceChanged},
+			{"IPv4 became IPv6", ndoc.StatusPass, ndoc.Observed{SelectedIP: "1.1.1.1", Attempts: []ndoc.Attempt{at("1.1.1.1")}}, v6, retestEvidenceChanged},
+			{"an address that is not one of ours", ndoc.StatusPass, ndoc.Observed{SelectedIP: "1.1.1.1"}, ndoc.Observed{SelectedIP: "192.0.2.1"}, retestEvidenceChanged},
+			{"a failing row", ndoc.StatusFail, first, second, retestEvidenceChanged},
+		} {
+			before, after := sameConfigSides(inet)
+			observeCheck(t, &before.snap, "internet_tcp", tc.status, tc.before)
+			observeCheck(t, &after.snap, "internet_tcp", tc.status, tc.after)
+			if got, back := rowKindOf(t, before, after, diagnostic.ProbeInternet), rowKindOf(t, after, before, diagnostic.ProbeInternet); got != tc.want || back != tc.want {
+				t.Errorf("%s: kind = %v, and %v the other way round, want %v", tc.name, got, back, tc.want)
+			}
+		}
+	})
+
 	t.Run("embedded real healthy repeat filters load-balanced IP selection", func(t *testing.T) {
 		var before, after ndoc.Snapshot
 		if err := json.Unmarshal(healthyBeforeJSON, &before); err != nil {

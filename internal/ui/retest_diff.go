@@ -241,12 +241,15 @@ func isTargetEndpoint(id string) bool {
 // that see the same answers can dial different ones. This applies only where the
 // row passed in both runs, and only to a selection between resolved addresses or
 // a tried address that was added or removed. A failing row keeps its attempts.
+// The internet check races fixed addresses instead; egressRace reads that one.
 func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[string]bool) bool {
 	if c.Section != compare.SectionCheck {
 		return false
 	}
 	prefix := "checks." + c.Check + ".observed."
 	switch {
+	case c.Check == string(diagnostic.ProbeInternet):
+		return bothPassed(before, after, c.Check) && egressRace(c, before, after)
 	case !isTargetEndpoint(c.Check) || !bothPassed(before, after, c.Check):
 		return false
 	case !rowKeepsFamily(before, after, c.Check):
@@ -264,6 +267,39 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 		}
 	}
 	return false
+}
+
+// egressRace reports whether a change on the internet check says only which of
+// its fixed addresses answered first. The one that was cut off because the other
+// won did not fail, so that is no evidence. An attempt that failed for a reason
+// of its own is, and so is a move to the other IP family.
+func egressRace(c compare.Change, before, after ndoc.Snapshot) bool {
+	b, _ := checkByID(before, c.Check)
+	a, _ := checkByID(after, c.Check)
+	if b.Observed == nil || a.Observed == nil {
+		return false
+	}
+	v4, v6 := diagnostic.InternetProbeEndpoints()
+	endpoints := make(map[string]bool)
+	prefix := "checks." + c.Check + ".observed."
+	for _, endpoint := range slices.Concat(v4, v6) {
+		ip := endpoint.String()
+		endpoints[ip] = true
+		if strings.HasPrefix(c.Path+".", prefix+"attempts."+ip+".") {
+			return !failedAt(b, ip) && !failedAt(a, ip)
+		}
+	}
+	return c.Path == prefix+"selected_ip" && rowKeepsFamily(before, after, c.Check) &&
+		endpoints[ndoc.RecordedAddressIdentity(c.Before)] && endpoints[ndoc.RecordedAddressIdentity(c.After)]
+}
+
+// failedAt reports whether a row recorded a failure at one address, other than
+// being cut off when another address won.
+func failedAt(row ndoc.Check, ip string) bool {
+	return slices.ContainsFunc(row.Observed.Attempts, func(a ndoc.Attempt) bool {
+		return ndoc.RecordedAddressIdentity(a.IP) == ip && a.Cause != diagnostic.ConnectionCauseCanceled &&
+			(a.Error != "" || a.Cause != "" || a.Aborted)
+	})
 }
 
 // cleanAttempt reports whether the attempts a row recorded at one address are all

@@ -403,3 +403,13 @@ func TestPlainBrokenIPv4IsNamed(t *testing.T) {
 		}
 	}
 }
+
+// Blocked private lookups say what is exposed, what may cause it and what to try.
+func TestPlainPrivateLookupsGiveAWayForward(t *testing.T) {
+	text := plainTexts[DiagnosisEncryptedDNSUnavailable]
+	for _, want := range []string{"can see", "may block", "another network"} {
+		if !strings.Contains(text.meaning+" "+text.try, want) {
+			t.Errorf("words lack %q: %+v", want, text)
+		}
+	}
+}

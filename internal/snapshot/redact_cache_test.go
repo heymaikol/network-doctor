@@ -127,10 +127,10 @@ func TestReplacementTableOrder(t *testing.T) {
 			}
 		}
 		for text, want := range map[string]replacement{
-			"192.0.2.1": {"192.0.2.1", "10.0.0.1", false},
-			"nas":       {"NAS", "user-1", true},
-			"Nas":       {"NAS", "user-1", true},
-			"abc":       {"abc", "x", false},
+			"192.0.2.1": {from: "192.0.2.1", to: "10.0.0.1"},
+			"nas":       {from: "NAS", to: "user-1", fold: true},
+			"Nas":       {from: "NAS", to: "user-1", fold: true},
+			"abc":       {from: "abc", to: "x"},
 		} {
 			if got, ok := table.find(text, foldCase(text)); !ok || got != want {
 				t.Fatalf("%q = %v, want %v", text, got, want)
@@ -145,11 +145,11 @@ func scannedSpans(r *redactor, value string) []span {
 	var pairs []replacement
 	for kind, values := range r.aliases {
 		for from, to := range values {
-			pairs = append(pairs, replacement{from, to, kind == "host" || kind == "user"})
+			pairs = append(pairs, replacement{from: from, to: to, fold: kind == "host" || kind == "user"})
 		}
 	}
 	for from, to := range r.ips {
-		pairs = append(pairs, replacement{from, to, false})
+		pairs = append(pairs, replacement{from: from, to: to, fold: false})
 	}
 	slices.SortFunc(pairs, func(a, b replacement) int {
 		return cmp.Or(cmp.Compare(len(b.from), len(a.from)), cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to))

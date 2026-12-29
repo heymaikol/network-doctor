@@ -23,6 +23,7 @@ import (
 const (
 	keyEnd    = "\\\\*(?:[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
 	shortKey  = `(?:pass|pat|pin|pw|key|auth|credentials?|sid|sig|signature|ticket|otp)\d*`
+	longKey   = `(?:password|passwd|passphrase|passcode|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|bearer|sess(?:ion)?[-_]?id)`
 	separator = `\\*(?:[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);)`
 )
 
@@ -36,7 +37,22 @@ var (
 	malformedStatusRE = regexp.MustCompile(`malformed HTTP status code "(?:[^"\\]|\\.)*"`)
 	// A header's value runs to the end of its line and of the indented ones after it.
 	headerValueRE   = regexp.MustCompile(`^[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
-	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:password|passwd|passphrase|passcode|pwd|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|psk|jwt|bearer|sess(?:ion)?[-_]?id)[A-Z0-9_-]*)` + keyEnd)
+	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:` + longKey + `|pwd|psk|jwt)[A-Z0-9_-]*)` + keyEnd)
+	longKeyRE       = regexp.MustCompile(`(?i)` + longKey)
+	goOperationRE   = regexp.MustCompile(`\b(?:parse|Location header|Get|Head|Post|Put|Patch|Delete|Options|Connect) $`)
+	// goErrorRE reads how the errors of Go's HTTP client and URL parser begin,
+	// each to where nothing but fixed words can have stood. One that is not here
+	// is hidden after a URL that ends as a key does.
+	goErrorRE = regexp.MustCompile(`^(?:(?:proxyconnect tcp: |socks connect tcp )?(?:dial|read|write) (?:tcp|udp)[46]?[ :]|` +
+		`(?:unexpected )?EOF(?:$|[\n",;)])|context (?:deadline exceeded|canceled)|stopped after \d+ redirects|` +
+		`net/http: (?:HTTP/1\.x transport connection broken|TLS handshake timeout|request canceled|timeout awaiting response headers)|` +
+		`http: (?:server gave HTTP response to HTTPS client|server closed idle connection|no Host in request URL)|` +
+		`tls: (?:failed to verify certificate: x509: (?:certificate|cannot validate certificate) |first record does not look like a TLS handshake|handshake failure)|` +
+		`remote error: tls: (?:handshake failure|internal error|bad certificate|unknown certificate|certificate required|protocol version not supported|unrecognized name)|` +
+		`x509: (?:certificate|cannot validate certificate) |malformed HTTP (?:response|status code|version) |unsupported protocol scheme |` +
+		`failed to parse Location header \\*"|parse \\*"|invalid URL escape \\*"|invalid (?:character|port) \\*"|(?:net/url: )?invalid (?:userinfo|control character in URL)|` +
+		`missing protocol scheme|missing '\]' in host|first path segment in URL cannot contain colon)`)
+	shortWordRE = regexp.MustCompile(`(?i)pwd|psk|jwt`)
 	// These are words of a sentence as well, so only "=" makes one a key, or
 	// another word joined to it.
 	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
@@ -92,6 +108,7 @@ func newRedactor() *redactor {
 		aliases:           map[string]map[string]string{},
 		aliasKeys:         map[string]string{},
 		originalAliases:   map[string]map[string]bool{},
+		hidden:            map[string]string{},
 		ips:               map[string]string{},
 		issuedIPAliases:   map[string]bool{},
 		exhaustedIPs:      map[string]bool{},
@@ -138,6 +155,12 @@ func (r *redactor) finishCollection() {
 	for _, reserved := range r.reservedOrder {
 		r.alias(reserved.kind, reserved.value)
 	}
+	for key := range r.hidden {
+		if kind, name, _ := strings.Cut(key, "\x00"); r.originalAliases[kind][name] {
+			delete(r.hidden, key)
+		}
+	}
+	r.replacements = nil // built again with the hidden names
 }
 
 // SanitizeProfileForSupport applies one redaction mapping across every
@@ -237,10 +260,16 @@ type redactor struct {
 	// can run as a collection pass: alias() and address() only reserve what
 	// they are handed and prefix() allocates nothing, so every original the text
 	// patterns will find is reserved by the same code that later rewrites it.
-	collecting        bool
-	aliases           map[string]map[string]string
-	aliasKeys         map[string]string // the alias of each mapped original and of each alias, by mapKey
-	originalAliases   map[string]map[string]bool
+	collecting      bool
+	aliases         map[string]map[string]string
+	aliasKeys       map[string]string // the alias of each mapped original and of each alias, by mapKey
+	originalAliases map[string]map[string]bool
+	// hiding is set while names nothing will be written for are collected, as
+	// the ones inside a secret are. hidden holds their first spellings by
+	// mapKey. Such a name takes an alias only where a text shows it outside, so
+	// no alias that is written can tell what a secret holds.
+	hiding            bool
+	hidden            map[string]string
 	aliasOrder        []aliasedValue
 	reservedOrder     []aliasedValue
 	aliasCounters     map[string]int
@@ -278,6 +307,8 @@ type replacement struct {
 	// fold is set for a name that is the same in any case, a host's or an
 	// account's.
 	fold bool
+	// hidden is the namespace of a name with no alias yet. See redactor.hidden.
+	hidden string
 }
 
 func (r *redactor) mapAlias(kind, value, alias string) {
@@ -292,7 +323,7 @@ func (r *redactor) mapAlias(kind, value, alias string) {
 	for _, name := range names {
 		old := r.aliases[kind][name]
 		r.aliases[kind][name] = alias
-		r.replacements.add(replacement{name, alias, anyCase(kind)}, old)
+		r.replacements.add(replacement{from: name, to: alias, fold: anyCase(kind)}, old)
 	}
 	r.aliasKeys[mapKey(kind, value)] = alias
 	r.aliasKeys[mapKey(kind, alias)] = alias
@@ -309,7 +340,7 @@ func mapKey(kind, value string) string {
 func (r *redactor) mapIP(key, alias string) {
 	r.ips[key] = alias
 	r.issuedIPAliases[alias] = true
-	r.replacements.add(replacement{key, alias, false}, "")
+	r.replacements.add(replacement{from: key, to: alias}, "")
 }
 
 func (r *redactor) collectSnapshot(s Snapshot) {
@@ -456,6 +487,12 @@ func (r *redactor) collectAlias(kind, value string) {
 // would still publish that name. Only originalIPs changes: the spelling is
 // not recorded as an address, so it keeps its own namespace everywhere else.
 func (r *redactor) reserve(kind, value string) {
+	if r.hiding {
+		if key := mapKey(kind, value); r.hidden[key] == "" {
+			r.hidden[key] = value
+		}
+		return
+	}
 	originals := r.originalAliases[kind]
 	if originals == nil {
 		originals = map[string]bool{}
@@ -467,6 +504,14 @@ func (r *redactor) reserve(kind, value string) {
 		r.reservedOrder = append(r.reservedOrder, aliasedValue{kind: kind, value: value})
 	}
 	r.reserveIP(key)
+}
+
+// hide runs collect for names the output does not show where they are found.
+func (r *redactor) hide(collect func()) {
+	was := r.hiding
+	r.hiding = true
+	collect()
+	r.hiding = was
 }
 
 // aliasKey is the identity an original holds in kind's namespace. A hostname
@@ -751,6 +796,11 @@ func (r *redactor) alias(kind, value string) string {
 		return alias
 	}
 	key := aliasKey(kind, value)
+	if r.hidden[mapKey(kind, value)] != "" {
+		// Not reserved, it can be spelled like an alias already given out.
+		delete(r.hidden, mapKey(kind, value))
+		return r.newAlias(kind, value)
+	}
 	if alias, ok := r.aliasKeys[mapKey(kind, value)]; ok {
 		if aliasKey(kind, alias) == key {
 			return value
@@ -760,6 +810,12 @@ func (r *redactor) alias(kind, value string) string {
 		r.mapAlias(kind, value, alias)
 		return alias
 	}
+	return r.newAlias(kind, value)
+}
+
+// newAlias gives value the next alias of kind's namespace.
+func (r *redactor) newAlias(kind, value string) string {
+	key := aliasKey(kind, value)
 	// Skipping the names originals hold is what keeps aliases disjoint from
 	// them, and that disjointness is what makes the already-an-alias check
 	// above safe. Every original is reserved before the first allocation, so
@@ -802,7 +858,9 @@ func (r *redactor) address(value string) string {
 		// found in a sentence is no configured resolver, so it is not retained.
 		// Nor is it recorded: an interface named "192.0.2.1" is found here by
 		// its spelling, and that makes it no address. See knownAlias.
-		r.reserveIP(value)
+		if !r.hiding {
+			r.reserveIP(value)
+		}
 		return value
 	}
 	address, err := netip.ParseAddr(value)
@@ -1149,13 +1207,13 @@ func (r *redactor) sanitizeURL(value string) string {
 	// "https://nas's certificate" is about the host "nas", which can stand alone
 	// as well.
 	if end := strings.IndexAny(value, `"'<>`); r.collecting && end > 0 {
-		r.sanitizeURL(value[:end])
+		r.hide(func() { r.sanitizeURL(value[:end]) })
 	}
 	// So can the host of a URL that cannot be read, as in "https://{user}@nas/"
 	// and "https://nas:port/".
 	refused := func() string {
 		if scheme, rest, _ := strings.Cut(value, "://"); r.collecting && urlSchemes[strings.ToLower(scheme)] {
-			r.host(hostStartRE.FindString(rest[strings.LastIndexByte(rest, '@')+1:]))
+			r.hide(func() { r.host(hostStartRE.FindString(rest[strings.LastIndexByte(rest, '@')+1:])) })
 		}
 		return redactedURL
 	}
@@ -1202,27 +1260,30 @@ func (r *redactor) text(value string) string {
 	if !r.collecting {
 		return r.write(value, spans)
 	}
-	// A name inside a secret is one wherever else it stands. The marker would
-	// hide it here, and nothing is kept of what is written.
-	r.write(value, slices.DeleteFunc(spans, func(s span) bool { return s.kind == spanSecret }))
-	// So is a name read inside a longer one, as "nas" is in "4@nas..x" and "alice"
-	// in "host=alice@nas". The account in a URL is dropped with its "@", and
-	// can be a word like "proxy". write has put the spans in order. No real name
-	// is as long as maxName, and in "host=host=host=..." each one holds all the
-	// rest, which is too much to keep.
-	urlEnd := 0
-	for _, s := range spans {
-		switch {
-		case s.kind != spanURL && s.end-s.start > maxName:
-		case s.kind == spanURL:
-			urlEnd = max(urlEnd, s.end)
-			// The host is at its start, also in "host=https://nas:22: refused".
-			s.text = s.text[:min(len(s.text), maxName)]
-			r.replacement(s)
-		case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
-			r.replacement(s)
+	// What is written here is what the output shows. Nothing is kept of it.
+	r.write(value, spans)
+	// A name inside a secret is one wherever else it stands, and hidden here.
+	r.hide(func() {
+		r.write(value, slices.DeleteFunc(slices.Clone(spans), func(s span) bool { return s.kind == spanSecret }))
+		// So is a name read inside a longer one, as "nas" is in "4@nas..x" and "alice"
+		// in "host=alice@nas". The account in a URL is dropped with its "@", and
+		// can be a word like "proxy". write has put the spans in order. No real name
+		// is as long as maxName, and in "host=host=host=..." each one holds all the
+		// rest, which is too much to keep.
+		urlEnd := 0
+		for _, s := range spans {
+			switch {
+			case s.kind == spanSecret || s.kind != spanURL && s.end-s.start > maxName:
+			case s.kind == spanURL:
+				urlEnd = max(urlEnd, s.end)
+				// The host is at its start, also in "host=https://nas:22: refused".
+				s.text = s.text[:min(len(s.text), maxName)]
+				r.replacement(s)
+			case s.kind == spanHost, s.kind == spanIdentity && s.start >= urlEnd:
+				r.replacement(s)
+			}
 		}
-	}
+	})
 	return value
 }
 
@@ -1272,7 +1333,65 @@ func (r *redactor) read(value string) []span {
 	}
 	spans := slices.Concat(r.knownSpans(value), shapes)
 	readHeadersOn(value, spans)
-	return spans
+	return withoutHiddenKeys(value, spans)
+}
+
+// withoutHiddenKeys returns spans without those of credentials whose key is
+// itself hidden and only looks like one. What follows such a key would go or
+// stay by how a name or a secret is spelled, which would tell of it. That is so
+// for "pwd", "psk" and "jwt" in a word, and for the end of a URL that Go
+// writes an error after, as in `parse "https://nas/token": invalid URL escape`.
+func withoutHiddenKeys(value string, spans []span) []span {
+	doubtful := func(s span) bool {
+		return s.kind == spanSecret && s.lead == "=" && (goErrorFollows(value[s.start:]) || onlyShortKey(value[s.from:s.start]))
+	}
+	if !slices.ContainsFunc(spans, doubtful) {
+		return spans
+	}
+	// What a server sent in place of a status code is hidden later.
+	hidden := slices.Concat(spans, wordSpans(spanSecret, value, malformedStatusRE.FindAllStringIndex(value, -1)))
+	slices.SortStableFunc(hidden, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	ends := make([]int, len(hidden)) // the furthest end of the spans up to each
+	urls := map[int]int{}            // where the longest URL that ends at a place begins
+	for i, s := range hidden {
+		ends[i] = max(s.end, ends[max(i-1, 0)])
+		if _, ok := urls[s.end]; s.kind == spanURL && !ok {
+			urls[s.end] = s.start
+		}
+	}
+	return slices.DeleteFunc(spans, func(s span) bool {
+		if !doubtful(s) {
+			return false
+		}
+		if start, ok := urls[s.start]; ok && start < s.from && goErrorFollows(value[s.start:]) && goOperation(value[:start]) {
+			return true
+		}
+		within, _ := slices.BinarySearchFunc(hidden, s.from+1, func(h span, at int) int { return cmp.Compare(h.start, at) })
+		return within > 0 && ends[within-1] >= s.start && onlyShortKey(value[s.from:s.start])
+	})
+}
+
+// onlyShortKey reports whether key was read as a credential's for the letters
+// of a short key alone.
+func onlyShortKey(key string) bool {
+	return !longKeyRE.MatchString(key) && shortWordRE.MatchString(key)
+}
+
+// goErrorFollows reports whether rest closes a quoted word as Go does before
+// the error it is about, and goes on with an error that Go writes. Any other
+// text can be a key's value.
+func goErrorFollows(rest string) bool {
+	rest, quoted := strings.CutPrefix(strings.TrimLeft(rest, `\`), `": `)
+	return quoted && goErrorRE.MatchString(rest)
+}
+
+// goOperation reports whether text ends with an open quote after what Go writes
+// before the URL of an error. A key of JSON or YAML has none of it.
+func goOperation(text string) bool {
+	text, quoted := strings.CutSuffix(text, `"`)
+	text = strings.TrimRight(text, `\`)
+	// One byte more than the longest of them, for the word's own start.
+	return quoted && goOperationRE.MatchString(text[max(len(text)-len("Location header ")-1, 0):])
 }
 
 // readHeadersOn moves the end of a header's value in spans that is inside a key
@@ -1513,15 +1632,17 @@ func (r *redactor) write(value string, spans []span) string {
 		}
 		if whole < 0 && r.collecting {
 			// The marker hides names here that are ones wherever else they stand.
-			for _, s := range spans[first:i] {
-				// In `CN://assid="CN://assid="...`, a name, a URL and a path begin at
-				// each "CN", and all go on to the end of the text. No name is
-				// that long, and text learns the host of each URL.
-				if s.kind == spanURL || len(s.text) > maxName && (s.kind == spanIdentity || s.kind == spanPath) {
-					continue
+			r.hide(func() {
+				for _, s := range spans[first:i] {
+					// In `CN://assid="CN://assid="...`, a name, a URL and a path begin at
+					// each "CN", and all go on to the end of the text. No name is
+					// that long, and text learns the host of each URL.
+					if s.kind == spanURL || len(s.text) > maxName && (s.kind == spanIdentity || s.kind == spanPath) {
+						continue
+					}
+					r.replacement(s)
 				}
-				r.replacement(s)
-			}
+			})
 		}
 		s := spans[first]
 		if whole >= 0 {
@@ -2436,11 +2557,14 @@ func (t *knownTable) find(text, folded string) (replacement, bool) {
 // of held. Pseudonyms of one kind begin the same, so a new one stands to those
 // of other kinds as the old one did.
 func (a replacement) replaces(held replacement, old string) bool {
-	return a.before(held) || held == (replacement{a.from, old, a.fold})
+	return a.before(held) || held == (replacement{from: a.from, to: old, fold: a.fold})
 }
 
 func (a replacement) before(b replacement) bool {
-	return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to)) < 0
+	if (a.hidden == "") != (b.hidden == "") {
+		return a.hidden == ""
+	}
+	return cmp.Or(cmp.Compare(a.from, b.from), cmp.Compare(a.to, b.to), cmp.Compare(a.hidden, b.hidden)) < 0
 }
 
 // foldCase returns one spelling for all the texts strings.EqualFold calls equal.
@@ -2479,11 +2603,18 @@ func (r *redactor) replacementTable() *knownTable {
 		r.replacements = &knownTable{exact: map[string]replacement{}, folded: map[foldedName]replacement{}}
 		for kind, values := range r.aliases {
 			for from, to := range values {
-				r.replacements.add(replacement{from, to, anyCase(kind)}, "")
+				r.replacements.add(replacement{from: from, to: to, fold: anyCase(kind)}, "")
 			}
 		}
 		for from, to := range r.ips {
-			r.replacements.add(replacement{from, to, false}, "")
+			r.replacements.add(replacement{from: from, to: to}, "")
+		}
+		for key, name := range r.hidden {
+			kind, _, _ := strings.Cut(key, "\x00")
+			r.replacements.add(replacement{from: name, fold: anyCase(kind), hidden: kind}, "")
+			if short := strings.TrimSuffix(name, "."); kind == "host" && short != name {
+				r.replacements.add(replacement{from: short, fold: true, hidden: kind}, "")
+			}
 		}
 	}
 	return r.replacements
@@ -2538,7 +2669,7 @@ func (r *redactor) knownSpans(value string) []span {
 			// be written whole, and the two are resolved together.
 			if end := i + n; len(spans) == 0 || end > spans[len(spans)-1].end {
 				spans = append(spans, span{kind: spanKnown, from: i, start: i, end: end, known: pair})
-				if _, host := r.aliases["host"][pair.from]; host && (len(hosts) == 0 || end > hosts[len(hosts)-1].end) {
+				if _, host := r.aliases["host"][pair.from]; (host || pair.hidden == "host") && (len(hosts) == 0 || end > hosts[len(hosts)-1].end) {
 					// "db.nas01" is a host of its own, and what follows a
 					// host as a port and a path is a URL's.
 					from, to := hostRun(value, i, end)
@@ -2590,6 +2721,9 @@ func hostByte(c byte) bool { return identifierByte(c) || c >= utf8.RuneSelf }
 // its alias. Both maps are keyed by canonical address, so an alias spelled
 // "2001:DB8::1" or "::ffff:192.0.2.1" is looked up the same way.
 func (r *redactor) knownAlias(pair replacement) string {
+	if pair.hidden != "" {
+		return r.alias(pair.hidden, pair.from)
+	}
 	key := pair.from
 	if address, err := netip.ParseAddr(key); err == nil {
 		key = address.Unmap().WithZone("").String()

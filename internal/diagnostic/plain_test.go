@@ -342,3 +342,21 @@ func TestPlainSpellingAdviceNeedsAnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// Delay alone is named as slowness. Anything more keeps the general sentence.
+func TestPlainSlowLinkSaysSlow(t *testing.T) {
+	for detail, slow := range map[string]bool{
+		"IPv4 egress via 1.1.1.1 in 772ms; warning: high latency (772ms)":                            true,
+		"IPv4 egress via 1.1.1.1 in 772ms; warning: high latency (772ms), 1 of 2 address(es) failed": false,
+		"IPv6 egress in 1ms; warning: IPv4 address configured but no IPv4 egress (black-holed)":      false,
+	} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Detail: detail}})
+		if got := strings.Contains(e.Headline, "slow"); got != slow {
+			t.Errorf("%q: headline %q, says slow = %v, want %v", detail, e.Headline, got, slow)
+		}
+		if slow && !strings.Contains(e.Meaning, "772 milliseconds") {
+			t.Errorf("meaning = %q", e.Meaning)
+		}
+	}
+}

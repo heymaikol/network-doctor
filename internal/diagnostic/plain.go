@@ -466,6 +466,15 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
 	}
+	// A link whose only complaint is delay is slow, and that is what the reader
+	// came to hear. A note after another one does not match, so a mixed warning
+	// keeps the general sentence.
+	if _, ms, ok := strings.Cut(res[ProbeInternet].Detail, "; warning: high latency ("); ok &&
+		f.ID == DiagnosisDirectEgressDegraded && !strings.Contains(ms, ",") {
+		e.Headline = "Internet works, but it was slow just now"
+		e.Meaning = "A test connection took " + strings.TrimSuffix(ms, "ms)") + " milliseconds to open. Pages and calls may lag."
+		e.TryFirst = "Pause large downloads, move closer to the router or turn off a VPN, then test again."
+	}
 	switch f.Confidence {
 	case ConfidenceLow:
 		e.Meaning += " The cause is unclear."

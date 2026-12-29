@@ -466,14 +466,12 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
 	}
-	// A link whose only complaint is delay is slow, and that is what the reader
-	// came to hear. A note after another one does not match, so a mixed warning
-	// keeps the general sentence.
-	if _, ms, ok := strings.Cut(res[ProbeInternet].Detail, "; warning: high latency ("); ok &&
-		f.ID == DiagnosisDirectEgressDegraded && !strings.Contains(ms, ",") {
-		e.Headline = "Internet works, but it was slow just now"
-		e.Meaning = "A test connection took " + strings.TrimSuffix(ms, "ms)") + " milliseconds to open. Pages and calls may lag."
-		e.TryFirst = "Pause large downloads, move closer to the router or turn off a VPN, then test again."
+	// Delay alone is named as slowness. One connection was timed, so the words
+	// claim no more than that. A mixed warning keeps the general sentence.
+	if slow := res[ProbeInternet].slowDial; slow > 0 && f.ID == DiagnosisDirectEgressDegraded {
+		e.Headline = "Internet works, but one test connection was slow"
+		e.Meaning = "It took " + strconv.FormatInt(slow.Milliseconds(), 10) + " milliseconds to open. One slow connection does not mean all of them are."
+		e.TryFirst = "Wait for any large download to finish, then test again."
 	}
 	switch f.Confidence {
 	case ConfidenceLow:

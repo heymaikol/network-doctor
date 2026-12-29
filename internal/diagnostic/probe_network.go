@@ -203,6 +203,9 @@ func applyDialWarnings(r *ProbeResult, rtt time.Duration, extra ...string) []str
 	if r.ifaceAmbiguous {
 		notes = append(notes, "ambiguous source interface")
 	}
+	if len(notes) == 1 && rtt >= warnRTT {
+		r.slowDial = rtt
+	}
 	if len(notes) > 0 {
 		r.Status = StatusWarn
 		r.Detail += "; warning: " + strings.Join(notes, ", ")

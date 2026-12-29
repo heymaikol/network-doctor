@@ -8,6 +8,7 @@
 package diagnostic
 
 import (
+	"errors"
 	"go/ast"
 	"maps"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -343,20 +345,34 @@ func TestPlainSpellingAdviceNeedsAnAnswer(t *testing.T) {
 	}
 }
 
-// Delay alone is named as slowness. Anything more keeps the general sentence.
+// Delay alone is named as slowness, from the warning list and not from Detail.
 func TestPlainSlowLinkSaysSlow(t *testing.T) {
-	for detail, slow := range map[string]bool{
-		"IPv4 egress via 1.1.1.1 in 772ms; warning: high latency (772ms)":                            true,
-		"IPv4 egress via 1.1.1.1 in 772ms; warning: high latency (772ms), 1 of 2 address(es) failed": false,
-		"IPv6 egress in 1ms; warning: IPv4 address configured but no IPv4 egress (black-holed)":      false,
+	for _, c := range []struct {
+		name   string
+		rtt    time.Duration
+		extra  []string
+		failed bool
+		slow   bool
+	}{
+		{name: "below the threshold", rtt: warnRTT - time.Millisecond},
+		{name: "at the threshold", rtt: warnRTT, slow: true},
+		{name: "slow and another note", rtt: warnRTT, extra: []string{"no IPv4 egress"}},
+		{name: "slow and a failed address", rtt: warnRTT, failed: true},
+		{name: "another note alone", rtt: time.Millisecond, extra: []string{"warning: high latency (900ms)"}},
 	} {
-		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
-			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Detail: detail}})
-		if got := strings.Contains(e.Headline, "slow"); got != slow {
-			t.Errorf("%q: headline %q, says slow = %v, want %v", detail, e.Headline, got, slow)
+		r := ProbeResult{Status: StatusPass}
+		if c.failed {
+			r.Attempts = []Attempt{{IP: net.ParseIP("192.0.2.1"), Err: errors.New("refused")}}
 		}
-		if slow && !strings.Contains(e.Meaning, "772 milliseconds") {
-			t.Errorf("meaning = %q", e.Meaning)
+		applyDialWarnings(&r, c.rtt, c.extra...)
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: r})
+		if got := strings.Contains(e.Headline, "slow"); got != c.slow {
+			t.Errorf("%s: headline %q, says slow = %v, want %v", c.name, e.Headline, got, c.slow)
+		}
+		// Required VPN and router settings are not this advice's to change.
+		if c.slow && (!strings.Contains(e.Meaning, "500 milliseconds") || strings.Contains(e.TryFirst, "VPN") || e.TryFirst == "") {
+			t.Errorf("%s: %+v", c.name, e)
 		}
 	}
 }

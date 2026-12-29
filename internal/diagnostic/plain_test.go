@@ -377,30 +377,46 @@ func TestPlainSlowLinkSaysSlow(t *testing.T) {
 	}
 }
 
-// Loss is suspected only after a wait a resent packet would explain, is never
-// called measured, and the slowest of several connections is the one reported.
-func TestPlainSlowConnectionSuspectsLostPackets(t *testing.T) {
+// Slow connections are counted, never hide another warning, and name lost
+// packets as one possibility whatever the wait was.
+func TestPlainSlowConnections(t *testing.T) {
+	slow := func(rtt time.Duration) ProbeResult {
+		r := ProbeResult{Status: StatusPass}
+		applyDialWarnings(&r, rtt)
+		return r
+	}
+	other := ProbeResult{Status: StatusWarn}
+	const general = "Working, with some warnings"
 	for _, c := range []struct {
-		slowest time.Duration
-		suspect bool
-	}{{999 * time.Millisecond, false}, {time.Second, true}} {
-		res := map[ProbeID]ProbeResult{}
-		for id, rtt := range map[ProbeID]time.Duration{ProbeTargetTCP: 600 * time.Millisecond, ProbeProxy: c.slowest} {
-			r := ProbeResult{Status: StatusPass}
-			applyDialWarnings(&r, rtt)
-			res[id] = r
+		name           string
+		first, second  ProbeResult
+		headline, wait string
+	}{
+		{"one", slow(600 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 600 milliseconds"},
+		{"one long", slow(1040 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 1040 milliseconds"},
+		{"two", slow(600 * time.Millisecond), slow(1040 * time.Millisecond),
+			"Working, but several test connections were slow to open", "The slowest took 1040 milliseconds"},
+		{"another warning after", slow(600 * time.Millisecond), other, general, ""},
+		{"another warning before", other, slow(600 * time.Millisecond), general, ""},
+	} {
+		e := Diagnosis{Verdict: VerdictDegraded}.Explain(nil, []ProbeID{ProbeTargetTCP, ProbeProxy},
+			map[ProbeID]ProbeResult{ProbeTargetTCP: c.first, ProbeProxy: c.second})
+		if e.Headline != c.headline || !strings.Contains(e.Meaning, c.wait) {
+			t.Errorf("%s: %+v", c.name, e)
 		}
-		e := Diagnosis{Verdict: VerdictDegraded}.Explain(&Target{Host: "example.test", Port: 443}, []ProbeID{ProbeTargetTCP, ProbeProxy}, res)
-		if !strings.Contains(e.Meaning, strconv.FormatInt(c.slowest.Milliseconds(), 10)+" milliseconds") {
-			t.Errorf("meaning = %q", e.Meaning)
+		if c.wait != "" && (!strings.Contains(e.Meaning, "lost packets are possible reasons") ||
+			!strings.Contains(e.Meaning, "cannot tell which") || strings.Contains(e.TryFirst, "ping")) {
+			t.Errorf("%s: %+v", c.name, e)
 		}
-		if got := strings.Contains(e.Meaning, "suspected") && strings.Contains(e.Meaning, "not measured"); got != c.suspect ||
-			strings.Contains(e.Meaning, "Packet loss") != c.suspect {
-			t.Errorf("%v: meaning = %q, suspects loss = %v", c.slowest, e.Meaning, c.suspect)
-		}
-		if e.TryFirst == "" || strings.Contains(e.TryFirst, "ping") {
-			t.Errorf("next step = %q", e.TryFirst)
-		}
+	}
+	// The egress finding counts them the same way.
+	e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+		[]ProbeID{ProbeInternet, ProbeProxy}, map[ProbeID]ProbeResult{
+			ProbeInternet: slow(600 * time.Millisecond), ProbeProxy: slow(1040 * time.Millisecond)})
+	if e.Headline != "Internet works, but several test connections were slow" || !strings.Contains(e.Meaning, "The slowest took 1040") {
+		t.Errorf("egress: %+v", e)
 	}
 }
 

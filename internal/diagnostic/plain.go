@@ -458,9 +458,11 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		}
 	}
 	// A lookup that got no usable answer says nothing about the spelling.
-	if f.ID == DiagnosisDNSFailure && e.TryFirst == plainTryDNSName && res[ProbeDNS].Cause != "" {
+	cause := res[ProbeDNS].Cause
+	unanswered := cause == DNSCauseTimeout || cause == DNSCauseTemporaryFailure
+	if f.ID == DiagnosisDNSFailure && e.TryFirst == plainTryDNSName && unanswered {
 		e.TryFirst = "Try again in a minute. If it still fails, check your VPN and DNS settings."
-		if res[ProbeDNS].Cause == DNSCauseTimeout {
+		if cause == DNSCauseTimeout {
 			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
 	}

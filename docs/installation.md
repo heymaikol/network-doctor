@@ -135,7 +135,7 @@ The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists th
 <details class="install-os" markdown="1">
 <summary><h2 id="linux"><picture><img src="../site/assets/os-linux.svg" width="28" height="28" alt=""></picture> <span id="other-linux-distributions"><span id="fedora-stable-and-rawhide-prebuilt-release-rpm">Linux</span></span></h2></summary>
 
-Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? [Use the single file](#run-the-standalone-linux-binary).
+Homebrew, Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install packages? [Use the single file](#run-the-standalone-linux-binary).
 
 1. **Download the package**
 
@@ -274,7 +274,7 @@ Only if you may run downloaded software. If not, the [troubleshooting guides](ht
 </details>
 
 <details markdown="1">
-<summary><h3 id="already-use-scoop"><span id="arch-linux-community-aur">Scoop, Arch Linux, Alpine</span></h3></summary>
+<summary><h3 id="already-use-scoop"><span id="arch-linux-community-aur">Scoop, Homebrew, Arch Linux, Alpine</span></h3></summary>
 
 **Scoop on Windows**
 
@@ -284,6 +284,12 @@ scoop install network-doctor
 ```
 
 Update: `scoop update network-doctor`
+
+**Homebrew on Linux**
+
+```sh
+brew install network-doctor
+```
 
 **Arch Linux**
 

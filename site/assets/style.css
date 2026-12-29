@@ -290,6 +290,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   margin: .65rem 0 0;
 }
 .home-platforms, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
+.home-other summary { color: var(--muted); font-size: 0.9rem; padding-block: 0.2rem; }
 .home-hero > .hero-copy .home-platforms { margin: .35rem 0 0; max-width: 24ch; }
 .terminal-transcript { display: inline-flex; min-height: 2rem; align-items: center; margin-top: .12rem; }
 

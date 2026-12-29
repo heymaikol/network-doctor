@@ -35,7 +35,7 @@ async function latest(pattern) {
 
 async function download(event) {
   const link = event.currentTarget;
-  if (!link.dataset.asset || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (!link.dataset.asset || modified(event)) return;
   event.preventDefault();
   if (link.getAttribute("aria-busy")) return;
   const label = link.querySelector("[data-label]") || link;
@@ -52,17 +52,17 @@ async function download(event) {
 
 for (const link of document.querySelectorAll("a[data-asset]")) link.addEventListener("click", download);
 
+const modified = (event) => event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+
 // The main button on the home page follows the visitor's device. It downloads a
 // file only for Windows, and only when the browser reports the processor: the
-// user agent string calls an ARM Windows PC "x64" too. A Mac gets the steps,
-// because macOS is likely to block a bare downloaded program.
+// user agent string calls an ARM Windows PC "x64" too. Without that report the
+// visitor picks between two files in place. A Mac gets the steps, because macOS
+// is likely to block a bare downloaded program.
 async function recommend(button) {
   const agent = navigator.userAgent;
   const phone = /Android|iPhone|iPad|iPod|Mobile/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-  const shortcuts = document.getElementById("home-shortcuts");
   const show = (text) => {
-    // The button and the line under it now say what the line of shortcuts said.
-    if (shortcuts) shortcuts.hidden = true;
     button.querySelector("[data-label]").textContent = text;
     button.removeAttribute("aria-label");
   };
@@ -73,32 +73,39 @@ async function recommend(button) {
   }
   const system = /Windows NT/.test(agent) ? "windows" : /Macintosh/.test(agent) ? "macos" : /X11;.*Linux/.test(agent) ? "linux" : "";
   if (!system) return;
-  const name = { windows: "Windows", macos: "Mac", linux: "Linux" }[system];
   const guide = `${button.getAttribute("href")}#${system}`;
-  let processor;
+  let hints;
   if (system === "windows") {
     try {
-      const hints = await navigator.userAgentData?.getHighEntropyValues(["architecture", "bitness"]);
-      if (hints?.bitness === "64") processor = { x86: "amd64", arm: "arm64" }[hints.architecture];
+      hints = await navigator.userAgentData?.getHighEntropyValues(["architecture", "bitness"]);
     } catch {
       // The browser declined to say.
     }
   }
   button.setAttribute("href", guide);
-  if (!processor) {
-    show(`Install on ${name}`);
-    // A Mac keeps its own shortcut in sight: the command is how to install there.
-    if (system === "macos" && shortcuts) {
-      shortcuts.hidden = false;
-      document.getElementById("home-windows-shortcut").hidden = true;
-    }
+  show(`Download for ${{ windows: "Windows", macos: "macOS", linux: "Linux" }[system]}`);
+  const also = document.getElementById(`home-also-${system}`);
+  if (also) also.hidden = false;
+  // A 32-bit PC runs neither file, so it gets the steps, which say so.
+  if (system !== "windows" || hints?.bitness === "32") return;
+  const processor = hints?.bitness === "64" && { x86: "amd64", arm: "arm64" }[hints.architecture];
+  if (processor) {
+    button.dataset.next = guide;
+    button.dataset.asset = `netdoc_{v}_windows_${processor}.zip`;
+    button.addEventListener("click", download);
     return;
   }
-  button.dataset.next = guide;
-  button.dataset.asset = `netdoc_{v}_windows_${processor}.zip`;
-  button.addEventListener("click", download);
-  show("Download for Windows");
-  say(`For Windows, ${{ amd64: "Intel or AMD", arm64: "ARM" }[processor]}.`);
+  const choose = document.getElementById("home-choose");
+  if (!choose) return;
+  button.setAttribute("aria-controls", "home-choose");
+  button.setAttribute("aria-expanded", "false");
+  button.addEventListener("click", (event) => {
+    if (modified(event)) return;
+    event.preventDefault();
+    choose.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    choose.querySelector("a").focus();
+  });
 }
 
 const main = document.getElementById("install-and-try");

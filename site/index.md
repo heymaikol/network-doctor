@@ -18,9 +18,12 @@ permalink: /
       <div class="home-run">
         <a class="home-button primary" id="install-and-try" href="{{ '/docs/installation/' | relative_url }}" aria-label="Install Network Doctor">{% include icon.html name="download" %} <span data-label>Install<span class="install-product-name"> Network Doctor</span></span></a>
       </div>
+      <p class="home-platforms" id="home-choose" hidden>Which PC? <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_amd64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows">Intel or AMD (most PCs)</a> · <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_arm64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows">ARM</a></p>
       <p class="home-platforms" id="download-status" role="status"></p>
+      <p class="home-platforms" id="home-also-windows" hidden><a href="{{ '/docs/installation/' | relative_url }}#already-use-scoop">Also available on Scoop</a>.</p>
+      <p class="home-platforms" id="home-also-macos" hidden><a href="{{ '/docs/installation/' | relative_url }}#macos">Also available on Homebrew</a>: <code>brew install network-doctor</code></p>
+      <p class="home-platforms" id="home-also-linux" hidden><a href="{{ '/docs/installation/' | relative_url }}#already-use-scoop">Also available through package managers</a>.</p>
       <p class="home-platforms">Free, open-source app for Windows, macOS, and Linux. One typed command starts it.</p>
-      <p class="home-platforms" id="home-shortcuts"><span id="home-windows-shortcut">Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows">get the ZIP</a> · </span>Mac: <a href="{{ '/docs/installation/' | relative_url }}#macos"><code>brew install network-doctor</code></a></p>
       <details class="home-other">
         <summary>Other downloads</summary>
         <ul>

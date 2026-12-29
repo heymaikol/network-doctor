@@ -74,15 +74,15 @@ test("the home button follows the device and guesses nothing", async () => {
   const chromeOS = "Mozilla/5.0 (X11; CrOS x86_64 16000.0.0) Chrome/140.0";
   const x86 = { architecture: "x86", bitness: "64" };
   const arm = { architecture: "arm", bitness: "64" };
-  for (const [what, userAgent, hints, touch, label, href, asset] of [
+  for (const [what, userAgent, hints, touch, label, href, asset, chooses] of [
     ["Windows, Intel", windows, x86, 0, "Download for Windows", "/i/#windows", "netdoc_{v}_windows_amd64.zip"],
     ["Windows, ARM", windows, arm, 0, "Download for Windows", "/i/#windows", "netdoc_{v}_windows_arm64.zip"],
-    ["Windows, 32-bit", windows, { architecture: "x86", bitness: "32" }, 0, "Install on Windows", "/i/#windows"],
-    ["Windows, no processor", windows, null, 0, "Install on Windows", "/i/#windows"],
-    ["Windows, refused", windows, "refuse", 0, "Install on Windows", "/i/#windows"],
-    ["Mac, Apple chip", mac, arm, 0, "Install on Mac", "/i/#macos"],
-    ["Mac, Safari", mac, null, 0, "Install on Mac", "/i/#macos"],
-    ["Linux", linux, x86, 0, "Install on Linux", "/i/#linux"],
+    ["Windows, 32-bit", windows, { architecture: "x86", bitness: "32" }, 0, "Download for Windows", "/i/#windows"],
+    ["Windows, no processor", windows, null, 0, "Download for Windows", "/i/#windows", undefined, true],
+    ["Windows, refused", windows, "refuse", 0, "Download for Windows", "/i/#windows", undefined, true],
+    ["Mac, Apple chip", mac, arm, 0, "Download for macOS", "/i/#macos"],
+    ["Mac, Safari", mac, null, 0, "Download for macOS", "/i/#macos"],
+    ["Linux", linux, x86, 0, "Download for Linux", "/i/#linux"],
     ["iPhone", iphone, null, 5, "See how to install", "/i/"],
     ["Android", android, arm, 5, "See how to install", "/i/"],
     ["iPad posing as a Mac", mac, null, 5, "See how to install", "/i/"],
@@ -91,13 +91,14 @@ test("the home button follows the device and guesses nothing", async () => {
   ]) {
     const attributes = { href: "/i/" };
     const text = { textContent: "Install" };
+    let click;
     const button = {
       dataset: {},
       querySelector: () => text,
       getAttribute: (name) => attributes[name],
       setAttribute: (name, value) => (attributes[name] = value),
       removeAttribute: (name) => delete attributes[name],
-      addEventListener() {},
+      addEventListener: (type, fn) => (click = fn),
     };
     const userAgentData = hints && {
       getHighEntropyValues: async () => {
@@ -105,20 +106,29 @@ test("the home button follows the device and guesses nothing", async () => {
         return hints;
       },
     };
-    const shortcuts = { hidden: false };
-    const windowsShortcut = { hidden: false };
-    const elements = { "install-and-try": button, "home-shortcuts": shortcuts, "home-windows-shortcut": windowsShortcut };
+    let focused = false;
+    const choose = { hidden: true, querySelector: () => ({ focus: () => (focused = true) }) };
+    const also = { windows: { hidden: true }, macos: { hidden: true }, linux: { hidden: true } };
+    const elements = { "install-and-try": button, "home-choose": choose };
+    for (const [system, line] of Object.entries(also)) elements[`home-also-${system}`] = line;
     load({
       navigator: { userAgent, userAgentData, maxTouchPoints: touch },
       document: { querySelectorAll: () => [], getElementById: (id) => elements[id] },
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual([text.textContent, attributes.href, button.dataset.asset], [label, href, asset], what);
-    // The shortcuts stay for a visitor whose device is not recognized, and a
-    // Mac keeps its own: the command, without the Windows half.
-    const mac = label === "Install on Mac";
-    assert.equal(shortcuts.hidden, label !== "Install" && !mac, what);
-    assert.equal(windowsShortcut.hidden, mac, what);
+    // One secondary line, the one for this system, and none where there is no
+    // system to name.
+    const system = href.split("#")[1];
+    assert.deepEqual(Object.keys(also).filter((name) => !also[name].hidden), system ? [system] : [], what);
+    // Only a Windows PC that will not name its processor is asked, on click.
+    assert.equal(choose.hidden, true, what);
+    if (chooses) {
+      click({ preventDefault() {} });
+      assert.deepEqual([choose.hidden, focused, attributes["aria-expanded"]], [false, true, "true"], what);
+    } else {
+      assert.equal(attributes["aria-expanded"], undefined, what);
+    }
   }
 });
 

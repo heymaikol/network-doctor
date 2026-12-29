@@ -406,14 +406,14 @@ func (m *model) pathBoxes() string {
 		if site && id != beside {
 			last := &boxes[len(boxes)-1]
 			last.busy = last.busy || !done
-			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn) {
-				last.status, last.root = r.Status, id == root
+			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || shownStatus(r) == diagnostic.StatusWarn) {
+				last.status, last.root = shownStatus(r), id == root
 				last.note = strings.ToLower(m.pathLabel(id)) + " problem"
 			}
 			continue
 		}
 		site = site || id == diagnostic.ProbeTargetTCP
-		b := pathBox{label: truncateText(m.pathLabel(id), pathHostWidth, "…"), status: r.Status, root: id == root, apart: id == beside, waiting: !done, busy: !done}
+		b := pathBox{label: truncateText(m.pathLabel(id), pathHostWidth, "…"), status: shownStatus(r), root: id == root, apart: id == beside, waiting: !done, busy: !done}
 		if r.Status == diagnostic.StatusFail || r.Downgraded() {
 			b.note = pathNote(r)
 			if b.silent = b.note == ""; b.silent {

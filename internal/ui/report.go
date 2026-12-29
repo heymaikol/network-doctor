@@ -207,5 +207,9 @@ func (m model) report() string {
 // diagnosis summary, off the same verdict the banner reads.
 func (m model) verdictLine() string {
 	summary, verdict := m.diagnose()
-	return verdictStatus(verdict).String() + ": " + summary
+	if _, code, _ := m.httpAnswer(verdict); httpWarns(code) {
+		plain, technical, _ := m.verdictWords(m.watchPauseState())
+		summary = plain.Headline + ". " + technical
+	}
+	return m.answerStatus(verdict).String() + ": " + summary
 }

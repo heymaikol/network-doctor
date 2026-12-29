@@ -580,7 +580,7 @@ func (m *model) glyph(id diagnostic.ProbeID) string {
 		}
 		return m.spinner.View()
 	}
-	return m.st.renderStatusGlyph(r.Status)
+	return m.st.renderStatusGlyph(shownStatus(r))
 }
 
 func probeGlyph(s diagnostic.Status) string {
@@ -1928,7 +1928,7 @@ const observedTitle = "Observed"
 // replayed or synthetic result can look like; "PASS:" with nothing after the
 // colon is a line that promises a sentence it does not have.
 func (m *model) outcomeLine(r diagnostic.ProbeResult) string {
-	line := m.st.renderStatus(r.Status, r.Status.String())
+	line := m.st.renderStatus(shownStatus(r), shownStatus(r).String())
 	if r.Detail == "" {
 		return line
 	}
@@ -4306,8 +4306,19 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
 		plain.Meaning = "Something answered. This did not test whether the app works."
-		if code >= 500 {
-			plain.TryFirst = "Open it in your browser or app. If that fails too, try again later."
+		who := "the site"
+		if label == "HTTP on port 80" {
+			who = "port 80" // HTTPS was not checked, so say no more than this
+		}
+		switch {
+		case code == 511:
+			plain.Headline = "This network may need you to sign in (511)"
+			plain.Meaning = "The network answered instead of the site."
+			plain.TryFirst = "Open a web page in your browser and sign in if asked."
+		case code >= 500:
+			plain.Headline = fmt.Sprintf("Connected, but %s has an error (%d)", who, code)
+			plain.Meaning = "Your connection works. The error was reported by the other end."
+			plain.TryFirst = "Open it in your browser. If you see an error there too, try again later."
 		}
 		summary = fmt.Sprintf("HEAD / received %s %d; application health was not tested.", label, code)
 		switch {
@@ -4331,7 +4342,7 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 // can still be running when the verdict is the last pass's.
 func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account techAccount) string {
 	verdict := m.currentAnalysis().diagnosis.Verdict
-	st := verdictStatus(verdict)
+	st := m.answerStatus(verdict)
 	plain, summary, portal := m.verdictWords(w)
 	// Bold as well as coloured: the panel titles under this sentence are bold,
 	// and the answer must not be the lighter of the two. A terminal that
@@ -4686,7 +4697,7 @@ func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 			shown = append(shown, i)
 			continue
 		}
-		switch status := m.results[probe.ID].Status; {
+		switch status := shownStatus(m.results[probe.ID]); {
 		case status == diagnostic.StatusPass:
 			hidden.pass++
 		case status == diagnostic.StatusNA:

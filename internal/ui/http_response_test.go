@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,11 +35,11 @@ func TestHTTPResponseScopeVisibleWithChecksCollapsed(t *testing.T) {
 				t.Fatalf("fixture lacks a collapsed check list:\n%s", ansi.Strip(view))
 			}
 			lines := viewLines(view)
-			anchor := lineWith(lines, tc.label+" answered with status 503")
+			anchor := lineWith(lines, "! Connected, but "+map[bool]string{true: "port 80", false: "the site"}[tc.label == "HTTP on port 80"]+" has an error (503)")
 			if anchor < 0 || anchor >= firstBodyLine(lines) {
 				t.Fatalf("5xx clue did not appear above collapsed checks:\n%s", ansi.Strip(view))
 			}
-			for _, want := range []string{"did not test whether the app works", "Open it in your browser",
+			for _, want := range []string{"Your connection works", "Open it in your browser",
 				"application health was not tested"} {
 				if !strings.Contains(ansi.Strip(view), want) {
 					t.Errorf("missing %q in %s", want, ansi.Strip(view))
@@ -51,7 +52,7 @@ func TestHTTPResponseScopeVisibleWithChecksCollapsed(t *testing.T) {
 				t.Error("banner still asserts health")
 			}
 			t.Logf("collapsed %s answer:\n%s", tc.label, strings.Join(lines[:firstBodyLine(lines)], "\n"))
-			if !strings.Contains(ansi.Strip(m.bannerFor(false)), "answered with status 503") {
+			if !strings.Contains(ansi.Strip(m.bannerFor(false)), "has an error (503)") {
 				t.Error("compact banner lost the observation")
 			}
 			summary, verdict := m.diagnose()
@@ -99,7 +100,7 @@ func TestHTTPResponseScopeControlsAndSelectedChecks(t *testing.T) {
 	summary, verdict := m.diagnose()
 	_, view := renderAt(t, m)
 	if summary != "Selected checks passed." || verdict != diagnostic.VerdictOK || ExitCode(m) != 0 ||
-		!strings.Contains(ansi.Strip(view), "HTTPS answered with status 503") {
+		!strings.Contains(ansi.Strip(view), "the site has an error (503)") {
 		t.Fatalf("selected behavior changed: %q %s %d\n%s", summary, verdict, ExitCode(m), ansi.Strip(view))
 	}
 	m.probes = []diagnostic.Probe{{ID: diagnostic.ProbeTLS, Name: "TLS"}}
@@ -141,7 +142,7 @@ func TestHTTPResponseScopePausedAndCompanion(t *testing.T) {
 	m.pausedAt = m.lastPassAt.Add(time.Second)
 	for _, elaborate := range []bool{false, true} {
 		answer := ansi.Strip(m.bannerFor(elaborate))
-		for _, want := range []string{"Last completed pass: HTTPS answered with status 504",
+		for _, want := range []string{"Last completed pass: Connected, but the site has an error (504)",
 			"nothing is observed now"} {
 			if !strings.Contains(answer, want) {
 				t.Errorf("paused banner lacks %q:\n%s", want, answer)
@@ -215,7 +216,7 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 
 	m.buildPass()
 	m = settleWatch(t, m, m.Init())
-	check(m, "HTTPS answered with status 503", "application health was not tested", 1, false)
+	check(m, "Connected, but the site has an error (503)", "application health was not tested", 1, false)
 	code.Store(200)
 	clock.advance(5 * time.Second)
 	m = startWatchPass(t, m)
@@ -236,4 +237,40 @@ func TestHTTPResponseScopeWatchDoesNotClaimRecovery(t *testing.T) {
 	clock.advance(5 * time.Second)
 	m = startWatchPass(t, m)
 	check(m, "Earlier HTTPS answer: status 200", "No new HTTPS response was measured", 2, true)
+}
+
+// Only replies that turn the visitor away are amber, and the verdict and the
+// recorded check stay what was measured.
+func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
+	for code, want := range map[int]diagnostic.Status{
+		200: diagnostic.StatusPass, 301: diagnostic.StatusPass, 401: diagnostic.StatusPass,
+		403: diagnostic.StatusPass, 404: diagnostic.StatusPass, 405: diagnostic.StatusPass,
+		429: diagnostic.StatusPass, 500: diagnostic.StatusWarn, 503: diagnostic.StatusWarn,
+		511: diagnostic.StatusWarn,
+	} {
+		m := answerScenario{
+			target: "https://example.com",
+			over: map[diagnostic.ProbeID]diagnostic.ProbeResult{
+				diagnostic.ProbeHTTPS: {Status: diagnostic.StatusPass, Dur: time.Millisecond, HTTPStatusCode: code},
+			},
+		}.build(t)
+		_, verdict := m.diagnose()
+		if verdict != diagnostic.VerdictOK || m.results[diagnostic.ProbeHTTPS].Status != diagnostic.StatusPass {
+			t.Fatalf("%d changed the measurement: %s", code, verdict)
+		}
+		if got := m.answerStatus(verdict); got != want {
+			t.Errorf("%d answer = %v, want %v", code, got, want)
+		}
+		if got := shownStatus(m.results[diagnostic.ProbeHTTPS]); got != want {
+			t.Errorf("%d row = %v, want %v", code, got, want)
+		}
+		if rows, _ := m.compactRows(); want == diagnostic.StatusWarn && !slices.ContainsFunc(rows, func(i int) bool {
+			return m.probes[i].ID == diagnostic.ProbeHTTPS
+		}) {
+			t.Errorf("%d row is folded away with the passing ones", code)
+		}
+		if line := m.verdictLine(); !strings.HasPrefix(line, want.String()+": ") {
+			t.Errorf("%d report line = %q", code, line)
+		}
+	}
 }

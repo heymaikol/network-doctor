@@ -377,22 +377,30 @@ func TestPlainSlowLinkSaysSlow(t *testing.T) {
 	}
 }
 
-// A slow connection names lost packets as a possible cause only, reports the
-// slowest of several, and sends nobody to ping an address that was not slow.
-func TestPlainSlowConnectionNamesLostPackets(t *testing.T) {
-	res := map[ProbeID]ProbeResult{}
-	for id, rtt := range map[ProbeID]time.Duration{ProbeTargetTCP: 600 * time.Millisecond, ProbeProxy: 1040 * time.Millisecond} {
-		r := ProbeResult{Status: StatusPass}
-		applyDialWarnings(&r, rtt)
-		res[id] = r
-	}
-	e := Diagnosis{Verdict: VerdictDegraded}.Explain(&Target{Host: "example.test", Port: 443}, []ProbeID{ProbeTargetTCP, ProbeProxy}, res)
-	if !strings.Contains(e.Meaning, "1040 milliseconds") || !strings.Contains(e.Meaning, "lost packets can cause") ||
-		!strings.Contains(e.Meaning, "does not count") {
-		t.Errorf("meaning = %q", e.Meaning)
-	}
-	if e.TryFirst == "" || strings.Contains(e.TryFirst, "ping") {
-		t.Errorf("next step = %q", e.TryFirst)
+// Loss is suspected only after a wait a resent packet would explain, is never
+// called measured, and the slowest of several connections is the one reported.
+func TestPlainSlowConnectionSuspectsLostPackets(t *testing.T) {
+	for _, c := range []struct {
+		slowest time.Duration
+		suspect bool
+	}{{999 * time.Millisecond, false}, {time.Second, true}} {
+		res := map[ProbeID]ProbeResult{}
+		for id, rtt := range map[ProbeID]time.Duration{ProbeTargetTCP: 600 * time.Millisecond, ProbeProxy: c.slowest} {
+			r := ProbeResult{Status: StatusPass}
+			applyDialWarnings(&r, rtt)
+			res[id] = r
+		}
+		e := Diagnosis{Verdict: VerdictDegraded}.Explain(&Target{Host: "example.test", Port: 443}, []ProbeID{ProbeTargetTCP, ProbeProxy}, res)
+		if !strings.Contains(e.Meaning, strconv.FormatInt(c.slowest.Milliseconds(), 10)+" milliseconds") {
+			t.Errorf("meaning = %q", e.Meaning)
+		}
+		if got := strings.Contains(e.Meaning, "suspected") && strings.Contains(e.Meaning, "not measured"); got != c.suspect ||
+			strings.Contains(e.Meaning, "Packet loss") != c.suspect {
+			t.Errorf("%v: meaning = %q, suspects loss = %v", c.slowest, e.Meaning, c.suspect)
+		}
+		if e.TryFirst == "" || strings.Contains(e.TryFirst, "ping") {
+			t.Errorf("next step = %q", e.TryFirst)
+		}
 	}
 }
 

@@ -272,6 +272,11 @@ func TestHTTPReplyWarnsOnlyWhenTurnedAway(t *testing.T) {
 		}) {
 			t.Errorf("%d row is folded away with the passing ones", code)
 		}
+		if code == 511 {
+			if _, view := renderAt(t, m); !strings.Contains(ansi.Strip(view), "sign-in needed") {
+				t.Errorf("511 map blames the site:\n%s", ansi.Strip(view))
+			}
+		}
 		if line := m.verdictLine(); !strings.HasPrefix(line, want.String()+": ") {
 			t.Errorf("%d report line = %q", code, line)
 		}

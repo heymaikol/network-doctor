@@ -38,11 +38,14 @@ func TestHTTPResponseScopeVisibleWithChecksCollapsed(t *testing.T) {
 			if anchor < 0 || anchor >= firstBodyLine(lines) {
 				t.Fatalf("5xx clue did not appear above collapsed checks:\n%s", ansi.Strip(view))
 			}
-			for _, want := range []string{"did not test whether the app works", "Compare the app's error",
+			for _, want := range []string{"did not test whether the app works", "Open it in your browser",
 				"application health was not tested"} {
 				if !strings.Contains(ansi.Strip(view), want) {
 					t.Errorf("missing %q in %s", want, ansi.Strip(view))
 				}
+			}
+			if strings.Contains(ansi.Strip(view), "This HEAD request") {
+				t.Error("the plain sentences name a request method")
 			}
 			if strings.Contains(ansi.Strip(view), "looks healthy") {
 				t.Error("banner still asserts health")

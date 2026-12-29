@@ -4305,9 +4305,9 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 	}
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
-		plain.Meaning = "This HEAD request reached a responder. It did not test whether the app works."
+		plain.Meaning = "Something answered. This did not test whether the app works."
 		if code >= 500 {
-			plain.TryFirst = "Compare the app's error or an approved service log."
+			plain.TryFirst = "Open it in your browser or app. If that fails too, try again later."
 		}
 		summary = fmt.Sprintf("HEAD / received %s %d; application health was not tested.", label, code)
 		switch {

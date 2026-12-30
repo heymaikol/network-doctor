@@ -124,6 +124,11 @@ func (i *Inbox) adopt() error {
 		_ = f.Close()
 		return err
 	}
+	// btrfs lists only what was there when the directory was opened or rewound.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		return refuse(ReadFailure)
+	}
 	if names, err := f.Readdirnames(1); err != io.EOF || len(names) != 0 {
 		_ = f.Close()
 		return refuse(UnexpectedEntry)

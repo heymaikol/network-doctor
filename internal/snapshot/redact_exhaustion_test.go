@@ -9,12 +9,16 @@ import (
 )
 
 func TestSupportAliasExhaustion(t *testing.T) {
+	t.Parallel()
 	pinLocalIdentity(t)
 	for _, tc := range []struct {
 		prefix   string
 		textOnly bool
 	}{{"0.0.0.0/1", false}, {"", false}, {"0.0.0.0/1", true}} {
 		t.Run(fmt.Sprintf("prefix=%s/text=%t", tc.prefix, tc.textOnly), func(t *testing.T) {
+			if tc.textOnly {
+				skipUnderRace(t)
+			}
 			const original = "10.1.0.0"
 			s := routePrefixSnapshot(Route{Destination: original, Source: original, Family: "ipv4", Prefix: tc.prefix})
 			s.Target = &Target{Raw: original + ":9100", Host: original, IP: original, Port: 9100, Protocol: "tcp", PortExplicit: true}

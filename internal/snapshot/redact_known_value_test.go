@@ -15,7 +15,7 @@ func TestKnownValuesDoNotDisarmCredentialRedaction(t *testing.T) {
 	pinLocalIdentity(t)
 	for _, c := range []struct{ name, ssid, iface, other, detail, wantOther, want string }{
 		{"key-named SSID", "password", "", "", "password=hunter2", "", "ssid-1=<redacted>"},
-		{"header-named SSID", "Cookie", "", "", "Cookie: session=hunter2", "", "ssid-1: <redacted>"},
+		{"header-named SSID", "Cookie", "", "", "Cookie: session=hunter2", "", "ssid-1=<redacted>"},
 		{"scheme-named SSID", "Bearer", "", "", "Authorization failed: Bearer hunter2", "", "Authorization failed: ssid-1 <redacted>"},
 		{"key-named interface", "", "RSA", "", "-----BEGIN RSA PRIVATE KEY-----\nhunter2\n-----END RSA PRIVATE KEY-----", "", "<private-key-redacted>"},
 		{"keyword SSID before a key", "SecretGarden", "", "", "SecretGarden: Password: hunter2", "", "ssid-1=<redacted>"},

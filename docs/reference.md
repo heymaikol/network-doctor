@@ -1776,12 +1776,17 @@ read in three ways:
   redacted with it. If the value itself spells a second credential key with an
   open quote, or the start of a terminal sequence, nothing says where it ends,
   and the rest of the text goes with it.
-  A name or a secret can itself read as a credential key, as an SSID spelled
-  `home_password` does. What follows it after a `:` or `=` is then hidden as
-  that key's value, so a reader can tell how such a name is built, though not
-  what it is.
-  With `pwd`, `psk`, or `jwt` that is so only for a key the file shows. What
-  follows an SSID spelled `wifi_psk`, or a URL that ends in `/db_pwd`, stays.
+  A name or a secret can itself read as a key, as an SSID spelled
+  `home_password` or `Guest user` does. So that the file does not tell, the
+  next word after a `:` or `=` goes behind every hidden name, URL, path, and
+  secret. A port, a value replaced itself, and known error texts stay, as in
+  `ssid-1: connection refused`. An error in another language loses its first
+  word: `ssid-1=<redacted> verweigert`. The check's status, cause, and advice
+  do not depend on that text. Behind a plain IP address everything stays:
+  `198.18.0.1: Zugriff verweigert`.
+  Only a name that is itself a `Cookie` or `Authorization` header's, or ends in
+  `Basic` or `Bearer`, can still be told by what is hidden behind it, because
+  showing that could show a credential.
 - **By looking generated.** A run of 20 or more characters in which digits,
   capitals, and small letters take turns the way they do in a session ID is
   redacted even when nothing names it.

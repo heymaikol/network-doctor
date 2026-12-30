@@ -35,6 +35,7 @@ func TestSupportReplacesANameThatASecretTakesIn(t *testing.T) {
 		{"zqnas", "host=https://zqnas:8443 refused: zqnas"},
 		{"zqnas", "hostname=/socks5://zqnas zqnas"},
 		{"zqnas", "password=https://zqnas/ then zqnas"},
+		{"zqnas", "Cookie: cert is for zqnas\nthen zqnas"},
 		{"zqnas", "https://a/?u=https://zqnas/ then zqnas"},
 		{"zqnas", "https://zqnas?" + strings.Repeat("%41", 400) + " then zqnas"},
 		{"zqnas", "https://{user}@zqnas/ refused, zqnas is down"},
@@ -82,6 +83,7 @@ func TestSupportReadsAPortOnlyOnAHost(t *testing.T) {
 // to the one quote that closes them all. In the last one the text is searched for
 // the paths near its end, at each place and in any case.
 func TestSupportLearnsNoEndlessNames(t *testing.T) {
+	skipUnderRace(t)
 	for _, words := range []string{"machine=", `CN://assid="`, `host://x.ybearer:\"`, `domain://aauthorization.`, `bearer "`, "token=\u201c", "--token \u2018", `\x1b[1m/` + "\u201c"} {
 		took := func(size int) uint64 {
 			s := supportFixture()

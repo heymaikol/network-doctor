@@ -21,10 +21,11 @@ import (
 // keyEnd reads from the end of a credential's key to its value: a quote that
 // closes the key, and a separator, each as text spells or escapes one.
 const (
-	keyEnd    = "\\\\*(?:[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
-	shortKey  = `(?:pass|pat|pin|pw|key|auth|credentials?|sid|sig|signature|ticket|otp)\d*`
-	longKey   = `(?:password|passwd|passphrase|passcode|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|bearer|sess(?:ion)?[-_]?id)`
-	separator = `\\*(?:[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);)`
+	keyEnd     = "\\\\*(?:[\"'`\\x{201C}\\x{201D}\\x{2018}\\x{2019}]|%(?:25)*22|&quot;)?[\\s\\p{Z}]*(?:->|>|\\x{2192}|\\t|" + separator + ")[:=>\\s\\p{Z}]*"
+	shortKey   = `(?:pass|pat|pin|pw|key|auth|credentials?|sid|sig|signature|ticket|otp)\d*`
+	longKey    = `(?:password|passwd|passphrase|passcode|token|secret|(?:api|private|access|auth|account|client|encryption|license|master|session|shared|signing|subscription|network|wpa[23]?|wep|wi-?fi)[-_ ]?key|(?:access|auth|authorization|backup|device|mfa|otp|pairing|recovery|security|sms|user|verification|2fa)[-_ ]?code|bearer|sess(?:ion)?[-_]?id)`
+	separator  = `\\*(?:[:=\x{FF1A}\x{FF1D}]|%(?:25)*3[AD]|&(?:amp;)*#(?:58|61|x3[ad]);)`
+	camelWords = `(?:[A-Z][a-z]+|[A-Z]{2,})*`
 )
 
 var (
@@ -38,8 +39,6 @@ var (
 	// A header's value runs to the end of its line and of the indented ones after it.
 	headerValueRE   = regexp.MustCompile(`^[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*`)
 	credentialKeyRE = regexp.MustCompile(`(?i)([A-Z0-9_-]*(?:` + longKey + `|pwd|psk|jwt)[A-Z0-9_-]*)` + keyEnd)
-	longKeyRE       = regexp.MustCompile(`(?i)` + longKey)
-	goOperationRE   = regexp.MustCompile(`\b(?:parse|Location header|Get|Head|Post|Put|Patch|Delete|Options|Connect) $`)
 	// goErrorRE reads how the errors of Go's HTTP client and URL parser begin,
 	// each to where nothing but fixed words can have stood. One that is not here
 	// is hidden after a URL that ends as a key does.
@@ -52,7 +51,35 @@ var (
 		`x509: (?:certificate|cannot validate certificate) |malformed HTTP (?:response|status code|version) |unsupported protocol scheme |` +
 		`failed to parse Location header \\*"|parse \\*"|invalid URL escape \\*"|invalid (?:character|port) \\*"|(?:net/url: )?invalid (?:userinfo|control character in URL)|` +
 		`missing protocol scheme|missing '\]' in host|first path segment in URL cannot contain colon)`)
-	shortWordRE = regexp.MustCompile(`(?i)pwd|psk|jwt`)
+	// A generated name can have the letters of a short key in it, as "QL7PskbP7Z"
+	// has. Only a word makes it a key, as in "db_pwd", "wifipsk2", "dbPwd", "myJWT"
+	// and "pwdValue".
+	keyNameRE = regexp.MustCompile(`(?i:` + longKey + `)|(?:^|[^A-Za-z])(?:[A-Za-z]?[a-z]*(?:pwd|psk|jwt)[a-z]*|[a-z]*` + camelWords + `(?:(?:Pwd|Psk|Jwt)[a-z]*|[A-Z]*(?:PWD|PSK|JWT)[A-Z]*s?))` + camelWords + `(?:$|[^A-Za-z])`)
+	portRE    = regexp.MustCompile(`^:\d{1,5}(?:$|[^\w.:-]|[.:](?:$|\s))`)
+	// nothingLeftRE reads what can stand behind a value and is none itself: what
+	// closes it, and the port of an address.
+	nothingLeftRE = regexp.MustCompile(`^[\])}>'"]?(?::[0-9]{1,5})?[\s\])}>'",;.\\]*$`)
+	quoteRE       = regexp.MustCompile(`^[\[("'<]`)
+	afterNameRE   = regexp.MustCompile(`^` + keyEnd)
+	// knownTextRE reads how an error begins that Go, a system or Network Doctor
+	// writes, each to where nothing but fixed words can have stood. What one says
+	// in another language is not known, and its first word goes. The outer "^"
+	// keeps a search from walking on through the text.
+	knownTextRE = regexp.MustCompile(`^(?:` + goErrorRE.String() + `|(?i:(?:connect|connectex): |lookup |selected before |certificate is |(?:exit status \d+|` + strings.Join([]string{
+		`i/o timeout`, `connection (?:refused|reset|timed out)`, `software caused connection abort`, `network is (?:unreachable|down)`, `network dropped connection on reset`,
+		`no route to host`, `host is (?:down|unreachable)`, `no such (?:host|file|process|network interface|device)`, `name or service not known`, `server misbehaving`,
+		`(?:permission |access |access is )?denied`, `operation (?:not (?:permitted|supported)|timed out|canceled|already in progress|now in progress)`, `address already in use`,
+		`address family not supported by protocol`, `protocol not (?:available|supported)`, `protocol (?:error|wrong type for socket)`, `socket type not supported`, `destination address required`,
+		`message too long`, `(?:cannot|can't) assign requested address`, `transport endpoint is (?:not|already) connected`, `socket is (?:not|already) connected`, `broken pipe`, `bad file descriptor`,
+		`invalid argument`, `(?:device or )?resource busy`, `resource temporarily unavailable`, `no buffer space available`, `cannot allocate memory`, `too many open files`, `no space left on device`,
+		`read-only file system`, `input/output error`, `interrupted system call`, `function not implemented`, `text file busy`, `exec format error`, `argument list too long`, `is a directory`, `not a directory`,
+		`file (?:exists|does not exist|already exists|already closed)`, `use of closed network connection`, `executable file not found in (?:\$PATH|%PATH%)`, `signal: (?:killed|terminated|interrupt)`,
+		`a socket operation was attempted to an unreachable (?:network|host)`, `no connection could be made because the target machine actively refused it`, `no such host is known`,
+		`a connection attempt failed because the connected party did not properly respond`, `an existing connection was forcibly closed by the remote host`, `the requested address is not valid in its context`,
+		`an attempt was made to access a socket in a way forbidden by its access permissions`, `the requested name is valid, but no data of the requested type was found`,
+		`the system cannot find the (?:file|path) specified`, `the network path was not found`, `the handle is invalid`, `the parameter is incorrect`,
+		`no carrier`, `timed? ?out`, `refused`, `unreachable`, `retrying`, `interface address inventory incomplete`, `unknown (?:probe ID|port)`, `unsupported operation`, `not supported`, `unavailable`, `ip -j addr show and ip -d -j link disagree`,
+	}, `|`) + `)(?:$|[\s,;:.)]))|<redacted>)`)
 	// These are words of a sentence as well, so only "=" makes one a key, or
 	// another word joined to it.
 	shortKeyRE = regexp.MustCompile(`(?i)\b((?:[A-Z0-9]+[-_])*(?:session|sess|` + shortKey + `))\\*=[=>]*\s*`)
@@ -119,6 +146,7 @@ func newRedactor() *redactor {
 		retainIP:          map[string]bool{},
 		originalIPs:       map[string]bool{},
 		recordedIPs:       map[string]bool{},
+		recorded:          map[string]bool{},
 		originalPrefix:    map[string]bool{},
 		networks:          map[netip.Prefix]bool{},
 		prefixIPCounts:    map[string]uint32{},
@@ -161,6 +189,7 @@ func (r *redactor) finishCollection() {
 		}
 	}
 	r.replacements = nil // built again with the hidden names
+	r.knownWork = 0      // each walk may search as much
 }
 
 // SanitizeProfileForSupport applies one redaction mapping across every
@@ -284,8 +313,10 @@ type redactor struct {
 	retainIP          map[string]bool
 	originalIPs       map[string]bool
 	recordedIPs       map[string]bool
-	originalPrefix    map[string]bool
-	prefixOrder       []netip.Prefix
+	// recorded holds the names a field declares, in one case.
+	recorded       map[string]bool
+	originalPrefix map[string]bool
+	prefixOrder    []netip.Prefix
 	// networks holds prefixOrder and prefixWidths its widths, narrowest first,
 	// so an address is looked up once for each width, not for each network.
 	networks       map[netip.Prefix]bool
@@ -300,6 +331,28 @@ type redactor struct {
 	// shapes is what read finds in a text without the known values. It depends
 	// on the text alone, and every text is read to collect and to write.
 	shapes map[string][]span
+	// lastText is the last text read, and keys what readKeys finds in it. The
+	// buffers are kept as well, as a long text with many keys needs much memory.
+	lastText    *valueText
+	otherText   *valueText // the text read before lastText, and its keys
+	otherKeys   keys
+	keys        keys
+	spansBuffer []span
+	partsBuffer []part
+	// unsettled is set where what is hidden in a text needs too many passes. See maxPasses.
+	unsettled bool
+}
+
+// readValues makes value the text whose keys and values are read.
+func (r *redactor) readValues(value string) *valueText {
+	if r.lastText == nil || r.lastText.s != value {
+		// A text with a backslash is read as written and decoded, in turns.
+		r.lastText, r.otherText, r.keys, r.otherKeys = r.otherText, r.lastText, r.otherKeys, r.keys
+		if r.lastText == nil || r.lastText.s != value {
+			r.lastText, r.keys = newValueText(value), readKeys(value)
+		}
+	}
+	return r.lastText
 }
 
 type replacement struct {
@@ -476,6 +529,7 @@ func (r *redactor) collectAlias(kind, value string) {
 		return
 	}
 	r.reserve(kind, value)
+	r.recorded[foldName(value)] = true
 	r.aliasOrder = append(r.aliasOrder, aliasedValue{kind: kind, value: value})
 }
 
@@ -1252,28 +1306,35 @@ func (r *redactor) text(value string) string {
 	if value == "" {
 		return ""
 	}
+	r.unsettled = false
 	spans := r.recognized(value)
-	if r.knownWork > maxKnownWork {
+	if (r.unsettled || r.knownWork > maxKnownWork) && !r.collecting {
 		return "<redacted>"
 	}
-	spans = append(spans, remoteSpans(value, spans)...)
+	var names []span
+	if r.collecting {
+		names = withoutSecrets(names, spans)
+	}
+	// A secret that is hidden with what is around it stays, as write can leave that out.
+	shown := slices.DeleteFunc(spans, func(s span) bool { return s.nameOnly && s.kind != spanSecret })
+	shown = append(shown, remoteSpans(value, shown)...)
 	if !r.collecting {
-		return r.write(value, spans)
+		return r.write(value, shown)
 	}
 	// What is written here is what the output shows. Nothing is kept of it.
-	r.write(value, spans)
+	r.write(value, shown)
 	// A name inside a secret is one wherever else it stands, and hidden here.
 	r.hide(func() {
-		r.write(value, slices.DeleteFunc(slices.Clone(spans), func(s span) bool { return s.kind == spanSecret }))
+		r.write(value, slices.Clone(names))
 		// So is a name read inside a longer one, as "nas" is in "4@nas..x" and "alice"
 		// in "host=alice@nas". The account in a URL is dropped with its "@", and
 		// can be a word like "proxy". write has put the spans in order. No real name
 		// is as long as maxName, and in "host=host=host=..." each one holds all the
 		// rest, which is too much to keep.
 		urlEnd := 0
-		for _, s := range spans {
+		for _, s := range names {
 			switch {
-			case s.kind == spanSecret || s.kind != spanURL && s.end-s.start > maxName:
+			case s.kind != spanURL && s.end-s.start > maxName:
 			case s.kind == spanURL:
 				urlEnd = max(urlEnd, s.end)
 				// The host is at its start, also in "host=https://nas:22: refused".
@@ -1285,6 +1346,22 @@ func (r *redactor) text(value string) string {
 		}
 	})
 	return value
+}
+
+// beginsKnownText reports whether a text knownTextRE knows can begin with c. To
+// look for one takes long where there are many keys.
+func beginsKnownText(c byte) bool {
+	return c == '<' || c >= utf8.RuneSelf || identifierByte(c)
+}
+
+// withoutSecrets adds the spans that are no secret to names.
+func withoutSecrets(names, spans []span) []span {
+	for _, s := range spans {
+		if s.kind != spanSecret {
+			names = append(names, s)
+		}
+	}
+	return names
 }
 
 // recognized returns what in value is a secret or a name, by its own shape or
@@ -1309,6 +1386,7 @@ func (r *redactor) recognized(value string) []span {
 				at[i] = written[n]
 			}
 		}
+		spans = slices.Clone(spans)
 		for _, s := range r.read(plain) {
 			s.from, s.start, s.end = at[s.from], at[s.start], at[s.end]
 			if s.word > 0 {
@@ -1321,78 +1399,374 @@ func (r *redactor) recognized(value string) []span {
 	return spans
 }
 
-// read returns what recognized does, for one reading of a text.
+// read returns what recognized does, for one reading of a text. It stays until the
+// next one.
 func (r *redactor) read(value string) []span {
+	t := r.readValues(value)
 	shapes, ok := r.shapes[value]
 	if !ok {
 		names := slices.Concat(identitySpans(value),
 			wordSpans(spanURL, value, urlReads(value)), wordSpans(spanCertificate, value, certificateReads(value)),
-			wordSpans(spanPath, value, pathReads(value)), addressSpans(value), hostSpans(value))
-		shapes = slices.Concat(secretSpans(value, names), names)
+			wordSpans(spanPath, value, pathReads(value)), addressSpans(value, r.keys), hostSpans(value, r.keys))
+		shapes = append(secretSpans(t, names, r.keys), names...)
 		r.shapes[value] = shapes
 	}
-	spans := slices.Concat(r.knownSpans(value), shapes)
+	known := r.knownSpans(value)
+	spans := r.spansBuffer[:0]
+	if size := len(known) + len(shapes); cap(spans) < size {
+		spans = make([]span, 0, size+len(r.keys.ends)+1) // Something can be hidden behind each key.
+	}
+	spans = append(append(spans, known...), shapes...)
 	readHeadersOn(value, spans)
-	return withoutHiddenKeys(value, spans)
+	// What Go or a system quoted goes as one, and a name in it tells nothing.
+	var whole coverage
+	for _, s := range remoteSpans(value, spans) {
+		whole = append(whole, [2]int{s.start, s.end})
+	}
+	whole.index()
+	return r.afterHidden(value, spans, whole)
 }
 
-// withoutHiddenKeys returns spans without those of credentials whose key is
-// itself hidden and only looks like one. What follows such a key would go or
-// stay by how a name or a secret is spelled, which would tell of it. That is so
-// for "pwd", "psk" and "jwt" in a word, and for the end of a URL that Go
-// writes an error after, as in `parse "https://nas/token": invalid URL escape`.
-func withoutHiddenKeys(value string, spans []span) []span {
-	doubtful := func(s span) bool {
-		return s.kind == spanSecret && s.lead == "=" && (goErrorFollows(value[s.start:]) || onlyShortKey(value[s.from:s.start]))
-	}
-	if !slices.ContainsFunc(spans, doubtful) {
-		return spans
-	}
-	// What a server sent in place of a status code is hidden later.
-	hidden := slices.Concat(spans, wordSpans(spanSecret, value, malformedStatusRE.FindAllStringIndex(value, -1)))
-	slices.SortStableFunc(hidden, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-	ends := make([]int, len(hidden)) // the furthest end of the spans up to each
-	urls := map[int]int{}            // where the longest URL that ends at a place begins
-	for i, s := range hidden {
-		ends[i] = max(s.end, ends[max(i-1, 0)])
-		if _, ok := urls[s.end]; s.kind == spanURL && !ok {
-			urls[s.end] = s.start
+// maxPasses is how often afterHidden goes over a text. An ordinary one needs one
+// or two, and only a chain of hidden parts made to depend on each other needs
+// one for each. Its time would grow with the square of its length, so none of a
+// text that needs more is shown.
+const maxPasses = 100
+
+// part is a stretch of a text that is hidden as one. See afterHidden.
+type part struct {
+	start, end int
+	url        bool   // whether a URL is in it
+	settled    int    // where what is decided behind it ends
+	shown      bool   // whether that stays
+	named      bool   // whether it can be spelled as a key, which an address cannot
+	own        bool   // whether it is more than a name known from elsewhere
+	joined     int    // from where what is written onto the part is read as a key's value is, or 0 if it is not
+	words      [2]int // where the first and last word begin that are written onto a key block after its start, or 0
+	letter     bool   // whether a letter comes before looked, up to where the part has been read
+	looked     int
+}
+
+// onward finds where a value ends that runs on into the texts after it. Many can
+// run on through the same text, so where one ends is kept for each place it got to.
+type onward struct {
+	t     *valueText
+	ends  map[[2]int]int
+	clean map[int]int // from where no quote opens a part that goes on after an end
+	path  [][2]int
+}
+
+// end returns where a value ends that ends at from and runs into a text that
+// ends at to, as write reads it on.
+func (r *onward) end(from, to int, words [2]int) int {
+	t := r.t
+	t.index()
+	end := to
+	for _, word := range words {
+		if word > 0 {
+			from, end = min(from, word), max(end, word+t.valueEnd(word))
 		}
 	}
-	return slices.DeleteFunc(spans, func(s span) bool {
-		if !doubtful(s) {
-			return false
+	r.path = r.path[:0]
+	for {
+		quotes := min(end, max(t.last[0], t.last[1]))
+		lo, ok := r.clean[end]
+		if !ok {
+			lo = quotes
 		}
-		if start, ok := urls[s.start]; ok && start < s.from && goErrorFollows(value[s.start:]) && goOperation(value[:start]) {
+		quote := from
+		for quote < lo && (t.runs[quote] <= end || !t.opensQuote(quote)) {
+			quote++
+		}
+		if quote < lo {
+			from, end = quote+1, t.runs[quote]
+		} else {
+			r.clean[end], from = min(from, lo), max(from, quotes)
+			n := t.valueEnd(end)
+			if n == 0 {
+				break
+			}
+			end += n
+		}
+		at := [2]int{from, end}
+		if known, ok := r.ends[at]; ok {
+			end = known
+			break
+		}
+		r.path = append(r.path, at)
+	}
+	for _, at := range r.path {
+		r.ends[at] = end
+	}
+	return end
+}
+
+// afterHidden treats what follows a hidden part by what is visible alone. A
+// name, a URL or a secret can be spelled as a key, and what follows it would go
+// or stay by that spelling, which would tell of it. So behind any of them and a
+// ":" or "=" all goes that a key's value takes in, but for a port, what is
+// replaced itself, and the known beginning of an error. A key inside a hidden
+// part counts only where its value goes on after all that.
+func (r *redactor) afterHidden(value string, hidden []span, whole coverage) []span {
+	if len(hidden) == 0 {
+		return nil
+	}
+	for _, w := range malformedStatusRE.FindAllStringIndex(value, -1) {
+		hidden = append(hidden, span{kind: statusWord, from: w[0], start: w[0], end: w[1]})
+	}
+	replaced := map[int]int{} // where the longest text ends that starts at a place and is replaced itself
+	words := map[int]int{}    // where the word begins that is written onto a key block, by where the block does
+	for _, s := range hidden {
+		// A name known only from inside a hidden text could tell of that text.
+		if s.from == s.start && s.known.hidden == "" {
+			replaced[s.start] = max(replaced[s.start], s.end)
+			words[s.start] = cmp.Or(words[s.start], s.word)
+		}
+	}
+	named := func(s span) bool {
+		if s.kind == spanSecret || s.kind == spanIdentity || s.kind == statusWord {
 			return true
 		}
-		within, _ := slices.BinarySearchFunc(hidden, s.from+1, func(h span, at int) int { return cmp.Compare(h.start, at) })
-		return within > 0 && ends[within-1] >= s.start && onlyShortKey(value[s.from:s.start])
-	})
+		text := value[s.start:s.end]
+		if s.kind == spanKnown {
+			text = s.known.to
+		}
+		address, err := netip.ParseAddr(text)
+		return err != nil || address.Zone() != ""
+	}
+	own := func(s span) bool { return s.kind != spanKnown }
+	parts := r.partsBuffer
+	inside := func(s span) int {
+		i, _ := slices.BinarySearchFunc(parts, s.from+1, func(p part, at int) int { return cmp.Compare(p.start, at) })
+		if i--; i < 0 || s.from == s.start || s.start > parts[i].end {
+			return -1
+		}
+		return i
+	}
+	t := r.readValues(value)
+	readOn := (&onward{t: t, ends: map[[2]int]int{}, clean: map[int]int{}}).end
+	// What a name covers that a field recorded or the text declares, as in "ssid=x",
+	// and what a key's own value does. It can be spelled as a key, and tells nothing.
+	// A name the text only looks to have, as in "db.password:7391", can be a key.
+	names := make(coverage, 0, len(hidden))
+	for _, s := range hidden {
+		if s.kind == spanIdentity || s.kind == spanSecret && s.from < s.start || s.kind == spanKnown && r.recorded[foldName(s.known.from)] {
+			names = append(names, [2]int{s.start, s.end})
+		}
+	}
+	names.index()
+	behind := map[int]int{} // where what is hidden behind a part ends, by where the part does
+	stays := map[int]bool{} // where a key inside a hidden part begins that counts
+	for _, s := range hidden {
+		// The lines around a key block are the same in each, and tell nothing.
+		if strings.Contains(value[s.from:s.start], "PRIVATE KEY----") {
+			stays[s.from] = true
+		}
+	}
+	// What is hidden behind a part, or for a key that counts, is one itself.
+	for passes, more := 0, true; more; passes++ {
+		if passes == maxPasses {
+			r.unsettled = true
+			break
+		}
+		more = false
+		slices.SortStableFunc(hidden, func(a, b span) int { return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end)) })
+		parts = slices.Grow(parts[:0], len(hidden))
+		for _, s := range hidden {
+			last := len(parts) - 1
+			switch {
+			case last >= 0 && s.from < s.start && s.from >= parts[last].start && s.start <= parts[last].end && !stays[s.from]:
+			case last >= 0 && (s.start < parts[last].end || s.end <= parts[last].end):
+				p := &parts[last]
+				// Where no letter comes before s, no key does.
+				p.letter, p.looked = p.letter || strings.ContainsFunc(value[p.looked:s.start], unicode.IsLetter), s.start
+				if p.letter {
+					if s.end > p.end {
+						p.joined = cmp.Or(p.joined, p.end)
+					}
+					p.words = [2]int{cmp.Or(p.words[0], s.word), cmp.Or(s.word, p.words[1])}
+				}
+				p.end, p.named, p.own, p.url = max(p.end, s.end), p.named || named(s), p.own || own(s), p.url || s.kind == spanURL
+			default:
+				p := part{start: s.start, end: s.end, looked: s.start, named: named(s), own: own(s), url: s.kind == spanURL}
+				if last >= 0 && s.start == parts[last].end && s.kind == spanSecret {
+					p.joined = s.end
+				}
+				parts = append(parts, p)
+			}
+		}
+		read, settled := 0, 0 // where the last value begins and what is decided there ends
+		var counts coverage   // the values found to count or to go in this pass
+		for i := range parts {
+			p := &parts[i]
+			p.settled = max(p.end, behind[p.end])
+			if p.end < read {
+				p.settled = max(p.settled, settled) // With the part before it.
+				continue
+			}
+			if !p.named || p.settled > p.end || p.start > 0 && value[p.start-1] == '<' && strings.HasPrefix(value[p.end:], ">") {
+				continue // An address, decided before, or "<name>".
+			}
+			if !p.own && whole.holds(p.start) {
+				continue // The output would tell that the name is known.
+			}
+			// What is hidden behind can end in a separator itself, as in "a: b: c".
+			for end := p.end; ; end = p.settled {
+				// The separator can be the last of what is hidden, as in "token= a: x".
+				from := end
+				if last := value[from-1]; last == ':' || last == '=' {
+					from--
+				}
+				loc := afterNameRE.FindStringIndex(value[from:])
+				if loc == nil || from < end && from+loc[1] <= end {
+					// A key in either of two joined texts would take in what is written onto them.
+					if p.joined > 0 && end == p.end {
+						if goes := readOn(p.joined, end, p.words); !nothingLeftRE.MatchString(value[end:goes]) {
+							p.settled = goes
+							behind[end], more = goes, true
+							counts = append(counts, [2]int{end + 1, goes})
+							hidden = append(hidden, span{kind: spanSecret, from: end, start: end, end: goes, marker: "<redacted>", behind: true})
+						}
+					}
+					break
+				}
+				read = from + loc[1]
+				n := t.valueEnd(read)
+				if n == 0 {
+					break
+				}
+				inner := read + len(quoteRE.FindString(value[read:]))
+				next, goes := max(replaced[read], replaced[inner]), read+n
+				if next > goes {
+					goes = readOn(goes, next, [2]int{words[read], words[inner]})
+				}
+				address := next > 0 && nothingLeftRE.MatchString(value[min(next, goes):goes]) || portRE.MatchString(value[from:]) && nothingLeftRE.MatchString(strings.TrimSuffix(value[from:read+n], ":"))
+				if word, key := r.keys.ends[end]; key && (word || !p.url) && !names.holds(end-1) {
+					address = false
+				}
+				// An error's words can also be how a value begins, as in "refused:x".
+				var known []int
+				if beginsKnownText(value[read]) {
+					known = knownTextRE.FindStringIndex(value[read:])
+				}
+				if address || known != nil && (known[1] >= n || strings.Trim(value[read+known[1]:read+n], closers) == "") {
+					p.settled, p.shown = max(read+n, next), end == p.end
+					settled = p.settled
+					break
+				}
+				p.settled = read + n
+				settled = p.settled
+				behind[end], more = p.settled, true
+				counts = append(counts, [2]int{end + 1, p.settled})
+				hidden = append(hidden, span{kind: spanSecret, from: end, start: end, end: p.settled, lead: "=", marker: "<redacted>", behind: true})
+			}
+		}
+		for i := len(parts) - 2; i >= 0; i-- {
+			if parts[i+1].start <= parts[i].settled {
+				parts[i].settled = max(parts[i].settled, parts[i+1].settled)
+			}
+		}
+		for _, s := range hidden {
+			i := inside(s)
+			if i < 0 || stays[s.from] {
+				continue
+			}
+			// A value that begins inside the part and goes on after it, as in
+			// "password:p@h:7391", is no port or path of what the part names.
+			if end := parts[i].end; s.kind == spanSecret && s.start < end && s.end > end && strings.Trim(value[end:s.end], closers) != "" && !names.holds(s.from) && (s.lead != "=" || keyNameRE.MatchString(value[s.from:s.start]) || !credentialKeyRE.MatchString(value[s.from:s.start]+":")) {
+				stays[s.from], more = true, true
+				counts = append(counts, [2]int{s.start, s.end})
+				continue
+			}
+			if s.end <= parts[i].settled {
+				continue
+			}
+			rest := value[max(s.start, parts[i].settled):s.end]
+			// A quote that closes one the part holds goes with it.
+			if !nothingLeftRE.MatchString(rest) || strings.ContainsAny(rest[:1], `'"`) && strings.Contains(value[parts[i].start:parts[i].end], rest[:1]) {
+				stays[s.from], more = true, true
+				counts = append(counts, [2]int{s.start, s.end})
+			}
+		}
+		// What was hidden behind a part inside such a value ends as the value does.
+		// Had it been decided for itself, the text would tell that the part is known.
+		counts.index()
+		gone := map[int]bool{} // where such a one ended, and what was hidden behind it begins
+		hidden = slices.DeleteFunc(hidden, func(s span) bool {
+			inside := s.behind && (counts.holds(s.start) || gone[s.start])
+			if inside {
+				delete(behind, s.start)
+				gone[s.end] = true
+			}
+			return inside
+		})
+	}
+	kept := hidden[:0]
+	for _, s := range hidden {
+		i := inside(s)
+		s.nameOnly = i >= 0 && !stays[s.from]
+		// What ends in the part hides nothing behind it, but can be a name.
+		if s.kind != statusWord && (!s.nameOnly || !parts[i].shown || s.end <= parts[i].end) {
+			kept = append(kept, s)
+		}
+	}
+	r.spansBuffer, r.partsBuffer = hidden, parts
+	return kept
 }
 
-// onlyShortKey reports whether key was read as a credential's for the letters
-// of a short key alone.
-func onlyShortKey(key string) bool {
-	return !longKeyRE.MatchString(key) && shortWordRE.MatchString(key)
+// coverage holds the places some spans cover, once index has put them in order.
+type coverage [][2]int
+
+func (c coverage) index() {
+	slices.SortFunc(c, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
+	for i := 1; i < len(c); i++ {
+		c[i][1] = max(c[i][1], c[i-1][1])
+	}
 }
 
-// goErrorFollows reports whether rest closes a quoted word as Go does before
-// the error it is about, and goes on with an error that Go writes. Any other
-// text can be a key's value.
-func goErrorFollows(rest string) bool {
-	rest, quoted := strings.CutPrefix(strings.TrimLeft(rest, `\`), `": `)
-	return quoted && goErrorRE.MatchString(rest)
+func (c coverage) holds(at int) bool {
+	i, _ := slices.BinarySearchFunc(c, at+1, func(n [2]int, at int) int { return cmp.Compare(n[0], at) })
+	return i > 0 && c[i-1][1] > at
 }
 
-// goOperation reports whether text ends with an open quote after what Go writes
-// before the URL of an error. A key of JSON or YAML has none of it.
-func goOperation(text string) bool {
-	text, quoted := strings.CutSuffix(text, `"`)
-	text = strings.TrimRight(text, `\`)
-	// One byte more than the longest of them, for the word's own start.
-	return quoted && goOperationRE.MatchString(text[max(len(text)-len("Location header ")-1, 0):])
+// keys are the credential keys in a text, by the pattern that reads them. Its ends
+// are where their names do, each with whether it is a word and no chance letters.
+type keys struct {
+	headers [][]int
+	words   [5][][]int
+	tokens  [][]int
+	ends    map[int]bool
 }
+
+var keyWordREs = [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, codeKeyRE, joinedKeyRE, flagRE}
+
+func readKeys(value string) keys {
+	k := keys{headers: credentialHeaderRE.FindAllStringSubmatchIndex(value, -1), tokens: opaqueTokens(value), ends: map[int]bool{}}
+	// A generated text can have a key's letters in it by chance, so each counts as one.
+	for _, loc := range k.tokens {
+		k.ends[loc[1]] = false
+	}
+	for _, loc := range k.headers {
+		k.ends[loc[3]] = true
+	}
+	for i, key := range keyWordREs {
+		k.words[i] = key.FindAllStringSubmatchIndex(value, -1)
+		for _, loc := range k.words[i] {
+			k.ends[loc[3]] = k.ends[loc[3]] || i > 0 || keyNameRE.MatchString(value[loc[2]:loc[3]])
+		}
+	}
+	return k
+}
+
+// foldName is a recorded name as redactor.recorded holds it.
+func foldName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
+
+// closers are what can stand behind a value and holds none of it.
+const closers = ":])}>'\",;.\\ "
+
+// statusWord is the kind of a quoted status code in afterHidden, and of no span
+// it returns.
+const statusWord = -1
 
 // readHeadersOn moves the end of a header's value in spans that is inside a key
 // block, a quoted status code or a name with a line break in it. Each of them is
@@ -1463,6 +1837,11 @@ type span struct {
 	// known is a known value's replacement, identity an identity's namespace.
 	known    replacement
 	identity string
+	// nameOnly is set where a key inside a hidden part found the span. What it
+	// names is hidden elsewhere, but nothing is replaced here for it.
+	nameOnly bool
+	// behind is set for what is hidden only because it follows a hidden part.
+	behind bool
 }
 
 // The kinds of span, in the order that decides which one a text that is two
@@ -1532,29 +1911,50 @@ func (r *redactor) write(value string, spans []span) string {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end), cmp.Compare(a.kind, b.kind))
 	})
 	values := sync.OnceValue(func() *valueText {
-		t := newValueText(value)
+		t := r.readValues(value)
 		t.index()
 		return t
 	})
 	var b strings.Builder
 	written := 0
+	left := 0 // where the last text ends that was left out, and hid the secrets in it
+	covered := func(s span) bool { return s.nameOnly && s.kind == spanSecret && s.start >= left }
 	for i := 0; i < len(spans); {
+		if covered(spans[i]) {
+			i++
+			continue
+		}
 		first, start, end := i, spans[i].start, spans[i].end
 		secretEnd, nameEnd, from, keyed := -1, -1, start, false
 		// What is written onto a key block in a key's value can open a quote,
 		// as in "password: <key block>'a b'", and is read as that value is: read
 		// is where the first such word begins, and wordEnd where the last ends.
 		read, wordEnd := len(value), 0
+		readOn := 0 // where the value ends that is read on past its spans
 		// join takes in the spans that overlap [start, end). Secrets that only
 		// touch are one as well, so a value read on past its key's, as in
 		// "wg-secret: api_key = x", is one marker.
 		join := func() {
 			for ; i < len(spans) && (spans[i].start < end || spans[i].kind == spanSecret && spans[i].start == secretEnd); i++ {
+				if spans[i].behind && spans[i].start < readOn {
+					// The value ends as if no name in it were known. What a
+					// key takes in goes, even where the key is the end of a name.
+					if _, key := r.keys.ends[spans[i].start]; !key {
+						left = max(left, spans[i].end)
+						continue
+					}
+				}
+				if covered(spans[i]) {
+					continue
+				}
 				end = max(end, spans[i].end)
-				if spans[i].kind == spanKnown {
+				if spans[i].kind == spanKnown && r.recorded[foldName(spans[i].known.from)] {
 					nameEnd = max(nameEnd, spans[i].end)
 				}
 				if spans[i].kind == spanSecret {
+					if spans[i].behind && keyed {
+						read = min(read, secretEnd)
+					}
 					secretEnd = max(secretEnd, spans[i].end)
 					from = min(from, spans[i].from)
 					// Only a key's value can be given one of its own. A
@@ -1627,7 +2027,7 @@ func (r *redactor) write(value string, spans []span) string {
 			if at == end {
 				break
 			}
-			end = at
+			end, readOn = at, at
 			join()
 		}
 		if whole < 0 && r.collecting {
@@ -1903,9 +2303,13 @@ var terminalRE = regexp.MustCompile(`^(?:\[[0-?]*[ -/]*[@-~]|[()][0B])`)
 // secretSpans returns the credentials in value, each as the span output
 // replaces with its lead and marker. names are the spans of what else is in
 // value, which a key block can begin in.
-func secretSpans(value string, names []span) []span {
-	t := newValueText(value)
-	var spans []span
+func secretSpans(t *valueText, names []span, keys keys) []span {
+	value := t.s
+	size := len(names) + len(keys.headers) + len(keys.tokens)
+	for _, locs := range keys.words {
+		size += len(locs)
+	}
+	spans := make([]span, 0, size)
 	secret := func(from, start, end int, lead, marker string) {
 		spans = append(spans, span{kind: spanSecret, from: from, start: start, end: end, lead: lead, marker: marker})
 	}
@@ -1942,6 +2346,11 @@ func secretSpans(value string, names []span) []span {
 				if inName {
 					nameEnd = max(nameEnd, end)
 				}
+				// A key at the end of a block would take in the ",x" written onto it.
+				// To show it would tell that there is none.
+				if end < len(value) && strings.IndexByte(",;", value[end]) >= 0 {
+					end += t.valueEnd(end)
+				}
 				secret(loc[0], loc[0], end, "", "<private-key-redacted>")
 				spans[len(spans)-1].word = loc[1]
 			}
@@ -1952,7 +2361,7 @@ func secretSpans(value string, names []span) []span {
 	// A header in another's value is read too, as its own value can begin on the
 	// next line. Keys come in order, so each end is found once.
 	lineEnd := -1
-	for _, loc := range credentialHeaderRE.FindAllStringSubmatchIndex(value, -1) {
+	for _, loc := range keys.headers {
 		if lineEnd < loc[1] {
 			lineEnd = loc[1] + len(headerValueRE.FindString(value[loc[1]:]))
 		}
@@ -1961,7 +2370,7 @@ func secretSpans(value string, names []span) []span {
 	for _, loc := range macRE.FindAllStringIndex(value, -1) {
 		secret(loc[0], loc[0], loc[1], "", "<redacted>")
 	}
-	for _, loc := range opaqueTokens(value) {
+	for _, loc := range keys.tokens {
 		secret(loc[0], loc[0], loc[1], "", "<redacted>")
 	}
 	// The word after each bare "bearer" or "basic", read past words naming
@@ -1991,10 +2400,9 @@ func secretSpans(value string, names []span) []span {
 		}
 		at = scheme
 	}
-	for _, key := range [...]*regexp.Regexp{credentialKeyRE, shortKeyRE, codeKeyRE, joinedKeyRE, flagRE} {
+	for i, key := range keyWordREs {
 		var closing [3]int // the next closing quote of each kind, found once as keys come in order
-		locs := key.FindAllStringSubmatchIndex(value, -1)
-		spans = slices.Grow(spans, len(locs))
+		locs := keys.words[i]
 		for _, loc := range locs {
 			n := t.valueEnd(loc[1])
 			// The quotes that are not a value's in any code or shell, but are
@@ -2661,6 +3069,15 @@ func foldPlaces(s string) (string, []int) {
 func (r *redactor) replacementTable() *knownTable {
 	if r.replacements == nil {
 		r.replacements = &knownTable{exact: map[string]replacement{}, folded: map[foldedName]replacement{}}
+		if r.collecting {
+			// What a recorded name ends in is no key, as in the SSID "Guest user".
+			// Past maxKnownWork the walk goes on without, and learns more names.
+			for kind, values := range r.originalAliases {
+				for from := range values {
+					r.replacements.add(replacement{from: from, to: from, fold: anyCase(kind)}, "")
+				}
+			}
+		}
 		for kind, values := range r.aliases {
 			for from, to := range values {
 				r.replacements.add(replacement{from: from, to: to, fold: anyCase(kind)}, "")
@@ -2733,9 +3150,12 @@ func (r *redactor) knownSpans(value string) []span {
 					// "db.nas01" is a host of its own, and what follows a
 					// host as a port and a path is a URL's.
 					from, to := hostRun(value, i, end)
-					last, tail := pathTail(value, to)
+					last, tail := hostTail(value, from, to, r.keys)
+					if r.recorded[foldName(value[from:to])] {
+						last, tail = pathTail(value, to)
+					}
 					if from < i || last > end {
-						hosts = append(hosts, span{kind: spanHost, from: from, start: from, end: last, text: value[from:to], tail: tail})
+						hosts = append(hosts, span{kind: spanHost, from: from, start: from, end: last, text: value[from:to], tail: tail, known: pair})
 					}
 				}
 			}
@@ -2818,7 +3238,7 @@ const maxAddress = 64
 // addressSpans returns the addresses in value, each without its port and
 // brackets, which stay, and with its zone, which goes: a zone is the name of
 // an interface.
-func addressSpans(value string) []span {
+func addressSpans(value string, keys keys) []span {
 	var spans []span
 	for i, end := 0, 0; i < len(value); {
 		if !addressByte(value[i]) {
@@ -2861,12 +3281,17 @@ func addressSpans(value string) []span {
 				s.from, s.start, s.end = i-1, i-1, s.end+1
 			}
 		}
-		s.end, s.tail = pathTail(value, s.end)
+		s.end += len(gluedLabelRE.FindString(value[s.end:]))
+		s.end, s.tail = hostTail(value, s.start, s.end, keys)
 		spans = append(spans, s)
 		i = s.end
 	}
 	return spans
 }
+
+// gluedLabelRE reads a name whose first label is only a "-", as in "::-.nas". No
+// host is spelled so, but the address before it can end in what belongs to one.
+var gluedLabelRE = regexp.MustCompile(`^-[-.]*\.(?:[\p{L}\p{M}\p{N}_.-]*[\p{L}\p{M}\p{N}_])`)
 
 // addressLen returns how much of run, characters an address is written in, is
 // an address at its start: the longest that a ":", or the punctuation that
@@ -2958,9 +3383,23 @@ func pathTail(value string, end int) (int, string) {
 	return last, value[end:at] + "/path"
 }
 
+// hostTail is pathTail for a host or address only the text names. After one with
+// a credential's key in it, the port and what follows can be that credential.
+func hostTail(value string, start, end int, keys keys) (int, string) {
+	last, tail := pathTail(value, end)
+	if strings.Contains(tail, ":") {
+		for at := start + 1; at <= end; at++ {
+			if _, ok := keys.ends[at]; ok {
+				return end, ""
+			}
+		}
+	}
+	return last, tail
+}
+
 // hostSpans returns the names in value that have a dot in them, or that stand
 // where a host does.
-func hostSpans(value string) []span {
+func hostSpans(value string, keys keys) []span {
 	var spans []span
 	// A name in the path of the last one is that one's.
 	reach := 0
@@ -2970,7 +3409,7 @@ func hostSpans(value string) []span {
 		}
 		// The last labels can be some hostTextRE reads no host in, as in "nas.fritz.room2".
 		stop := hostRunEnd(value, loc[1])
-		end, tail := pathTail(value, stop)
+		end, tail := hostTail(value, loc[0], stop, keys)
 		reach = end
 		spans = append(spans, span{kind: spanHost, from: loc[0], start: loc[0], end: end, text: value[loc[0]:stop], tail: tail})
 	}
@@ -2979,8 +3418,10 @@ func hostSpans(value string) []span {
 		// Labels hostTextRE reads no host in can follow, as in "nas-10.1".
 		start, end := max(loc[2], loc[4], loc[6], loc[8], loc[10]), hostRunEnd(value, max(loc[3], loc[5], loc[7], loc[9], loc[11]))
 		// Network Doctor's own hint spells a proxy URL "user:pass@host".
-		if name := value[start:end]; start >= reach && name != "failed" && !strings.HasSuffix(value[:start], "user:pass@") {
-			end, tail := pathTail(value, end)
+		// "token:73915/x" is a key and its value. A host by that name is known by its field.
+		_, key := keys.ends[end]
+		if name := value[start:end]; start >= reach && name != "failed" && !strings.HasSuffix(value[:start], "user:pass@") && (loc[8] < 0 || !key) {
+			end, tail := hostTail(value, start, end, keys)
 			reach = end
 			spans = append(spans, span{kind: spanHost, from: start, start: start, end: end, text: name, tail: tail})
 		}

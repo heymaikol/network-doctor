@@ -23,13 +23,13 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"quoted value after a glued scheme word", "", "password=foo,bearer token='SYNTH_S3 bar'", "password=<redacted>", []string{"SYNTH_S3", "bar"}},
 		{"account and password after a glued scheme word", "", "api_key=abc/basic alice:SYNTH_S4", "api_key=<redacted>", []string{"SYNTH_S4", "alice"}},
 		{"scheme word inside a credential", "", "Bearer abc/bearer\nSYNTH_S18 next", "Bearer <redacted> next", []string{"SYNTH_S18"}},
-		{"scheme word glued after padding", "", "basic dG9r==/BASIC  SYNTH_S19: x", "basic <redacted>: x", []string{"SYNTH_S19"}},
+		{"scheme word glued after padding", "", "basic dG9r==/BASIC  SYNTH_S19: x", "basic <redacted>", []string{"SYNTH_S19"}},
 		// A spaced name that ends in a key word.
 		{"name ending in a credential key", "Home token", "passphrase: Home token: SYNTH_S5", "passphrase=<redacted>", []string{"SYNTH_S5", "Home"}},
 		{"name ending in a key before a spaced separator", "Corp password", "passphrase: Corp password = SYNTH_S6", "passphrase=<redacted>", []string{"SYNTH_S6", "Corp"}},
 		{"name ending in an account key", "Guest user", "passphrase: Guest user: SYNTH_A7", "passphrase=<redacted>", []string{"SYNTH_A7", "Guest"}},
 		{"name ending in a key before a quoted value", "Home secret", "passphrase: Home secret: 'SYNTH_S8 two'", "passphrase=<redacted>", []string{"SYNTH_S8", "two", "Home"}},
-		{"name ending in an account key with no secret", "Guest user", "joined Guest user: SYNTH_A9 today", "joined ssid-1=user-2 today", []string{"SYNTH_A9", "Guest"}},
+		{"name ending in an account key with no secret", "Guest user", "joined Guest user: SYNTH_A9 today", "joined ssid-1=<redacted> today", []string{"SYNTH_A9", "Guest"}},
 		// A name a scheme word, a header, a marker or a URL splits.
 		{"spaced name after a scheme word", "Home SYNTH_W1", "auth basic Home SYNTH_W1", "auth basic <redacted>", []string{"SYNTH_W1"}},
 		{"spaced name starting with a scheme word", "Basic Home SYNTH_W2", "connected to Basic Home SYNTH_W2", "connected to ssid-1", []string{"SYNTH_W2"}},
@@ -51,9 +51,9 @@ func TestSupportTextFindsEverythingBeforeReplacingAnything(t *testing.T) {
 		{"identity key inside an earlier identity's value", "", "User : SYNTH_I1\u00a0host = SYNTH_I2 ok", "User=user-2\u00a0host=host-2.invalid ok", []string{"SYNTH_I1", "SYNTH_I2"}},
 		{"identity key inside a value it does not run past", "", "host=db-host:5432 ok", "host=host-2.invalid ok", []string{"db-host"}},
 		{"identity after a quoted newline", "", `"failed\nssid : SYNTH_I3 (x)"`, `"<redacted>"`, []string{"SYNTH_I3"}},
-		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path=user-2 (ok)", []string{"SYNTH_I4"}},
+		{"identity key at a URL's end", "", "see https://x.example/app/user: SYNTH_I4 (ok)", "see https://host-2.invalid/path=<redacted> (ok)", []string{"SYNTH_I4"}},
 		{"identity in a URL's query", "", "see https://x.example/a?user=SYNTH_I5 ok", "see https://host-2.invalid/path ok", []string{"SYNTH_I5"}},
-		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1=ssid-2=host-2.invalid", []string{"SYNTH_I6"}},
+		{"name taking a key whose value is a key", "Lab ssid", "Lab ssid: hostname = SYNTH_I6)", "ssid-1=<redacted>", []string{"SYNTH_I6"}},
 		{"value given to a name a key's value ran into", "Corp SYNTH_N1 WiFi", "passphrase: Corp SYNTH_N1 WiFi = SYNTH_S26 ok", "passphrase=<redacted> ok", []string{"SYNTH_S26", "SYNTH_N1"}},
 		{"value given to a scheme credential a key's value ran into", "Bearer SYNTH_N2", "passphrase: Bearer SYNTH_N2: SYNTH_S27 ok", "passphrase=<redacted> ok", []string{"SYNTH_S27", "SYNTH_N2"}},
 		{"text after a scheme credential's colon", "", "basic SYNTH_S28: connection refused", "basic <redacted>: connection refused", []string{"SYNTH_S28"}},
@@ -148,10 +148,9 @@ func TestShippingProxyFindingsSurviveSupport(t *testing.T) {
 	}
 }
 
-// The collection walk reads identities before any known value is known, so
-// it can keep an identity's value that a known name runs on past, and the
-// output walk then knows both: the name, and the value as a name of its own.
-// Neither may hide the other, or the rest of the name stays.
+// A known name can run on past an identity's value. The output walk then knows
+// both: the name, and the value as a name of its own. Neither may hide the
+// other, or the rest of the name stays.
 func TestSupportTextKeepsNoPartOfACrossedName(t *testing.T) {
 	pinLocalIdentity(t)
 	s := Snapshot{
@@ -172,7 +171,7 @@ func TestSupportTextKeepsNoPartOfACrossedName(t *testing.T) {
 	if bytes.Contains(data, []byte("SYNTH")) {
 		t.Errorf("support file holds part of a name:\n%s", data)
 	}
-	if want := "username=<redacted>, user=user-3"; got.Checks[1].Detail != want {
+	if want := "username=<redacted>, user=user-2"; got.Checks[1].Detail != want {
 		t.Errorf("sanitized as %q, want %q", got.Checks[1].Detail, want)
 	}
 }

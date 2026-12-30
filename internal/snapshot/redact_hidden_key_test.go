@@ -9,6 +9,7 @@ import (
 // made and that hold "pwd", "psk" or "jwt" by chance, where output hides them.
 // The text around them has to read as it does around any other word.
 func TestSupportOutputDoesNotTellAWordWithKeyLetters(t *testing.T) {
+	t.Parallel()
 	pinLocalIdentity(t)
 	const plain = "QTdh36UrtH"
 	for _, word := range []string{
@@ -69,14 +70,14 @@ func TestSupportHidesTheValueOfAShortKey(t *testing.T) {
 		`Location header "https://maple.example/oauth/token": EOF`:         `Location header "https://host-4.invalid/path": EOF`,
 		`Location header \"https://maple.example/oauth/token\": EOF`:       `Location header \"<redacted>": EOF`,
 		`a Location header \\\"https://maple.example/oauth/token\\\": EOF`: `a Location header \\\"<redacted>": EOF`,
-		`xLocation header "https://maple.example/oauth/token": EOF`:        `xLocation header "https://host-4.invalid/path=<redacted>`,
-		`malformed HTTP status code "QDXDPwdDQ3": redwood`:                 `malformed HTTP status code "<redacted>": redwood`,
+		`xLocation header "https://maple.example/oauth/token": EOF`:        `xLocation header "https://host-4.invalid/path": EOF`,
+		`malformed HTTP status code "QDXDPwdDQ3": redwood`:                 `malformed HTTP status code "<redacted>"`,
 		`xLocation header "https://maple.example/oauth/token": redwood`:    `xLocation header "https://host-4.invalid/path=<redacted>`,
 		`xLocation header \"https://maple.example/oauth/token\": redwood`:  `xLocation header \"<redacted>"`,
 		`xGet "https://maple.example/oauth/token": redwood`:                `xGet "https://host-4.invalid/path=<redacted>`,
 		`login "https://maple.example/oauth/token": redwood`:               `login "https://host-4.invalid/path=<redacted>`,
 		`{"https://maple.example/oauth/token": "redwood"}`:                 `{"https://host-4.invalid/path=<redacted>`,
-		"https://maple.example/password:x: http://c maple.example":         "<redacted> host-4.invalid",
+		"https://maple.example/password:x: http://c maple.example":         "https://host-4.invalid/path: http://host-5.invalid host-4.invalid",
 		`https://maple.example/oauth/token: redwood`:                       `https://host-4.invalid/path=<redacted>`,
 	} {
 		if got := supportDetail(text); got != want {

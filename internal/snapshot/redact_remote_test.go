@@ -76,8 +76,8 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"name inside a path", []string{"SYNTH"}, "see https://h.example/SYNTH/x ok", "see https://host-2.invalid/path ok"},
 		{"local user in a URL", nil, "see https://h.example/~sanitizer-test-account/SYNTH ok", "see https://host-2.invalid/path ok"},
 		{"value read on after a name", []string{"Home SYNTH"}, "passphrase: Home SYNTH: SYNTH1 ok", "passphrase=<redacted> ok"},
-		{"value read on after a URL", nil, "get https://h.example/password:x := SYNTH ok", "get <redacted> ok"},
-		{"value read on after a URL and its colon", nil, "get https://h.example/password:x: SYNTH ok", "get <redacted> ok"},
+		{"value read on after a URL", nil, "get https://h.example/password:x := SYNTH ok", "get https://host-2.invalid/path=<redacted> ok"},
+		{"value read on after a URL and its colon", nil, "get https://h.example/password:x: SYNTH ok", "get https://host-2.invalid/path=<redacted> ok"},
 		{"error after a URL with a key", nil, "get https://h.example/x?token=SYNTH: connection refused", "get https://host-2.invalid/path: connection refused"},
 		{"value read on after a name and its colon", []string{"Home"}, "passphrase: Home: SYNTH ok", "passphrase=<redacted> ok"},
 		{"error after a value and its colon", nil, "token=SYNTH: connection refused", "token=<redacted> connection refused"},
@@ -93,7 +93,7 @@ func TestSupportTextKeepsNoRemoteOrNestedText(t *testing.T) {
 		{"names that overlap in a path", []string{"syn.th", "th.box"}, "see https://h.example/syn.th.box/a/SYNTH ok", "see https://host-2.invalid/path ok"},
 		{"names that overlap in a host", []string{"syn.th", "th.box"}, "see https://syn.th.box.h.example/x?sig=SYNTH ok", "see https://host-2.invalid/path ok"},
 		{"names that overlap under a host", []string{"syn.th", "th.box"}, "resolve SYNTHcorp.syn.th.box failed", "resolve host-2.invalid failed"},
-		{"value read on after names that touch", []string{":", "Home Lab"}, ":https://h.example/password:Home Lab = SYNTH ok", "ssid-1<redacted> ok"},
+		{"value read on after names that touch", []string{":", "Home Lab"}, ":https://h.example/password:Home Lab = SYNTH ok", "ssid-1<redacted>=<redacted> ok"},
 		{"escape before a URL", nil, `read \\srv\share then https://u:SYNTH@h.example/hook/SYNTH1 ok`, "read path-1 then https://host-2.invalid/path ok"},
 		{"name that is a separator", []string{"."}, "peer 10.77.88.99, SYNTH.h.example refused", "peer 10.0.0.1, host-2.invalid refused"},
 		// Hosts, accounts, directories.
@@ -214,6 +214,8 @@ func TestSupportNameIsReplacedBeforeItIsMarked(t *testing.T) {
 // them apart. The texts are put together from what RFC 3986 and RFC 9110 let
 // a server send and from how Go reports it, not from the sanitizer's patterns.
 func TestSupportTextSaysNothingOfASecret(t *testing.T) {
+	skipUnderRace(t)
+	t.Parallel()
 	pinLocalIdentity(t)
 	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // G404: the texts have to be the same in every run.
 	// No letters that spell a key word, so a secret is never one itself.

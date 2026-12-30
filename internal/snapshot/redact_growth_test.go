@@ -120,6 +120,7 @@ func TestSupportHoldsEachWidthOnce(t *testing.T) {
 // Names that each have a length of their own are looked for one by one. Past
 // maxKnownWork the texts go, and no name in them stays.
 func TestSupportSearchStopsAtItsBound(t *testing.T) {
+	t.Parallel()
 	pinLocalIdentity(t)
 	o := Observed{}
 	for n := 1; n <= 3000; n++ {

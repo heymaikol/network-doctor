@@ -727,7 +727,15 @@ func TestInboxesAreDistinctPrivateAndEmpty(t *testing.T) {
 		if err := unix.Fstat(int(in.dir.Fd()), &st); err != nil {
 			t.Fatal(err)
 		}
-		if st.Mode&0o777 != 0o700 || int(st.Uid) != os.Geteuid() || st.Nlink != 2 {
+		var fs unix.Statfs_t
+		if err := unix.Fstatfs(int(in.dir.Fd()), &fs); err != nil {
+			t.Fatal(err)
+		}
+		links := 2
+		if int64(uint32(fs.Type)) == unix.BTRFS_SUPER_MAGIC { //nolint:gosec // G115: the magic numbers all fit in 32 bits.
+			links = 1 // btrfs does not count a directory's links
+		}
+		if st.Mode&0o777 != 0o700 || int(st.Uid) != os.Geteuid() || int(st.Nlink) != links { //nolint:gosec // G115: a small count.
 			t.Fatalf("inbox is mode %o uid %d nlink %d", st.Mode&0o777, st.Uid, st.Nlink)
 		}
 		if names, _ := os.ReadDir(in.Path()); len(names) != 0 {

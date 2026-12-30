@@ -70,6 +70,8 @@ const visibleNames = "check orchard.example again, then 192.0.2.80, 203.0.113.9 
 // TestSupportOutputDoesNotDependOnASecret changes nothing but a secret, and
 // the whole artifact has to stay the same, the numbers of its aliases too.
 func TestSupportOutputDoesNotDependOnASecret(t *testing.T) {
+	skipUnderRace(t)
+	t.Parallel()
 	pinLocalIdentity(t)
 	for place, encode := range secretPlaces {
 		for _, text := range secretTexts {
@@ -97,6 +99,8 @@ func TestSupportOutputDoesNotDependOnASecret(t *testing.T) {
 // TestSupportOutputDoesNotDependOnRandomSecrets does the same with several
 // texts in one artifact and secrets made of the pieces names are made of.
 func TestSupportOutputDoesNotDependOnRandomSecrets(t *testing.T) {
+	skipUnderRace(t)
+	t.Parallel()
 	pinLocalIdentity(t)
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // The same cases each time.
 	secret := func() string {

@@ -113,6 +113,7 @@ func TestSupportSerializationContainsNoSensitiveOriginals(t *testing.T) {
 // support file through a whole headless run. Every secret is a synthetic
 // sentinel, and want, when set, is the sentence that has to survive around it.
 func TestSupportRedactsWholeCredentialValues(t *testing.T) {
+	t.Parallel()
 	pinLocalIdentity(t)
 	cases := []struct{ text, want string }{
 		{text: "banner: 220 synth.example ESMTP token=SYNTH_CANARY_A,SYNTH_CANARY_B x-auth-token: Bearer SYNTH_CANARY_A"},
@@ -243,6 +244,8 @@ func FuzzCredentialValue(f *testing.F) {
 	f.Add(uint8(0), uint8(0), uint8(2), "", ` password:`)
 	f.Add(uint8(0), uint8(0), uint8(6), "", ` password:"abcd`)
 	f.Add(uint8(3), uint8('c'), uint8(5), "\x1b", "\xea\x80\x00\xea\xea\"\"\"")
+	// The key and the start of the value read as an account, the rest as a path.
+	f.Add(uint8(0), uint8(1), uint8('n'), "@:/", "t7yt7@")
 	f.Fuzz(func(t *testing.T, key, separator, form uint8, before, after string) {
 		keys := []string{"token", `"token"`, `"session_token"`, "X-Auth-Token", "DB_PASSWORD", "'api-key'"}
 		separators := []string{"=", ":", " = ", ": ", ":=", " => ", "==", "::"}

@@ -61,3 +61,23 @@ func TestSupportReadsARepeatedBeginningOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestSupportReadsOnFromEachHiddenPartOnce has texts in which every hidden part
+// runs on through all that follow it.
+func TestSupportReadsOnFromEachHiddenPartOnce(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, text := range []string{"x.y@nas'", `host:\"a@b&amp;`} {
+		read := func(size int) time.Duration {
+			s := supportFixture()
+			s.Checks[0].Detail = strings.Repeat(text, size/len(text))
+			start := time.Now()
+			SanitizeForSupport(s)
+			return time.Since(start)
+		}
+		few := min(read(8<<10), read(8<<10), read(8<<10))
+		// 32 times the text takes about 32 times as long, and not 1,000 times.
+		if many := read(256 << 10); many > 100*few+time.Second/2 {
+			t.Errorf("%q: %v, and 32 times the text %v", text, few, many)
+		}
+	}
+}

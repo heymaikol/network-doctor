@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"net/url"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -201,7 +202,7 @@ func TestSupportFreeTextAliasPrecedenceKeepsOrdinaryTableNumbering(t *testing.T)
 	}
 }
 
-func TestSupportFreeTextAliasPrecedenceAllocatesOnlyThroughAmbiguity(t *testing.T) {
+func TestSupportAliasesAreAllInPlaceBeforeOutput(t *testing.T) {
 	pinLocalIdentity(t)
 	s := Snapshot{Schema: Schema, CreatedAt: "2026-08-25T12:00:00Z",
 		Tool: Tool{Version: "dev", OS: "linux", Arch: "amd64"},
@@ -222,8 +223,8 @@ func TestSupportFreeTextAliasPrecedenceAllocatesOnlyThroughAmbiguity(t *testing.
 	if got := r.aliases["route-table"]["corp-wifi"]; got != "route-table-2" {
 		t.Errorf("ambiguous table alias = %q, want route-table-2", got)
 	}
-	if got := r.aliases["route-table"]["after"]; got != "" {
-		t.Errorf("later table allocated during finishCollection: %q", got)
+	if got := r.aliases["route-table"]["after"]; got != "route-table-3" {
+		t.Errorf("later table alias = %q, want route-table-3", got)
 	}
 }
 
@@ -430,7 +431,7 @@ func TestSupportTextIdentitiesAreReservedBeforeAllocation(t *testing.T) {
 		"sanitizer-test", "user-1", "ssid-1", "CafeWifi")
 
 	var named []string
-	for _, match := range identityTextRE.FindAllStringSubmatch(got.Checks[0].Detail, -1) {
+	for _, match := range regexp.MustCompile(`(?i)(username|user|hostname|host|machine|ssid)=([^\s,;]+)`).FindAllStringSubmatch(got.Checks[0].Detail, -1) {
 		named = append(named, match[2])
 	}
 	if len(named) != 8 {
@@ -447,7 +448,7 @@ func TestSupportTextIdentitiesAreReservedBeforeAllocation(t *testing.T) {
 			t.Errorf("distinct originals collapsed onto %q", pair[0])
 		}
 	}
-	cert := certificateHostRE.FindStringSubmatch(got.Checks[0].Fix)
+	cert := regexp.MustCompile(`(certificate is for) ([^,:;\s]+)`).FindStringSubmatch(got.Checks[0].Fix)
 	if cert == nil || cert[2] == corp || cert[2] == literal1 || cert[2] == literal2 || cert[2] == local ||
 		!strings.HasSuffix(got.Checks[0].Fix, "retry "+cert[2]) {
 		t.Errorf("fix = %q, want the certificate host as its own repeated identity", got.Checks[0].Fix)

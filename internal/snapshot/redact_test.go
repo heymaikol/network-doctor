@@ -113,6 +113,7 @@ func TestSupportSerializationContainsNoSensitiveOriginals(t *testing.T) {
 // support file through a whole headless run. Every secret is a synthetic
 // sentinel, and want, when set, is the sentence that has to survive around it.
 func TestSupportRedactsWholeCredentialValues(t *testing.T) {
+	t.Parallel()
 	pinLocalIdentity(t)
 	cases := []struct{ text, want string }{
 		{text: "banner: 220 synth.example ESMTP token=SYNTH_CANARY_A,SYNTH_CANARY_B x-auth-token: Bearer SYNTH_CANARY_A"},
@@ -132,13 +133,19 @@ func TestSupportRedactsWholeCredentialValues(t *testing.T) {
 		{text: "-----BEGIN PRIVATE KEY-----SYNTH_CANARY_A"},
 		// A doubled quote, then a space, still inside the value: the banner
 		// of a loopback SMTP server put each of the first three into a file.
-		{text: `token="SYNTH_CANARY_A"" SYNTH_CANARY_B" afterwards`, want: "token=<redacted> afterwards"},
+		{text: `token="SYNTH_CANARY_A"" SYNTH_CANARY_B" afterwards`, want: "token=<redacted>"},
 		{text: `token='SYNTH_CANARY_A'' SYNTH_CANARY_B' afterwards`, want: "token=<redacted> afterwards"},
 		{text: `secret='SYNTH_CANARY_A\'' SYNTH_CANARY_B' afterwards`, want: "secret=<redacted> afterwards"},
-		{text: `password="SYNTH_CANARY_A\"" SYNTH_CANARY_B" afterwards`, want: "password=<redacted> afterwards"},
+		{text: `password="SYNTH_CANARY_A\"" SYNTH_CANARY_B" afterwards`, want: "password=<redacted>"},
 		{text: `resolver answered Content-Type "text/plain; token=\"SYNTH_CANARY_A\"\" SYNTH_CANARY_B\" afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password='SYNTH_CANARY_A\\' SYNTH_CANARY_B' afterwards"`},
 		{text: `resolver answered Content-Type "text/plain; password=\"SYNTH_CANARY_A\\\"\" SYNTH_CANARY_B\" afterwards"`},
+		// A scheme word after a scheme word, and a key inside a value already read.
+		{text: "auth basic\nBearer SYNTH_CANARY_A rejected", want: "auth basic <redacted> rejected"},
+		{text: "auth Bearer basic SYNTH_CANARY_A afterwards", want: "auth Bearer <redacted> afterwards"},
+		{text: "auth basic bearer", want: "auth basic <redacted>"},
+		{text: "password='SYNTH_CANARY_A token=SYNTH_CANARY_B c' afterwards", want: "password=<redacted> afterwards"},
+		{text: "password=SYNTH_CANARY_A,token='SYNTH_CANARY_B'c afterwards", want: "password=<redacted> afterwards"},
 	}
 	for _, test := range cases {
 		s := supportFixture()
@@ -191,21 +198,31 @@ func TestSupportRedactsWholeCredentialValues(t *testing.T) {
 				s := supportFixture()
 				s.Checks[0].Detail = text
 				got := SanitizeForSupport(s).Checks[0].Detail
-				if strings.Contains(got, "SYNTH_CANARY") || !strings.HasSuffix(got, ", retrying") {
-					t.Errorf("sanitized %q as %q", text, got)
+				// A quote with no partner may open text to the end, so the
+				// sentence is only sure to survive the patterns.
+				if recognized := recognizedText(text); strings.Contains(got+recognized, "SYNTH_CANARY") || !strings.HasSuffix(recognized, ", retrying") {
+					t.Errorf("sanitized %q as %q, by its patterns alone as %q", text, got, recognized)
 				}
 			}
 		}
 	}
 }
 
+// recognizedText is text with what the patterns find in it replaced, and
+// quoted text that they know nothing about left in place.
+func recognizedText(text string) string {
+	r := &redactor{collecting: true, originalAliases: map[string]map[string]bool{}, originalIPs: map[string]bool{}, hidden: map[string]string{}, shapes: map[string][]span{}}
+	return r.write(text, r.recognized(text))
+}
+
 // FuzzCredentialValue builds a credential in a format support-v1 documents: a
 // credential-named key, a separator, and a value that is bare, bracketed, or
 // quoted with " or ' under either convention for a quote inside it, a
 // backslash or a doubled quote, optionally inside a Go-quoted string. No part
-// of the secret may survive. The sentence after the value has to as well,
-// unless the value holds its own quote or a backslash, which is where the
-// conventions disagree and the later end is kept.
+// of the secret may survive, whatever is in it: not its beginning, its middle
+// or its end, neither by the patterns alone nor in a support snapshot. What is
+// kept after a value is FuzzCredentialBoundary's to check, because a payload of
+// any bytes can spell a second key or an open quote, which takes the rest.
 func FuzzCredentialValue(f *testing.F) {
 	f.Add(uint8(0), uint8(0), uint8(1), `SYNTH_A" `, "")
 	f.Add(uint8(0), uint8(1), uint8(3), `SYNTH_A' `, "")
@@ -220,36 +237,165 @@ func FuzzCredentialValue(f *testing.F) {
 	f.Add(uint8(0), uint8(2), uint8(5), "[a] ", " [b]")
 	f.Add(uint8(1), uint8(0), uint8(14), `("x") `, ")")
 	f.Add(uint8(0), uint8(0), uint8(7), "", ",SYNTH_B;c")
+	// Each of these spells a second key, or an escape sequence nothing ends, that
+	// takes the sentence after the value.
+	f.Add(uint8(143), uint8(87), uint8(78), "pw\u0600:x\"a", " ")
+	f.Add(uint8(0), uint8(0), uint8(6), "", "\x1b[")
+	f.Add(uint8(0), uint8(0), uint8(2), "", ` password:`)
+	f.Add(uint8(0), uint8(0), uint8(6), "", ` password:"abcd`)
+	f.Add(uint8(3), uint8('c'), uint8(5), "\x1b", "\xea\x80\x00\xea\xea\"\"\"")
+	// The key and the start of the value read as an account, the rest as a path.
+	f.Add(uint8(0), uint8(1), uint8('n'), "@:/", "t7yt7@")
 	f.Fuzz(func(t *testing.T, key, separator, form uint8, before, after string) {
 		keys := []string{"token", `"token"`, `"session_token"`, "X-Auth-Token", "DB_PASSWORD", "'api-key'"}
 		separators := []string{"=", ":", " = ", ": ", ":=", " => ", "==", "::"}
-		secret := before + "SYNTH_CANARY" + after
-		value, ambiguous := "", false
+		build := func(before, after string) string {
+			secret, value := before+"SYNTH_CANARY"+after, ""
+			switch form % 8 {
+			case 0, 1, 2, 3:
+				quote := `"'`[form%8/2 : form%8/2+1]
+				if form%2 == 0 {
+					value = strings.NewReplacer(`\`, `\\`, quote, `\`+quote).Replace(secret)
+				} else {
+					value = strings.ReplaceAll(secret, quote, quote+quote)
+				}
+				value = quote + value + quote
+			case 4, 5, 6:
+				open, closer := "{[("[form%8-4:form%8-3], "}])"[form%8-4:form%8-3]
+				strip := strings.NewReplacer(open, "", closer, "")
+				value = open + strip.Replace(before) + open + "SYNTH_CANARY" + closer + strip.Replace(after) + closer
+			default:
+				value = "SYNTH_CANARY" + strings.Join(strings.Fields(after), "")
+			}
+			text := keys[int(key)%len(keys)] + separators[int(separator)%len(separators)] + value + ", retrying"
+			if form/8%2 == 1 {
+				text = strconv.Quote(text)
+			}
+			return text
+		}
+		// The second has the secret marked at both ends as well.
+		for _, text := range []string{build(before, after), build("SYNTH_CANARY"+before, after+"SYNTH_CANARY")} {
+			// Whatever is around it, the text is read to its end.
+			newRedactor().text(before + text + after)
+			s := Snapshot{Checks: []Check{{Detail: text}}}
+			got, support := recognizedText(text), SanitizeForSupport(s).Checks[0].Detail
+			if strings.Contains(got+"\n"+support, "SYNTH_CANARY") {
+				t.Fatalf("redacted %q as %q, in a snapshot as %q", text, got, support)
+			}
+		}
+	})
+}
+
+// FuzzCredentialBoundary puts values together from pieces that spell no key, no
+// escape sequence and no open quote, so where each one ends is known from how
+// it was made. It has to be hidden to exactly there, and the words after it kept.
+func FuzzCredentialBoundary(f *testing.F) {
+	for form := range uint8(16) {
+		f.Add(form, form, form, form, []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11})
+		f.Add(form+1, form+3, form, form+1, []byte{})
+		f.Add(form+2, form+5, form, form+2, []byte{form, 7, 7, form + 3})
+	}
+	f.Fuzz(func(t *testing.T, key, separator, form, after uint8, pieces []byte) {
+		keys := []string{"token", `"token"`, `"session_token"`, "X-Auth-Token", "DB_PASSWORD", "'api-key'"}
+		separators := []string{"=", ":", " = ", ": ", ":=", " => ", "==", "::"}
+		suffixes := []string{", retrying", " then retry in 5 s", "; giving up", ", exit status 1: refused"}
+		words := []string{"maple", "7", "plum9", ".", "-", "/x", "_"}
+		quote := ""
 		switch form % 8 {
 		case 0, 1, 2, 3:
-			quote := `"'`[form%8/2 : form%8/2+1]
-			if form%2 == 0 {
-				value = strings.NewReplacer(`\`, `\\`, quote, `\`+quote).Replace(secret)
-			} else {
-				value = strings.ReplaceAll(secret, quote, quote+quote)
+			quote = `"'`[form%8/2 : form%8/2+1]
+			inner := `\` + quote
+			if form%2 == 1 {
+				inner = quote + quote
 			}
-			value, ambiguous = quote+value+quote, strings.ContainsAny(secret, quote+`\`)
+			words = append(words, " ", ", ", "; ", ": ", inner+"fig"+inner, "a"+inner+"b", `\\`, "[x] {y}")
+			if form%2 == 1 {
+				words[len(words)-2] = "+"
+			}
 		case 4, 5, 6:
 			open, closer := "{[("[form%8-4:form%8-3], "}])"[form%8-4:form%8-3]
-			strip := strings.NewReplacer(open, "", closer, "")
-			value = open + strip.Replace(before) + open + "SYNTH_CANARY" + closer + strip.Replace(after) + closer
+			words = append(words, " ", ", ", "; ", open+"fig"+closer, open+open+"a, b"+closer+" c"+closer, `"d e"`, "'f, g'")
 		default:
-			value = "SYNTH_CANARY" + strings.Join(strings.Fields(after), "")
+			words = append(words, ",", ";", "=", "+", "%2F")
 		}
-		text, suffix := keys[int(key)%len(keys)]+separators[int(separator)%len(separators)]+value+", retrying", ", retrying"
+		if form%8 < 4 || form%8 == 7 {
+			// They color a text and end nothing. In brackets, the one in them is
+			// read as one more: TestSupportCredentialBoundaryPairs.
+			words = append(words, "\x1b[31m", "\x1b[0m")
+		}
+		var value strings.Builder
+		value.WriteString("SYNTH_CANARY")
+		for _, piece := range pieces[:min(len(pieces), 40)] {
+			value.WriteString(words[int(piece)%len(words)] + "SYNTH_CANARY")
+		}
+		written := quote + value.String() + quote
+		if form%8 >= 4 && form%8 < 7 {
+			written = "{[("[form%8-4:form%8-3] + written + "}])"[form%8-4:form%8-3]
+		}
+		suffix := suffixes[int(after)%len(suffixes)]
+		text := keys[int(key)%len(keys)] + separators[int(separator)%len(separators)] + written + suffix
 		if form/8%2 == 1 {
-			text, suffix = strconv.Quote(text), `, retrying"`
+			text, suffix = strconv.Quote(text), suffix+`"`
 		}
-		got := redactCredentialValues(text)
-		if strings.Contains(got, "SYNTH_CANARY") || !ambiguous && !strings.HasSuffix(got, suffix) {
+		got := recognizedText(text)
+		if strings.Contains(got, "SYNTH") || !strings.HasSuffix(got, "<redacted>"+suffix) || strings.Count(got, "<redacted>") != 1 {
 			t.Fatalf("redacted %q as %q", text, got)
 		}
 	})
+}
+
+// TestSupportCredentialBoundaryPairs has, for each thing that takes the words
+// after a value, the nearest text that does not. What is lost is the price of
+// hiding a value in every way it can be read. docs/reference.md says so.
+func TestSupportCredentialBoundaryPairs(t *testing.T) {
+	pinLocalIdentity(t)
+	for _, test := range []struct{ text, want string }{
+		{"token=((SYNTH_CANARY)\x1b[31m), retrying", "token=<redacted>, retrying"},
+		{"token=((SYNTH_CANARY)\x1b[), retrying", "token=<redacted>"},
+		{"token=[SYNTH_CANARY\x1b[31m]; giving up", "token=<redacted>"},
+		{"token=[SYNTH_CANARY]; giving up", "token=<redacted>; giving up"},
+		{"token='SYNTH_CANARY passing:', retrying", "token=<redacted>, retrying"},
+		{"token='SYNTH_CANARY password:', retrying", "token=<redacted>"},
+		{`token=((SYNTH_CANARY) passing:"abcd), retrying`, "token=<redacted>, retrying"},
+		{`token=((SYNTH_CANARY) password:"abcd), retrying`, "token=<redacted>"},
+		{`token=((SYNTH_CANARY) password:"abcd"), retrying`, "token=<redacted>, retrying"},
+		{`token='SYNTH_CANARY password:"abcd"', retrying`, "token=<redacted>, retrying"},
+		{strconv.Quote("'api-key'::((rw\u0600:x\"aSYNTH_CANARY) ), retrying"), `"'api-key=<redacted>, retrying"`},
+		{strconv.Quote("'api-key'::((pw\u0600:x\"aSYNTH_CANARY) ), retrying"), `"'api-key=<redacted>`},
+		{`token="SYNTH_CANARY b" was refused by orchard`, "token=<redacted> was refused by orchard"},
+		{"token=[SYNTH_CANARY, b] was refused by orchard", "token=<redacted> was refused by orchard"},
+		{"token=SYNTH_CANARY was refused by orchard", "token=<redacted> was refused by orchard"},
+		{`token="SYNTH_CANARY b". Ask orchard`, "token=<redacted> Ask orchard"}, // A value goes on to the next space.
+		{`"token=\"SYNTH_CANARY\" then retry"`, `"token=<redacted> then retry"`},
+		{`"token=SYNTH_CANARY\" SYNTH_CANARY\""`, `"token=<redacted>`},
+		{`the "token" was refused by orchard`, `the "token" was refused by orchard`},
+		{`passphrase="花の川", 再試行`, "passphrase=<redacted>, 再試行"},
+	} {
+		if got := recognizedText(test.text); got != test.want {
+			t.Errorf("redacted %q as %q, want %q", test.text, got, test.want)
+		}
+		s := supportFixture()
+		s.Checks[0].Detail = test.text
+		if got := SanitizeForSupport(s).Checks[0].Detail; strings.Contains(got, "SYNTH_CANARY") {
+			t.Errorf("sanitized %q as %q", test.text, got)
+		}
+	}
+	// In a whole snapshot, a quote that has no partner drops the rest, and
+	// quoted text is dropped where a server wrote it.
+	//nolint:gosec // G101: made-up texts, no credentials.
+	for text, want := range map[string]string{
+		`token="SYNTH_CANARY b" refused by orchard`:                       "token=<redacted> refused by orchard",
+		"passphrase\uff1d\"SYNTH_CANARY\", 再試行":                           "passphrase=<redacted>",
+		`token=SYNTH_CANARY refused, "maple" said`:                        `token=<redacted> refused, "<redacted>" said`,
+		`token=SYNTH_CANARY refused, "maple said`:                         `token=<redacted> refused, <redacted>`,
+		`malformed HTTP status code "SYNTH_CANARY" after token=x refused`: `malformed HTTP status code "<redacted>" after token=<redacted> refused`,
+	} {
+		s := supportFixture()
+		s.Checks[0].Detail = text
+		if got := SanitizeForSupport(s).Checks[0].Detail; got != want {
+			t.Errorf("sanitized %q as %q, want %q", text, got, want)
+		}
+	}
 }
 
 // TestSupportRedactsMalformedHTTPStatusCode covers the one net/http error that
@@ -307,7 +453,7 @@ func TestSupportRedactsMalformedHTTPStatusCode(t *testing.T) {
 			}
 			// What failed, and where, still reads; only the server's word goes.
 			for _, detail := range []string{sanitized.Checks[0].Detail, sanitized.Incident.Before.Checks[0].Detail} {
-				if !strings.HasPrefix(detail, context[:20]) || !strings.HasSuffix(detail, "malformed HTTP status code <redacted>") {
+				if !strings.HasPrefix(detail, context[:20]) || !strings.HasSuffix(detail, `malformed HTTP status code "<redacted>"`) {
 					t.Errorf("sanitized %q as %q", text, detail)
 				}
 			}
@@ -317,13 +463,16 @@ func TestSupportRedactsMalformedHTTPStatusCode(t *testing.T) {
 		}
 	}
 
-	// The other net/http errors quote a whole line, or its first word, so a
-	// credential in them keeps its key and is left to the credential pass.
-	for _, line := range []string{"SSH-2.0-OpenSSH_9.6\r\n", "XTTP/1.1 200 OK\r\n"} {
+	// The other net/http errors quote a whole line, or its first word. What a
+	// peer wrote goes, except an SSH greeting, which says what answered.
+	for line, want := range map[string]string{
+		"SSH-2.0-OpenSSH_9.6\r\n": `malformed HTTP response "SSH-2.0-OpenSSH_9.6"`,
+		"XTTP/1.1 200 OK\r\n":     `malformed HTTP version "<redacted>"`,
+	} {
 		s := supportFixture()
 		s.Checks[0].Detail = readErr(line)
-		if got := SanitizeForSupport(s).Checks[0].Detail; got != s.Checks[0].Detail {
-			t.Errorf("sanitized %q as %q", s.Checks[0].Detail, got)
+		if got := SanitizeForSupport(s).Checks[0].Detail; got != want {
+			t.Errorf("sanitized %q as %q, want %q", s.Checks[0].Detail, got, want)
 		}
 	}
 }

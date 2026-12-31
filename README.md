@@ -252,6 +252,8 @@ Still stuck after the free guides? [Personal Network Diagnosis](https://networkd
 
 </details>
 
+[![Network Doctor on The Terminal Index](https://cli.masoko.net/badge/network-doctor.svg)](https://cli.masoko.net/tools/network-doctor/)
+
 ## License
 
 [Apache License 2.0](LICENSE).

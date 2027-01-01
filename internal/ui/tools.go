@@ -172,7 +172,7 @@ func traceAnswer(lines []string) string {
 // What dig says when something did come back although it gave up, and when the
 // reply itself was broken.
 var (
-	digHeard  = regexp.MustCompile(`Truncated|mismatch|unexpected|;; Got `)
+	digHeard  = regexp.MustCompile(`Truncated|mismatch|unexpected|short \(< header size\)|;; Got `)
 	digBroken = regexp.MustCompile(`malformed|extra bytes|;; Got bad packet`)
 )
 

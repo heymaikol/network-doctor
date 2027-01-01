@@ -159,6 +159,7 @@ func TestDigSaysWhatTheServerAnswered(t *testing.T) {
 		"another class":       {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tCH\tA\t203.0.113.9\n", ""},
 		"not an address":      {head("NOERROR", "A", 1) + ";; ANSWER SECTION:\nshop.example.\t300\tIN\tA\t203.0.113\n", ""},
 		"TCP refused":         {";; Truncated, retrying in TCP mode.\n;; Connection to 192.0.2.53#53(192.0.2.53) for shop.example failed: connection refused.\n;; no servers could be reached", ""},
+		"short reply":         {";; Warning: short (< header size) message received\n;; communications error to 192.0.2.53#53: timed out\n;; no servers could be reached", ""},
 		"another question":    {";; ;; Question section mismatch: got other.example/A/IN\n;; communications error to 192.0.2.53#53: timed out\n;; no servers could be reached", ""},
 	} {
 		m := newModel(mustTarget(t, "example.com:443"), false)

@@ -318,3 +318,27 @@ func TestExpiredCertificateExplanationDefersToTheClock(t *testing.T) {
 		t.Errorf("headline %q states the expiry as fact", e.Headline)
 	}
 }
+
+// The general check compares two lookups of Network Doctor's own test name. The
+// reader neither typed that name nor opened a site.
+func TestComparedTestNameIsNotTheReadersName(t *testing.T) {
+	v4 := func(s string) []net.IP { return []net.IP{net.ParseIP(s)} }
+	order := planOrder(t, nil)
+	for want, system := range map[DiagnosisID]ProbeResult{
+		DiagnosisSystemDNSFailure: {Status: StatusFail, Cause: DNSCauseTimeout},
+		DiagnosisDNSDisagreement:  {Status: StatusPass, Addrs: v4("198.51.100.7")},
+	} {
+		res := settle(t, nil, order, map[ProbeID]ProbeResult{
+			ProbeInternet:  egress(FamilyReachable, FamilyReachable),
+			ProbeDNS:       system,
+			ProbeDNSPublic: {DNSNameScope: "absolute", Status: StatusPass, Addrs: v4("192.0.2.80")},
+		})
+		d := Interpret(nil, order, res)
+		if len(d.Findings) != 1 || d.Findings[0].ID != want {
+			t.Fatalf("findings = %+v, want %s", d.Findings, want)
+		}
+		if e := d.Explain(nil, order, res); strings.Contains(e.TryFirst, "Check the name") || strings.Contains(e.TryFirst, "same site") {
+			t.Errorf("%s speaks of a name the reader never typed: %q", want, e.TryFirst)
+		}
+	}
+}

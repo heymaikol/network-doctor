@@ -235,7 +235,7 @@ func connIP(addr net.Addr) net.IP {
 
 func (o *netops) quicProbe(host string, port int) func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
 	return func(ctx context.Context, _ map[ProbeID]ProbeResult) ProbeResult {
-		ips, _, err := o.lookupIPRetrying(ctx, host)
+		ips, _, err := o.lookupIPRetrying(ctx, host+".")
 		if err != nil || len(ips) == 0 {
 			return ProbeResult{Status: StatusNA, Detail: "cannot resolve QUIC endpoint " + host + ": unable to determine UDP/443 reachability"}
 		}

@@ -424,7 +424,7 @@ func TestWatchFingerprintCoversAllStructFields(t *testing.T) {
 		"Families", "Portal", "Attempts",
 	}
 	omittedProbeResult := []string{
-		"ID", "answerComparison", "DNSNameScope",
+		"ID", "answerComparison", "DNSNameScope", "testName",
 		"acquisition", "Dur", "reusedFrom",
 		"Detail", "DetailKey", "HTTPStatusCode", "Fix", "clockOffset", "Medium",
 	}

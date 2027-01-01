@@ -336,7 +336,7 @@ func TestRefusedAttemptsAreNotRefutedByAnUnrelatedSuccessfulAddress(t *testing.T
 }
 
 // The diagnosis compares system and public DNS only for explicitly absolute
-// input (docs/reference.md, dnsNamesComparable). A relative name can be
+// input and its own test name (docs/reference.md, dnsNamesComparable). A relative name can be
 // expanded by the system resolver's search list, which the rooted public query
 // never gets, so the two lookups may be about different questions.
 func TestDNSNameRulesNeedAbsoluteScope(t *testing.T) {
@@ -388,8 +388,8 @@ func TestDNSNameRulesNeedAbsoluteScope(t *testing.T) {
 			o.Evidence.ResolverLookups[i].Name = diagnostic.ConnectivityProbeHost
 		}
 		setLookup(&o, 0, lookupFailed)
-		if semanticRule(t, ConditionSystemDNSFailure).observed(o) {
-			t.Fatal("generic check established a name-level condition its relative public query cannot support")
+		if !semanticRule(t, ConditionSystemDNSFailure).observed(o) {
+			t.Fatal("generic check asks both resolvers for one absolute name, but the failed one was not established")
 		}
 	})
 	t.Run("target rules keep system addresses for relative names", func(t *testing.T) {

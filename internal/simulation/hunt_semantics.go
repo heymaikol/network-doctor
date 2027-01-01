@@ -147,10 +147,9 @@ func caseObservation(report *Report, truth ObservedTruth) observation {
 // dnsNameComparable mirrors the diagnosis's dnsNamesComparable: a name-level
 // comparison needs the public query to be the explicitly absolute input. A
 // relative name may be search-expanded by the system resolver, and the public
-// query is rooted, so the two lookups need not be about one question. The
-// generic check's bare default host is rooted too, so it never qualifies.
+// query is rooted, so the two lookups need not be about one question.
 func dnsNameComparable(o observation) bool {
-	name := diagnostic.ConnectivityProbeHost
+	name := diagnostic.ConnectivityProbeName
 	if o.Target != "" {
 		target, err := diagnostic.ParseTarget(o.Target)
 		if err != nil || target.IP != nil {

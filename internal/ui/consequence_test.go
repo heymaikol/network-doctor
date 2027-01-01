@@ -170,7 +170,7 @@ func TestChecksPanelMarksCollateralFailures(t *testing.T) {
 				})
 				return m
 			},
-			actual: diagnostic.ProbeQUIC,
+			actual: diagnostic.ProbeProxy,
 		},
 		{
 			name:  "offline against a target",

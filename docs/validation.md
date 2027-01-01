@@ -147,6 +147,10 @@ docker run --rm -v "$PWD":/gh -e GITHUB_WORKSPACE=/gh \
 go run ./cmd/docsite -verify _site
 ```
 
+The walk gives a box with `onclick` around controls one test click. It does not
+notice an action that answers late or shows nothing. If you add such a box, try
+its action with the keyboard yourself.
+
 The site generator replaces an empty directory, or one containing its
 `.docsite-generated` marker. A non-empty directory without the marker is
 refused and left unchanged, so an older `_docsite` must be moved aside once.

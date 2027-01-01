@@ -40,9 +40,13 @@ type goreleaserBuild struct {
 type goreleaserConfig struct {
 	Builds   []goreleaserBuild `yaml:"builds"`
 	Archives []struct {
-		ID  string   `yaml:"id"`
-		IDs []string `yaml:"ids"`
+		ID           string   `yaml:"id"`
+		IDs          []string `yaml:"ids"`
+		NameTemplate string   `yaml:"name_template"`
 	} `yaml:"archives"`
+	Release struct {
+		Header string `yaml:"header"`
+	} `yaml:"release"`
 	NFPMs []struct {
 		IDs      []string      `yaml:"ids"`
 		Bindir   string        `yaml:"bindir"`
@@ -70,6 +74,23 @@ func loadGoreleaserConfig(t *testing.T) goreleaserConfig {
 		t.Fatalf("unexpected config shape: %d builds, %d nfpms", len(cfg.Builds), len(cfg.NFPMs))
 	}
 	return cfg
+}
+
+// The release page links straight to the Windows ZIPs. Those links hold only
+// while the archives keep goreleaser's default names.
+func TestReleaseHeaderLinksTheWindowsZips(t *testing.T) {
+	cfg := loadGoreleaserConfig(t)
+	for _, a := range cfg.Archives {
+		if a.NameTemplate != "" {
+			t.Errorf("archive %s has its own name_template; update the links in release.header", a.ID)
+		}
+	}
+	for label, arch := range map[string]string{"Windows x64 (most PCs)": "amd64", "Windows ARM64": "arm64"} {
+		want := "[" + label + "](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_" + arch + ".zip)"
+		if !strings.Contains(cfg.Release.Header, want) {
+			t.Errorf("release.header does not link %s", want)
+		}
+	}
 }
 
 // linuxBinaries is the contract every Linux install path owes the user.
@@ -305,24 +326,81 @@ func TestReleaseWorkflowDoesNotBuildCOPRAutomatically(t *testing.T) {
 	}
 }
 
+// linuxInstallProblems names what a Linux user would do wrong with this page. It
+// looks at the step a person follows, so the same words elsewhere do not count.
+func linuxInstallProblems(page string) (problems []string) {
+	_, linux, _ := strings.Cut(page, `id="fedora-stable-and-rawhide-prebuilt-release-rpm"`)
+	linux, _, _ = strings.Cut(linux, "\n</details>")
+	_, alpine, _ := strings.Cut(page, "\n**Alpine**\n")
+	alpine, _, _ = strings.Cut(alpine, "\n</details>")
+	step := func(from, to string) string {
+		_, text, _ := strings.Cut(linux, "\n"+from)
+		text, _, _ = strings.Cut(text, "\n"+to)
+		return text
+	}
+	download, install := step("1. **Download the package**", "2. "), step("3. **Install it**", "4. ")
+	for _, want := range []struct{ step, text, problem string }{
+		{download, "\n   | Fedora, RHEL, Rocky, Alma | Pick |\n   | --- | --- |\n   | `x86_64` (Intel, AMD) | `…_amd64.rpm` |\n   | `aarch64` (ARM) | `…_arm64.rpm` |\n\n", "each processor needs its own .rpm"},
+		{download, "`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others. Anything else: **stop**, not supported.", "uname names the kernel, and a 32-bit Debian often runs a 64-bit one"},
+		{download, "Anything else: **stop**, not supported.", "another processor has to stop here"},
+		{download, "does not end in `.sbom.json`", "the .sbom.json beside the package is not the package"},
+		{download, "releases/latest), then **Assets**", "the files are under Assets"},
+		{install, "Put the full name of your file in place of `FILENAME` and keep the `./`.", "the command needs the full name of the file"},
+		{install, "you need to be an administrator", "the command needs an administrator"},
+		{install, "\n   **Fedora, RHEL, Rocky, Alma:**\n\n   ```sh\n   sudo dnf install ./FILENAME\n   ```\n", "the install step needs the command for the downloaded .rpm"},
+		{install, "**`dnf` will not update it:** the package adds no update repository.", "nobody may wait for dnf to update it"},
+		{install, "**Installed from COPR before?** That repository is no longer updated. Your version may be old.", "a copy from COPR may be old"},
+		{linux, "The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", "the package does not need Go"},
+		{alpine, "\n| `apk --print-arch` prints | Pick on the ", "uname names the kernel, and a 32-bit Alpine can run on a 64-bit one"},
+	} {
+		if !strings.Contains(want.step, want.text) {
+			problems = append(problems, want.problem)
+		}
+	}
+	if strings.Contains(page, "copr enable") {
+		problems = append(problems, "the COPR repository is retired")
+	}
+	return problems
+}
+
 func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 	data, err := os.ReadFile("docs/installation.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, fedora, ok := strings.Cut(string(data), "\n### Fedora (stable and Rawhide): prebuilt release RPM\n")
-	if !ok {
-		t.Fatal("installation guide has no Fedora section")
+	page := strings.ReplaceAll(string(data), "\r\n", "\n")
+	for _, problem := range linuxInstallProblems(page) {
+		t.Error("docs/installation.md: " + problem)
 	}
-	fedora, _, ok = strings.Cut(fedora, "\n### ")
-	if !ok {
-		t.Fatal("installation guide's Fedora section never ends")
-	}
-	if !strings.Contains(fedora, "dnf install ./network-doctor_") {
-		t.Error("Fedora installation guide must document the prebuilt release RPM")
-	}
-	if strings.Contains(fedora, "dnf copr enable") {
-		t.Error("Fedora installation guide must not recommend the retired COPR channel")
+	command := "   ```sh\n   sudo dnf install ./FILENAME\n   ```\n"
+	for name, edit := range map[string][]string{
+		"swapped processors":          {"`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`", "`…_amd64.rpm`", "`…_x.rpm`", "`…_arm64.rpm`"},
+		"a .deb for Fedora":           {"`…_arm64.rpm`", "`…_arm64.deb`"},
+		"a wildcard":                  {"dnf install ./FILENAME", "dnf install ./*.rpm"},
+		"no word on the file name":    {"Put the full name of your file in place of `FILENAME` and keep the `./`. ", ""},
+		"no word on Assets":           {", then **Assets**", ""},
+		"no stop":                     {"Anything else: **stop**, not supported. ", ""},
+		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
+		"uname on Alpine":             {"`apk --print-arch` prints", "`uname -m` prints"},
+		"no sudo":                     {"sudo dnf install", "dnf install"},
+		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
+		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
+		"no word on an administrator": {" `sudo` asks for your password: you need to be an administrator.", ""},
+		"COPR":                        {"**Installed from COPR before?**", "`sudo dnf copr enable x/y` **Installed from COPR before?**"},
+		"no word on updates":          {"**`dnf` will not update it:** the package adds no update repository.", ""},
+		"no word on an old COPR copy": {" That repository is no longer updated. Your version may be old.", ""},
+		"no word on Go":               {"The `.rpm` is prebuilt and does not need Go from the Fedora repositories.", ""},
+	} {
+		broken := page
+		for i := 0; i < len(edit); i += 2 {
+			if !strings.Contains(broken, edit[i]) {
+				t.Errorf("%s: the page no longer has %q to change", name, edit[i])
+			}
+			broken = strings.ReplaceAll(broken, edit[i], edit[i+1])
+		}
+		if len(linuxInstallProblems(broken)) == 0 {
+			t.Errorf("%s: a page broken like this passes", name)
+		}
 	}
 }
 

@@ -1748,7 +1748,7 @@ func (e *netnsEnv) Cleanup(ctx context.Context, keep bool) CleanupInfo {
 			pids = append(pids, fmt.Sprintf("%s=%d", np.node.Name, np.pid))
 		}
 		return CleanupInfo{Kept: true, Workspace: e.work, Detail: fmt.Sprintf(
-			"simulation %s left running (workspace %s, node pids %s); enter one with `nsenter -t PID -n -m -- sh`, release it with `netdoc-sim cleanup %s`",
+			"simulation %s left running (workspace %s, node pids %s); enter one with `nsenter -U --preserve-credentials -t PID -n -m -- sh`, release it with `netdoc-sim cleanup %s`",
 			e.id, e.work, strings.Join(pids, " "), e.id)}
 	}
 	info := CleanupInfo{}

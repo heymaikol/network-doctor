@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -278,7 +279,24 @@ func fillSchema(t *testing.T, v reflect.Value, path string, sentinels map[string
 // ones, so a test asserts against the same values everywhere it runs.
 func pinLocalIdentity(t testing.TB) {
 	t.Helper()
-	original := localIdentity
-	localIdentity = func() (string, string) { return "sanitizer-test-box.example", "sanitizer-test-account" }
-	t.Cleanup(func() { localIdentity = original })
+	pinned.Lock()
+	defer pinned.Unlock()
+	if pinned.tests++; pinned.tests == 1 {
+		pinned.original = localIdentity
+		localIdentity = func() (string, string) { return "sanitizer-test-box.example", "sanitizer-test-account" }
+	}
+	t.Cleanup(func() {
+		pinned.Lock()
+		defer pinned.Unlock()
+		if pinned.tests--; pinned.tests == 0 {
+			localIdentity = pinned.original
+		}
+	})
+}
+
+// pinned counts the tests that hold the identity, as some run side by side.
+var pinned struct {
+	sync.Mutex
+	tests    int
+	original func() (string, string)
 }

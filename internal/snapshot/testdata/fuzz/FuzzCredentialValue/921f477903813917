@@ -1,0 +1,6 @@
+go test fuzz v1
+byte('\x02')
+byte(']')
+byte('\u0097')
+string("::")
+string("~\xcf\xea\xe7\xb2\x1b[")

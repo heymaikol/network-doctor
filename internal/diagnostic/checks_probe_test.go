@@ -172,10 +172,38 @@ func (silentConn) SetReadDeadline(time.Time) error { return nil }
 type resetConn struct{ fakeConn }
 
 func (resetConn) Read([]byte) (int, error) {
-	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionResetErrno}}
 }
 func (resetConn) Write(p []byte) (int, error)     { return len(p), nil }
 func (resetConn) SetReadDeadline(time.Time) error { return nil }
+
+type abortedConn struct{ resetConn }
+
+func (abortedConn) Read([]byte) (int, error) {
+	return 0, &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionAbortedErrno}}
+}
+
+// This computer gave the connection up. No row may say that the other end did.
+func TestLocalAbortIsNotAPeerReset(t *testing.T) {
+	ops := &netops{
+		dialContext: func(context.Context, string, string) (net.Conn, error) { return abortedConn{}, nil },
+		dialTLS: func(context.Context, string, string, *tls.Config) (net.Conn, error) {
+			_, err := abortedConn{}.Read(nil)
+			return nil, err
+		},
+	}
+	deps := map[ProbeID]ProbeResult{ProbeTargetTCP: {SelectedIP: net.ParseIP("192.0.2.1")}}
+	for name, run := range map[string]func(context.Context, map[ProbeID]ProbeResult) ProbeResult{
+		"HTTP": ops.httpProbe("example.com", 80, "http", ProbeTargetTCP, nil),
+		"SSH":  ops.bannerProbe(ProbeSSH, "SSH", "", 22).Run,
+		"TLS":  ops.tlsProbe("example.com", 443, nil),
+	} {
+		r := run(context.Background(), deps)
+		if r.Cause == ConnectionCauseReset || r.Cause == TLSCauseConnectionClosed || strings.Contains(r.Detail, "reset") {
+			t.Errorf("%s blames the other end: %+v", name, r)
+		}
+	}
+}
 
 type deadlineErrorConn struct{ fakeConn }
 
@@ -265,7 +293,7 @@ func TestTargetTCPProbeClassifiesOnlyWrappedSocketRefusal(t *testing.T) {
 	}{
 		{"connection refused", wrappedConnectError(connectionRefusedErrno), ConnectionCauseRefused},
 		{"timeout", wrappedConnectError(os.ErrDeadlineExceeded), ""},
-		{"connection reset", wrappedConnectError(syscall.ECONNRESET), ""},
+		{"connection reset", wrappedConnectError(connectionResetErrno), ""},
 		{"EOF", io.EOF, ""},
 		{"closed connection", net.ErrClosed, ""},
 		{"network unreachable", wrappedConnectError(syscall.ENETUNREACH), ""},
@@ -1422,8 +1450,9 @@ func TestTLSProbeClassifiesStructuredFailures(t *testing.T) {
 		{"unknown issuer", x509.UnknownAuthorityError{Cert: leaf}, TLSCauseUntrustedIssuer},
 		{"timeout", context.DeadlineExceeded, TLSCauseTimeout},
 		{"closed", io.ErrUnexpectedEOF, TLSCauseConnectionClosed},
-		{"reset", syscall.ECONNRESET, TLSCauseConnectionClosed},
-		{"refused", syscall.ECONNREFUSED, TLSCauseTCPUnreachable},
+		{"reset", connectionResetErrno, TLSCauseConnectionClosed},
+		{"refused", connectionRefusedErrno, TLSCauseTCPUnreachable},
+		{"no route", hostUnreachableErrno, TLSCauseTCPUnreachable},
 		{"protocol", tls.RecordHeaderError{Msg: "not TLS"}, TLSCauseHandshake},
 	}
 	for _, tc := range tests {
@@ -3787,7 +3816,7 @@ type eofResetConn struct{ net.Conn }
 func (c eofResetConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if errors.Is(err, io.EOF) {
-		err = &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: syscall.ECONNRESET}}
+		err = &net.OpError{Op: "read", Net: "tcp", Err: &os.SyscallError{Syscall: "read", Err: connectionResetErrno}}
 	}
 	return n, err
 }
@@ -4164,7 +4193,7 @@ func TestTLSTimeoutJoinsPathMTUCorrelationOnlyAfterConnecting(t *testing.T) {
 			return client, nil
 		}, cause: TLSCauseTimeout, stalled: true, withPMTU: DiagnosisProbablePathMTU, withoutPMTU: DiagnosisTLSTimeout},
 		{name: "dial refused", dial: func(context.Context, string, string) (net.Conn, error) {
-			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", connectionRefusedErrno)}
 		}, cause: TLSCauseTCPUnreachable, withPMTU: DiagnosisTLSTCPUnreachable, withoutPMTU: DiagnosisTLSTCPUnreachable},
 		// The far end answering by closing is an answer, never a stall.
 		{name: "closed during handshake", dial: func(context.Context, string, string) (net.Conn, error) {

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -367,10 +366,9 @@ func tlsFailureCause(err error, now time.Time) string {
 		return TLSCauseUntrustedIssuer
 	case timeoutError(err):
 		return TLSCauseTimeout
-	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed),
-		errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed), isConnectionReset(err):
 		return TLSCauseConnectionClosed
-	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+	case isConnectionRefused(err), isUnreachable(err):
 		return TLSCauseTCPUnreachable
 	default:
 		return TLSCauseHandshake
@@ -527,8 +525,7 @@ func (o *netops) httpProbe(host string, port int, scheme string, addressDep Prob
 				} else {
 					r.Fix = "the endpoint answered, but not with a readable " + protocol + " response: another service on this port, or a broken server or intermediary?"
 				}
-			case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
-				// EPIPE is a write to a connection the peer already reset.
+			case isConnectionReset(err):
 				r.Cause = ConnectionCauseReset
 				r.Detail = tried + " reset the connection before any " + protocol + " response: " + err.Error()
 				r.Fix = "the endpoint aborted the request: another service on this port, or a server or intermediary rejecting it?"
@@ -676,7 +673,7 @@ func (o *netops) bannerProbe(id ProbeID, label, tlsHost string, port int) Probe 
 			shown = first
 		}
 		r.SelectedIP = ip
-		if first == "" && errors.Is(readErr, syscall.ECONNRESET) {
+		if first == "" && isConnectionReset(readErr) {
 			r.Status, r.Cause = StatusFail, ConnectionCauseReset
 			r.Detail = "peer accepted the connection and reset it before sending a banner"
 		} else if first == "" {

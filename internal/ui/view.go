@@ -48,7 +48,7 @@ func repeatRule(n int) string {
 // isNarrowUIRune reports whether r is one of the fixed single-cell symbols
 // emitted by Network Doctor's own chrome and status glyphs.
 func isNarrowUIRune(r rune) bool {
-	if r >= '\u2800' && r <= '\u28ff' { // Braille spinner frames (spinner.MiniDot)
+	if r >= 0x2800 && r <= 0x28ff { // Braille spinner frames (spinner.MiniDot)
 		return true
 	}
 	switch r {

@@ -66,8 +66,8 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeHTTP:         fail("no HTTP response", ""),
 				diagnostic.ProbeHTTPS:        fail("no HTTPS response", ""),
 			},
-			blamed:  diagnostic.ProbeDNS,
-			verdict: diagnostic.VerdictDNS,
+			blamed:  diagnostic.ProbeInternet,
+			verdict: diagnostic.VerdictNetwork,
 		},
 		{
 			name:   "degraded with nothing failed",
@@ -89,7 +89,7 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeProxy: fail("cannot reach proxy 10.0.0.9:3128", "check the proxy host"),
 				diagnostic.ProbeQUIC:  fail("no UDP/443 handshake", "UDP/443 is blocked; applications fall back to TCP"),
 			},
-			blamed:  diagnostic.ProbeQUIC,
+			blamed:  diagnostic.ProbeProxy,
 			verdict: diagnostic.VerdictDegraded,
 		},
 		{
@@ -299,6 +299,27 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 	}
 }
 
+func TestPingIsNotSuggestedForANameWithoutAnAddress(t *testing.T) {
+	for _, c := range []struct {
+		target string
+		dns    diagnostic.Status
+		want   bool
+	}{
+		{"example.com:443", diagnostic.StatusFail, false},
+		{"example.com:443", diagnostic.StatusPass, true},
+		{"192.0.2.7:443", diagnostic.StatusNA, true},
+	} {
+		m := newModel(mustTarget(t, c.target), false)
+		for i := range m.tools {
+			m.tools[i].Available = true
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: c.dns}
+		if got := m.nextStep(diagnostic.ProbeInternet) != ""; got != c.want {
+			t.Errorf("%s with DNS %v: ping suggested = %v", c.target, c.dns, got)
+		}
+	}
+}
+
 func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {
@@ -400,9 +421,9 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 
 	// Non-blamed independent failure still displays its own Fix in Details.
 	indep := answerScenarios(t)[4].build(t)
-	indep.selected, indep.selMoved = probeIndex(t, indep, diagnostic.ProbeProxy), true
+	indep.selected, indep.selMoved = probeIndex(t, indep, diagnostic.ProbeQUIC), true
 	_, v := renderAt(t, indep)
-	if !containsRow(detailsRows(v), "Fix: "+indep.results[diagnostic.ProbeProxy].Fix) {
+	if !containsRow(detailsRows(v), "Fix: "+indep.results[diagnostic.ProbeQUIC].Fix) {
 		t.Error("independent failure lost its own Fix in Details")
 	}
 

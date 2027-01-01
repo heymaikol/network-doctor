@@ -155,7 +155,7 @@ func evidencePositive(value bool) evidenceValues {
 }
 
 // Clock offset is evidence for certificate-date failures, not probe duration.
-// Match the existing snapshot comparison's whole-second resolution, without
+// Keep whole seconds, the resolution of the header it comes from, without
 // converting arbitrary artifact milliseconds to nanoseconds (which can overflow).
 func evidenceClockOffset(ms *int64) evidenceValues {
 	if ms == nil {

@@ -21,7 +21,7 @@ func TestTextWidthMatchesLipgloss(t *testing.T) {
 		"hello world",
 		"line1\nlonger line 2\n3",
 		"\n\n",
-		"  ·  │  ›  ✓  ✗  ⊘  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ▹  ─  ├  └  ╭  ╮  ╰  ╯",
+		"  ·  │  ›  ✓  ✗  –  …  ←  ↑  →  ↓  ◆  ○  ●  ▸  ─  ├  └  ╭  ╮  ╰  ╯",
 		"15:04:05\u00a0UTC",
 		"\x1b[32m✓\x1b[0m \x1b[1;36mDNS\x1b[0m",
 		"\x1b[38;2;95;215;164mharbor\x1b[0m\n\x1b[2mfaint\x1b[0m",
@@ -466,7 +466,9 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	}
 	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
 	if m.height > 0 && ordinaryHelp && avail() < minAvail {
-		tail = m.compactHelpView(deferred) + "\n"
+		if short := m.compactHelpView(deferred) + "\n"; lipgloss.Height(short) < lipgloss.Height(tail) {
+			tail = short
+		}
 	}
 	if m.height > 0 && avail() < minAvail && body != "" {
 		if s := shrink(max(avail()+lipgloss.Height(body)-minAvail, bodyFloor)); s != "" {

@@ -170,17 +170,15 @@ func TestChecksPanelMarksCollateralFailures(t *testing.T) {
 				})
 				return m
 			},
-			actual: diagnostic.ProbeQUIC,
+			actual: diagnostic.ProbeProxy,
 		},
 		{
-			name:  "offline against a target, where the verdict names DNS",
+			name:  "offline against a target",
 			build: func(t *testing.T) model { return offlineRun(t, mustTarget(t, "example.com:443")) },
 			want: []diagnostic.ProbeID{
-				diagnostic.ProbeQUIC, diagnostic.ProbeDNSEncrypted,
+				diagnostic.ProbeQUIC, diagnostic.ProbeDNS, diagnostic.ProbeDNSEncrypted,
 			},
-			// The egress row failed first, but the sentence on screen is about
-			// the resolver, so that is the row the reader is sent to.
-			actual: diagnostic.ProbeDNS,
+			actual: diagnostic.ProbeInternet,
 		},
 	}
 

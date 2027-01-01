@@ -235,23 +235,21 @@ func isTargetEndpoint(id string) bool {
 	return false
 }
 
-// volatileChange names the differences a healthy repeat produces with no change
-// in the network, all on one row's observation:
-//   - which resolved address a row dialed, and which of them it tried. A target
-//     that load-balances answers with several addresses, so two runs that see
-//     the same answers can dial different ones. This applies only where the row
-//     passed in both runs, and only to a selection between resolved addresses or
-//     a tried address that was added or removed. A failing row keeps its attempts.
-//   - the clock offset, which comes from a Date header with one-second resolution.
-//     Two offsets less than a second apart cannot be told apart.
+// volatileChange names the difference a healthy repeat produces with no change
+// in the network: which resolved address a row dialed, and which of them it
+// tried. A target that load-balances answers with several addresses, so two runs
+// that see the same answers can dial different ones. This applies only where the
+// row passed in both runs, and only to a selection between resolved addresses or
+// a tried address that was added or removed. A failing row keeps its attempts.
+// The internet check races fixed addresses instead; egressRace reads that one.
 func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[string]bool) bool {
 	if c.Section != compare.SectionCheck {
 		return false
 	}
 	prefix := "checks." + c.Check + ".observed."
 	switch {
-	case c.Path == prefix+"clock_offset_ms":
-		return offsetsClose(before, after, c.Check)
+	case c.Check == string(diagnostic.ProbeInternet):
+		return bothPassed(before, after, c.Check) && egressRace(c, before, after)
 	case !isTargetEndpoint(c.Check) || !bothPassed(before, after, c.Check):
 		return false
 	case !rowKeepsFamily(before, after, c.Check):
@@ -269,6 +267,39 @@ func volatileChange(c compare.Change, before, after ndoc.Snapshot, answers map[s
 		}
 	}
 	return false
+}
+
+// egressRace reports whether a change on the internet check says only which of
+// its fixed addresses answered first. The one that was cut off because the other
+// won did not fail, so that is no evidence. An attempt that failed for a reason
+// of its own is, and so is a move to the other IP family.
+func egressRace(c compare.Change, before, after ndoc.Snapshot) bool {
+	b, _ := checkByID(before, c.Check)
+	a, _ := checkByID(after, c.Check)
+	if b.Observed == nil || a.Observed == nil {
+		return false
+	}
+	v4, v6 := diagnostic.InternetProbeEndpoints()
+	endpoints := make(map[string]bool)
+	prefix := "checks." + c.Check + ".observed."
+	for _, endpoint := range slices.Concat(v4, v6) {
+		ip := endpoint.String()
+		endpoints[ip] = true
+		if strings.HasPrefix(c.Path+".", prefix+"attempts."+ip+".") {
+			return !failedAt(b, ip) && !failedAt(a, ip)
+		}
+	}
+	return c.Path == prefix+"selected_ip" && rowKeepsFamily(before, after, c.Check) &&
+		endpoints[ndoc.RecordedAddressIdentity(c.Before)] && endpoints[ndoc.RecordedAddressIdentity(c.After)]
+}
+
+// failedAt reports whether a row recorded a failure at one address, other than
+// being cut off when another address won.
+func failedAt(row ndoc.Check, ip string) bool {
+	return slices.ContainsFunc(row.Observed.Attempts, func(a ndoc.Attempt) bool {
+		return ndoc.RecordedAddressIdentity(a.IP) == ip && a.Cause != diagnostic.ConnectionCauseCanceled &&
+			(a.Error != "" || a.Cause != "" || a.Aborted)
+	})
 }
 
 // cleanAttempt reports whether the attempts a row recorded at one address are all
@@ -311,21 +342,6 @@ func sameFamily(a, b string) bool {
 	x, errA := netip.ParseAddr(a)
 	y, errB := netip.ParseAddr(b)
 	return errA == nil && errB == nil && x.Unmap().Is4() == y.Unmap().Is4()
-}
-
-// offsetsClose reports whether one check's clock offset is the same to within a
-// second in both runs, where both runs recorded one.
-func offsetsClose(before, after ndoc.Snapshot, id string) bool {
-	b, okB := checkByID(before, id)
-	a, okA := checkByID(after, id)
-	if !okB || !okA || b.Observed == nil || a.Observed == nil || b.Observed.ClockOffsetMs == nil || a.Observed.ClockOffsetMs == nil {
-		return false
-	}
-	d := *a.Observed.ClockOffsetMs - *b.Observed.ClockOffsetMs
-	if d < 0 {
-		d = -d
-	}
-	return d < 1000
 }
 
 // bothPassed reports whether a check passed in both runs.

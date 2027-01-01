@@ -78,7 +78,7 @@ func TestConfidenceOfRepresentativeFindings(t *testing.T) {
 			why: "a silent device is powered off, moved, or filtering, and none of those is distinguishable from this machine",
 		},
 		{
-			matrixCase: "targeted DNS failure", want: ConfidenceLow,
+			matrixCase: "targeted DNS failure without an egress check", want: ConfidenceLow,
 			why: "resolution failed with no second opinion to separate a broken resolver from a name that does not exist",
 		},
 		{

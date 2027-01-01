@@ -155,7 +155,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisProxyFailure: {
 		"The proxy this computer is set to use is not working",
-		"Direct connections work, but the proxy (a go-between server) configured on this computer failed, so apps that send their traffic through it will not connect.",
+		"Direct connections work, but the proxy (a go-between server) configured on this computer failed, so apps that send their traffic through it may not connect.",
 		"If you do not know why a proxy is set, ask whoever set up this computer. At work or school, ask IT.",
 	},
 
@@ -376,6 +376,12 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			Headline: "Name lookups are not finding a name that should exist",
 			Meaning:  "Both this computer's name lookup service and a public one say Network Doctor's test name does not exist. Lookups may be filtered on this network.",
 		}
+	}
+	if f.ID == DiagnosisSystemDNSFailure && t == nil {
+		e.TryFirst = "Try opening a site that normally works on this network. Keep required VPN and DNS settings."
+	}
+	if f.ID == DiagnosisDNSDisagreement && t == nil && !dnsComparisonHasNoPublicAddress(res) {
+		e.TryFirst = "If you are not on a VPN or a work network, run this check again on a different network, such as a phone hotspot."
 	}
 	// The name lookup identities say nothing about the path under them, and
 	// what to try first depends on it: a resolver on a working connection is

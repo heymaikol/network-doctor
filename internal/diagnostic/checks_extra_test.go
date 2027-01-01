@@ -1876,10 +1876,10 @@ func TestDowngradeEgress(t *testing.T) {
 			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusFail},
 		}, StatusFail},
 		{"target tcp works", map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public},
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public, Source: homeIP, Routes: outThroughGateway(public)},
 		}, StatusWarn},
 		{"target tcp works with warnings", map[ProbeID]ProbeResult{
-			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusWarn, SelectedIP: public},
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusWarn, SelectedIP: public, Source: homeIP, Routes: outThroughGateway(public)},
 		}, StatusWarn},
 		// The two destinations that answer without leaving the network. Both
 		// are ordinary targets, and neither says anything about egress.
@@ -1888,6 +1888,10 @@ func TestDowngradeEgress(t *testing.T) {
 		}, StatusFail},
 		{"shared address space target works", map[ProbeID]ProbeResult{
 			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: shared},
+		}, StatusFail},
+		// Nor does an answer without the way it took: it can come from next door.
+		{"target tcp works, route unrecorded", map[ProbeID]ProbeResult{
+			ProbeInternet: {Status: StatusFail}, ProbeDNS: {Status: StatusPass}, ProbeTargetTCP: {Status: StatusPass, SelectedIP: public},
 		}, StatusFail},
 		// A row that says it connected but not to where cannot support the
 		// claim either, which is what an artifact from before the address was

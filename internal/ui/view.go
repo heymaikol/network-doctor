@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
@@ -47,14 +48,14 @@ func repeatRule(n int) string {
 // isNarrowUIRune reports whether r is one of the fixed single-cell symbols
 // emitted by Network Doctor's own chrome and status glyphs.
 func isNarrowUIRune(r rune) bool {
-	if r >= '\u2800' && r <= '\u28ff' { // Braille spinner frames (spinner.MiniDot)
+	if r >= 0x2800 && r <= 0x28ff { // Braille spinner frames (spinner.MiniDot)
 		return true
 	}
 	switch r {
 	case '\u00a0', '·', '–', '…', '›',
-		'←', '↑', '→', '↓', '⊘',
+		'←', '↑', '→', '↓',
 		'─', '│', '├', '└', '╭', '╮', '╰', '╯',
-		'▸', '▹', '◆', '○', '●', '✓', '✗':
+		'▸', '◆', '○', '●', '✓', '✗':
 		return true
 	}
 	return false
@@ -201,6 +202,9 @@ func hasEscapeOrC1(s string) bool {
 func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix string) {
 	wordStart, wordEnd, wordLen := -1, 0, 0
 	spaceCount, deferredSpaces, curWidth := 0, 0, 0
+	// bare: the word has no letter or digit yet. A line does not break after a
+	// hyphen there, as in "--option".
+	bare := true
 
 	addSpace := func() {
 		if spaceCount == 0 {
@@ -241,6 +245,31 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 		}
 		wordEnd = to
 	}
+	// breakIfFull starts a new line for a word that does not fit. If only
+	// spaces come before the word, it drops them instead.
+	breakIfFull := func() {
+		if curWidth+spaceCount+wordLen <= width {
+			return
+		}
+		if curWidth > 0 {
+			addNewline()
+			return
+		}
+		spaceCount = 0
+	}
+	appendASCII := func(i int) {
+		b := s[i]
+		bare = bare && !unicode.IsLetter(rune(b)) && !unicode.IsNumber(rune(b))
+		if curWidth == width {
+			addNewline()
+		}
+		appendWord(i, i+1)
+		wordLen++
+		breakIfFull()
+		if wordLen == width {
+			addWord()
+		}
+	}
 
 	for i := 0; i < len(s); {
 		b := s[i]
@@ -258,15 +287,14 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 			continue
 		}
 		if b >= utf8.RuneSelf {
-			_, size := utf8.DecodeRuneInString(s[i:])
+			r, size := utf8.DecodeRuneInString(s[i:])
+			bare = bare && !unicode.IsLetter(r) && !unicode.IsNumber(r)
 			if wordLen+1 > width {
 				addWord()
 			}
 			appendWord(i, i+size)
 			wordLen++
-			if curWidth+wordLen+spaceCount > width {
-				addNewline()
-			}
+			breakIfFull()
 			if wordLen == width {
 				addWord()
 			}
@@ -285,32 +313,23 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 			}
 			addWord()
 			addNewline()
+			bare = true
 		case ' ':
 			addWord()
 			spaceCount++
+			bare = true
 		case '-':
+			if bare || curWidth+spaceCount+wordLen+1 > width {
+				appendASCII(i)
+				break
+			}
 			addSpace()
-			if curWidth+wordLen >= width {
-				appendWord(i, i+1)
-				wordLen++
-			} else {
-				addWord()
-				flushDeferredSpaces()
-				dst.WriteByte('-')
-				curWidth++
-			}
+			addWord()
+			flushDeferredSpaces()
+			dst.WriteByte('-')
+			curWidth++
 		default:
-			if curWidth == width {
-				addNewline()
-			}
-			appendWord(i, i+1)
-			wordLen++
-			if wordLen == width {
-				addWord()
-			}
-			if curWidth+wordLen+spaceCount > width {
-				addNewline()
-			}
+			appendASCII(i)
 		}
 		i++
 	}
@@ -540,7 +559,7 @@ func probeGlyph(s diagnostic.Status) string {
 	if s < diagnostic.StatusPass || s > diagnostic.StatusNA {
 		return "?"
 	}
-	return [...]string{"✓", "!", "✗", "⊘", "–"}[s]
+	return [...]string{"✓", "!", "✗", "○", "–"}[s]
 }
 
 // networkLine shows the selected interface. An unavailable SSID is not
@@ -938,9 +957,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// reachable when even the smallest body cannot share the screen.
 		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
 		if ordinaryHelp && overflows() {
-			tail = m.compactHelpView(deferred) + "\n"
-			tailLines = strings.Count(tail, "\n")
-			tryFull()
+			// The short key list leaves out help and quit, so it has to save a row.
+			if short := m.compactHelpView(deferred) + "\n"; strings.Count(short, "\n") < tailLines {
+				tail = short
+				tailLines = strings.Count(tail, "\n")
+				tryFull()
+			}
 		}
 		needsBodyFit := func() bool {
 			if !rendered {
@@ -2084,7 +2106,7 @@ func (m *model) causalEvidenceLine(e diagnostic.CausalEvidence) string {
 	case diagnostic.EvidenceContradiction:
 		return "! " + diagnosisLabel(e.Candidate) + ": " + observation
 	case diagnostic.EvidenceNotEvaluated:
-		return "⊘ " + m.probeLabel(e.Check) + ": " + notEvaluatedLabel(e.Reason)
+		return "○ " + m.probeLabel(e.Check) + ": " + notEvaluatedLabel(e.Reason)
 	default:
 		return evidenceGlyph(e.Observation) + " " + observation
 	}
@@ -2105,7 +2127,7 @@ func evidenceGlyph(observation diagnostic.ObservationID) string {
 		// that recorded them.
 		return "!"
 	case diagnostic.ObservationStatusSkip, diagnostic.ObservationStatusNA:
-		return "⊘"
+		return "○"
 	default:
 		return "✗"
 	}
@@ -4501,11 +4523,15 @@ var probeNextTool = map[diagnostic.ProbeID]string{
 // nextStep suggests the tool key worth pressing after a failure, e.g.
 // "Next: press d for DNS lookup (dig)". Where a built-in action owns the tool's
 // key in this mode, the key cannot run the tool: in Watch Mode p pauses, so the
-// hint names the Actions menu instead. Empty when no tool applies, the binary
-// is missing, or the menu has no key to name.
+// hint names the Actions menu instead. Empty when no tool applies or could work,
+// the binary is missing, or the menu has no key to name.
 func (m *model) nextStep(id diagnostic.ProbeID) string {
 	key, ok := probeNextTool[id]
 	if !ok {
+		return ""
+	}
+	// Ping needs an address, and the name lookup did not find one.
+	if key == "p" && m.target != nil && m.target.IP == nil && m.results[diagnostic.ProbeDNS].Status == diagnostic.StatusFail {
 		return ""
 	}
 	for _, t := range m.tools {
@@ -4538,6 +4564,9 @@ func (m *model) jobStatusLine() string {
 	} else if m.cur.dur >= time.Second {
 		s += m.st.renderFaint(fmt.Sprintf(" · %.0fs", m.cur.dur.Seconds()))
 	}
+	if answer := toolAnswer(&m.cur); answer != "" {
+		s += m.st.renderFaint(" · ") + answer
+	}
 	return s
 }
 
@@ -4552,7 +4581,7 @@ const jobTabNameWidth = 14
 // out of its budget takes the warn glyph rather than a second failure mark, so
 // the strip tells a timeout from a failure without asking the reader to see
 // colour.
-var jobGlyphs = [...]string{"·", "…", "✓", "✗", "⊘", "!"}
+var jobGlyphs = [...]string{"·", "…", "✓", "✗", "○", "!"}
 
 // jobGlyph is how far a run got: the shared spinner while it is still
 // streaming, else its terminal glyph in that status's colour.
@@ -4737,6 +4766,15 @@ func (m *model) jobView(avail int) string {
 	}
 	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
 	status := m.wrap(m.jobStrip())
+	// Where the title and status alone leave no room for the rule, context note
+	// and trailing blank, each is cut to one row, so that a long answer cannot
+	// push the footer off the screen.
+	if m.height > 0 && m.width > 0 && 3+lipgloss.Height(title)+lipgloss.Height(status) > avail {
+		status = truncateText(m.jobStrip(), m.width, "…")
+		if 3+lipgloss.Height(title)+1 > avail {
+			title = truncateText(m.st.renderTitle("$ "+m.cur.display), m.width, "…")
+		}
+	}
 	tailN := jobTailLines
 	if m.height > 0 {
 		// rule, context note, trailing blank, plus however many rows the

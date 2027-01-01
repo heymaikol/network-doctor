@@ -177,12 +177,12 @@ func TestVerifyAgentPickerDisplaysAWindowWithGuidance(t *testing.T) {
 			}
 		}
 	}
-	check("▸ key-a", "▹ key-e")
+	check("▸ key-a", "  key-e")
 	for i := 0; i < 6; i++ {
 		u, _ := m.handleVerifyKey(keyPress("down"))
 		m = asModel(t, u)
 	}
-	check("▸ key-g", "▹ key-h")
+	check("▸ key-g", "  key-h")
 	u, _ := m.handleVerifyKey(keyPress("enter"))
 	m = asModel(t, u)
 	if text := ansi.Strip(m.verifyView()); !strings.Contains(text, "✓ key-g") {

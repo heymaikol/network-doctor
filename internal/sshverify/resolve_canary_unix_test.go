@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,73 @@ func TestCanaryNamesTheProbeThatFails(t *testing.T) {
 				t.Fatalf("a client broken as %q returned %v; want a refusal naming probe %q", c.broken, err, c.probe)
 			}
 		})
+	}
+}
+
+// The version is asked for after the probes have finished. A client that takes too long
+// to say it is still refused for the probe it failed, and that refusal is still kept.
+func TestSlowVersionKeepsTheFinishedCanary(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then exec sleep 60; fi\n"+fakeCanaryScript("environment")[len("#!/bin/sh\n"):])
+	err := ensureCanary(context.Background(), client)
+	if err == nil || !strings.HasPrefix(err.Error(), `the installed ssh client failed canary probe "environment"`) {
+		t.Fatalf("refusal = %v, want the failed probe", err)
+	}
+	if _, ok := canaries.Load(client); !ok {
+		t.Fatal("the finished check was not kept")
+	}
+}
+
+// A wrapper that waits for a child is ended together with that child, which would
+// otherwise hold the output open until outputGrace has passed as well.
+func TestVersionQueryEndsWithItsChildren(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nsleep 60\necho OpenSSH_9.9p2\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	line, err := versionLine(ctx, client)
+	if took := time.Since(start); err == nil || took >= outputGrace {
+		t.Fatalf("version = %q, %v after %v, want an error before %v", line, err, took, outputGrace)
+	}
+}
+
+// A client that exits and leaves a child behind does not leave it running.
+func TestVersionQueryEndsWhatItLeavesBehind(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	client := writeFakeClient(t, "#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\necho $! > '"+pidFile+"'\necho OpenSSH_10.0p2\n")
+	if line, err := versionLine(context.Background(), client); err != nil || line != "OpenSSH_10.0p2" {
+		t.Fatalf("version = %q, %v", line, err)
+	}
+	data, err := os.ReadFile(pidFile) // #nosec G304 -- a file in this test's directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatalf("the fake client wrote %q, not a PID", data)
+	}
+	requireEnded(t, pid, "the client's child")
+}
+
+// Only a User that did not expand is known to come from an old release. Any other
+// failure keeps its own words, whatever the version is, and so does a new client and
+// one that names no release.
+func TestCanaryNamesAnOldRelease(t *testing.T) {
+	const old = " looks too old, this works from OpenSSH 10.0p2: "
+	for _, c := range []struct{ version, broken, want string }{
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment", "OpenSSH 9.9p2" + old},
+		{"echo 'OpenSSH_8.9p1 Ubuntu-3ubuntu0.13, OpenSSL 3.0.2' >&2", "environment", "OpenSSH 8.9p1" + old},
+		{"echo 'OpenSSH_10.0p2, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'OpenSSH_10.2p1, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'another client 1.0' >&2", "environment", ""},
+		{"exit 1", "environment", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment-literal", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "proxyjump", ""},
+	} {
+		client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then "+c.version+"; exit; fi\n"+fakeCanaryScript(c.broken)[len("#!/bin/sh\n"):])
+		err := ensureCanary(context.Background(), client)
+		if err == nil || !strings.HasPrefix(err.Error(), c.want+"the installed ssh client failed canary probe ") {
+			t.Errorf("%s, broken as %q: %v, want it to begin with %q and the probe", c.version, c.broken, err, c.want)
+		}
 	}
 }
 

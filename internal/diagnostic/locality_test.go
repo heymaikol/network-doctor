@@ -59,6 +59,14 @@ func TestLocalIP(t *testing.T) {
 	}
 }
 
+// homeIP is the address of this machine in the runs below.
+var homeIP = net.ParseIP("192.168.1.2")
+
+// outThroughGateway is what a run records about an address that is not next door.
+func outThroughGateway(ip net.IP) []RouteDecision {
+	return []RouteDecision{{Destination: ip, Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("192.168.1.1"), Source: homeIP}}
+}
+
 // The two questions the interpretation pass asks about a target, which read
 // different evidence: localTarget reads the name that was asked for, because
 // the connection it qualifies never happened, and publicTargetReachedDirectly
@@ -92,6 +100,27 @@ func TestTargetLocalityPredicates(t *testing.T) {
 		}
 	}
 
+	// A public address that answered through the gateway, with one thing changed.
+	answered := func(change func(row *ProbeResult, path, general *RouteDecision)) map[ProbeID]ProbeResult {
+		ip, gateway, source := net.ParseIP("93.184.216.34"), net.ParseIP("93.184.216.33"), net.ParseIP("93.184.216.35")
+		path := RouteDecision{Destination: ip, Family: "ipv4", Iface: "eth0", Gateway: gateway, Source: source}
+		general := RouteDecision{Family: "ipv4", Iface: "eth0", Gateway: gateway}
+		row := ProbeResult{Status: StatusPass, SelectedIP: ip, Source: source}
+		if change != nil {
+			change(&row, &path, &general)
+		}
+		if row.Routes == nil {
+			row.Routes = []RouteDecision{path}
+		}
+		return map[ProbeID]ProbeResult{ProbeIface: {Status: StatusPass, Routes: []RouteDecision{general}}, ProbeTargetTCP: row}
+	}
+	tunnel := func(state TunnelState) func(*ProbeResult, *RouteDecision, *RouteDecision) {
+		return func(_ *ProbeResult, path, general *RouteDecision) {
+			path.Iface, path.Gateway, path.Tunnel = "wg0", nil, state
+			general.Iface, general.Gateway = "wg0", nil
+		}
+	}
+
 	// The endpoint row, which is the half that decides whether the run reached
 	// anything off this network.
 	for _, c := range []struct {
@@ -101,8 +130,30 @@ func TestTargetLocalityPredicates(t *testing.T) {
 	}{
 		{"no endpoint row", map[ProbeID]ProbeResult{}, false},
 		{"endpoint failed", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail, SelectedIP: net.ParseIP("93.184.216.34")}}, false},
-		{"public address answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34")}}, true},
-		{"public address answered slowly", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusWarn, SelectedIP: net.ParseIP("93.184.216.34")}}, true},
+		{"public address answered", answered(nil), true},
+		{"public address answered slowly", answered(func(row *ProbeResult, _, _ *RouteDecision) { row.Status = StatusWarn }), true},
+		{"route without a source of its own", answered(func(_ *ProbeResult, path, _ *RouteDecision) { path.Source = nil }), true},
+		{"through the gateway of another interface", answered(func(_ *ProbeResult, path, _ *RouteDecision) { path.Iface = "eth1" }), true},
+		{"tunnel for all traffic", answered(tunnel(TunnelKnown)), true},
+		{"this machine's own public address", answered(func(row *ProbeResult, _, _ *RouteDecision) { row.Source = net.IPv4(93, 184, 216, 34).To4() }), false},
+		{"on the attached network", answered(func(_ *ProbeResult, path, _ *RouteDecision) { path.Gateway = nil }), false},
+		// Where the evidence has a gap or does not agree, the answer shows nothing more.
+		{"no route recorded", answered(func(row *ProbeResult, _, _ *RouteDecision) { row.Routes = []RouteDecision{} }), false},
+		{"no source recorded", answered(func(row *ProbeResult, _, _ *RouteDecision) { row.Source = nil }), false},
+		{"another source than the route has", answered(func(row *ProbeResult, _, _ *RouteDecision) { row.Source = homeIP }), false},
+		{"unreachable route", answered(func(_ *ProbeResult, path, _ *RouteDecision) { path.Unreachable = true }), false},
+		{"through a gateway, interface without a name", answered(func(_ *ProbeResult, path, _ *RouteDecision) { path.Iface = "" }), false},
+		{"no next hop for anything, no tunnel", answered(tunnel(TunnelDirect)), false},
+		{"no next hop for anything, not known whether a tunnel", answered(tunnel(TunnelUnknown)), false},
+		{"no next hop for anything, a tunnel by its name only", answered(tunnel(TunnelLikely)), false},
+		{"tunnel for this address only", answered(func(row *ProbeResult, path, general *RouteDecision) {
+			tunnel(TunnelKnown)(row, path, general)
+			general.Iface, general.Gateway = "eth0", net.ParseIP("93.184.216.33")
+		}), false},
+		{"tunnel without a way out for general traffic", answered(func(row *ProbeResult, path, general *RouteDecision) {
+			tunnel(TunnelKnown)(row, path, general)
+			general.Unreachable = true
+		}), false},
 		{"local address answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("192.168.1.5")}}, false},
 		{"shared address space answered", map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("100.100.100.100")}}, false},
 		// A split-horizon name whose LAN address is the one that answered. The

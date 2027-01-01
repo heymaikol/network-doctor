@@ -164,7 +164,7 @@ func (o *netops) dialQUICIPs(ctx context.Context, ips []net.IP, host string, por
 				// Marked here, as the TCP dialer marks it: when the deadline
 				// lands while another failure is being handled, this result
 				// can be read before the deadline is, outside the drain below.
-				aborted := err != nil && dctx.Err() != nil
+				aborted := err != nil && budgetEnded(dctx)
 				result := quicAttempt{state: state, source: source, attempt: Attempt{IP: ip, Dur: since(start), Err: err, Cause: cause, Aborted: aborted}, index: index}
 				results <- result
 				if err != nil {
@@ -235,7 +235,7 @@ func connIP(addr net.Addr) net.IP {
 
 func (o *netops) quicProbe(host string, port int) func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
 	return func(ctx context.Context, _ map[ProbeID]ProbeResult) ProbeResult {
-		ips, _, err := o.lookupIPRetrying(ctx, host)
+		ips, _, err := o.lookupIPRetrying(ctx, host+".")
 		if err != nil || len(ips) == 0 {
 			return ProbeResult{Status: StatusNA, Detail: "cannot resolve QUIC endpoint " + host + ": unable to determine UDP/443 reachability"}
 		}

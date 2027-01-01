@@ -45,6 +45,7 @@ LogLevel VERBOSE
 	if err := daemon.Start(); err != nil {
 		t.Fatalf("start the second sshd: %v", err)
 	}
+	l.daemons = append(l.daemons, strconv.Itoa(daemon.Process.Pid))
 	t.Cleanup(func() {
 		_ = daemon.Process.Kill()
 		_ = daemon.Wait()
@@ -54,14 +55,11 @@ LogLevel VERBOSE
 	return port
 }
 
-// oshCountInLog counts the lines of an sshd log that contain needle.
-func oshCountInLog(t *testing.T, path, needle string) int {
-	t.Helper()
-	b, err := os.ReadFile(path) // #nosec G304 -- a log the test wrote in its own directory
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Count(string(b), needle)
+// countInLog counts the lines of an sshd log that contain needle.
+func (l *oshLab) countInLog(path, needle string) int {
+	l.t.Helper()
+	l.settle()
+	return strings.Count(oshReadFile(l.t, path), needle)
 }
 
 // D's ADV M1 against real OpenSSH and the library API. One host key is trusted at two loopback
@@ -96,9 +94,9 @@ func TestOpenSSHDiscoveredIdentityDoesNotAuthorizeAnotherEndpoint(t *testing.T) 
 		t.Fatalf("discovery of endpoint A: outcome %q, identity %+v (%s)", d.Outcome, d.Identity, d.Detail)
 	}
 
-	before := oshCountInLog(t, logB, "Failed password")
+	before := l.countInLog(logB, "Failed password")
 	r := Verify(ctx, tgB, Attempt{Method: MethodPassword, Password: []byte("netdoc-not-the-password"), Identity: d.Identity}, oshOptions())
-	sent := oshCountInLog(t, logB, "Failed password") - before
+	sent := l.countInLog(logB, "Failed password") - before
 	if sent != 0 || r.Outcome != HostKeyChanged {
 		t.Fatalf("a discovery of endpoint A authorized a credential to endpoint B: outcome %q, passwords that reached B %d", r.Outcome, sent)
 	}
@@ -141,9 +139,9 @@ func TestOpenSSHDiscoveredIdentityDoesNotAuthorizeAnotherEndpoint(t *testing.T) 
 			t.Fatalf("the same endpoint under its address (%s) refused the identity: outcome %q (%s)", aliasA.Host, same.Outcome, same.Detail)
 		}
 
-		before := oshCountInLog(t, logB, "Accepted publickey")
+		before := l.countInLog(logB, "Accepted publickey")
 		other := Verify(ctx, aliasB, Attempt{Method: MethodKey, KeyPath: l.clientKey, Identity: discovered.Identity}, oshOptions())
-		accepted := oshCountInLog(t, logB, "Accepted publickey") - before
+		accepted := l.countInLog(logB, "Accepted publickey") - before
 		if other.Outcome != HostKeyChanged || accepted != 0 {
 			t.Fatalf("an identity discovered through endpoint-a authorized endpoint-b: outcome %q, keys accepted at endpoint-b %d", other.Outcome, accepted)
 		}

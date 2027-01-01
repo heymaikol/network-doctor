@@ -2,7 +2,9 @@ package app
 
 import (
 	"fmt"
+	"net"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -191,7 +193,12 @@ func reportText(r report.Report) string {
 		fmt.Fprintf(&b, "version: %s\n", v)
 	}
 	if r.Target != nil {
-		fmt.Fprintf(&b, "target: %s:%d (%s)\n", clean(r.Target.Host), r.Target.Port, clean(r.Target.Protocol))
+		host := clean(r.Target.Host)
+		if zone := clean(r.Target.Zone); zone != "" {
+			host += "%" + zone
+		}
+		// Brackets keep the port apart from an IPv6 address.
+		fmt.Fprintf(&b, "target: %s (%s)\n", net.JoinHostPort(host, strconv.Itoa(r.Target.Port)), clean(r.Target.Protocol))
 	} else {
 		b.WriteString("target: none (general connection check)\n")
 	}

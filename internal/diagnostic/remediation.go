@@ -141,6 +141,9 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
 		}
 	}
+	if res[ProbeDNS].testName && (f.ID == DiagnosisDNSFailure || f.ID == DiagnosisDNSNameNotFound) {
+		r = testNameNotFound
+	}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		r.action = "Keep required VPN and DNS settings"
 		r.why = "The usual lookup found an address and the separate lookup did not. This does not establish that either lookup is wrong."
@@ -211,6 +214,12 @@ var (
 		"darwin":  {"netstat", "-rn"},
 		"windows": {"route", "print", "-4"},
 	}
+	// The table above holds no IPv6 route on Linux and Windows.
+	showIPv6Routes = map[string][]string{
+		"":        {"ip", "-6", "route"},
+		"darwin":  {"netstat", "-rn", "-f", "inet6"},
+		"windows": {"route", "print", "-6"},
+	}
 	showNeighbors = map[string][]string{
 		"":        {"ip", "neigh"},
 		"darwin":  {"arp", "-an"},
@@ -222,9 +231,11 @@ var (
 		"windows": {"ipconfig", "/all"},
 	}
 	showClock = map[string][]string{
-		"":        {"timedatectl", "status"},
-		"darwin":  {"date"},
-		"windows": {"w32tm", "/query", "/status"},
+		"":       {"timedatectl", "status"},
+		"darwin": {"date"},
+		// Not "w32tm /query /status": it fails while the time service is stopped.
+		// Without the profile: that is a script of the user's, and could do anything.
+		"windows": {"powershell", "-NoProfile", "Get-Date"},
 	}
 	showMTU = map[string][]string{
 		"":        {"ip", "link"},
@@ -279,6 +290,17 @@ var (
 		},
 		command: showRoutes,
 		expect:  "A measured comparison showing whether either route carries traffic.",
+	}
+	testNameNotFound = remedy{
+		id:     RemedyCheckResolution,
+		action: "Check name resolution on this machine",
+		why:    "The name is Network Doctor's own test name, which normally exists. The configured resolver may be failing, or name lookups may be filtered on this network.",
+		steps: []string{
+			"Check which resolvers are configured, and whether they answer anything at all.",
+			"Keep required VPN and DNS settings. If other names fail too, ask the network administrator.",
+		},
+		command: showResolvers,
+		expect:  "An address for names that normally work on this network.",
 	}
 	noHTTPSResponse = remedy{
 		id:     RemedyCheckApplication,
@@ -467,7 +489,7 @@ var remedies = map[remedyKey]remedy{
 			"Check whether this machine has a global IPv6 address and a default route for it.",
 			"Check whether a VPN, tunnel, or firewall is dropping IPv6 while leaving IPv4 alone.",
 		},
-		command: showRoutes,
+		command: showIPv6Routes,
 		expect:  "Both families reachable, or a network that is IPv4-only on purpose.",
 	},
 

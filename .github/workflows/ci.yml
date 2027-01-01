@@ -384,6 +384,22 @@ jobs:
         name: Run the fast local check contributors are asked to run
         run: ./scripts/check.sh
 
+      # The collector behind the published performance numbers. A skipped test
+      # fails too: without strace or /proc its evidence was not checked. The
+      # collector refuses a folder or a program below a folder that everybody can
+      # write to, and on this image /tmp and /opt, where Go lies, are such folders.
+      - if: matrix.shard == 'check'
+        name: Test the performance evidence collector
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          command -v strace || { sudo apt-get update && sudo apt-get install --no-install-recommends -y strace; }
+          cp -r "$(go env GOROOT)" "$RUNNER_TEMP/go"  # not -a, which would keep the open permissions
+          export PATH="$RUNNER_TEMP/go/bin:$PATH"
+          python3 -B -I -m unittest discover -s docs/performance -p 'test_bench_evidence.py' 2>&1 | tee "$RUNNER_TEMP/evidence.txt"
+          grep -qx OK "$RUNNER_TEMP/evidence.txt"
+
       # The OpenSSH lab and the -prereq check need an sshd at /usr/sbin/sshd, which the Ubuntu image
       # does not list (it lists only the client). Install the server, and create the directory sshd
       # refuses to run without. Repeating these commands is safe where they already hold.
@@ -445,10 +461,13 @@ jobs:
       # run failed on the runner without it. The WireGuard cases of #406 also need
       # the wireguard module and the wg tool, and NETDOC_SIM_REQUIRE_NETNS below turns
       # a lab without them into a failure rather than a skip.
+      # The first GRE device loads ip_gre, which adds three fallback devices to every
+      # namespace at once, also to those that a parallel test is reading.
       - if: matrix.shard == 'coverage'
-        name: Load the ipip and wireguard modules and install the wg tool
+        name: Load the tunnel modules and install the wg tool
         run: |
           sudo modprobe ipip
+          sudo modprobe ip_gre
           sudo modprobe wireguard
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y wireguard-tools
@@ -553,43 +572,11 @@ jobs:
         run: |
           test "$(grep -c '^--- PASS: ' hunt-budget.log 2>/dev/null)" -eq 3
 
-      # Smoke-fuzz the parsers fed by input we do not control (terminal output,
-      # target arguments, encrypted-DNS responses, and peer frames) so regressions don't
-      # rely on contributors remembering to fuzz locally.
-      #
-      # -run='^$' matches no ordinary test, so each command builds the package
-      # and starts fuzzing instead of first replaying that package's whole unit
-      # suite, which the shards above already ran. It does not skip the seed
-      # corpus: go test runs every seed and cached corpus entry to gather the
-      # coverage baseline before it generates anything, and a seed that fails
-      # there still fails the command.
+      # Smoke-fuzz every fuzz target in the repository, so regressions don't rely
+      # on contributors remembering to fuzz locally. The script finds the targets
+      # and prints the input that broke one.
       - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzSanitize -fuzztime=10s ./internal/textsafe
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzEncryptedDNSResponseVerifier -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzParseTarget -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzParseNetlinkReply -fuzztime=10s ./internal/diagnostic
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzCredentialValue -fuzztime=10s ./internal/snapshot
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeMessage -fuzztime=10s ./internal/peer
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeManifest -fuzztime=10s ./internal/frrospf
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeLSDB -fuzztime=10s ./internal/frrospf
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeSummary -fuzztime=10s ./internal/frrbgp
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzDecodeRouteCapture -fuzztime=10s ./internal/frrbgp
-      - name: Fuzz route policy evidence
-        if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzPolicyChange -fuzztime=10s ./internal/routepath
-      # The Challenge Mode generator builds every hunt case from a seed, so
-      # smoke-fuzz it too: a bad seed there produces an invalid scenario.
-      - if: matrix.shard == 'fuzz'
-        run: go test -run='^$' -fuzz=FuzzGenerateHuntCase -fuzztime=10s ./internal/simulation
+        run: ./scripts/fuzz.sh
 
   # Merges the coverage shards' profiles into go-coverage. It waits for every
   # linux shard, and covermerge fails on a missing or malformed profile.
@@ -651,7 +638,7 @@ jobs:
           test -s coverage/coverage.out
           head -n 1 coverage/coverage.out | grep -qx 'mode: set'
       - name: Upload merged coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage/coverage.out
           disable_search: true

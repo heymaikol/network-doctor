@@ -1179,8 +1179,8 @@ func TestHoldPublishesTheRecordThenSweepsIt(t *testing.T) {
 	hold(ctx, report, w)
 
 	want := "\nSimulation abcdef0123456789 is still up. Enter a node with:\n" +
-		"  nsenter -t 4242 -n -m -- sh   # client (10.77.0.10/24)\n" +
-		"  nsenter -t 4343 -n -m -- sh   # server (10.77.0.20/24)\n" +
+		"  nsenter -U --preserve-credentials -t 4242 -n -m -- sh   # client (10.77.0.10/24)\n" +
+		"  nsenter -U --preserve-credentials -t 4343 -n -m -- sh   # server (10.77.0.20/24)\n" +
 		"Release it with `netdoc-sim cleanup abcdef0123456789`, or press Ctrl-C here.\n"
 	if w.out.String() != want {
 		t.Errorf("output = %q, want %q", w.out.String(), want)
@@ -1222,7 +1222,7 @@ func TestHoldSaysSoWhenItCannotRecordTheSimulation(t *testing.T) {
 	if !strings.HasPrefix(w.out.String(), "netdoc-sim: cannot record this simulation:") {
 		t.Errorf("output = %q, want the failure reported first", w.out.String())
 	}
-	if !strings.Contains(w.out.String(), "nsenter -t 4242 -n -m -- sh   # client (10.77.0.10/24)") {
+	if !strings.Contains(w.out.String(), "nsenter -U --preserve-credentials -t 4242 -n -m -- sh   # client (10.77.0.10/24)") {
 		t.Errorf("output = %q, want the simulation held anyway", w.out.String())
 	}
 	// Whether the sweep of an unwritable state directory then reports a

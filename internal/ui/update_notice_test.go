@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/update"
 )
@@ -26,9 +28,9 @@ func updateView(t *testing.T, res update.Result) (model, *atomic.Int32) {
 	return m, &calls
 }
 
-// The header names a newer stable release and nothing else.
+// A newer stable release gets a banner on the first line, and nothing else does.
 func TestUpdateNoticeShowsOnlyANewerRelease(t *testing.T) {
-	const phrase = "newer Network Doctor release on GitHub: v2.3.0"
+	const phrase = "Update available: v2.3.0"
 	cases := []struct {
 		name string
 		res  update.Result
@@ -44,11 +46,80 @@ func TestUpdateNoticeShowsOnlyANewerRelease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _ := updateView(t, tc.res)
 			next, _ := m.Update(updateMsg{res: tc.res})
-			got := strings.Contains(next.(model).View(), phrase)
-			if got != tc.want {
-				t.Fatalf("header names the release = %v, want %v", got, tc.want)
+			view := ansi.Strip(next.(model).View())
+			first, _, _ := strings.Cut(view, "\n")
+			if got := strings.Contains(first, phrase); got != tc.want {
+				t.Fatalf("first line names the release = %v, want %v:\n%s", got, tc.want, view)
+			}
+			if got := strings.Count(view, "v2.3.0"); tc.want && got != 1 {
+				t.Fatalf("release named %d times, want once:\n%s", got, view)
+			}
+			pressed, _ := next.(model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("U")})
+			if got := pressed.(model).updateHelp; got != tc.want {
+				t.Fatalf("U opened the update screen = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// U shows how to update, and back returns to the run without changing it.
+func TestUpdateKeyShowsInstructions(t *testing.T) {
+	m, _ := updateView(t, update.Result{})
+	next, _ := m.Update(updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}})
+	open, cmd := next.(model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("U")})
+	if cmd != nil {
+		t.Fatal("opening the instructions ran a command")
+	}
+	view := ansi.Strip(open.(model).View())
+	for _, want := range []string{"Update available: v2.3.0", "You have v2.2.1", "does not install updates", "brew upgrade network-doctor"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("update screen is missing %q:\n%s", want, view)
+		}
+	}
+	closed, _ := open.(model).Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if c := closed.(model); c.detailsViewing || c.updateHelp {
+		t.Fatal("esc left the update screen open")
+	}
+}
+
+// The notice never costs the run anything it would otherwise say: every line of
+// the answer stays, so does the Checks section, and nothing grows past the
+// terminal. From updateBannerMinRows up, a screen with room has it first.
+func TestUpdateBannerCostsTheAnswerNothing(t *testing.T) {
+	const notice = "Update available: v2.3.0"
+	runs := map[string]func(*testing.T) model{
+		"healthy": healthyModel,
+		"offline": func(t *testing.T) model { return offlineRun(t, mustTarget(t, "example.com:443")) },
+	}
+	for name, run := range runs {
+		for _, size := range [][2]int{{40, 12}, {40, 16}, {80, 16}, {80, 24}, {100, 40}} {
+			width, height := size[0], size[1]
+			sized, _ := run(t).Update(tea.WindowSizeMsg{Width: width, Height: height})
+			plain := ansi.Strip(sized.(model).View())
+			told, _ := sized.(model).Update(updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}})
+			view := ansi.Strip(told.(model).View())
+			at := fmt.Sprintf("%s %dx%d", name, width, height)
+
+			if rows := strings.Count(strings.TrimRight(view, "\n"), "\n") + 1; rows > height {
+				t.Errorf("%s: %d rows:\n%s", at, rows, view)
+			}
+			answer, _, _ := strings.Cut(plain, "example.com:443\n")
+			for _, line := range strings.Split(answer, "\n") {
+				if !strings.Contains(view, line) {
+					t.Errorf("%s: lost %q:\n%s", at, line, view)
+				}
+			}
+			if strings.Contains(plain, "Checks ") && !strings.Contains(view, "Checks ") {
+				t.Errorf("%s: lost the Checks section:\n%s", at, view)
+			}
+			first, _, _ := strings.Cut(view, "\n")
+			if height >= 24 && !strings.Contains(first, notice+" · U how to") {
+				t.Errorf("%s: no banner on the first line:\n%s", at, view)
+			}
+			if height < updateBannerMinRows && strings.Contains(first, notice) {
+				t.Errorf("%s: a short terminal gave a row to the banner:\n%s", at, view)
+			}
+		}
 	}
 }
 

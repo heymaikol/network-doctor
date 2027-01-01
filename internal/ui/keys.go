@@ -49,7 +49,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 // tool that owns it (ping on p), exactly as it did before the binding existed.
 func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 	act, ok := m.keys.lookup(ctx, seq)
-	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
+	if act == actPause && !m.watch || (act == actBluetooth || act == actUpdate) && !m.actionAvailable(act) {
 		return actNone, false
 	}
 	return act, ok
@@ -57,7 +57,7 @@ func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 
 func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	act, ok := m.keys.lookupSeq(ctx, seq)
-	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
+	if act == actPause && !m.watch || (act == actBluetooth || act == actUpdate) && !m.actionAvailable(act) {
 		return actNone, false
 	}
 	return act, ok
@@ -200,6 +200,10 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			text, _ := diagnostic.Bluetooth(ctx, nil)
 			return bluetoothMsg{view, text}
 		}
+	case actUpdate:
+		m.updateHelp = true
+		m.openDetailsViewer()
+		return m, nil
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
 			no := "no check details are available here"
@@ -629,7 +633,7 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) canBrowseDetails() bool {
-	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
+	if m.bluetooth != nil || m.updateHelp || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
 		return false
 	}
 	for _, key := range []string{"left", "right"} {
@@ -689,6 +693,7 @@ func (m *model) closeDetailsViewer() {
 		m.bluetooth.cancel()
 		m.bluetooth = nil
 	}
+	m.updateHelp = false
 	m.detailsViewing = false
 }
 

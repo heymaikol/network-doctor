@@ -341,6 +341,7 @@ The TUI's default key bindings:
 | `esc` | cancel the focused job only (`tab` picks which), or leave an opened device on the map; `q` is the stop-everything path |
 | `y` / `w` | yank / write (copy / save locally) a reviewable report of the chain plus every tool job |
 | `T` | pick a colour theme, previewed as you move; `enter` keeps it, `esc` restores the one you had |
+| `U` | how to update, when the banner at the top says a newer release exists. Nothing is installed for you |
 | `S` | check SSH credentials: list the methods the server offers, then send one password, key, or agent credential, once; offered after the SSH banner check passes. See [SSH credential verification](#ssh-credential-verification) |
 | `?` | full-screen key cheatsheet; any key closes it |
 | `q` | quit (cancels running jobs first, then exits) |

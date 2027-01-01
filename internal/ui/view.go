@@ -769,7 +769,7 @@ func (m *model) shortDNSActions() (string, bool) {
 
 // layout is the main screen with the answer block elaborated or not, and
 // whether the results block survived the height it was given.
-func (m *model) layout(elaborate bool) (string, bool) {
+func (m *model) layoutRows(elaborate bool) (string, bool) {
 	deferred := m.toolbox && !m.chainRan()
 
 	var shown []int
@@ -1195,13 +1195,14 @@ func (m *model) headerView() string {
 	if n := m.networkLine(); n != "" {
 		optional = append(optional, n)
 	}
-	if m.updateLatest != "" {
-		optional = append(optional, "newer Network Doctor release on GitHub: "+m.updateLatest)
-	}
-	if len(groups) == 0 && len(optional) == 0 {
+	notice := m.updateLatest != "" && !m.bannered
+	if len(groups) == 0 && len(optional) == 0 && !notice {
 		return ""
 	}
 	if m.width <= 0 {
+		if notice {
+			optional = append(optional, m.updateLabel())
+		}
 		return m.st.renderFaint(strings.Join(append(groups, optional...), "  │  "))
 	}
 	sep := m.st.renderFaint("  │  ")
@@ -1210,15 +1211,28 @@ func (m *model) headerView() string {
 		styled[i] = m.st.renderFaint(part)
 	}
 	out := joinChips(m.width, sep, styled)
+	kept := len(styled)
 	for _, part := range optional {
 		styled = append(styled, m.st.renderFaint(part))
 		candidate := joinChips(m.width, sep, styled)
 		if lipgloss.Height(candidate) > 3 {
 			break
 		}
-		out = candidate
+		out, kept = candidate, len(styled)
 	}
-	return out
+	if !notice {
+		return out
+	}
+	// The update notice takes the wording that adds no row, where one does.
+	rows := 1
+	if out != "" {
+		rows = lipgloss.Height(out)
+	}
+	with := joinChips(m.width, sep, append(styled[:kept:kept], m.updateLabel()))
+	if lipgloss.Height(with) > rows {
+		with = joinChips(m.width, sep, append(styled[:kept:kept], m.updateTag()))
+	}
+	return with
 }
 
 // bodyView renders the Checks section and, beside it, the Details section when
@@ -3875,6 +3889,9 @@ func (m model) helpOverlay() string {
 }
 
 func (m *model) detailsHeader() string {
+	if m.updateHelp {
+		return m.wrap(m.st.panelTitle.Render("Update available: " + m.updateLatest))
+	}
 	if m.bluetooth != nil {
 		return m.wrap(m.st.panelTitle.Render("Bluetooth adapters · local snapshot"))
 	}
@@ -3888,6 +3905,9 @@ func (m *model) detailsHeader() string {
 }
 
 func (m *model) detailsContent() string {
+	if m.updateHelp {
+		return wrapText(m.updateText(), max(m.width, 1))
+	}
 	if m.bluetooth != nil {
 		return wrapText(m.bluetooth.text, max(m.width, 1))
 	}

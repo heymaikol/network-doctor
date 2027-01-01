@@ -150,6 +150,8 @@ func (m *model) actionAvailable(act keyAction) bool {
 		return !m.networkMap && m.selected >= 0 && m.selected < len(m.probes) && hasCheckRow(m.probes[m.selected].ID)
 	case actBluetooth:
 		return diagnostic.BluetoothSupported
+	case actUpdate:
+		return m.updateLatest != ""
 	case actIncidents:
 		return m.watch && len(m.incidents.Incidents()) > 0
 	case actPause:

@@ -6,8 +6,10 @@ version: 2
 # Written to the repo root, not dist/: before-hooks run ahead of the step that
 # asserts dist/ is empty, so writing there aborts the build. Untracked, so
 # `git archive` keeps it out of the source tarball.
+# The first hook writes the name, version and icon that netdoc.exe carries.
 before:
   hooks:
+    - go run ./scripts/winres {{ .Version }} scripts/winres/netdoc.ico
     - go mod vendor
     - tar -czf {{ .ProjectName }}-{{ .Version }}-vendor.tar.gz vendor
 
@@ -16,6 +18,14 @@ builds:
     binary: netdoc
     env:
       - CGO_ENABLED=0
+    # Stops the release if a netdoc.exe lacks the details for this version.
+    # GOOS and GOARCH are cleared so the checker is built for this machine.
+    hooks:
+      post:
+        - cmd: go run ./scripts/winres -check {{ .Version }} "{{ .Path }}"
+          env:
+            - GOOS=
+            - GOARCH=
     goos:
       - linux
       - darwin

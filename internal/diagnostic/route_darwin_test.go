@@ -89,6 +89,41 @@ func TestParseRouteGetReplyReadsAHostRoute(t *testing.T) {
 	}
 }
 
+// The kernel answers with a copy of the covering entry once an address has been
+// contacted. The entry it was copied from is the route, not the copy.
+func TestACopiedRouteNamesTheEntryItWasCopiedFrom(t *testing.T) {
+	entry := func(index, flags int, dst, mask route.Addr) route.Message {
+		return &route.RouteMessage{Index: index, Flags: unix.RTF_UP | flags, Addrs: routeAddrs(dst, inet4(192, 168, 1, 1), mask, nil)}
+	}
+	entries := []route.Message{
+		entry(1, 0, inet4(0, 0, 0, 0), nil),
+		entry(1, 0, inet4(192, 168, 1, 0), inet4(255, 255, 255, 0)),
+		entry(1, unix.RTF_HOST|unix.RTF_WASCLONED, inet4(198, 51, 100, 7), nil),
+		entry(2, 0, inet4(198, 51, 0, 0), inet4(255, 255, 0, 0)),
+		entry(3, 0, inet4(0, 0, 0, 0), inet4(128, 0, 0, 0)),
+	}
+	for _, c := range []struct {
+		name  string
+		index int
+		dst   string
+		want  netip.Prefix
+	}{
+		{"the default route", 1, "198.51.100.7", netip.MustParsePrefix("0.0.0.0/0")},
+		{"the attached network", 1, "192.168.1.50", netip.MustParsePrefix("192.168.1.0/24")},
+		{"a narrower route of another interface", 2, "198.51.100.7", netip.MustParsePrefix("198.51.0.0/16")},
+		{"half of the internet, as a VPN writes it", 3, "1.1.1.1", netip.MustParsePrefix("0.0.0.0/1")},
+		{"nothing on the chosen interface", 4, "198.51.100.7", netip.Prefix{}},
+	} {
+		if got := darwinCopiedFrom(unix.AF_INET, entries, c.index, netip.MustParseAddr(c.dst)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	six := &route.RouteMessage{Index: 1, Flags: unix.RTF_UP, Addrs: routeAddrs(&route.Inet6Addr{}, nil, nil, nil)}
+	if got := darwinCopiedFrom(unix.AF_INET6, []route.Message{six}, 1, netip.MustParseAddr("2001:db8::7")); got != netip.MustParsePrefix("::/0") {
+		t.Errorf("IPv6 default route: %v", got)
+	}
+}
+
 // The kernel's own way of saying there is no route, and the failures that mean
 // the lookup itself did not work, which must never be recorded as no route.
 func TestParseRouteGetReplyReportsUnreachableSeparatelyFromFailure(t *testing.T) {

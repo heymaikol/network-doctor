@@ -60,6 +60,7 @@ RUN apk add --no-cache \
 
 COPY --from=build /out/netdoc /usr/bin/netdoc
 COPY --from=build /out/netdoc-sim /usr/bin/netdoc-sim
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES /usr/share/licenses/netdoc/
 
 # Unprivileged by default. A simulation needs no capability of its own: it
 # creates a user namespace, and the kernel gives the process root over the

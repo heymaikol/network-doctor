@@ -52,6 +52,8 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # What the ZIP carries beside netdoc.exe.
+    files: [LICENSE, NOTICE, README.md, THIRD_PARTY_NOTICES]
   - id: netdoc-sim
     ids: [netdoc-sim]
     formats: [binary]
@@ -82,6 +84,8 @@ checksum:
   # optional, attestation-verifiable offline source RPM builds.
   extra_files:
     - glob: ./network-doctor-*-vendor.tar.gz
+    # For the bare binaries, which have no archive to put it in.
+    - glob: ./THIRD_PARTY_NOTICES
 
 release:
   footer: |
@@ -89,6 +93,7 @@ release:
     If Network Doctor saves you time, you can [support its development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
   extra_files:
     - glob: ./network-doctor-*-vendor.tar.gz
+    - glob: ./THIRD_PARTY_NOTICES
 
 # Distro-agnostic packages installed straight off the release page: apt, dnf,
 # apk. These standalone packages do not configure an update repository.
@@ -110,6 +115,10 @@ nfpms:
     contents:
       - src: LICENSE
         dst: /usr/share/doc/network-doctor/LICENSE
+      - src: NOTICE
+        dst: /usr/share/doc/network-doctor/NOTICE
+      - src: THIRD_PARTY_NOTICES
+        dst: /usr/share/doc/network-doctor/THIRD_PARTY_NOTICES
       # Uncompressed: nfpm does not compress, and man reads a plain .1 fine.
       # rpmbuild's brp-compress gzips it during source RPM builds, hence
       # the glob in the spec's %files.

@@ -11,7 +11,8 @@
 // GitHub does: inline code spans, bold markers and link syntax are dropped, the
 // text is lowercased, everything outside letters, digits, hyphen and underscore
 // is removed, spaces become hyphens, and a repeated slug gains "-1", "-2".
-// An HTML id="..." is an anchor as well: GitHub and the site both keep it.
+// An HTML id="..." is an anchor as well: GitHub and the site both keep it. One
+// written in a code span or a comment is none.
 //
 // Anything else is out of contract and fails loudly rather than passing
 // quietly: setext headings, closing "##" sequences, underscore emphasis or non-ASCII text in a heading, link titles, query
@@ -56,6 +57,9 @@ var (
 	htmlRef = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
 	// htmlID matches the anchor an HTML element defines.
 	htmlID = regexp.MustCompile(`<[a-z][^>]*\sid="([^"]+)"`)
+	// unrendered matches what a page shows as text or not at all, a comment or a
+	// code span, so an id inside it defines no anchor.
+	unrendered = regexp.MustCompile("<!--(?s:.*?)-->|``.*?``|`[^`\n]*`")
 	// refDef matches a reference-style link definition, which this guard
 	// rejects rather than resolving.
 	refDef = regexp.MustCompile(`^\[[^\]]+\]:\s`)
@@ -101,6 +105,7 @@ func headingSlug(text string) string {
 func markdownAnchors(src string) map[string]bool {
 	anchors := map[string]bool{}
 	seen := map[string]int{}
+	var prose strings.Builder
 	lines, _ := markdownProse(src)
 	for _, line := range lines {
 		// Four spaces of indent is an unfenced code block, where a shell
@@ -108,9 +113,7 @@ func markdownAnchors(src string) map[string]bool {
 		if strings.HasPrefix(line.text, "    ") {
 			continue
 		}
-		for _, m := range htmlID.FindAllStringSubmatch(line.text, -1) {
-			anchors[m[1]] = true
-		}
+		prose.WriteString(line.text + "\n")
 		text := strings.TrimLeft(line.text, " ")
 		hashes := len(text) - len(strings.TrimLeft(text, "#"))
 		if hashes < 1 || hashes > 6 || !strings.HasPrefix(text[hashes:], " ") {
@@ -126,6 +129,9 @@ func markdownAnchors(src string) map[string]bool {
 			anchors[slug] = true
 		}
 		seen[slug]++
+	}
+	for _, m := range htmlID.FindAllStringSubmatch(unrendered.ReplaceAllString(prose.String(), ""), -1) {
+		anchors[m[1]] = true
 	}
 	return anchors
 }
@@ -279,6 +285,11 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"",
 		"[phantom anchor](#indented-code-not-a-heading)",
 		"",
+		"Code: `<span id=\"in-code\">` and ``<span id=\"in-double\">``.",
+		"<!-- <span id=\"in-comment\">",
+		"-->",
+		"[a](#in-code) [b](#in-double) [c](#in-comment)",
+		"",
 		"```sh",
 		"# Fenced heading",
 		"netdoc --help  # see [docs](fenced-gone.md)",
@@ -296,6 +307,9 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		`docs/page.md:19: link "other.md#no-such-heading" wants anchor "no-such-heading"`,
 		`docs/page.md:20: link "#not-here" wants anchor "not-here"`,
 		`docs/page.md:28: link "#indented-code-not-a-heading" wants anchor "indented-code-not-a-heading"`,
+		`docs/page.md:33: link "#in-code" wants anchor "in-code"`,
+		`docs/page.md:33: link "#in-double" wants anchor "in-double"`,
+		`docs/page.md:33: link "#in-comment" wants anchor "in-comment"`,
 		`docs/page.md:23: link "../../gone.md" escapes the repository`,
 		`docs/page.md:24: reference-style link definitions are out of this guard's contract`,
 		`docs/open-fence.md: a fenced code block is never closed`,

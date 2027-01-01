@@ -109,6 +109,12 @@ func versionLine(ctx context.Context, program string) (string, error) {
 	configureProcess(cmd)
 	cmd.WaitDelay = outputGrace
 	out, err := cmd.CombinedOutput()
+	// Anything the client left running in its group is killed now, as after a
+	// configuration read.
+	if cmd.Process != nil {
+		terminateProcessGroup(cmd.Process.Pid)
+		waitGroupGone(cmd.Process.Pid, groupGoneBound)
+	}
 	if err != nil {
 		return "", err
 	}

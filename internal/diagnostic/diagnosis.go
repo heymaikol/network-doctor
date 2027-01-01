@@ -1053,9 +1053,10 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 
 // answeredFromOutside reports whether something beyond this network answered
 // although the egress check got nowhere. WARN counts as well: reconcileDNS puts
-// it on a public answer that differs from the system's.
+// it on a public answer that differs from the system's. A public reply that
+// resolved nothing leaves its row N/A and is still a reply.
 func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
-	return slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
+	return res[ProbeDNSPublic].Cause == DNSCauseReplyUnresolved || slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
 		r, ok := res[id]
 		return ok && functional(r.Status)
 	})

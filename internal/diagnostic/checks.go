@@ -155,6 +155,10 @@ const (
 	QUICCauseHandshake = "quic_handshake_failure"
 )
 
+// DNSCauseReplyUnresolved marks the independent DNS row that is N/A although the
+// resolver replied: an error code, or only part of an answer.
+const DNSCauseReplyUnresolved = "dns_reply_unresolved"
+
 // answerComparison is the outcome of one DNS answer-set comparison. The zero
 // value is deliberately "not recorded" rather than either result, so a run
 // that compared nothing can never be read as one whose answers agreed.

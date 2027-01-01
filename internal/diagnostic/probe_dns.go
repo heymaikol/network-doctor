@@ -711,7 +711,7 @@ func (o *netops) publicDNSAttempt(ctx context.Context, host, publicDNSIP string)
 	}
 	var answered *publicDNSAnsweredError
 	if errors.As(err, &answered) {
-		return ProbeResult{Status: StatusNA, ResolverTargets: targets, resolver: publicDNSIP,
+		return ProbeResult{Status: StatusNA, Cause: DNSCauseReplyUnresolved, ResolverTargets: targets, resolver: publicDNSIP,
 			Detail: "public DNS " + publicDNSIP + " answered, but could not resolve " + host + ": " + answered.Error(),
 			Fix:    "the resolver answered but did not complete the lookup: retry later or check resolver policy"}, nil
 	}

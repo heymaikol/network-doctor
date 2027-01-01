@@ -535,6 +535,18 @@ func TestUnnamedConnectionFailureIsComparedByItsReason(t *testing.T) {
 			"CRYPTO_ERROR 0x178 (remote): tls: no application protocol",
 			"CRYPTO_ERROR 0x128 (remote): tls: handshake failure",
 		},
+		// Two error codes with one reason.
+		"quic_handshake_failure": {
+			"INTERNAL_ERROR (remote): closing connection",
+			"INTERNAL_ERROR (remote): closing connection",
+			"PROTOCOL_VIOLATION (remote): closing connection",
+		},
+		// A socket error from another local port and another system call.
+		"connection_reset": {
+			"write udp [::]:40001->[2001:db8::1]:443: sendmsg: connection reset by peer",
+			"read udp [::]:40002->[2001:db8::1]:443: recvmsg: connection reset by peer",
+			"read udp [::]:40002->[2001:db8::1]:443: recvmsg: network is down",
+		},
 	} {
 		for n := 1; n <= 2; n++ {
 			before, after := fixture(t), fixture(t)

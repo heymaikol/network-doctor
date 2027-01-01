@@ -48,7 +48,7 @@ func repeatRule(n int) string {
 // isNarrowUIRune reports whether r is one of the fixed single-cell symbols
 // emitted by Network Doctor's own chrome and status glyphs.
 func isNarrowUIRune(r rune) bool {
-	if r >= '\u2800' && r <= '\u28ff' { // Braille spinner frames (spinner.MiniDot)
+	if r >= 0x2800 && r <= 0x28ff { // Braille spinner frames (spinner.MiniDot)
 		return true
 	}
 	switch r {
@@ -4766,6 +4766,15 @@ func (m *model) jobView(avail int) string {
 	}
 	title := m.wrap(m.st.renderTitle("$ " + m.cur.display))
 	status := m.wrap(m.jobStrip())
+	// Where the title and status alone leave no room for the rule, context note
+	// and trailing blank, each is cut to one row, so that a long answer cannot
+	// push the footer off the screen.
+	if m.height > 0 && m.width > 0 && 3+lipgloss.Height(title)+lipgloss.Height(status) > avail {
+		status = truncateText(m.jobStrip(), m.width, "…")
+		if 3+lipgloss.Height(title)+1 > avail {
+			title = truncateText(m.st.renderTitle("$ "+m.cur.display), m.width, "…")
+		}
+	}
 	tailN := jobTailLines
 	if m.height > 0 {
 		// rule, context note, trailing blank, plus however many rows the

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -30,10 +31,15 @@ func TestSymbolsAreDrawnByTheWindowsConsole(t *testing.T) {
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			lit, ok := n.(*ast.BasicLit)
-			if !ok {
+			if !ok || lit.Kind != token.STRING && lit.Kind != token.CHAR {
 				return true
 			}
-			for _, r := range lit.Value {
+			// Decoded, or a symbol written as an escape would go unseen.
+			value, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range value {
 				if r <= unicode.MaxLatin1 || !unicode.IsSymbol(r) {
 					continue
 				}

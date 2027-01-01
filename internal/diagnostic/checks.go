@@ -155,6 +155,10 @@ const (
 	QUICCauseHandshake = "quic_handshake_failure"
 )
 
+// DNSCauseReplyUnresolved marks the independent DNS row that is N/A although the
+// resolver replied: an error code, or only part of an answer.
+const DNSCauseReplyUnresolved = "dns_reply_unresolved"
+
 // answerComparison is the outcome of one DNS answer-set comparison. The zero
 // value is deliberately "not recorded" rather than either result, so a run
 // that compared nothing can never be read as one whose answers agreed.
@@ -578,6 +582,9 @@ type netops struct {
 	// routeCause classifies a failed direct path from OS route/neighbor state.
 	// Nil keeps deterministic probe unit tests independent of the host.
 	routeCause func(net.IP) string
+	// routeCovered reports a route more specific than a default, where the route
+	// lookup does not say so itself.
+	routeCovered func(net.IP) bool
 	// routeFor asks the operating system which route one destination takes,
 	// from the local source address this pass's probes dial with, or from nil
 	// where the run binds nothing. Nil, or a false second return, means this
@@ -671,6 +678,7 @@ var defaultOps = &netops{
 		return portalCheckWithDial(ctx, ep, new(net.Dialer).DialContext)
 	},
 	routeCause:    routeFailureCause,
+	routeCovered:  routeCovered,
 	routeFor:      lookupRouteDecision,
 	routeForZone:  lookupScopedRouteDecision,
 	passRoutes:    newPassRouteLookups,

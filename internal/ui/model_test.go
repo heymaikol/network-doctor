@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -1556,6 +1557,28 @@ func TestJobPaneFitsHeight(t *testing.T) {
 			if got := lipgloss.Width(line); got > 60 {
 				t.Errorf("60x%d: line is %d wide: %q", h, got, line)
 			}
+		}
+	}
+}
+
+// A finished ping says what came back, which takes several rows on a narrow
+// terminal. The pane still keeps to the rows it was given.
+func TestJobPaneKeepsItsRowBudget(t *testing.T) {
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	m.width, m.height = 40, 24
+	m.cur = jobState{name: pingName, status: JobFailed, dur: 3 * time.Second, display: "ping -c 4 host.example", lines: []string{
+		"PING host.example (203.0.113.9) 56(84) bytes of data.",
+		"",
+		"--- host.example ping statistics ---",
+		"4 packets transmitted, 0 received, 100% packet loss, time 3000ms",
+	}}
+	answer := toolAnswer(&m.cur)
+	if answer == "" || lipgloss.Height(m.wrap(m.jobStrip())) < 3 {
+		t.Fatalf("answer %q does not make a tall status, so this proves nothing", answer)
+	}
+	for avail := 5; avail <= 12; avail++ {
+		if rows := strings.Count(m.jobView(avail), "\n"); rows > avail {
+			t.Errorf("%d rows for a budget of %d:\n%s", rows, avail, m.jobView(avail))
 		}
 	}
 }

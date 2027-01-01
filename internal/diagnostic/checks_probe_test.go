@@ -4395,3 +4395,22 @@ func TestHTTPTimeoutJoinsPathMTUCorrelationOnlyAfterConnecting(t *testing.T) {
 		})
 	}
 }
+
+// An error reply is proof that a resolver answered, which the outage reasoning
+// needs. A query that got nothing back proves no such thing.
+func TestPublicDNSRecordsAReplyThatResolvedNothing(t *testing.T) {
+	for _, tc := range []struct {
+		err   error
+		cause string
+	}{
+		{&publicDNSAnsweredError{errors.New("server misbehaving")}, DNSCauseReplyUnresolved},
+		{errors.New("i/o timeout"), ""},
+	} {
+		ops := &netops{lookupPublicIP: func(context.Context, string, string) ([]net.IP, []string, error) {
+			return nil, []string{"8.8.8.8:53"}, tc.err
+		}}
+		if r := ops.publicDNSProbe("example.com", nil, []string{"8.8.8.8"})(context.Background(), nil); r.Status != StatusNA || r.Cause != tc.cause {
+			t.Errorf("%v: status %s, cause %q, want N/A and %q", tc.err, r.Status, r.Cause, tc.cause)
+		}
+	}
+}

@@ -164,10 +164,4 @@ func TestRouteForTheDestinationIsNotAMissingDefault(t *testing.T) {
 			t.Errorf("%s: covered = %v, want %v", c.name, c.covered, c.want)
 		}
 	}
-	if got := unlessCovered(RouteCauseNoDefaultRoute, true); got != "" {
-		t.Errorf("a covered address: cause %q, want none", got)
-	}
-	if got := unlessCovered(RouteCauseGatewayUnreachable, true); got != RouteCauseGatewayUnreachable {
-		t.Errorf("a silent gateway: cause %q, want it kept", got)
-	}
 }

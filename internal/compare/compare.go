@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1268,17 +1269,23 @@ func attemptIPs(attempts []snapshot.Attempt) []string {
 	return ips
 }
 
+// socketWrapper is what Go's net package puts before a socket error: the
+// operation, the addresses, with a local port that is new in every run, and the
+// system call.
+var socketWrapper = regexp.MustCompile(`\b(?:dial|listen|read|write) (?:tcp|udp|ip|unix)[46]?(?: [^ ]+)?: ` +
+	`(?:(?:bind|connect|connectex|getsockopt|read|recvfrom|recvmsg|sendmsg|sendto|setsockopt|socket|write|wsarecv|wsarecvfrom|wsasend|wsasendto): )?`)
+
 // attemptFailure is what failed, without the words that differ between two runs
-// of one failure: a random local port, and which system call noticed it. A cause
-// that names its failure stands for the text. The others, "unreachable" above
-// all, cover many failures, and the end of the text says which.
+// of one failure. A cause that names its failure stands for the text. The others,
+// "unreachable" above all, cover many failures, and the text says which. All of
+// the rest is kept: a QUIC error names its code ahead of a reason that two codes
+// can share.
 func attemptFailure(a snapshot.Attempt) string {
 	switch a.Cause {
 	case "timeout", "canceled", "connection_refused":
 		return a.Cause
 	}
-	parts := strings.Split(a.Error, ": ")
-	return parts[len(parts)-1]
+	return socketWrapper.ReplaceAllString(a.Error, "")
 }
 
 func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {

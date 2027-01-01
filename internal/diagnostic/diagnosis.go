@@ -548,7 +548,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// Ahead of the DNS rung: behind a portal every rung below is answering
 		// for the portal, so nothing further down the stack means what it says.
 		return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
-	case fail(ProbeInternet) && fail(ProbeDNS) && !res[ProbeDNS].DNSNotFound && !answeredFromOutside(res):
+	case fail(ProbeInternet) && fail(ProbeDNS) && !res[ProbeDNS].DNSNotFound && !answeredFromOutside(res) && !outsideResolverMayHaveReplied(res):
 		// As without a target: with no way out, a resolver that does not answer
 		// is a symptom of the outage. "There is no such name" is an answer, from
 		// either lookup, and so is anything that came from outside. Those stay
@@ -1053,12 +1053,24 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 
 // answeredFromOutside reports whether something beyond this network answered
 // although the egress check got nowhere. WARN counts as well: reconcileDNS puts
-// it on a public answer that differs from the system's.
+// it on a public answer that differs from the system's. A public reply that
+// resolved nothing leaves its row N/A and is still a reply.
 func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
-	return slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
+	return res[ProbeDNSPublic].Cause == DNSCauseReplyUnresolved || slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
 		r, ok := res[id]
 		return ok && functional(r.Status)
 	})
+}
+
+// outsideResolverMayHaveReplied reports whether the system lookup may have heard
+// from beyond this network. Its row records no reply, so this is a failure other
+// than a timeout, from resolvers that are all outside it, with no fault seen in
+// this machine's own way out.
+func outsideResolverMayHaveReplied(res map[ProbeID]ProbeResult) bool {
+	system := res[ProbeDNS]
+	ips := resolverTargetIPs(system.ResolverTargets)
+	return system.Cause == DNSCauseTemporaryFailure && !localPathObserved(res[ProbeInternet].Cause) &&
+		len(ips) > 0 && len(ips) == len(system.ResolverTargets) && !slices.ContainsFunc(ips, localIP)
 }
 
 // The egress row is a sample, not an oracle. It dials a fixed pair of anycast

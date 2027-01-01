@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,24 @@ func TestVersionQueryEndsWithItsChildren(t *testing.T) {
 	if took := time.Since(start); err == nil || took >= outputGrace {
 		t.Fatalf("version = %q, %v after %v, want an error before %v", line, err, took, outputGrace)
 	}
+}
+
+// A client that exits and leaves a child behind does not leave it running.
+func TestVersionQueryEndsWhatItLeavesBehind(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	client := writeFakeClient(t, "#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\necho $! > '"+pidFile+"'\necho OpenSSH_10.0p2\n")
+	if line, err := versionLine(context.Background(), client); err != nil || line != "OpenSSH_10.0p2" {
+		t.Fatalf("version = %q, %v", line, err)
+	}
+	data, err := os.ReadFile(pidFile) // #nosec G304 -- a file in this test's directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatalf("the fake client wrote %q, not a PID", data)
+	}
+	requireEnded(t, pid, "the client's child")
 }
 
 // Only a User that did not expand is known to come from an old release. Any other

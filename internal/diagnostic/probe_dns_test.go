@@ -209,7 +209,7 @@ func TestLookupAsksPastASilentNameServer(t *testing.T) {
 				var asked resolverTargetRecorder
 				// Like Go's resolver: one server after the other, and the budget
 				// ends before its own patience with a silent one does.
-				ips, err := pastSilentResolvers(asked.snapshot, func(silent []string) ([]net.IP, error) {
+				ips, err := pastSilentResolvers(asked.snapshot, func() bool { return false }, func(silent []string) ([]net.IP, error) {
 					for i, s := range c.servers {
 						name := strconv.Itoa(i)
 						if slices.Contains(silent, name) {
@@ -239,6 +239,30 @@ func TestLookupAsksPastASilentNameServer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Under "hosts: dns files" a lookup that skips the silent server gets no reply
+// and succeeds from the hosts file. The slow server still has the answer.
+func TestHostsFileDoesNotEndTheWaitForASlowResolver(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var asked resolverTargetRecorder
+		ips, err := pastSilentResolvers(asked.snapshot, func() bool { return true }, func(silent []string) ([]net.IP, error) {
+			if silent != nil {
+				return []net.IP{net.ParseIP("192.0.2.9")}, nil
+			}
+			asked.add("192.0.2.53:53")
+			time.Sleep(3 * time.Second)
+			return []net.IP{net.ParseIP("192.0.2.1")}, nil
+		})
+		if err != nil || len(ips) != 1 || ips[0].String() != "192.0.2.1" {
+			t.Errorf("%v %v, want the resolver's answer", ips, err)
+		}
+		if took := time.Since(start); took != 3*time.Second {
+			t.Errorf("took %v, want %v", took, 3*time.Second)
+		}
+		time.Sleep(DefaultProbeTimeout) // the lookups still waiting end
+	})
 }
 
 // lostDNSConn is a query dropped on the way to the resolver: the write

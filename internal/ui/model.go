@@ -412,10 +412,9 @@ type model struct {
 	// updateLatest is the newer release the header names, "" when there is none.
 	updateLatest string
 
-	// updateHelp shows the update screen in the details viewer. bannered is set
-	// only on the copy that renders under the banner, so the header does not
-	// repeat it.
-	updateHelp, bannered bool
+	// updateHelp shows the update screen in the details viewer. noNotice is set
+	// only on a copy that renders the screen without the update notice.
+	updateHelp, noNotice bool
 
 	// notice is one-line feedback from export or the Ctrl+C quit hint.
 	notice         string

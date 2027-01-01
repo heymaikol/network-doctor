@@ -82,42 +82,52 @@ func TestUpdateKeyShowsInstructions(t *testing.T) {
 	}
 }
 
-// The notice never costs the run anything it would otherwise say: every line of
-// the answer stays, so does the Checks section, and nothing grows past the
-// terminal. From updateBannerMinRows up, a screen with room has it first.
+// The notice never costs the run anything it would otherwise say: at every
+// size, with a short or a long target, each line of the answer stays, so does the
+// Checks section, and nothing grows past the terminal. A screen with room has the
+// banner first, and a narrow one keeps the key.
 func TestUpdateBannerCostsTheAnswerNothing(t *testing.T) {
-	const notice = "Update available: v2.3.0"
-	runs := map[string]func(*testing.T) model{
-		"healthy": healthyModel,
-		"offline": func(t *testing.T) model { return offlineRun(t, mustTarget(t, "example.com:443")) },
+	const long = "edge-router-observability-control-plane.documentation.example:8443"
+	runs := []struct {
+		name, target string
+		run          func(*testing.T) model
+	}{
+		{"healthy", "example.com:443", healthyModel},
+		{"offline", "example.com:443", func(t *testing.T) model { return offlineRun(t, mustTarget(t, "example.com:443")) }},
+		{"long target", long, func(t *testing.T) model { return offlineRun(t, mustTarget(t, long)) }},
 	}
-	for name, run := range runs {
-		for _, size := range [][2]int{{40, 12}, {40, 16}, {80, 16}, {80, 24}, {100, 40}} {
-			width, height := size[0], size[1]
-			sized, _ := run(t).Update(tea.WindowSizeMsg{Width: width, Height: height})
-			plain := ansi.Strip(sized.(model).View())
-			told, _ := sized.(model).Update(updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}})
-			view := ansi.Strip(told.(model).View())
-			at := fmt.Sprintf("%s %dx%d", name, width, height)
+	for _, r := range runs {
+		base := r.run(t)
+		for _, width := range []int{24, 30, 40, 80, 120} {
+			for height := 6; height <= 40; height++ {
+				sized, _ := base.Update(tea.WindowSizeMsg{Width: width, Height: height})
+				plain := ansi.Strip(sized.(model).View())
+				told, _ := sized.(model).Update(updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}})
+				view := ansi.Strip(told.(model).View())
+				at := fmt.Sprintf("%s %dx%d", r.name, width, height)
 
-			if rows := strings.Count(strings.TrimRight(view, "\n"), "\n") + 1; rows > height {
-				t.Errorf("%s: %d rows:\n%s", at, rows, view)
-			}
-			answer, _, _ := strings.Cut(plain, "example.com:443\n")
-			for _, line := range strings.Split(answer, "\n") {
-				if !strings.Contains(view, line) {
-					t.Errorf("%s: lost %q:\n%s", at, line, view)
+				if rows := strings.Count(strings.TrimRight(view, "\n"), "\n") + 1; rows > height {
+					t.Fatalf("%s: %d rows:\n%s", at, rows, view)
 				}
-			}
-			if strings.Contains(plain, "Checks ") && !strings.Contains(view, "Checks ") {
-				t.Errorf("%s: lost the Checks section:\n%s", at, view)
-			}
-			first, _, _ := strings.Cut(view, "\n")
-			if height >= 24 && !strings.Contains(first, notice+" · U how to") {
-				t.Errorf("%s: no banner on the first line:\n%s", at, view)
-			}
-			if height < updateBannerMinRows && strings.Contains(first, notice) {
-				t.Errorf("%s: a short terminal gave a row to the banner:\n%s", at, view)
+				for _, line := range strings.Split(plain, "\n") {
+					if strings.HasPrefix(line, r.target[:11]) {
+						break // the context line, which the notice may join
+					}
+					if !strings.Contains(view, line) {
+						t.Fatalf("%s: lost %q:\n%s\nwithout the notice:\n%s", at, line, view, plain)
+					}
+				}
+				if strings.Contains(plain, "Checks") && !strings.Contains(view, "Checks") {
+					t.Fatalf("%s: lost the Checks section:\n%s", at, view)
+				}
+				first, _, _ := strings.Cut(view, "\n")
+				banner := strings.Contains(first, "v2.3.0")
+				if banner && (height < updateBannerMinRows || !strings.Contains(first, "· U")) {
+					t.Fatalf("%s: banner %q", at, first)
+				}
+				if !banner && width >= 40 && height == 40 {
+					t.Fatalf("%s: no banner on a screen with room:\n%s", at, view)
+				}
 			}
 		}
 	}

@@ -6,6 +6,8 @@ package ui
 import (
 	"fmt"
 	"strings"
+
+	"github.com/charmbracelet/lipgloss"
 )
 
 // updateBannerMinRows is the shortest terminal that gives a row to the banner.
@@ -32,32 +34,50 @@ func (m *model) updateLabel() string {
 		}
 		text = long
 	}
-	if m.width > 2 {
-		text = truncateText(text, m.width-2, "…")
+	if m.width > 0 && textWidth(text) > m.width-2 {
+		return m.updateTag()
 	}
 	return m.st.title.Reverse(true).Render(" " + text + " ")
 }
 
-// layout is the main screen, layoutRows, with the notice on a row of its own
-// above it when that costs the screen neither words of the answer nor the Checks
-// section. Otherwise the screen stands as it is, with the notice on its context
-// line. It reports what layoutRows reports: whether the body survived.
+// layout is layoutRows with the update notice placed where it costs the run
+// nothing: on a row of its own above the screen, else on the context line, else
+// nowhere, where Actions and Help still offer it. It reports what layoutRows
+// reports without a notice, so a notice never changes which answer is picked.
+// ponytail: up to three renders a frame, only while an update is waiting.
 func (m *model) layout(elaborate bool) (string, bool) {
-	out, kept := m.layoutRows(elaborate)
-	if !kept || m.updateLatest == "" || m.height > 0 && m.height < updateBannerMinRows {
-		return out, kept
+	if m.updateLatest == "" {
+		return m.layoutRows(elaborate)
 	}
-	// The row comes out of the budget the copy works with.
-	under := *m
-	under.bannered = true
-	if under.height > 0 {
-		under.height--
+	quiet := *m
+	quiet.noNotice = true
+	bare, kept := quiet.layoutRows(elaborate)
+	if kept && (m.height <= 0 || m.height >= updateBannerMinRows) {
+		// The row comes out of the budget the copy works with, and a shorter
+		// budget can also shorten the answer itself.
+		under := quiet
+		if under.height > 0 {
+			under.height--
+		}
+		if rows, ok := under.layoutRows(elaborate); ok && under.answerBlockFor(elaborate) == m.answerBlockFor(elaborate) {
+			return m.updateLabel() + "\n" + rows, true
+		}
 	}
-	// A shorter budget can also shorten the answer itself.
-	if rows, ok := under.layoutRows(elaborate); ok && under.answerBlockFor(elaborate) == m.answerBlockFor(elaborate) {
-		return m.updateLabel() + "\n" + rows, true
+	// On the context line it may take a row from the Checks list, or one the
+	// screen leaves empty.
+	out, ok := m.layoutRows(elaborate)
+	added := m.headerRows() - quiet.headerRows()
+	if ok == kept && (kept || added == 0 || m.height <= 0 || strings.Count(strings.TrimRight(bare, "\n"), "\n")+1+added <= m.height) {
+		return out, ok
 	}
-	return out, kept
+	return bare, kept
+}
+
+func (m *model) headerRows() int {
+	if h := m.headerView(); h != "" {
+		return lipgloss.Height(h)
+	}
+	return 0
 }
 
 // updateText is what the update screen says. netdoc cannot tell how it was

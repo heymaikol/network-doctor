@@ -1195,7 +1195,7 @@ func (m *model) headerView() string {
 	if n := m.networkLine(); n != "" {
 		optional = append(optional, n)
 	}
-	notice := m.updateLatest != "" && !m.bannered
+	notice := m.updateLatest != "" && !m.noNotice
 	if len(groups) == 0 && len(optional) == 0 && !notice {
 		return ""
 	}
@@ -1231,6 +1231,9 @@ func (m *model) headerView() string {
 	with := joinChips(m.width, sep, append(styled[:kept:kept], m.updateLabel()))
 	if lipgloss.Height(with) > rows {
 		with = joinChips(m.width, sep, append(styled[:kept:kept], m.updateTag()))
+	}
+	if lipgloss.Height(with) > 3 {
+		return out
 	}
 	return with
 }

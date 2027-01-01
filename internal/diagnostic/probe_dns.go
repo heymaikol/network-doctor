@@ -69,7 +69,8 @@ func lookupIPWithDial(ctx context.Context, host string, dial func(context.Contex
 	var responses dnsResponses
 	lookupCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	ips, err := pastSilentResolvers(targets.snapshot, func(silent []string) ([]net.IP, error) {
+	local := func() bool { return answeredWithoutDNSCheck(ctx, host) }
+	ips, err := pastSilentResolvers(targets.snapshot, local, func(silent []string) ([]net.IP, error) {
 		r := net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -104,11 +105,15 @@ var errSilentResolver = errors.New("an earlier query is still waiting for this n
 // pastSilentResolvers runs lookup, and while that waits, runs it again without
 // the servers that were asked and have not answered. The first lookup keeps its
 // full time, so a slow server is still heard. With a single server the further
-// lookups have nobody to ask and fail at once.
+// lookups have nobody to ask.
 //
 // Only an address ends the wait early. "No such name" from a later server may
 // just mean that the first one, slow but alive, is the one that knows the name.
-func pastSilentResolvers(asked func() []string, lookup func(silent []string) ([]net.IP, error)) ([]net.IP, error) {
+// Nor does an address end it where local reports that this machine has one
+// without DNS: under "hosts: dns files" a further lookup that gets no reply
+// succeeds from the hosts file. What a further server did answer is kept among
+// the responses, which the caller replays.
+func pastSilentResolvers(asked func() []string, local func() bool, lookup func(silent []string) ([]net.IP, error)) ([]net.IP, error) {
 	first := make(chan dnsAnswer, 1)
 	further := make(chan dnsAnswer, maxFurtherResolvers)
 	ask := func(answers chan<- dnsAnswer, silent []string) {
@@ -128,9 +133,10 @@ func pastSilentResolvers(asked func() []string, lookup func(silent []string) ([]
 			}
 		case answer := <-further:
 			if answer.err == nil {
-				return answer.ips, nil
-			}
-			if !retryableDNS(answer.err) {
+				if !local() {
+					return answer.ips, nil
+				}
+			} else if !retryableDNS(answer.err) {
 				conclusive = answer.err
 			}
 		case answer := <-first:

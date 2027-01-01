@@ -60,6 +60,9 @@ func TestSanitize(t *testing.T) {
 	if got := Clean("\x1b[<65;4;12M after mouse"); got != " after mouse" {
 		t.Errorf("private CSI strip = %q, want %q", got, " after mouse")
 	}
+	if got := Clean("\x1b[1mhost\x1b(B\x1b[m: up"); got != "host: up" {
+		t.Errorf("character set strip = %q, want %q", got, "host: up")
+	}
 	if got := Clean("line1\nline2"); got != "line1line2" {
 		t.Errorf("newline strip = %q, want %q", got, "line1line2")
 	}

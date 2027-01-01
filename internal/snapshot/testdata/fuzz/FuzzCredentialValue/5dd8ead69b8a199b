@@ -1,0 +1,6 @@
+go test fuzz v1
+byte('\x03')
+byte('c')
+byte('\x05')
+string("\x1b")
+string("\xea\x80\x00\xea\xea\"\"\"")

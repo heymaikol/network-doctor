@@ -179,9 +179,10 @@ the kernel selects for a connected datagram socket, and the platform's own route
 tool, `Find-NetRoute` on Windows and `/sbin/route` on macOS. It also exercises
 loopback and the built-in route, socket, and ping drill-down commands. The route
 oracles send no application data: a route lookup and a connected UDP socket are
-local decisions, while the drill-down checks stay on loopback. It keeps
-`-count=1` so a cached result can never stand in for a run that actually touched
-the host.
+local decisions, while the drill-down checks stay on loopback. It also saves a
+support report of the host and checks that it names neither the machine, the
+account, an interface, nor an address. It keeps `-count=1` so a cached result
+can never stand in for a run that actually touched the host.
 
 One acceptance test is opt-in, because no hosted runner has the topology it
 needs. `TestNativePreparedTargetRouteMatchesTheHostRouteTool` checks the route

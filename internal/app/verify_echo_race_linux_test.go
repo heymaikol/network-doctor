@@ -75,7 +75,9 @@ func interruptRace(t *testing.T, delay time.Duration, conflict bool) bool {
 	}
 	// #nosec G702 G204 -- the test runs its own binary as the helper process, with a fixed argument
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPromptRaceHelper$")
-	cmd.Env = append(os.Environ(), "NETDOC_PROMPT_RACE=1", "NETDOC_PROMPT_RACE_CONFLICT="+flag)
+	// Any other TERM makes termenv ask for the background color at start and wait
+	// 5 seconds for an answer that nobody here gives.
+	cmd.Env = append(os.Environ(), "TERM=dumb", "NETDOC_PROMPT_RACE=1", "NETDOC_PROMPT_RACE_CONFLICT="+flag)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	if err := cmd.Start(); err != nil {

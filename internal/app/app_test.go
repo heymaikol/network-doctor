@@ -95,6 +95,10 @@ func TestRunVersion(t *testing.T) {
 		err  string
 	}{
 		{"alone", []string{"--version"}, 0, "netdoc dev\n", ""},
+		{"as a word", []string{"version"}, 0, "netdoc dev\n", ""},
+		{"help as a word", []string{"help"}, 0, "Usage", ""},
+		{"word as a host", []string{"version:0"}, 2, "", "netdoc: invalid port"},
+		{"word with a flag stays a target", []string{"--version", "help"}, 2, "", conflict},
 		{"explicit true", []string{"--version=true"}, 0, "netdoc dev\n", ""},
 		{"empty end of options", []string{"--version", "--"}, 0, "netdoc dev\n", ""},
 		{"with compare", []string{"--version", "--compare", "a.ndoc", "b.ndoc"}, 2, "", conflict},
@@ -117,6 +121,45 @@ func TestRunVersion(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", got, tt.err)
 			}
 		})
+	}
+}
+
+// The words answer exactly what the flags answer, without a probe. Behind "--"
+// they stay what they were before: the names of two hosts.
+func TestHelpAndVersionAsWordsAndAsHosts(t *testing.T) {
+	var probed []string
+	orig := runAll
+	t.Cleanup(func() { runAll = orig })
+	runAll = func(_ context.Context, probes []diagnostic.Probe, _ time.Duration) map[diagnostic.ProbeID]diagnostic.ProbeResult {
+		results := make(map[diagnostic.ProbeID]diagnostic.ProbeResult, len(probes))
+		for _, p := range probes {
+			probed = append(probed, string(p.ID)+" "+p.Name)
+			results[p.ID] = diagnostic.ProbeResult{ID: p.ID, Status: diagnostic.StatusPass}
+		}
+		return results
+	}
+	for word, flag := range map[string]string{"help": "-h", "version": "--version"} {
+		var byWord, byFlag, stderr bytes.Buffer
+		if a, b := run([]string{word}, &byWord, &stderr), run([]string{flag}, &byFlag, &stderr); a != 0 || b != 0 || byWord.String() != byFlag.String() || stderr.Len() != 0 || len(probed) != 0 {
+			t.Errorf("%q: exit %d, %s: exit %d, same output %v, stderr %q, probes %q", word, a, flag, b, byWord.String() == byFlag.String(), stderr.String(), probed)
+		}
+		// A word beside a flag was never touched, so it shows how a host is checked.
+		probed = nil
+		var host, before bytes.Buffer
+		got, want := run([]string{"--json", "--", word}, &host, &stderr), run([]string{"--json", word}, &before, &stderr)
+		if got != 0 || want != 0 || host.String() != before.String() || !strings.Contains(host.String(), word+":443") {
+			t.Errorf("--json -- %s: exit %d, %s\nwant exit %d, %s", word, got, host.String(), want, before.String())
+		}
+		if half := len(probed) / 2; half == 0 || !slices.Equal(probed[:half], probed[half:]) {
+			t.Errorf("-- %s ran the checks %q, want the same twice", word, probed)
+		}
+		// Alone it starts the interactive view, which has no terminal here.
+		stderr.Reset()
+		if got := run([]string{"--", word}, &host, &stderr); got != 2 || !strings.Contains(stderr.String(), "stdout is not a terminal") {
+			t.Errorf("-- %s: exit %d, stderr %q, want the interactive view", word, got, stderr.String())
+		}
+		stderr.Reset()
+		probed = nil
 	}
 }
 

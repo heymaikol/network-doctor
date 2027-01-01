@@ -938,9 +938,12 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		// reachable when even the smallest body cannot share the screen.
 		ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
 		if ordinaryHelp && overflows() {
-			tail = m.compactHelpView(deferred) + "\n"
-			tailLines = strings.Count(tail, "\n")
-			tryFull()
+			// The short key list leaves out help and quit, so it has to save a row.
+			if short := m.compactHelpView(deferred) + "\n"; strings.Count(short, "\n") < tailLines {
+				tail = short
+				tailLines = strings.Count(tail, "\n")
+				tryFull()
+			}
 		}
 		needsBodyFit := func() bool {
 			if !rendered {

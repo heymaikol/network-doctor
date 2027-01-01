@@ -1073,14 +1073,12 @@ func diffObserved(d *diff, id string, before, after snapshot.Observed) {
 			diffRoutes(d, id, obsPath(""), before.Routes, after.Routes)
 		}
 	}
-	// A clock reading is a measurement, and its milliseconds drift between two
-	// runs of a correct clock. Compared at whole-second resolution: that keeps
-	// the sign and the magnitude the diagnosis reasons about, and drops the
-	// jitter that is not a change in anything.
-	if before.ClockOffsetMs != after.ClockOffsetMs {
-		if bc, ac := clockOffset(before.ClockOffsetMs), clockOffset(after.ClockOffsetMs); bc != ac {
-			d.field(SectionCheck, id, obsPath("clock_offset_ms"), id+" clock offset", bc, ac)
-		}
+	// A clock reading is taken from a Date header, which has whole seconds only.
+	// Two readings less than a second apart cannot be told apart, on whichever
+	// side of a rounding step they fall.
+	b, a := before.ClockOffsetMs, after.ClockOffsetMs
+	if b == nil || a == nil || uint64(max(*b, *a))-uint64(min(*b, *a)) >= 1000 { //nolint:gosec // G115: the wrapped difference is the exact distance.
+		d.field(SectionCheck, id, obsPath("clock_offset_ms"), id+" clock offset", clockOffset(b), clockOffset(a))
 	}
 	if before.Timeout != after.Timeout {
 		d.field(SectionCheck, id, obsPath("timeout"), id+" failed by timing out",
@@ -1120,7 +1118,11 @@ func clockOffset(ms *int64) string {
 	if ms == nil {
 		return ""
 	}
-	return (time.Duration(*ms) * time.Millisecond).Round(time.Second).String()
+	if ns := time.Duration(*ms) * time.Millisecond; ns.Milliseconds() == *ms {
+		return ns.Round(time.Second).String()
+	}
+	// Beyond 292 years, which an artifact may claim, nanoseconds overflow.
+	return strconv.FormatInt(*ms/1000, 10) + "s"
 }
 
 // diffSet compares two unordered collections of values and reports what joined
@@ -1212,7 +1214,9 @@ func diffAttempts(d *diff, id, path string, before, after []snapshot.Attempt) {
 		spelling := b[0].IP
 		attemptPath := path + "attempts." + spelling
 		if len(b) == 1 && len(a) == 1 {
-			d.field(SectionCheck, id, attemptPath+".error", id+" connection attempt to "+spelling, b[0].Error, a[0].Error)
+			if attemptFailure(b[0]) != attemptFailure(a[0]) {
+				d.field(SectionCheck, id, attemptPath+".error", id+" connection attempt to "+spelling, b[0].Error, a[0].Error)
+			}
 			d.field(SectionCheck, id, attemptPath+".cause", id+" connection cause for "+spelling, b[0].Cause, a[0].Cause)
 			d.field(SectionCheck, id, attemptPath+".aborted", id+" connection aborted for "+spelling, strconv.FormatBool(b[0].Aborted), strconv.FormatBool(a[0].Aborted))
 		} else {
@@ -1264,6 +1268,19 @@ func attemptIPs(attempts []snapshot.Attempt) []string {
 	return ips
 }
 
+// attemptFailure is what failed, without the words that differ between two runs
+// of one failure: a random local port, and which system call noticed it. A cause
+// that names its failure stands for the text. The others, "unreachable" above
+// all, cover many failures, and the end of the text says which.
+func attemptFailure(a snapshot.Attempt) string {
+	switch a.Cause {
+	case "timeout", "canceled", "connection_refused":
+		return a.Cause
+	}
+	parts := strings.Split(a.Error, ": ")
+	return parts[len(parts)-1]
+}
+
 func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {
 	byIP := make(map[string][]snapshot.Attempt, len(attempts))
 	for _, a := range attempts {
@@ -1276,7 +1293,7 @@ func attemptsByIP(attempts []snapshot.Attempt) map[string][]snapshot.Attempt {
 func attemptOutcomes(attempts []snapshot.Attempt) string {
 	out := make([]string, 0, len(attempts))
 	for _, a := range attempts {
-		out = append(out, "error="+strconv.Quote(a.Error)+", cause="+strconv.Quote(a.Cause)+", aborted="+strconv.FormatBool(a.Aborted))
+		out = append(out, "error="+strconv.Quote(attemptFailure(a))+", cause="+strconv.Quote(a.Cause)+", aborted="+strconv.FormatBool(a.Aborted))
 	}
 	slices.Sort(out)
 	return strings.Join(slices.Compact(out), "; ")

@@ -510,11 +510,45 @@ func TestConnectionAttemptErrorChange(t *testing.T) {
 	before, after := fixture(t), fixture(t)
 	attempts := check(t, &after, "target_tcp").Observed.Attempts
 	attempts[0].Error = "connect: connection timed out"
+	mustNotChange(t, Snapshots(before, after), "another text for the same recorded cause")
 
+	attempts[0].Cause = ""
 	c := Snapshots(before, after)
 	got := changeAt(t, c, "checks.target_tcp.observed.attempts."+attempts[0].IP+".error")
 	if got.Kind != KindChanged || !strings.Contains(got.After, "timed out") {
 		t.Errorf("attempt change = %+v", got)
+	}
+}
+
+// "unreachable" and "quic_handshake" stand for every failure without a name of
+// its own, so there the reason in the text decides. The local port before it is
+// a new one in every run.
+func TestUnnamedConnectionFailureIsComparedByItsReason(t *testing.T) {
+	for cause, texts := range map[string][3]string{
+		"unreachable": {
+			"dial tcp 192.0.2.5:40001->192.0.2.1:443: connect: no route to host",
+			"dial tcp 192.0.2.5:40002->192.0.2.1:443: connect: no route to host",
+			"dial tcp 192.0.2.1:443: connect: operation not permitted",
+		},
+		"quic_handshake": {
+			"CRYPTO_ERROR 0x178 (remote): tls: no application protocol",
+			"CRYPTO_ERROR 0x178 (remote): tls: no application protocol",
+			"CRYPTO_ERROR 0x128 (remote): tls: handshake failure",
+		},
+	} {
+		for n := 1; n <= 2; n++ {
+			before, after := fixture(t), fixture(t)
+			same := snapshot.Attempt{IP: "192.0.2.1", Error: texts[0], Cause: cause}
+			other := same
+			other.Error = texts[1]
+			check(t, &before, "target_tcp").Observed.Attempts = slices.Repeat([]snapshot.Attempt{same}, n)
+			check(t, &after, "target_tcp").Observed.Attempts = slices.Repeat([]snapshot.Attempt{other}, n)
+			mustNotChange(t, Snapshots(before, after), cause+" for the same reason")
+			check(t, &after, "target_tcp").Observed.Attempts[0].Error = texts[2]
+			if Snapshots(before, after).Same() {
+				t.Errorf("%s, %d attempts: another reason is no change", cause, n)
+			}
+		}
 	}
 }
 
@@ -596,8 +630,8 @@ func TestVolatileMetadataIsNotADifference(t *testing.T) {
 }
 
 // A clock offset is a measurement, and its milliseconds wander on a machine
-// whose clock is fine. Whole seconds is the resolution the comparison keeps.
-func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
+// whose clock is fine. Less than a second apart is the same offset.
+func TestClockOffsetsWithinASecondAreEqual(t *testing.T) {
 	offset := func(ms int64) *int64 { return &ms }
 	tests := []struct {
 		name           string
@@ -607,6 +641,8 @@ func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
 		wantAfterValue string
 	}{
 		{"millisecond jitter", offset(3000), offset(3400), false, "", ""},
+		{"jitter across a rounding step", offset(361), offset(552), false, "", ""},
+		{"a second apart", offset(361), offset(1361), true, "0s", "1s"},
 		{"a real move", offset(3000), offset(7200000), true, "3s", "2h0m0s"},
 		{"a reading appearing", nil, offset(7200000), true, "", "2h0m0s"},
 		{"a reading disappearing", offset(3000), nil, true, "3s", ""},
@@ -627,6 +663,19 @@ func TestClockOffsetComparesAtWholeSeconds(t *testing.T) {
 				t.Errorf("change = %+v, want %q to %q", got, tt.wantBefore, tt.wantAfterValue)
 			}
 		})
+	}
+
+	// The schema takes any int64, and a float64 loses milliseconds up there.
+	before, after := fixture(t), fixture(t)
+	check(t, &before, "internet_tcp").Observed.ClockOffsetMs = offset(1 << 56)
+	check(t, &after, "internet_tcp").Observed.ClockOffsetMs = offset(1<<56 + 1000)
+	changeAt(t, Snapshots(before, after), "checks.internet_tcp.observed.clock_offset_ms")
+
+	// In nanoseconds, 1<<58 milliseconds wrap around to zero.
+	check(t, &before, "internet_tcp").Observed.ClockOffsetMs = offset(0)
+	check(t, &after, "internet_tcp").Observed.ClockOffsetMs = offset(1 << 58)
+	if got := changeAt(t, Snapshots(before, after), "checks.internet_tcp.observed.clock_offset_ms"); got.After != "288230376151711s" {
+		t.Errorf("change = %+v, want the whole offset", got)
 	}
 }
 
@@ -1355,8 +1404,8 @@ func TestRepeatedAddressAttemptsRetainVerificationEvidence(t *testing.T) {
 	original := snapshot.Attempt{IP: ip, Error: "canceled", Cause: "canceled", Aborted: true}
 	verified := snapshot.Attempt{IP: ip, Error: "deadline exceeded", Cause: "timeout"}
 	check(t, &before, "target_tcp").Observed.Attempts = []snapshot.Attempt{original, verified}
-	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{verified, original}
-	mustNotChange(t, Snapshots(before, after), "reordering a canceled attempt and its verification")
+	check(t, &after, "target_tcp").Observed.Attempts = []snapshot.Attempt{{IP: ip, Error: "i/o timeout", Cause: "timeout"}, original}
+	mustNotChange(t, Snapshots(before, after), "another order, and another text for the same cause")
 	check(t, &after, "target_tcp").Observed.Attempts[0].Aborted = true
 	got := changeAt(t, Snapshots(before, after), "checks.target_tcp.observed.attempts."+ip+".outcomes")
 	if got.Kind != KindChanged {

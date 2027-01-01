@@ -582,6 +582,9 @@ type netops struct {
 	// routeCause classifies a failed direct path from OS route/neighbor state.
 	// Nil keeps deterministic probe unit tests independent of the host.
 	routeCause func(net.IP) string
+	// routeCovered reports a route more specific than a default, where the route
+	// lookup does not say so itself.
+	routeCovered func(net.IP) bool
 	// routeFor asks the operating system which route one destination takes,
 	// from the local source address this pass's probes dial with, or from nil
 	// where the run binds nothing. Nil, or a false second return, means this
@@ -675,6 +678,7 @@ var defaultOps = &netops{
 		return portalCheckWithDial(ctx, ep, new(net.Dialer).DialContext)
 	},
 	routeCause:    routeFailureCause,
+	routeCovered:  routeCovered,
 	routeFor:      lookupRouteDecision,
 	routeForZone:  lookupScopedRouteDecision,
 	passRoutes:    newPassRouteLookups,

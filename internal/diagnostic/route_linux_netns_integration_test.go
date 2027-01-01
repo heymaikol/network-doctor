@@ -276,10 +276,21 @@ func TestRouteNetlinkIsolatedChildHelper(t *testing.T) {
 		if got := routeFailureCause(dst); got != RouteCauseNoDefaultRoute {
 			t.Fatalf("%s without any route: cause %q, want %q", c.dst, got, RouteCauseNoDefaultRoute)
 		}
+		cause := func() (RouteDecision, bool, string) {
+			path, ok := lookupRouteDecision(dst, nil)
+			path.Destination = dst
+			return path, ok, policyRoutedCause(routeFailureCause(dst), []RouteDecision{path}, dst, routeCovered)
+		}
+		// Halves in a table that no rule selects lead nowhere.
+		llIP(t, c.family, "route", "add", c.lower, "dev", "ns2dev", "table", "100")
+		llIP(t, c.family, "route", "add", c.upper, "dev", "ns2dev", "table", "100")
+		if path, ok, got := cause(); !ok || got != RouteCauseNoDefaultRoute {
+			t.Fatalf("%s with halves in an unused table: route %+v, cause %q, want %q", c.dst, path, got, RouteCauseNoDefaultRoute)
+		}
 		llIP(t, c.family, "route", "add", c.lower, "dev", "ns2dev")
 		llIP(t, c.family, "route", "add", c.upper, "dev", "ns2dev")
-		if got := routeFailureCause(dst); got != "" {
-			t.Fatalf("%s covered by a half: cause %q, want none", c.dst, got)
+		if path, ok, got := cause(); !ok || got != "" {
+			t.Fatalf("%s covered by a half: route %+v, cause %q, want none", c.dst, path, got)
 		}
 	}
 }

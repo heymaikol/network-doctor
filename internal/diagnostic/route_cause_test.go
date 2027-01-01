@@ -129,7 +129,7 @@ func TestPolicyRoutedCauseScope(t *testing.T) {
 		{"IPv4 unresolved gateway", RouteCauseGatewayUnreachable, "1.1.1.1", RouteCauseGatewayUnreachable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := policyRoutedCause(tc.cause, policy(tc.dst), net.ParseIP(tc.dst)); got != tc.want {
+			if got := policyRoutedCause(tc.cause, policy(tc.dst), net.ParseIP(tc.dst), nil); got != tc.want {
 				t.Errorf("cause = %q, want %q", got, tc.want)
 			}
 		})
@@ -146,8 +146,33 @@ func TestCoveredAddressIsNotMissingADefault(t *testing.T) {
 		{"2606:4700:4700::1111", "::/0", RouteCauseNoDefaultRoute},
 	} {
 		routes := []RouteDecision{{Destination: net.ParseIP(tc.dst), Prefix: netip.MustParsePrefix(tc.prefix)}}
-		if got := policyRoutedCause(RouteCauseNoDefaultRoute, routes, net.ParseIP(tc.dst)); got != tc.want {
+		if got := policyRoutedCause(RouteCauseNoDefaultRoute, routes, net.ParseIP(tc.dst), nil); got != tc.want {
 			t.Errorf("%s through %s: cause = %q, want %q", tc.dst, tc.prefix, got, tc.want)
+		}
+	}
+}
+
+// The tables list routes that no rule may select, so they count only where the
+// kernel's lookup found a way.
+func TestCoveringRouteNeedsARouteFromTheLookup(t *testing.T) {
+	covered := func(net.IP) bool { return true }
+	for _, dst := range []string{"1.1.1.1", "2606:4700:4700::1111"} {
+		ip := net.ParseIP(dst)
+		for _, tc := range []struct {
+			name   string
+			routes []RouteDecision
+			want   string
+		}{
+			{"a route", []RouteDecision{{Destination: ip}}, ""},
+			{"unreachable", []RouteDecision{{Destination: ip, Unreachable: true}}, RouteCauseNoDefaultRoute},
+			{"no lookup", nil, RouteCauseNoDefaultRoute},
+		} {
+			if got := policyRoutedCause(RouteCauseNoDefaultRoute, tc.routes, ip, covered); got != tc.want {
+				t.Errorf("%s, %s: cause = %q, want %q", dst, tc.name, got, tc.want)
+			}
+		}
+		if got := policyRoutedCause(RouteCauseGatewayUnreachable, []RouteDecision{{Destination: ip}}, ip, covered); got != RouteCauseGatewayUnreachable {
+			t.Errorf("%s: cause = %q, want a silent gateway kept", dst, got)
 		}
 	}
 }

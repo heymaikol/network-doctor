@@ -26,7 +26,7 @@ func routeFailureCause(destination net.IP) string {
 			return ""
 		}
 		arp, _ := os.ReadFile(procARPTable)
-		return unlessCovered(routeFailureCauseFrom(routes, arp), coveredIPv4(routes, destination))
+		return routeFailureCauseFrom(routes, arp)
 	}
 	if destination.To16() == nil {
 		return ""
@@ -35,18 +35,21 @@ func routeFailureCause(destination net.IP) string {
 	if err != nil {
 		return ""
 	}
-	return unlessCovered(routeFailureCauseIPv6From(routes), coveredIPv6(routes, destination))
+	return routeFailureCauseIPv6From(routes)
 }
 
-// unlessCovered withdraws a missing default where a more specific route leads to
-// the destination: a VPN can cover every address with two halves and leave no
+// routeCovered reports whether a route more specific than a default leads to the
+// destination: a VPN can cover every address with two halves and leave no
 // default. The kernel's own lookup does not say how specific its choice was, so
-// the tables are read for it.
-func unlessCovered(cause string, covered bool) string {
-	if cause == RouteCauseNoDefaultRoute && covered {
-		return ""
+// the tables are read for it. They carry no table column for IPv6 and list rules
+// nowhere, so this says nothing unless that lookup found a route.
+func routeCovered(destination net.IP) bool {
+	if destination.To4() != nil {
+		routes, err := os.ReadFile(procIPv4Routes)
+		return err == nil && coveredIPv4(routes, destination)
 	}
-	return cause
+	routes, err := os.ReadFile(procIPv6Routes)
+	return err == nil && destination.To16() != nil && coveredIPv6(routes, destination)
 }
 
 // The most specific entry decides: a rejected part of a usable half is no way.

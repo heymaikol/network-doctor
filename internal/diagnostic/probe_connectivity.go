@@ -260,7 +260,7 @@ func (o *netops) internetProbe(ctx context.Context, _ map[ProbeID]ProbeResult) P
 			}
 		}
 		if o.routeCause != nil {
-			classify := func(ip net.IP) string { return policyRoutedCause(o.routeCause(ip), r.Routes, ip) }
+			classify := func(ip net.IP) string { return policyRoutedCause(o.routeCause(ip), r.Routes, ip, o.routeCovered) }
 			r.Cause, r.causeFamily = failedRouteCause(classify, v4.ips, v6.ips)
 		}
 		// The routing table decides the advice: a missing default route and a

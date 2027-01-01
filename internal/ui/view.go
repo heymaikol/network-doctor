@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
@@ -201,6 +202,9 @@ func hasEscapeOrC1(s string) bool {
 func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix string) {
 	wordStart, wordEnd, wordLen := -1, 0, 0
 	spaceCount, deferredSpaces, curWidth := 0, 0, 0
+	// bare: the word has no letter or digit yet. A line does not break after a
+	// hyphen there, as in "--option".
+	bare := true
 
 	addSpace := func() {
 		if spaceCount == 0 {
@@ -241,6 +245,31 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 		}
 		wordEnd = to
 	}
+	// breakIfFull starts a new line for a word that does not fit. If only
+	// spaces come before the word, it drops them instead.
+	breakIfFull := func() {
+		if curWidth+spaceCount+wordLen <= width {
+			return
+		}
+		if curWidth > 0 {
+			addNewline()
+			return
+		}
+		spaceCount = 0
+	}
+	appendASCII := func(i int) {
+		b := s[i]
+		bare = bare && !(b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z')
+		if curWidth == width {
+			addNewline()
+		}
+		appendWord(i, i+1)
+		wordLen++
+		breakIfFull()
+		if wordLen == width {
+			addWord()
+		}
+	}
 
 	for i := 0; i < len(s); {
 		b := s[i]
@@ -258,15 +287,14 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 			continue
 		}
 		if b >= utf8.RuneSelf {
-			_, size := utf8.DecodeRuneInString(s[i:])
+			r, size := utf8.DecodeRuneInString(s[i:])
+			bare = bare && !unicode.IsLetter(r) && !unicode.IsNumber(r)
 			if wordLen+1 > width {
 				addWord()
 			}
 			appendWord(i, i+size)
 			wordLen++
-			if curWidth+wordLen+spaceCount > width {
-				addNewline()
-			}
+			breakIfFull()
 			if wordLen == width {
 				addWord()
 			}
@@ -285,32 +313,23 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 			}
 			addWord()
 			addNewline()
+			bare = true
 		case ' ':
 			addWord()
 			spaceCount++
+			bare = true
 		case '-':
+			if bare || curWidth+spaceCount+wordLen+1 > width {
+				appendASCII(i)
+				break
+			}
 			addSpace()
-			if curWidth+wordLen >= width {
-				appendWord(i, i+1)
-				wordLen++
-			} else {
-				addWord()
-				flushDeferredSpaces()
-				dst.WriteByte('-')
-				curWidth++
-			}
+			addWord()
+			flushDeferredSpaces()
+			dst.WriteByte('-')
+			curWidth++
 		default:
-			if curWidth == width {
-				addNewline()
-			}
-			appendWord(i, i+1)
-			wordLen++
-			if wordLen == width {
-				addWord()
-			}
-			if curWidth+wordLen+spaceCount > width {
-				addNewline()
-			}
+			appendASCII(i)
 		}
 		i++
 	}

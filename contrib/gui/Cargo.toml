@@ -24,4 +24,4 @@ codegen-units = 1
 strip = true
 
 [dev-dependencies]
-egui_kittest = { version = "=0.36.2", default-features = false }
+egui_kittest = { version = "=0.38.1", default-features = false }

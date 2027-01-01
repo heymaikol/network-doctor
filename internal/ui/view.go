@@ -259,7 +259,7 @@ func writeFastWrapText(dst *strings.Builder, s string, width int, contPrefix str
 	}
 	appendASCII := func(i int) {
 		b := s[i]
-		bare = bare && !(b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z')
+		bare = bare && !unicode.IsLetter(rune(b)) && !unicode.IsNumber(rune(b))
 		if curWidth == width {
 			addNewline()
 		}

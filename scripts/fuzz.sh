@@ -9,7 +9,8 @@ fuzztime=${1:-10s}
 goos=$(go env GOOS)
 
 # One "package-directory name" line for each target.
-targets=$(git grep --untracked -hE --heading --full-name '^func Fuzz[A-Za-z0-9_]*\(' -- '*_test.go' |
+targets=$(git grep --untracked -hE --heading --full-name \
+	--no-line-number --no-column --no-color '^func Fuzz[A-Za-z0-9_]*\(' -- '*_test.go' |
 	awk '/^func / { sub(/^func /, ""); sub(/\(.*/, ""); print dir, $0; next }
 	     { dir = $0; if (!sub(/\/[^\/]*$/, "", dir)) dir = "." }')
 if [ -z "$targets" ]; then

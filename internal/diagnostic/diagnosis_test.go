@@ -809,3 +809,30 @@ func TestIPv6OnlyDefaultSecondOpinionDoesNotReadAsDNSTrouble(t *testing.T) {
 		t.Errorf("summary = %q, want no DNS claim", d.Summary)
 	}
 }
+
+// The system row records no reply. A failure other than a timeout, from a
+// resolver outside this network, may be one, so the run keeps to the DNS failure
+// instead of saying that nothing outside answered.
+func TestOutsideResolverFailureIsNotCalledAnOutage(t *testing.T) {
+	target := &Target{Raw: "example.com", Host: "example.com", Port: 443, Proto: ProtoTLSHTTP}
+	order := []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP}
+	for _, tc := range []struct {
+		name, resolver, dnsCause, routeCause string
+		want                                 DiagnosisID
+	}{
+		{"an outside resolver fails", "8.8.8.8:53", DNSCauseTemporaryFailure, "", DiagnosisDNSFailure},
+		{"it does not answer", "8.8.8.8:53", DNSCauseTimeout, "", DiagnosisOffline},
+		{"a resolver on this network fails", "192.168.1.1:53", DNSCauseTemporaryFailure, "", DiagnosisOffline},
+		{"there is no way out", "8.8.8.8:53", DNSCauseTemporaryFailure, RouteCauseNoDefaultRoute, DiagnosisOffline},
+	} {
+		res := map[ProbeID]ProbeResult{
+			ProbeIface:     {Status: StatusPass},
+			ProbeInternet:  {Status: StatusFail, Cause: tc.routeCause},
+			ProbeDNS:       {Status: StatusFail, Cause: tc.dnsCause, ResolverTargets: []string{tc.resolver}},
+			ProbeTargetTCP: {Status: StatusSkip},
+		}
+		if got := Interpret(target, order, res).Findings[0].ID; got != tc.want {
+			t.Errorf("%s: diagnosis %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

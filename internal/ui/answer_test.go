@@ -66,8 +66,8 @@ func answerScenarios(t *testing.T) []answerScenario {
 				diagnostic.ProbeHTTP:         fail("no HTTP response", ""),
 				diagnostic.ProbeHTTPS:        fail("no HTTPS response", ""),
 			},
-			blamed:  diagnostic.ProbeDNS,
-			verdict: diagnostic.VerdictDNS,
+			blamed:  diagnostic.ProbeInternet,
+			verdict: diagnostic.VerdictNetwork,
 		},
 		{
 			name:   "degraded with nothing failed",
@@ -295,6 +295,27 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 		m.keys = newKeymap(keys)
 		if text := ansi.Strip(m.View()); !strings.Contains(text, "Technical:") || strings.Contains(text, "checks and advice") {
 			t.Fatal(text)
+		}
+	}
+}
+
+func TestPingIsNotSuggestedForANameWithoutAnAddress(t *testing.T) {
+	for _, c := range []struct {
+		target string
+		dns    diagnostic.Status
+		want   bool
+	}{
+		{"example.com:443", diagnostic.StatusFail, false},
+		{"example.com:443", diagnostic.StatusPass, true},
+		{"192.0.2.7:443", diagnostic.StatusNA, true},
+	} {
+		m := newModel(mustTarget(t, c.target), false)
+		for i := range m.tools {
+			m.tools[i].Available = true
+		}
+		m.results[diagnostic.ProbeDNS] = diagnostic.ProbeResult{Status: c.dns}
+		if got := m.nextStep(diagnostic.ProbeInternet) != ""; got != c.want {
+			t.Errorf("%s with DNS %v: ping suggested = %v", c.target, c.dns, got)
 		}
 	}
 }

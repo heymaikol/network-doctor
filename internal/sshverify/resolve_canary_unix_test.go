@@ -125,6 +125,55 @@ func TestCanaryNamesTheProbeThatFails(t *testing.T) {
 	}
 }
 
+// The version is asked for after the probes have finished. A client that takes too long
+// to say it is still refused for the probe it failed, and that refusal is still kept.
+func TestSlowVersionKeepsTheFinishedCanary(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then exec sleep 60; fi\n"+fakeCanaryScript("environment")[len("#!/bin/sh\n"):])
+	err := ensureCanary(context.Background(), client)
+	if err == nil || !strings.HasPrefix(err.Error(), `the installed ssh client failed canary probe "environment"`) {
+		t.Fatalf("refusal = %v, want the failed probe", err)
+	}
+	if _, ok := canaries.Load(client); !ok {
+		t.Fatal("the finished check was not kept")
+	}
+}
+
+// A wrapper that waits for a child is ended together with that child, which would
+// otherwise hold the output open until outputGrace has passed as well.
+func TestVersionQueryEndsWithItsChildren(t *testing.T) {
+	client := writeFakeClient(t, "#!/bin/sh\nsleep 60\necho OpenSSH_9.9p2\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	line, err := versionLine(ctx, client)
+	if took := time.Since(start); err == nil || took >= outputGrace {
+		t.Fatalf("version = %q, %v after %v, want an error before %v", line, err, took, outputGrace)
+	}
+}
+
+// Only a User that did not expand is known to come from an old release. Any other
+// failure keeps its own words, whatever the version is, and so does a new client and
+// one that names no release.
+func TestCanaryNamesAnOldRelease(t *testing.T) {
+	const old = " looks too old, this works from OpenSSH 10.0p2: "
+	for _, c := range []struct{ version, broken, want string }{
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment", "OpenSSH 9.9p2" + old},
+		{"echo 'OpenSSH_8.9p1 Ubuntu-3ubuntu0.13, OpenSSL 3.0.2' >&2", "environment", "OpenSSH 8.9p1" + old},
+		{"echo 'OpenSSH_10.0p2, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'OpenSSH_10.2p1, OpenSSL 3.5.4' >&2", "environment", ""},
+		{"echo 'another client 1.0' >&2", "environment", ""},
+		{"exit 1", "environment", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "environment-literal", ""},
+		{"echo 'OpenSSH_9.9p2, LibreSSL 3.3.6' >&2", "proxyjump", ""},
+	} {
+		client := writeFakeClient(t, "#!/bin/sh\nif [ \"$1\" = -V ]; then "+c.version+"; exit; fi\n"+fakeCanaryScript(c.broken)[len("#!/bin/sh\n"):])
+		err := ensureCanary(context.Background(), client)
+		if err == nil || !strings.HasPrefix(err.Error(), c.want+"the installed ssh client failed canary probe ") {
+			t.Errorf("%s, broken as %q: %v, want it to begin with %q and the probe", c.version, c.broken, err, c.want)
+		}
+	}
+}
+
 // A canary that runs out of its own budget is not a verdict on the client, so it is not
 // kept: the next read with the same client runs the probes again. A caller that has no
 // deadline of its own must not turn a slow first run into a permanent refusal.

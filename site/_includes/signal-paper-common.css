@@ -53,13 +53,14 @@
 }
 
 :is(.home-page, .docs-page, .service-page) ::selection { color: var(--fg); background: var(--doc-wash); }
-:is(.home-page, .docs-page, .service-page) .topbar,
-body.home-page:has(> #content.home) .topbar {
+:is(.home-page, .docs-page, .service-page) .topbar {
   padding-inline: var(--page-inline);
   min-height: 4.25rem;
   background: var(--bg);
   border-block-start: 4px solid var(--home-accent);
 }
+/* Kept apart so that a browser without :has() still reads the rule above. */
+body.home-page:has(> #content.home) .topbar { padding-inline: var(--page-inline); }
 :is(.home-page, .docs-page, .service-page) .brand { gap: .65rem; letter-spacing: -.025em; }
 :is(.home-page, .docs-page, .service-page) .topnav a { color: var(--fg); text-underline-offset: .25em; }
 :is(.home-page, .docs-page, .service-page) .sitefoot {
@@ -75,7 +76,7 @@ body.home-page:has(> #content.home) .topbar {
    panels more room; running text keeps its 65ch measure wherever it sits. */
 :is(.docs-page, .service-page) .page main { max-width: 64rem; }
 @media (width > 52rem) {
-  :is(.docs-page, .service-page) .prose :is(p, li, dd):not(:has(pre, table, img, video)) { max-inline-size: 65ch; }
+  :is(.docs-page, .service-page) .prose :is(p, li, dd):not(:has(pre, table, img, video, ul, ol)) { max-inline-size: 65ch; }
 }
 
 .home-page :is(.home-button, #common-symptoms) {

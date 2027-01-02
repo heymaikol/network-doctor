@@ -223,7 +223,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 .home-page .topbar {
   justify-content: space-between;
-  padding: 0.45rem max(1rem, calc((100% - 70rem) / 2));
+  padding: 0.45rem 1rem;
   background: var(--bg);
 }
 
@@ -233,7 +233,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-page .sitefoot p { max-width: 55rem; }
 
 .home {
-  max-width: 74rem;
   margin: auto;
   padding: 0 clamp(1rem, 4vw, 2.5rem) clamp(2rem, 6vw, 5rem);
   line-height: 1.55;
@@ -289,7 +288,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   max-width: 57ch;
   margin: .65rem 0 0;
 }
-.home-platforms, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
+.home-platforms { color: var(--muted); font-size: 0.9rem; }
 .home-other summary { color: var(--muted); font-size: 0.9rem; padding-block: 0.2rem; }
 .home-hero > .hero-copy .home-platforms { margin: .35rem 0 0; max-width: 24ch; }
 .terminal-transcript { display: inline-flex; min-height: 2rem; align-items: center; margin-top: .12rem; }
@@ -313,7 +312,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-button.primary { background: var(--home-accent); color: var(--home-on-accent); }
 .home-button:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 
-.home-demo { max-width: 49rem; margin: 0 auto; }
+.home-demo { margin: 0 auto; }
 .home-demo video {
   display: block;
   width: 100%;

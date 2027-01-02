@@ -57,13 +57,13 @@ permalink: /
   </script>
 
   <figure class="home-demo" id="see-a-diagnosis">
-    <video controls playsinline preload="none" width="1100" height="640"
+    <video controls playsinline preload="none" width="1870" height="1088"
       poster="{{ '/assets/hero-poster.webp' | relative_url }}"
       tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-description">
       <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
     </video>
-    <p id="demo-description" hidden>The recording runs netdoc printer.invalid. The internet is reachable, but the name is not found. Next step: check the spelling, then try another site.</p>
-    <figcaption><a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read this demo as text</a></figcaption>
+    <p id="demo-description" hidden>The recording runs netdoc printer.invalid, a name that is invalid on purpose. The internet is reachable, but the name is not found. Next step: check the spelling, then try another site.</p>
+    <p class="demo-transcript"><a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read this demo as text</a></p>
   </figure>
 </section>
 

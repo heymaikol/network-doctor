@@ -47,8 +47,8 @@
    short windows and at high zoom. */
 #content.home .home-demo {
   width: 100%;
-  max-width: min(100%, 103.125rem, max(36rem, calc((100vh - 5rem) * 1100 / 640)));
-  max-width: min(100%, 103.125rem, max(36rem, calc((100svh - 5rem) * 1100 / 640)));
+  max-width: min(100%, 1650px, max(36rem, calc((100vh - 5rem) * 1870 / 1088)));
+  max-width: min(100%, 1650px, max(36rem, calc((100svh - 5rem) * 1870 / 1088)));
   min-width: 0;
   margin: 0 auto;
 }
@@ -56,14 +56,14 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 1100 / 640;
+  aspect-ratio: auto 1870 / 1088;
   background: var(--bay);
   border: 1px solid var(--bay-rule);
   border-radius: .4rem;
 }
 .home-page video:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
 @media (forced-colors: active) { .home-page video:focus-visible { outline-color: CanvasText; } }
-#content.home .home-demo figcaption { margin: .35rem 0 0; font-size: .9rem; }
+#content.home .demo-transcript { margin: .35rem 0 0; color: var(--muted); font-size: .9rem; }
 
 #content.home .home-options {
   display: grid;
@@ -152,7 +152,7 @@
   .docs-page .prose details > summary { min-block-size: 2.75rem; }
 }
 
-{% if page.home %}/* Let the recording's evidence, not empty ornament, balance the headline. */
+{% if page.home %}/* The headline, the install action, the symptoms and the recording. */
 #content.home > .signal-v2 { gap: clamp(1.5rem, 3.5vw, 3.45rem); padding-block-start: clamp(1.65rem, 3.5vw, 3.3rem); }
 #content.home > .signal-v2 .hero-copy { gap: clamp(.95rem, 2vw, 1.3rem); }
 #content.home .signal-v2 .hero-copy h1 {
@@ -181,7 +181,6 @@
 #content.home .signal-lane p { max-width: 48ch; margin: .35rem 0 .45rem; color: var(--muted); }
 #content.home .signal-lane h3 a { display: inline-flex; gap: .45rem; align-items: center; min-height: 2.75rem; font-weight: 700; }
 @media (min-width: 73rem) {
-  #content.home > .signal-v2 { grid-template-columns: minmax(0, .98fr) minmax(0, 1.2fr); }
   #content.home .signal-v2 .hero-copy h1 span { display: block; }
 }
 @media (max-width: 38rem) {

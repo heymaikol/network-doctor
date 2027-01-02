@@ -465,7 +465,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// designed, which is why downgradeEgress already took the routing
 			// repair off the egress row. The resolver is the half of this
 			// sentence there is still something to do about.
-			return blame(DiagnosisDNSFailure, ProbeDNS, "Direct egress failed during this run and DNS resolution failed too, so only the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeInternet, ProbeProxy)
+			return blame(DiagnosisDNSFailure, ProbeDNS, "Direct egress failed during this run and DNS resolution failed too, but the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeInternet, ProbeProxy)
 		case directOK() && warn(ProbeInternet) && dn:
 			// One conclusion, two sentences, because the row warns for two
 			// materially different reasons. The cause is recorded only where a

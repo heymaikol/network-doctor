@@ -75,7 +75,7 @@ var claims = []struct {
 		func(r claimRun) bool { return r.failed(ProbeDNS) && r.failed(ProbeInternet) },
 	},
 	{
-		`[Tt]he proxy worked|proxy carried a test connection`,
+		`[Tt]he proxy worked|proxy carried (a test connection|traffic)`,
 		"a proxy that worked",
 		func(r claimRun) bool { return r.works(ProbeProxy) },
 	},
@@ -216,6 +216,8 @@ func TestSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
 		patterns[i] = regexp.MustCompile(c.says)
 	}
 	made := make([]int, len(claims))
+	// Other checks can pass beside a working proxy, so no sentence may say that it alone did.
+	alone := regexp.MustCompile(`[Oo]nly (a|the|the environment) proxy (worked|got through|carried)`)
 	wrong := map[string]int{} // one report per sentence, not one per run
 	runs := 0
 	everyClaimRun(func(r claimRun) {
@@ -226,8 +228,16 @@ func TestSentencesClaimOnlyWhatTheRunSaw(t *testing.T) {
 		if strings.Contains(e.TryFirst, "another site") && !strings.Contains(e.TryFirst, "Keep required VPN and DNS settings") {
 			t.Fatalf("%q sends people away without their network's settings: %s", e.Headline, e.TryFirst)
 		}
+		sentences := []string{e.Headline, e.Meaning, e.TryFirst, d.Summary, remedy.Why}
+		for _, sentence := range sentences {
+			if said := alone.FindString(sentence); said != "" {
+				if wrong[e.Headline+said]++; wrong[e.Headline+said] == 1 {
+					t.Errorf("%q says %q:\n\t%s", e.Headline, said, r)
+				}
+			}
+		}
 		for i, c := range claims {
-			for _, sentence := range []string{e.Headline, e.Meaning, e.TryFirst, d.Summary, remedy.Why} {
+			for _, sentence := range sentences {
 				said := patterns[i].FindString(sentence)
 				if said == "" {
 					continue

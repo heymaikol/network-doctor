@@ -318,24 +318,9 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   display: block;
   width: 100%;
   border: 1px solid var(--rule);
-  border-radius: 0 0 .5rem .5rem;
+  border-radius: .5rem;
   background: #0b1620;
 }
-.home-demo figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.3rem 1rem;
-  margin: 0;
-  padding: .65rem .9rem;
-  background: var(--home-wash);
-  border: 1px solid var(--rule);
-  border-radius: .5rem .5rem 0 0;
-}
-.home-demo figcaption p { margin: 0; }
-.recording-rail span { color: var(--home-accent); font-weight: 700; margin-right: .3rem; }
-.recording-next { color: var(--fg); flex-basis: 100%; }
 
 .home-resources {
   display: flex;
@@ -382,11 +367,9 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 @media (max-width: 40rem) {
   .hero-copy { text-align: left; }
   .home h1, .hero-lead { margin-inline: 0; }
-  .home-demo figcaption { gap: 0.45rem; }
 }
 @media (max-width: 600px) {
   .home section.home-hero { padding-top: 1.6rem; }
-  .home-demo figcaption { padding: .5rem .6rem; }
 }
 
 /* Keep the hero's reading order when there isn't room for both columns. */
@@ -401,12 +384,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   #content.home > .home-hero > .hero-copy {
     display: grid;
     gap: 1.25rem;
-    margin: 0;
-  }
-
-  #content.home .home-demo {
-    width: 100%;
-    min-width: 0;
     margin: 0;
   }
 
@@ -447,7 +424,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 @media (min-width: 60rem) and (max-height: 48rem) {
   #content.home > .home-hero { padding-top: 1.25rem; }
-  #content.home .home-demo figcaption { padding: 0.45rem 0.75rem; line-height: 1.4; }
   #content.home .home-options { margin-top: 0.95rem; }
 }
 

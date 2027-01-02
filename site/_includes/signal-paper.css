@@ -40,49 +40,30 @@
 #content.home .home-symptoms img { display: block; width: 100%; height: auto; margin-block-end: .45rem; }
 .home-page .home-button { border-radius: .25rem; }
 .home-page .primary.home-button { padding-inline: 1rem; }
+/* The recording is the demonstration. It takes the section's full width,
+   except where the whole frame, controls included, would no longer fit on the
+   screen, or where the 1100 by 640 recording would be enlarged past one and a
+   half times its size (1650px). 36rem keeps it from shrinking on short
+   windows and at high zoom. */
 #content.home .home-demo {
-  max-width: none;
   width: 100%;
+  max-width: min(100%, 103.125rem, max(36rem, calc((100vh - 5rem) * 1100 / 640)));
+  max-width: min(100%, 103.125rem, max(36rem, calc((100svh - 5rem) * 1100 / 640)));
   min-width: 0;
-  margin: 0;
+  margin: 0 auto;
 }
-.home-page .home-demo figcaption {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: .52rem;
-  padding: .9rem 1.05rem;
-  border: 1px solid var(--bay-rule);
-  border-radius: .45rem .45rem 0 0;
-  background: var(--bay);
-  color: var(--bay-muted);
-  line-height: 1.4;
-}
-.home-page .signal-label {
-  display: flex;
-  align-items: center;
-  gap: .55rem;
-  padding-bottom: .62rem;
-  border-bottom: 1px solid var(--bay-rule);
-  color: var(--bay-text);
-  font-weight: 700;
-}
-.home-page .signal-label > span {
-  height: .46rem;
-  width: .46rem;
-  flex: none;
-  margin: 0;
-  border-radius: 50%;
-  background: var(--bay-accent);
-}
-.home-page .recording-rail p span { color: var(--bay-accent); }
-.home-page .recording-rail code { background: none; color: var(--bay-text); padding: 0; }
-.home-page .recording-next { color: var(--bay-text); }
 .home-page .home-demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1100 / 640;
   background: var(--bay);
-  border-color: var(--bay-rule);
-  border-radius: 0 0 .45rem .45rem;
+  border: 1px solid var(--bay-rule);
+  border-radius: .4rem;
 }
-.home-page video:focus-visible { outline-color: var(--link); }
+.home-page video:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+@media (forced-colors: active) { .home-page video:focus-visible { outline-color: CanvasText; } }
+#content.home .home-demo figcaption { margin: .35rem 0 0; font-size: .9rem; }
 
 #content.home .home-options {
   display: grid;
@@ -167,7 +148,6 @@
   #content.home .hero-copy h1 { font-size: clamp(2.15rem, 9.5vw, 3.25rem); }
   #content.home .hero-copy .hero-lead { margin-top: .8rem; }
   #content.home .hero-copy .home-platforms { margin-top: .48rem; }
-  .home-page .home-demo figcaption { padding: .8rem .85rem; }
   .docs-page .guide-sequence ol { column-gap: .85rem; }
   .docs-page .prose details > summary { min-block-size: 2.75rem; }
 }
@@ -181,20 +161,6 @@
   letter-spacing: -.032em;
 }
 #content.home .signal-v2 .hero-lead { margin-block-start: .8rem; }
-#content.home .recording-observations {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin: .15rem 0 0;
-  border-block: 1px solid var(--bay-rule);
-}
-#content.home .recording-observations div { min-width: 0; padding: .55rem .65rem .55rem 0; }
-#content.home .recording-observations div + div { border-inline-start: 1px solid var(--bay-rule); padding-inline-start: .75rem; }
-#content.home .recording-observations dt { font-size: .84rem; }
-#content.home .recording-observations dd { margin: .16rem 0 0; font-weight: 700; color: var(--bay-text); }
-#content.home .recording-observations span { font-family: ui-monospace, monospace; color: var(--bay-accent); }
-#content.home .recording-observations div + div span { color: var(--bay-warning); }
-#content.home .recording-context { color: var(--bay-muted); font-size: .88em; }
-#content.home .recording-context a { min-height: 1.75rem; margin: 0; color: var(--bay-accent); outline-color: var(--bay-accent); }
 #content.home .signal-v2-options {
   display: block;
   margin-block-start: clamp(1.8rem, 4vw, 3.25rem);
@@ -224,7 +190,7 @@
   #content.home .signal-lane + .signal-lane { border-inline: 0; border-top: 1px solid var(--rule); padding-inline: 0; }
 }
 
-/* Evidence bench: the real recording stays large, with findings beside it. */
+/* The headline and the install action share a row above the recording. */
 @media (min-width: 48rem) {
   #content.home > .signal-v2 {
     grid-template-columns: minmax(0,1fr);
@@ -237,101 +203,18 @@
     align-items: center;
   }
   #content.home .signal-v2 .hero-copy h1 { font-size: clamp(2.55rem,4.2vw,4.2rem); }
-  #content.home > .signal-v2 .home-demo {
-    display: grid;
-    grid-template-columns: minmax(0,1.38fr) minmax(0,1fr);
-    background: var(--bay);
-    border: 1px solid var(--bay-rule);
-    border-radius: .4rem;
-    overflow: clip;
-  }
-  .home-page .signal-v2 .home-demo video {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    height: auto;
-    aspect-ratio: 1100/640;
-    border: 0;
-    border-radius: 0;
-  }
-  .home-page .signal-v2 .home-demo video:focus-visible {
-    outline-color: var(--bay-accent);
-    outline-offset: -2px;
-  }
-  .home-page .signal-v2 .home-demo:has(> video:focus-visible) {
-    outline: 3px solid var(--link);
-    outline-offset: 3px;
-  }
-  .home-page .signal-v2 .home-demo:has(> video:focus-visible) > video:focus-visible {
-    outline: none;
-  }
-  .home-page .signal-v2 .home-demo figcaption {
-    grid-column: 2;
-    grid-row: 1;
-    align-content: end;
-    padding: clamp(1rem,2.2vw,1.8rem);
-    border: 0;
-    border-inline-start: 1px solid var(--bay-rule);
-    border-radius: 0;
-  }
-}
-
-@media (min-width: 48rem) and (forced-colors: active) {
-  .home-page .signal-v2 .home-demo:has(> video:focus-visible) {
-    outline-color: CanvasText;
-  }
 }
 
 #content.home > .signal-v2 { padding-block-start: clamp(1.45rem, 3vw, 2.6rem); }
 #content.home > .signal-v2 .hero-copy h1 { font-size: clamp(2.42rem, 4.05vw, 3.98rem); line-height: 1.035; }
-#content.home .signal-v2 .home-demo figcaption { gap: .37rem; padding: .72rem .9rem; }
-#content.home .signal-v2 .signal-label { padding-block-end: .47rem; }
-#content.home .signal-v2 .recording-observations div { padding-block: .4rem; }
-#content.home .signal-v2 .home-demo > .recording-next {
-  background: var(--bay);
-  color: var(--bay-text);
-  border: 1px solid var(--bay-rule);
-  padding: .65rem .9rem;
-  margin: 0;
-  border-radius: 0 0 .4rem .4rem;
-  font-size: .88em;
-}
-#content.home .signal-v2 .home-demo video { border-radius: 0; }
 #content.home .signal-v2-options { margin-block-start: clamp(1.35rem, 3vw, 2.35rem); }
 @media(min-width: 48rem) {
   #content.home > .signal-v2 { gap: 1.25rem; }
-  #content.home .signal-v2 .home-demo figcaption { padding: .85rem 1.3rem .45rem; }
-  #content.home .signal-v2 .home-demo > .recording-next {
-    grid-column: 2;
-    grid-row: 2;
-    border: 0;
-    border-inline-start: 1px solid var(--bay-rule);
-    padding: .6rem 1.3rem 1.2rem;
-    border-radius: 0;
-  }
 }
 
 @media(max-width: 40rem) {
   #content.home > .signal-v2 { padding-block-start: 1.35rem; }
   #content.home .signal-v2 .hero-copy h1 { font-size: clamp(2.12rem, 9.4vw, 3.18rem); }
-}
-@media(min-width: 48rem) {
-  .home-page .signal-v2 .home-demo { grid-template-rows: minmax(0, 1fr) auto; }
-  #content.home .signal-v2 .home-demo figcaption { align-content: start; padding-block-start: 1.15rem; }
-  #content.home .signal-v2 .home-demo > .recording-next { border-block-start: 1px solid var(--bay-rule); padding-block: .8rem 1rem; }
-}
-@media(min-width: 48rem) {
-  #content.home .signal-v2 .home-demo figcaption { font-size: .97rem; gap: .56rem; }
-  #content.home .signal-v2 .recording-observations { grid-template-columns: minmax(0, 1fr); }
-  #content.home .signal-v2 .recording-observations div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: .5rem;
-    padding: .62rem 0;
-  }
-  #content.home .signal-v2 .recording-observations div + div { border-inline-start: 0; border-block-start: 1px solid var(--bay-rule); }
-  #content.home .signal-v2 .recording-observations dt { font-size: .89em; }
-  #content.home .signal-v2 .recording-observations dd { margin: 0; text-align: end; }
 }{% endif %}
 
 /* A wordmark and wayfinding system shared by the product and field guide. */
@@ -365,17 +248,10 @@
 #content.home .home-run p code { color: var(--fg); background: var(--surface); font-weight: 700; }
 #content.home .hero-start .home-platforms { margin-block: .33rem .17rem; }
 #content.home .hero-start code { display: inline-block; max-width: 100%; }
-#content.home .signal-v2 .home-demo video { border-radius: 0 0 .4rem .4rem; }
-#content.home .signal-v2 .home-demo > .recording-next { border-radius: 0; border-block-start: 0; }
-@media(min-width: 48rem) {
-  #content.home .signal-v2 .home-demo video { border-radius: 0; }
-  #content.home .signal-v2 .home-demo > .recording-next { border-block-start: 1px solid var(--bay-rule); }
-}
 @media(max-width: 40rem) {
   :is(.home-page, .docs-page) .brand img { inline-size: 1.85rem; block-size: 1.85rem; }
   :is(.home-page, .docs-page) .brand > span { font-size: 1.18rem; }
   #content.home .hero-start { padding-block-start: .6rem; }
-  #content.home .signal-v2 .home-demo > .recording-next { padding-block: .5rem; }
 }
 
 @media(max-width: 23rem) {
@@ -385,7 +261,6 @@
   :is(.home-page, .docs-page) .brand img { inline-size: 1.75rem; block-size: 1.75rem; }
   #content.home .install-product-name { display: none; }
   #content.home .signal-v2 .hero-lead { font-size: 1rem; }
-  #content.home .signal-v2 .home-demo figcaption { gap: .32rem; padding: .58rem .75rem; }
 }
 
 {% if docs_page %}/* Field guide and Reference prototype; the other reading surfaces keep v1. */

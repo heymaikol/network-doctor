@@ -73,6 +73,7 @@
       <a{% if page.home %} id="where-the-documentation-lives"{% elsif page.url == '/wiki/Getting-Started/' %} aria-current="page"{% elsif docs_page and page.url != '/docs/installation/' %} aria-current="location"{% endif %} href="{{ '/wiki/Getting-Started/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
+    <script>window.netdocThemeSwitch?.()</script>
   </header>
 
   {% if page.home %}

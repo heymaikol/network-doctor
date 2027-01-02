@@ -17,6 +17,8 @@ function page(stored, readyState = "complete") {
   const darkNested = new CSSMediaRule("(prefers-color-scheme: dark)");
   const narrow = new CSSMediaRule("(max-width: 52rem)", [darkNested]);
   const motion = new CSSMediaRule("(prefers-reduced-motion: reduce)");
+  // Not a plain dark rule: the switch must leave it whole.
+  const joined = new CSSMediaRule("(prefers-color-scheme: dark) and (max-width: 40rem)");
   const unreadable = { get cssRules() { throw new Error("SecurityError"); } };
   const storage = new Map(stored ? [["netdoc-theme", stored]] : []);
   const made = [];
@@ -33,9 +35,11 @@ function page(stored, readyState = "complete") {
   const nav = element("nav");
   const root = { dataset: {}, style: { colorScheme: "", removeProperty(name) { if (name === "color-scheme") this.colorScheme = ""; } } };
   const listeners = {};
+  const windowListeners = {};
   return {
-    darkTop, darkNested, motion, storage, nav, root, made, listeners,
+    darkTop, darkNested, motion, joined, storage, nav, root, made, listeners, windowListeners,
     globals: {
+      window: { addEventListener: (type, listener) => { windowListeners[type] = listener; } },
       CSSGroupingRule,
       CSSMediaRule,
       localStorage: {
@@ -46,7 +50,7 @@ function page(stored, readyState = "complete") {
       document: {
         readyState,
         documentElement: root,
-        styleSheets: [{ cssRules: [darkTop, motion] }, { cssRules: [narrow] }, unreadable],
+        styleSheets: [{ cssRules: [darkTop, motion, joined] }, { cssRules: [narrow] }, unreadable],
         querySelector: (selector) => (selector === ".topbar .topnav" ? nav : null),
         createElement: element,
         addEventListener: (type, listener) => { listeners[type] = listener; },
@@ -69,8 +73,8 @@ const said = (site) => site.nav.children.find((child) => child.attributes.role =
 const shown = (site) => button(site).children.at(-1).textContent;
 // Whether each dark rule now applies on a light computer and on a dark one.
 const applies = (text) => ({
-  light: text.split(",").some((query) => query.trim() === "all"),
-  dark: text.split(",").some((query) => query.trim() === "all" || query.trim() === "(prefers-color-scheme: dark)"),
+  light: text.split(",").some((query) => query.trim() === "screen"),
+  dark: text.split(",").some((query) => query.trim() === "screen" || query.trim() === "(prefers-color-scheme: dark)"),
 });
 
 test("with nothing stored the computer's setting decides, as before", () => {
@@ -85,6 +89,9 @@ test("a stored dark theme turns every dark rule on, nested ones too", () => {
   const site = load("dark");
   for (const rule of [site.darkTop, site.darkNested]) assert.deepEqual(applies(rule.media.mediaText), { light: true, dark: true });
   assert.equal(site.motion.media.mediaText, "(prefers-reduced-motion: reduce)");
+  assert.equal(site.joined.media.mediaText, "(prefers-color-scheme: dark) and (max-width: 40rem)");
+  // Printed pages keep dark text on white paper.
+  assert.ok(!site.darkTop.media.mediaText.split(",").some((query) => query.trim() === "all"));
   assert.equal(site.root.dataset.theme, "dark");
   assert.equal(site.root.style.colorScheme, "dark");
   assert.equal(shown(site), "Dark");
@@ -119,6 +126,8 @@ test("pressing the switch goes Auto, Light, Dark, Auto and remembers it here onl
   assert.equal(shown(site), "Auto");
   assert.equal(site.storage.has("netdoc-theme"), false);
   assert.equal(site.darkTop.media.mediaText, "(prefers-color-scheme: dark)");
+  assert.equal(site.darkNested.media.mediaText, "(prefers-color-scheme: dark)");
+  assert.equal(site.joined.media.mediaText, "(prefers-color-scheme: dark) and (max-width: 40rem)");
   assert.equal(site.root.dataset.theme, undefined);
   assert.equal(site.root.style.colorScheme, "");
   assert.equal(said(site).textContent, "Theme follows this computer");
@@ -143,4 +152,24 @@ test("a browser that refuses storage still gets a working switch", () => {
   button(site).listeners.click();
   assert.equal(shown(site), "Light");
   assert.equal(site.root.dataset.theme, "light");
+});
+
+test("the layout can add the switch before the page has loaded, and only once", () => {
+  const site = load(undefined, "loading");
+  globalThis.window.netdocThemeSwitch();
+  assert.equal(shown(site), "Auto");
+  site.listeners.DOMContentLoaded();
+  assert.equal(site.nav.children.filter((child) => child.tag === "button").length, 1);
+});
+
+test("a choice made in another tab applies here too", () => {
+  const site = load();
+  site.storage.set("netdoc-theme", "dark");
+  site.windowListeners.storage({ key: "netdoc-theme" });
+  assert.equal(shown(site), "Dark");
+  assert.equal(site.root.dataset.theme, "dark");
+  site.storage.clear();
+  site.windowListeners.storage({ key: null });
+  assert.equal(shown(site), "Auto");
+  assert.equal(site.darkTop.media.mediaText, "(prefers-color-scheme: dark)");
 });

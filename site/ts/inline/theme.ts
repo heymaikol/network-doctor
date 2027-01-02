@@ -12,8 +12,12 @@
   const order: Theme[] = ["auto", "light", "dark"];
   const names: Record<Theme, string> = { auto: "Auto", light: "Light", dark: "Dark" };
   const dark = "(prefers-color-scheme: dark)";
-  // Always true and always false, each still naming the rule it stands for.
-  const forced: Record<Theme, string> = { auto: dark, light: `${dark} and (prefers-color-scheme: light)`, dark: `all, ${dark}` };
+  // Always true on screen and always false, each still naming the rule it
+  // stands for. Dark is for screens only: a printer drops dark backgrounds.
+  const forced: Record<Theme, string> = { auto: dark, light: `${dark} and (prefers-color-scheme: light)`, dark: `screen, ${dark}` };
+  // Only these three forms are rewritten, so a dark rule joined to another
+  // condition is never cut short (docs_site_test.go keeps the site to the first).
+  const ours = new Set(Object.values(forced));
 
   const stored = (): Theme => {
     try {
@@ -24,10 +28,11 @@
     }
   };
 
+  const grouping = typeof CSSGroupingRule === "undefined" ? CSSMediaRule : CSSGroupingRule;
   const rewrite = (rules: CSSRuleList, media: string) => {
     for (const rule of Array.from(rules)) {
-      if (rule instanceof CSSMediaRule && /prefers-color-scheme:\s*dark/.test(rule.media.mediaText)) rule.media.mediaText = media;
-      else if (rule instanceof CSSGroupingRule) rewrite(rule.cssRules, media);
+      if (rule instanceof CSSMediaRule && ours.has(rule.media.mediaText.replace(/:\s*/g, ": "))) rule.media.mediaText = media;
+      else if (rule instanceof grouping) rewrite(rule.cssRules, media);
     }
   };
 
@@ -54,9 +59,12 @@
   let theme = stored();
   if (theme !== "auto") apply(theme);
 
+  let built = false;
+  let refresh: (() => void) | undefined;
   const build = () => {
     const nav = document.querySelector(".topbar .topnav");
-    if (!nav) return;
+    if (built || !nav) return;
+    built = true;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "theme-switch";
@@ -69,6 +77,7 @@
     said.className = "theme-switch-said";
     said.setAttribute("role", "status");
     const show = () => { value.textContent = names[theme]; };
+    refresh = show;
     button.title = "Change the colour theme. Auto follows this computer's setting.";
     button.append(label, " ", value);
     button.addEventListener("click", () => {
@@ -86,6 +95,20 @@
     show();
     nav.append(button, said);
   };
+  // The layout calls this straight after the header's links, so the switch is
+  // there when the header is first drawn; the page's end is the fallback.
+  window.netdocThemeSwitch = build;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
+  // A choice made in another tab of this site.
+  window.addEventListener("storage", (event) => {
+    if (event.key !== key && event.key !== null) return;
+    theme = stored();
+    apply(theme);
+    refresh?.();
+  });
 })();
+
+declare global {
+  interface Window { netdocThemeSwitch?: () => void }
+}

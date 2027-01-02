@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -723,6 +724,17 @@ func TestThemeSwitch(t *testing.T) {
 		}
 		t.Fatalf("build site/ts/inline/theme.ts: %v\n%s", err, out)
 	}
+	// Jekyll reads the script as a template and the page as HTML, so it must
+	// hold nothing either would take for its own.
+	built, err := os.ReadFile(script) // #nosec G304 -- this test's own temp path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"{{", "{%", "</script", "<!--"} {
+		if strings.Contains(string(built), token) {
+			t.Errorf("the built theme script contains %q, which would break the page it is inlined in", token)
+		}
+	}
 	test := exec.Command("node", "--test", ".github/scripts/test_theme.mjs")
 	test.Env = append(os.Environ(), "THEME_JS="+script)
 	if out, err := test.CombinedOutput(); err != nil {
@@ -735,20 +747,40 @@ func TestThemeSwitch(t *testing.T) {
 // one joined to another condition, would keep following the computer.
 func TestDarkRulesFollowTheThemeSwitch(t *testing.T) {
 	media := regexp.MustCompile(`@media\s*([^{]*prefers-color-scheme[^{]*)\{`)
-	for _, name := range []string{"site/assets/style.css", "site/assets/docs.css", "site/_includes/signal-paper.css", "site/_includes/signal-paper-common.css"} {
-		data, err := os.ReadFile(name)
+	// A media attribute (on <link>, <source> or <style>) can't be reached by the switch at all.
+	attribute := regexp.MustCompile(`(?i)\bmedia\s*=\s*["'][^"']*prefers-color-scheme`)
+	repo := os.DirFS(".")
+	for _, root := range []string{"site", "docs"} {
+		err := fs.WalkDir(repo, root, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			switch filepath.Ext(name) {
+			case ".css", ".html", ".md", ".scss":
+			default:
+				return nil
+			}
+			data, err := fs.ReadFile(repo, name)
+			if err != nil {
+				return err
+			}
+			for _, match := range media.FindAllStringSubmatch(string(data), -1) {
+				if got := strings.Join(strings.Fields(match[1]), ""); got != "(prefers-color-scheme:dark)" {
+					t.Errorf("%s: @media %s: write dark colours under a plain (prefers-color-scheme: dark) rule", name, strings.TrimSpace(match[1]))
+				}
+			}
+			if attribute.Match(data) {
+				t.Errorf("%s: a media attribute names the colour scheme, which the theme switch can't change; use an @media rule", name)
+			}
+			return nil
+		})
 		if err != nil {
 			t.Fatal(err)
-		}
-		for _, match := range media.FindAllStringSubmatch(string(data), -1) {
-			if got := strings.Join(strings.Fields(match[1]), ""); got != "(prefers-color-scheme:dark)" {
-				t.Errorf("%s: @media %s: write dark colours under a plain (prefers-color-scheme: dark) rule", name, strings.TrimSpace(match[1]))
-			}
 		}
 	}
 	// A theme chosen on this site holds on every page, the missing-page page too.
 	for _, name := range []string{"site/_layouts/default.html", "site/404.html"} {
-		data, err := os.ReadFile(name)
+		data, err := fs.ReadFile(repo, name)
 		if err != nil {
 			t.Fatal(err)
 		}

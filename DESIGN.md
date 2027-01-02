@@ -19,7 +19,7 @@ A field guide with a working demonstration. The homepage persuades by showing wh
 
 ## Colors
 
-Use the Signal & Paper tokens in `site/_includes/signal-paper-common.css` for the homepage, documentation, and service page. Warm paper separates the reading surface from the darker terminal evidence; teal identifies actions in both themes. Outlines that mark something to click use `--control-line`, which keeps 3:1 against the page. Preserve visible labels and focus indicators as well as color.
+Use the Signal & Paper tokens in `site/_includes/signal-paper-common.css` for the homepage, documentation, and service page. Warm paper separates the reading surface from the darker terminal evidence; teal identifies actions in both themes. Outlines that mark something to click use `--control-line`, which keeps 3:1 against the page. Preserve visible labels and focus indicators as well as color. Both themes follow the computer's setting until a visitor picks Light or Dark with the switch in the header, which is kept only in their browser. Write dark colours under a plain `@media (prefers-color-scheme: dark)` rule, never joined to another condition, so that the switch can turn them on and off.
 
 ## Typography
 

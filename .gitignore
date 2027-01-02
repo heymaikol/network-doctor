@@ -24,6 +24,7 @@ dist/
 /site/assets/download.js
 /site/assets/table-scroll.js
 /site/assets/watch-video.js
+/site/_includes/theme.js
 
 # Graphify
 graphify-out/

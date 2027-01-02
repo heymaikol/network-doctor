@@ -708,6 +708,68 @@ func TestDownloadLinks(t *testing.T) {
 	}
 }
 
+func TestThemeSwitch(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	// Built the way scripts/site-scripts.sh builds the inlined head scripts.
+	script := filepath.Join(t.TempDir(), "theme.js")
+	// #nosec G204 -- every argument is fixed here, and script is this test's own temp path.
+	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/inline/theme.ts",
+		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
+	if out, err := build.CombinedOutput(); err != nil {
+		if os.Getenv("CI") == "" {
+			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
+		}
+		t.Fatalf("build site/ts/inline/theme.ts: %v\n%s", err, out)
+	}
+	test := exec.Command("node", "--test", ".github/scripts/test_theme.mjs")
+	test.Env = append(os.Environ(), "THEME_JS="+script)
+	if out, err := test.CombinedOutput(); err != nil {
+		t.Fatalf("theme switch: %v\n%s", err, out)
+	}
+}
+
+// The theme switch turns dark colours on and off by rewriting each
+// "@media (prefers-color-scheme: dark)" rule. A dark rule in another form, or
+// one joined to another condition, would keep following the computer.
+func TestDarkRulesFollowTheThemeSwitch(t *testing.T) {
+	media := regexp.MustCompile(`@media\s*([^{]*prefers-color-scheme[^{]*)\{`)
+	for _, name := range []string{"site/assets/style.css", "site/assets/docs.css", "site/_includes/signal-paper.css", "site/_includes/signal-paper-common.css"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range media.FindAllStringSubmatch(string(data), -1) {
+			if got := strings.Join(strings.Fields(match[1]), ""); got != "(prefers-color-scheme:dark)" {
+				t.Errorf("%s: @media %s: write dark colours under a plain (prefers-color-scheme: dark) rule", name, strings.TrimSpace(match[1]))
+			}
+		}
+	}
+	// A theme chosen on this site holds on every page, the missing-page page too.
+	for _, name := range []string{"site/_layouts/default.html", "site/404.html"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(data)
+		at := strings.Index(page, "{% include theme.js %}")
+		if at < 0 {
+			t.Errorf("%s does not inline theme.js", name)
+			continue
+		}
+		// After every stylesheet, so that it can reach their rules before the page is drawn.
+		for _, sheet := range []string{"/assets/style.css", "/assets/docs.css", "signal-paper.css %}", "signal-paper-common.css %}"} {
+			if i := strings.LastIndex(page, sheet); i > at {
+				t.Errorf("%s inlines theme.js before %s", name, sheet)
+			}
+		}
+		if end := strings.Index(page, "</head>"); end < at {
+			t.Errorf("%s inlines theme.js outside the <head>", name)
+		}
+	}
+}
+
 // The page scripts' TypeScript sources sit in site/ and are copied into the
 // staging tree with the rest of it; Jekyll must not publish them as pages.
 func TestSiteExcludesScriptSources(t *testing.T) {

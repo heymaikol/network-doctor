@@ -165,6 +165,21 @@ func TestUpdateBannerLeavesTheReasonsInPlace(t *testing.T) {
 	}
 }
 
+// Help that is open when the release check answers gains the update key.
+func TestOpenHelpGainsTheUpdateKey(t *testing.T) {
+	const row = "how to get the new release"
+	m, _ := updateView(t, update.Result{})
+	m.height = 60 // the whole sheet, without scrolling
+	open, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	if view := ansi.Strip(open.(model).View()); !open.(model).helping || strings.Contains(view, row) {
+		t.Fatalf("want Help without the update key:\n%s", view)
+	}
+	told, _ := open.(model).Update(updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}})
+	if view := ansi.Strip(told.(model).View()); !strings.Contains(view, row) {
+		t.Fatalf("open Help is missing %q:\n%s", row, view)
+	}
+}
+
 // Init starts no request itself. The check runs only when its command runs.
 func TestInitStartsNoRequestItself(t *testing.T) {
 	m, calls := updateView(t, update.Result{Status: update.UpToDate})

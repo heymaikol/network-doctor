@@ -3837,6 +3837,7 @@ type helpCacheKey struct {
 	watch          bool
 	pauseAvailable bool
 	bluetooth      bool
+	update         bool
 	networkMap     bool
 	svcOpen        bool
 	hasLANHosts    bool
@@ -3878,6 +3879,7 @@ func (m *model) currentHelpCacheKey() (helpCacheKey, bool) {
 		watch:          m.watch,
 		pauseAvailable: m.pauseAvailable(),
 		bluetooth:      m.actionAvailable(actBluetooth),
+		update:         m.actionAvailable(actUpdate),
 		networkMap:     m.networkMap,
 		svcOpen:        m.svc.host != "",
 		hasLANHosts:    len(m.cur.lanHosts) > 0,

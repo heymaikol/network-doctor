@@ -11,10 +11,11 @@
 // GitHub does: inline code spans, bold markers and link syntax are dropped, the
 // text is lowercased, everything outside letters, digits, hyphen and underscore
 // is removed, spaces become hyphens, and a repeated slug gains "-1", "-2".
+// An HTML id="..." is an anchor as well: GitHub and the site both keep it. One
+// written in a code span or a comment is none.
 //
 // Anything else is out of contract and fails loudly rather than passing
-// quietly: setext headings, closing "##" sequences, HTML anchor definitions,
-// underscore emphasis or non-ASCII text in a heading, link titles, query
+// quietly: setext headings, closing "##" sequences, underscore emphasis or non-ASCII text in a heading, link titles, query
 // strings, nested parentheses in a destination, root-relative destinations, and
 // reference-style link definitions. A link written inside a code span is read
 // as a link, for the same reason.
@@ -54,6 +55,13 @@ var (
 	// htmlRef matches the raw HTML links GitHub renders alongside Markdown,
 	// spelled as cmd/docsite's site verifier spells it.
 	htmlRef = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
+	// htmlID matches the anchor an HTML element defines.
+	htmlID = regexp.MustCompile(`<[a-z][^>]*\sid="([^"]+)"`)
+	// opener starts what a page shows as text or not at all: a comment or a code
+	// span.
+	opener    = regexp.MustCompile("<!--|`+")
+	backticks = regexp.MustCompile("`+")
+	blankLine = regexp.MustCompile(`\n[ \t]*\n`)
 	// refDef matches a reference-style link definition, which this guard
 	// rejects rather than resolving.
 	refDef = regexp.MustCompile(`^\[[^\]]+\]:\s`)
@@ -95,10 +103,51 @@ func headingSlug(text string) string {
 	return b.String()
 }
 
+// rendered drops comments and code spans, so an id inside one defines no
+// anchor. As in Markdown, a run of backticks is closed only by a run as long,
+// on the same line or a later one of the same paragraph.
+func rendered(prose string) string {
+	var b strings.Builder
+	for {
+		at := opener.FindStringIndex(prose)
+		if at == nil {
+			return b.String() + prose
+		}
+		open, rest := prose[at[0]:at[1]], prose[at[1]:]
+		b.WriteString(prose[:at[0]])
+		end := -1
+		if open == "<!--" {
+			// A comment left open hides the rest of the page.
+			end = len(rest)
+			if i := strings.Index(rest, "-->"); i >= 0 {
+				end = i + len("-->")
+			}
+		} else {
+			paragraph := rest
+			if gap := blankLine.FindStringIndex(rest); gap != nil {
+				paragraph = rest[:gap[0]]
+			}
+			for _, run := range backticks.FindAllStringIndex(paragraph, -1) {
+				if run[1]-run[0] == len(open) {
+					end = run[1]
+					break
+				}
+			}
+		}
+		if end < 0 {
+			// Nothing closes it, so the page shows it as it is written.
+			b.WriteString(open)
+			end = 0
+		}
+		prose = rest[end:]
+	}
+}
+
 // markdownAnchors returns every anchor a document offers.
 func markdownAnchors(src string) map[string]bool {
 	anchors := map[string]bool{}
 	seen := map[string]int{}
+	var prose strings.Builder
 	lines, _ := markdownProse(src)
 	for _, line := range lines {
 		// Four spaces of indent is an unfenced code block, where a shell
@@ -106,6 +155,7 @@ func markdownAnchors(src string) map[string]bool {
 		if strings.HasPrefix(line.text, "    ") {
 			continue
 		}
+		prose.WriteString(line.text + "\n")
 		text := strings.TrimLeft(line.text, " ")
 		hashes := len(text) - len(strings.TrimLeft(text, "#"))
 		if hashes < 1 || hashes > 6 || !strings.HasPrefix(text[hashes:], " ") {
@@ -121,6 +171,9 @@ func markdownAnchors(src string) map[string]bool {
 			anchors[slug] = true
 		}
 		seen[slug]++
+	}
+	for _, m := range htmlID.FindAllStringSubmatch(rendered(prose.String()), -1) {
+		anchors[m[1]] = true
 	}
 	return anchors
 }
@@ -205,7 +258,7 @@ func checkMarkdownLinks(root string, files []string) []string {
 				continue
 			}
 			if !markdownAnchors(string(destData))[fragment] {
-				problems = append(problems, fmt.Sprintf("%s:%d: link %q wants anchor %q, which no heading in %s produces",
+				problems = append(problems, fmt.Sprintf("%s:%d: link %q wants anchor %q, which nothing in %s defines",
 					file, link.line, target, fragment, dest))
 			}
 		}
@@ -243,7 +296,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 	}
 
 	write("LICENSE", "")
-	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n")
+	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n\n<summary><h3 id=\"closed-part\">Closed</h3></summary>\n\n<!--\n<span id=\"never-shown\"></span>\n")
 	write("docs/page.md", strings.Join([]string{
 		"# Page",
 		"",
@@ -256,6 +309,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"[cross file](other.md#deep-dive)",
 		"[duplicate heading](other.md#deep-dive-1)",
 		"[escaped](other.md#deep%2Ddive)",
+		"[HTML heading](other.md#closed-part)",
 		"[up a level](../LICENSE)",
 		"[directory](../docs)",
 		"[external](https://example.com/missing.md#nope)",
@@ -273,6 +327,19 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"",
 		"[phantom anchor](#indented-code-not-a-heading)",
 		"",
+		"Code: `<span id=\"in-code\">` and ``<span id=\"in-double\">``.",
+		"<!-- <span id=\"in-comment\">",
+		"-->",
+		"[a](#in-code) [b](#in-double) [c](#in-comment)",
+		"",
+		"Text `example",
+		`<span id="over-lines">`,
+		"example` and one ` that nothing closes.",
+		"",
+		`<span id="after-stray"></span> ` + "`code`",
+		"",
+		"[d](#over-lines) [e](#after-stray) [f](other.md#never-shown)",
+		"",
 		"```sh",
 		"# Fenced heading",
 		"netdoc --help  # see [docs](fenced-gone.md)",
@@ -284,14 +351,19 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 	got := strings.Join(problems, "\n")
 
 	wantSubstrings := []string{
-		`docs/page.md:17: link "gone.md" points at docs/gone.md, which does not exist`,
-		`docs/page.md:20: link "nested-gone.md" points at docs/nested-gone.md, which does not exist`,
-		`docs/page.md:21: link "gone.png" points at docs/gone.png, which does not exist`,
-		`docs/page.md:18: link "other.md#no-such-heading" wants anchor "no-such-heading"`,
-		`docs/page.md:19: link "#not-here" wants anchor "not-here"`,
-		`docs/page.md:27: link "#indented-code-not-a-heading" wants anchor "indented-code-not-a-heading"`,
-		`docs/page.md:22: link "../../gone.md" escapes the repository`,
-		`docs/page.md:23: reference-style link definitions are out of this guard's contract`,
+		`docs/page.md:18: link "gone.md" points at docs/gone.md, which does not exist`,
+		`docs/page.md:21: link "nested-gone.md" points at docs/nested-gone.md, which does not exist`,
+		`docs/page.md:22: link "gone.png" points at docs/gone.png, which does not exist`,
+		`docs/page.md:19: link "other.md#no-such-heading" wants anchor "no-such-heading"`,
+		`docs/page.md:20: link "#not-here" wants anchor "not-here"`,
+		`docs/page.md:28: link "#indented-code-not-a-heading" wants anchor "indented-code-not-a-heading"`,
+		`docs/page.md:33: link "#in-code" wants anchor "in-code"`,
+		`docs/page.md:33: link "#in-double" wants anchor "in-double"`,
+		`docs/page.md:33: link "#in-comment" wants anchor "in-comment"`,
+		`docs/page.md:41: link "#over-lines" wants anchor "over-lines"`,
+		`docs/page.md:41: link "other.md#never-shown" wants anchor "never-shown"`,
+		`docs/page.md:23: link "../../gone.md" escapes the repository`,
+		`docs/page.md:24: reference-style link definitions are out of this guard's contract`,
 		`docs/open-fence.md: a fenced code block is never closed`,
 	}
 	for _, want := range wantSubstrings {

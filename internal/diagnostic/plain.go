@@ -252,7 +252,7 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisInvalidHTTPResponse: {
 		"{host} sent an unreadable reply",
-		"The connection worked, but the reply was not a web response.",
+		"The connection worked, but the reply could not be read as a web response.",
 		"Check the address and port number ({port}).",
 	},
 	DiagnosisServiceBannerFailure:       plainNoReply,
@@ -443,7 +443,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			e.Meaning = "The connection closed or was reset before a web response came."
 		case DiagnosisInvalidHTTPResponse:
 			e.Headline = "Unreadable reply to the secure web check"
-			e.Meaning = "Something answered, but not with a web response. The sender is unknown."
+			e.Meaning = "Something answered, but the reply could not be read as a web response. The sender is unknown."
 		}
 	}
 	// Plain HTTP failing beside working HTTPS is the old address alone.

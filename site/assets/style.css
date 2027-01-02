@@ -102,12 +102,11 @@ a[aria-current="page"] { font-weight: 600; color: var(--fg); }
 .theme-switch-said { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Touch screens get the same 44px target as the header links beside it. */
 @media (max-width: 52rem) { .theme-switch { min-block-size: 44px; } }
-/* On a phone the switch shows only the theme's name, and the links close up,
-   so the header keeps to one row where it fits. */
+/* A phone's header has no room for it, so there it sits at the foot of the page. */
+.theme-switch-place { display: none; }
 @media (max-width: 30rem) {
-  .theme-switch { padding: 0 .6rem; }
-  .topbar .topnav:has(.theme-switch) { gap: .25rem .6rem; }
-  .theme-switch-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .topbar .theme-switch { display: none; }
+  .sitefoot .theme-switch-place { display: block; margin-block-end: .6rem; }
 }
 @media (forced-colors: active) { .theme-switch { border-color: ButtonText; } }
 

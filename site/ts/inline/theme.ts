@@ -59,53 +59,69 @@
   let theme = stored();
   if (theme !== "auto") apply(theme);
 
-  let built = false;
-  let refresh: (() => void) | undefined;
-  const build = () => {
-    const nav = document.querySelector(".topbar .topnav");
-    if (built || !nav) return;
-    built = true;
+  // One switch in the header, and on a phone, where the header has no room,
+  // one at the foot of the page instead (style.css shows one or the other).
+  const shown: (() => void)[] = [];
+  const refresh = () => { for (const show of shown) show(); };
+  // Heard after a change, because a button's new name isn't always read out.
+  const said = document.createElement("span");
+  said.className = "theme-switch-said";
+  said.setAttribute("role", "status");
+  const press = () => {
+    theme = order[(order.indexOf(theme) + 1) % order.length];
+    try {
+      if (theme === "auto") localStorage.removeItem(key);
+      else localStorage.setItem(key, theme);
+    } catch {
+      // Private windows may refuse storage: the choice then lasts for this page.
+    }
+    apply(theme);
+    refresh();
+    said.textContent = theme === "auto" ? "Theme follows this computer" : `${names[theme]} theme`;
+  };
+  const make = () => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "theme-switch";
+    button.title = "Change the colour theme. Auto follows this computer's setting.";
     const label = document.createElement("span");
     label.className = "theme-switch-label";
     label.textContent = "Theme:";
     const value = document.createElement("span");
-    // Heard after a change, because a button's new name isn't always read out.
-    const said = document.createElement("span");
-    said.className = "theme-switch-said";
-    said.setAttribute("role", "status");
-    const show = () => { value.textContent = names[theme]; };
-    refresh = show;
-    button.title = "Change the colour theme. Auto follows this computer's setting.";
     button.append(label, " ", value);
-    button.addEventListener("click", () => {
-      theme = order[(order.indexOf(theme) + 1) % order.length];
-      try {
-        if (theme === "auto") localStorage.removeItem(key);
-        else localStorage.setItem(key, theme);
-      } catch {
-        // Private windows may refuse storage: the choice then lasts for this page.
-      }
-      apply(theme);
-      show();
-      said.textContent = theme === "auto" ? "Theme follows this computer" : `${names[theme]} theme`;
-    });
-    show();
-    nav.append(button, said);
+    button.addEventListener("click", press);
+    shown.push(() => { value.textContent = names[theme]; });
+    refresh();
+    return button;
+  };
+
+  let inHeader = false;
+  const header = () => {
+    const nav = document.querySelector(".topbar .topnav");
+    if (inHeader || !nav) return;
+    inHeader = true;
+    nav.append(make(), said);
+  };
+  const footer = () => {
+    header();
+    const foot = document.querySelector(".sitefoot");
+    if (!inHeader || !foot || foot.querySelector(".theme-switch")) return;
+    const place = document.createElement("p");
+    place.className = "theme-switch-place";
+    place.append(make());
+    foot.prepend(place);
   };
   // The layout calls this straight after the header's links, so the switch is
-  // there when the header is first drawn; the page's end is the fallback.
-  window.netdocThemeSwitch = build;
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
-  else build();
+  // there when the header is first drawn; the rest waits for the page's end.
+  window.netdocThemeSwitch = header;
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", footer);
+  else footer();
   // A choice made in another tab of this site.
   window.addEventListener("storage", (event) => {
     if (event.key !== key && event.key !== null) return;
     theme = stored();
     apply(theme);
-    refresh?.();
+    refresh();
   });
 })();
 

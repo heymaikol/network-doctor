@@ -33,11 +33,14 @@ function page(stored, readyState = "complete") {
     return node;
   };
   const nav = element("nav");
+  const foot = element("footer");
+  foot.prepend = (...items) => foot.children.unshift(...items);
+  foot.querySelector = (selector) => (selector === ".theme-switch" ? foot.children.flatMap((child) => child.children).find((child) => child.tag === "button") ?? null : null);
   const root = { dataset: {}, style: { colorScheme: "", removeProperty(name) { if (name === "color-scheme") this.colorScheme = ""; } } };
   const listeners = {};
   const windowListeners = {};
   return {
-    darkTop, darkNested, motion, joined, storage, nav, root, made, listeners, windowListeners,
+    darkTop, darkNested, motion, joined, storage, nav, foot, root, made, listeners, windowListeners,
     globals: {
       window: { addEventListener: (type, listener) => { windowListeners[type] = listener; } },
       CSSGroupingRule,
@@ -51,7 +54,7 @@ function page(stored, readyState = "complete") {
         readyState,
         documentElement: root,
         styleSheets: [{ cssRules: [darkTop, motion, joined] }, { cssRules: [narrow] }, unreadable],
-        querySelector: (selector) => (selector === ".topbar .topnav" ? nav : null),
+        querySelector: (selector) => ({ ".topbar .topnav": nav, ".sitefoot": foot })[selector] ?? null,
         createElement: element,
         addEventListener: (type, listener) => { listeners[type] = listener; },
       },
@@ -170,4 +173,17 @@ test("a choice made in another tab applies here too", () => {
   site.windowListeners.storage({ key: null });
   assert.equal(shown(site), "Auto");
   assert.equal(site.darkTop.media.mediaText, "(prefers-color-scheme: dark)");
+});
+
+test("a second switch waits at the foot of the page for phones, and both agree", () => {
+  const site = load();
+  const footButton = site.foot.children[0].children.find((child) => child.tag === "button");
+  assert.equal(site.foot.children[0].className, "theme-switch-place");
+  footButton.listeners.click();
+  assert.equal(footButton.children.at(-1).textContent, "Light");
+  assert.equal(shown(site), "Light");
+  assert.equal(site.storage.get("netdoc-theme"), "light");
+  // Asked again, nothing is added twice.
+  site.listeners.DOMContentLoaded?.();
+  assert.equal(site.foot.children.length, 1);
 });

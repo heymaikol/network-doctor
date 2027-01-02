@@ -64,26 +64,6 @@ func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	return act, ok
 }
 
-// workingKey is a key that runs act in ctx, and "" when other actions took all
-// of its keys. A key bound twice runs one action, and a sequence whose first
-// key runs something is never finished.
-func (m *model) workingKey(ctx keyContext, act keyAction) string {
-	for _, seq := range m.keys.keysFor(ctx, act) {
-		got, _ := m.lookupSeq(ctx, seq)
-		for i := 1; got == act && i < len(seq); i++ {
-			if seq[i] == ' ' {
-				if first, ok := m.lookupSeq(ctx, seq[:i]); ok {
-					got = first
-				}
-			}
-		}
-		if got == act {
-			return seq
-		}
-	}
-	return ""
-}
-
 // quit is the stop-everything path, reached by its binding and by the second
 // Ctrl+C. Running jobs are cancelled first and the quit deferred until their
 // terminal events land.
@@ -703,10 +683,14 @@ func (m model) handleViewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // explainsWith says whether key is, or starts, what explains the result.
 func (m *model) explainsWith(key string) bool {
-	return slices.ContainsFunc(m.keys.keysFor(ctxList, actExplain), func(seq string) bool {
+	return slices.ContainsFunc(m.explainSeqs(), func(seq string) bool {
 		return splitSeq(seq)[0] == key
 	})
 }
+
+// explainSeqs are all keys bound to the reasons. Those the list never gets to
+// can still close them: another key may be free in the viewer.
+func (m *model) explainSeqs() []string { return m.keys.resolved().keys[ctxList][actExplain] }
 
 func (m *model) canBrowseDetails() bool {
 	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {

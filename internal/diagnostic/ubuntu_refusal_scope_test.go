@@ -42,12 +42,19 @@ func TestRefusalEvidenceDoesNotIdentifyRejector(t *testing.T) {
 			if !ok || fix.ID != RemedyStartTheService {
 				t.Fatalf("compatibility lost: %+v", fix)
 			}
+			if !strings.Contains(e.Meaning, "can't tell which device refused") {
+				t.Errorf("the plain meaning does not say that the rejector is unknown: %q", e.Meaning)
+			}
 			for name, text := range map[string]string{"summary": d.Summary, "plain": e.Headline + " " + e.Meaning + " " + e.TryFirst,
 				"remediation": fix.Action + " " + fix.Why + " " + strings.Join(fix.Steps, " ")} {
 				for _, no := range []string{"nothing is listening", "the path works", "not with your connection", "reached " + tg.Host, "device is on the network", "observed that the destination"} {
 					if strings.Contains(strings.ToLower(text), no) {
 						t.Errorf("%s falsely attributes refusal: %q", name, text)
 					}
+				}
+				// The plain answer is one line. Its technical account names both.
+				if name == "plain" {
+					continue
 				}
 				if !strings.Contains(strings.ToLower(text), "reject") || !strings.Contains(strings.ToLower(text), "listen") {
 					t.Errorf("%s failed to name both plausible mechanisms: %q", name, text)

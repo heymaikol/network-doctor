@@ -50,9 +50,9 @@ type matrixCase struct {
 func ok(s Status) ProbeResult { return ProbeResult{Status: s} }
 
 // reached is a successful endpoint connect, carrying the address that answered
-// the way the probe records it.
+// and the way to it the way the probe records them.
 func reached(ip string) ProbeResult {
-	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip)}
+	return ProbeResult{Status: StatusPass, SelectedIP: net.ParseIP(ip), Source: homeIP, Routes: outThroughGateway(net.ParseIP(ip))}
 }
 
 // disagreed is the independent DNS row as reconcileDNS leaves it when the two
@@ -222,9 +222,40 @@ func diagnosisMatrix() []matrixCase {
 			res: map[ProbeID]ProbeResult{
 				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
 			},
-			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed, QUIC and encrypted DNS blocked", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSEncrypted},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail),
+				ProbeDNS: ok(StatusPass), ProbeDNSEncrypted: ok(StatusFail),
+			},
+			summary: "Online directly, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed on a degraded connection without QUIC", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusWarn), ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNS: ok(StatusPass),
+			},
+			summary: "Online directly (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "generic proxy failed, QUIC used a disputed answer", order: []ProbeID{ProbeIface, ProbeInternet, ProbeQUIC, ProbeProxy, ProbeDNS, ProbeDNSPublic},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: ok(StatusPass), ProbeInternet: ok(StatusPass), ProbeProxy: ok(StatusFail),
+				ProbeQUIC:      {Status: StatusFail, Attempts: []Attempt{{IP: net.ParseIP("203.0.113.9")}}},
+				ProbeDNS:       {Status: StatusPass, Addrs: []net.IP{net.ParseIP("203.0.113.9")}},
+				ProbeDNSPublic: disagreed(net.ParseIP("198.51.100.20")),
+			},
+			summary: quicOnDisagreementSummary,
+			verdict: VerdictDegraded, focus: ProbeDNSPublic,
+			id: "dns_disagreement", evidence: []ProbeID{ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet},
 		},
 		{
 			name: "generic online", order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS},
@@ -258,7 +289,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusWarn, downgraded: true},
 				ProbeProxy: ok(StatusPass), ProbeDNS: ok(StatusFail),
 			},
-			summary: "Direct egress failed during this run and DNS resolution failed too, so only the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.",
+			summary: "Direct egress failed during this run and DNS resolution failed too, but the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.",
 			verdict: VerdictNetwork, focus: ProbeDNS,
 			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet, ProbeProxy},
 		},
@@ -374,11 +405,52 @@ func diagnosisMatrix() []matrixCase {
 			id: "captive_portal", evidence: []ProbeID{ProbeInternet},
 		},
 		{
-			name: "targeted DNS failure", target: tls, order: webOrder,
+			name: "targeted without egress or DNS", target: tls, order: webOrder,
 			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail)}),
+			summary: "Offline: neither the system resolver nor direct TCP to the egress check's reference endpoints is working.",
+			verdict: VerdictNetwork, focus: ProbeInternet,
+			id: "offline", evidence: []ProbeID{ProbeInternet, ProbeDNS},
+		},
+		{
+			name: "targeted name that does not exist without egress", target: tls, order: webOrder,
+			res:     with(map[ProbeID]ProbeResult{ProbeInternet: ok(StatusFail), ProbeDNS: {Status: StatusFail, DNSNotFound: true}}),
 			summary: "Cannot resolve example.com: DNS failure.",
 			verdict: VerdictDNS, focus: ProbeDNS,
 			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet},
+		},
+		{
+			name: "targeted without egress, the second lookup knows no such name", target: tls, order: append(slices.Clone(webOrder), ProbeDNSPublic),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail), ProbeDNSPublic: {Status: StatusPass, DNSNotFound: true},
+			}),
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeDNSPublic, ProbeInternet},
+		},
+		{
+			name: "targeted without egress, the second lookup gets an error reply", target: tls, order: append(slices.Clone(webOrder), ProbeDNSPublic),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail), ProbeDNSPublic: {Status: StatusNA, Cause: DNSCauseReplyUnresolved},
+			}),
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeDNSPublic, ProbeInternet},
+		},
+		{
+			name: "targeted without egress or DNS, but QUIC got out", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusFail), ProbeQUIC: ok(StatusPass),
+			}),
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet},
+		},
+		{
+			name: "targeted DNS failure without an egress check", target: tls, order: []ProbeID{ProbeDNS, ProbeTargetTCP},
+			res:     map[ProbeID]ProbeResult{ProbeDNS: ok(StatusFail), ProbeTargetTCP: ok(StatusSkip)},
+			summary: "Cannot resolve example.com: DNS failure.",
+			verdict: VerdictDNS, focus: ProbeDNS,
+			id: "dns_failure", evidence: []ProbeID{ProbeDNS},
 		},
 		{
 			name: "targeted DNS failure with working egress", target: tls, order: webOrder,
@@ -847,9 +919,44 @@ func diagnosisMatrix() []matrixCase {
 			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
 		},
 		{
+			// And with a public address that is only next door: the interface
+			// of general traffic reaches it without the gateway, so it never
+			// left this network either.
+			name: "neighbor's public address works, direct egress blocked", target: tcp,
+			order: []ProbeID{ProbeIface, ProbeInternet, ProbeDNS, ProbeTargetTCP},
+			res: map[ProbeID]ProbeResult{
+				ProbeIface: {Status: StatusPass, Routes: []RouteDecision{{
+					Destination: net.ParseIP("1.1.1.1"), Family: "ipv4", Iface: "eth0", Gateway: net.ParseIP("93.184.216.33"), Tunnel: TunnelDirect}}},
+				ProbeInternet: ok(StatusFail), ProbeDNS: ok(StatusPass),
+				ProbeTargetTCP: {Status: StatusPass, SelectedIP: net.ParseIP("93.184.216.34"), Source: net.ParseIP("93.184.216.35"), Routes: []RouteDecision{{
+					Destination: net.ParseIP("93.184.216.34"), Family: "ipv4", Iface: "eth0", Tunnel: TunnelDirect, Reason: RouteReasonOnLink}}},
+			},
+			summary: "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.",
+			verdict: VerdictDegraded, focus: ProbeInternet,
+			id: "direct_egress_blocked", evidence: []ProbeID{ProbeInternet, ProbeTargetTCP},
+		},
+		{
 			name: "target works, proxy failed", target: tls, order: append([]ProbeID{ProbeProxy}, webOrder...),
 			res:     with(map[ProbeID]ProbeResult{ProbeProxy: ok(StatusFail)}),
-			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).",
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed on a degraded connection", target: tls, order: append(slices.Clone(webOrder), ProbeProxy),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeInternet: ok(StatusWarn), ProbeProxy: ok(StatusFail),
+			}),
+			summary: "The target works and direct egress works (degraded), but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
+			verdict: VerdictDegraded, focus: ProbeProxy,
+			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
+		},
+		{
+			name: "targeted proxy failed, QUIC and encrypted DNS blocked", target: tls, order: append(slices.Clone(webOrder), ProbeQUIC, ProbeProxy, ProbeDNSEncrypted),
+			res: with(map[ProbeID]ProbeResult{
+				ProbeQUIC: ok(StatusFail), ProbeProxy: ok(StatusFail), ProbeDNSEncrypted: ok(StatusFail),
+			}),
+			summary: "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).",
 			verdict: VerdictDegraded, focus: ProbeProxy,
 			id: "proxy_failure", evidence: []ProbeID{ProbeProxy, ProbeInternet},
 		},
@@ -1177,10 +1284,10 @@ func TestHTTPSFailureKeepsAttemptEvidenceScoped(t *testing.T) {
 				}
 			}
 			e := Explain(c.target, c.order, c.res)
-			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "The separate TLS check") {
-				t.Fatalf("meaning = %q, want the separate TLS result scoped to its own check", e.Meaning)
+			if c.id == DiagnosisHTTPSNoResponse && !strings.Contains(e.Meaning, "can't tell where the attempt stopped") {
+				t.Fatalf("meaning = %q, want no claim about where the attempt stopped", e.Meaning)
 			}
-			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "got an unreadable reply") {
+			if c.id == DiagnosisInvalidHTTPResponse && !strings.Contains(e.Headline, "Unreadable reply") {
 				t.Fatalf("headline = %q, want the observed reply without identifying an actor", e.Headline)
 			}
 			r, ok := Remediate(d, c.res, "linux")

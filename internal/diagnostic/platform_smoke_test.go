@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,11 @@ func TestFixHintsPerGOOS(t *testing.T) {
 		if ifaceFix(goos) == "" || dnsFix(goos) == "" || pmtuFix(goos) == "" {
 			t.Errorf("empty fix hint for %s", goos)
 		}
+	}
+	// "networksetup -getdnsservers" lists only servers typed in by hand, so on
+	// most networks it says there are none.
+	if fix := dnsFix("darwin"); !strings.Contains(fix, "`scutil --dns`") {
+		t.Errorf("macOS DNS hint = %q, want the command that lists the servers in use", fix)
 	}
 	if ifaceFix("darwin") == ifaceFix("windows") {
 		t.Error("darwin and windows iface hints should differ")
@@ -58,7 +64,11 @@ func TestTLSFix(t *testing.T) {
 		{"not TLS", tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "not with TLS"},
 		{"timeout", context.DeadlineExceeded, "read the Path MTU row"},
 		{"wrapped", fmt.Errorf("tls: %w", x509.UnknownAuthorityError{Cert: leaf}), "unknown CA"},
-		{"other", errors.New("connection reset by peer"), "TLS broken"},
+		// Neither the clock nor the certificate makes the other end hang up.
+		{"closed", io.EOF, "cut during TLS"},
+		{"reset", connectionResetErrno, "cut during TLS"},
+		{"aborted here", connectionAbortedErrno, "cut during TLS"},
+		{"other", errors.New("handshake failure"), "TLS broken"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

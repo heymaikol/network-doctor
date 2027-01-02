@@ -1,0 +1,27 @@
+name: Accessibility barrier
+description: Report something that makes the app, installation, or documentation hard to use
+title: "Accessibility: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You do not need to have installed Network Doctor or disclose a disability to report a barrier. This is a public issue: omit private IP addresses, hostnames, usernames, raw diagnostic reports, and sensitive screenshots. Report security vulnerabilities using [SECURITY.md](https://github.com/heymaikol/network-doctor/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What were you trying to do, and what got in the way?
+      description: Tell us the task or page and what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would have made it work for you?
+      description: Describe the behavior you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Helpful context (optional)
+      description: OS, browser, terminal, assistive technology, app version, if known, or a reviewed screenshot if useful. Leave blank if unknown or you prefer not to share. Do not include personal disability information.

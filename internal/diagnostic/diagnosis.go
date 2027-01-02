@@ -111,6 +111,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 	pass := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusPass }
 	fail := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusFail }
 	warn := func(id ProbeID) bool { r, ok := res[id]; return ok && r.Status == StatusWarn }
+	tested := func(id ProbeID) bool { return pass(id) || fail(id) || warn(id) }
 	directOK := func() bool { return directEgressOK(res) }
 	// observed turns one probe result into the most specific typed fact it
 	// carries. The result remains the observation store; this only identifies
@@ -406,6 +407,15 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeDNSPublic, ProbeDNS, ProbeQUIC, ProbeInternet),
 				contradicts(DiagnosisQUICUnavailable, ProbeDNSPublic, ObservationStatusWarn))
 			return withEvidence(DiagnosisDNSDisagreement, ProbeDNSPublic, quicOnDisagreementSummary, gv, evidence)
+		case directOK() && dn && prxDown:
+			// Over QUIC and encrypted DNS: without those two, ordinary connections
+			// and lookups still work. Programs that use this proxy may not. Under
+			// the disagreement above, which can explain more than one failed row.
+			online := "Online directly"
+			if warn(ProbeInternet) {
+				online += " (degraded)"
+			}
+			return blame(DiagnosisProxyFailure, ProbeProxy, online+", but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && has(ProbeQUIC) && fail(ProbeQUIC) && quicFamilyUnreferenced():
 			// "TCP works and QUIC does not" compares two things, and the TCP
 			// half is the egress row. With every QUIC attempt in a family
@@ -431,8 +441,6 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			return blame(DiagnosisQUICUnavailable, ProbeQUIC, "Direct TCP/443 works, but the QUIC handshake over UDP/443 failed. Applications can fall back to TCP, which may feel slower.", VerdictDegraded, ProbeInternet)
 		case encryptedDNSBlocked(res):
 			return blame(DiagnosisEncryptedDNSUnavailable, ProbeDNSEncrypted, encryptedDNSSummary, VerdictDegraded, ProbeDNS, ProbeDNSPublic, ProbeInternet)
-		case ip && dn && prxDown:
-			return blame(DiagnosisProxyFailure, ProbeProxy, "Online directly, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet, ProbeDNS)
 		case directOK() && dnsNamesComparable(res) && warn(ProbeDNSPublic) && has(ProbeDNS) && functional(res[ProbeDNS].Status):
 			// The sentence says the machine is online, so it is only ever
 			// reached where the direct path carried traffic. Without that the
@@ -457,7 +465,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// designed, which is why downgradeEgress already took the routing
 			// repair off the egress row. The resolver is the half of this
 			// sentence there is still something to do about.
-			return blame(DiagnosisDNSFailure, ProbeDNS, "Direct egress failed during this run and DNS resolution failed too, so only the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeInternet, ProbeProxy)
+			return blame(DiagnosisDNSFailure, ProbeDNS, "Direct egress failed during this run and DNS resolution failed too, but the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeInternet, ProbeProxy)
 		case directOK() && warn(ProbeInternet) && dn:
 			// One conclusion, two sentences, because the row warns for two
 			// materially different reasons. The cause is recorded only where a
@@ -469,6 +477,11 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				summary = "Online but degraded: one connectivity check returned an unexpected response (see the ! row for details)."
 			}
 			return blame(DiagnosisDirectEgressDegraded, ProbeInternet, summary, gv, ProbeDNS)
+		case fail(ProbeInternet) && dn && localPathObserved(res[ProbeInternet].Cause) && !answeredFromOutside(res):
+			// A name server on this network, or a local cache, can answer
+			// while nothing leaves it. A row that did get out keeps the
+			// filtered-network answer below.
+			return blame(DiagnosisLocalEgressFailure, ProbeInternet, "DNS resolves, but the egress check's reference endpoints are not reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeDNS)
 		case hasInternet && !directOK() && dn:
 			return blame(DiagnosisDirectEgressBlocked, ProbeInternet, "DNS resolves, but direct TCP connections to the egress check's reference endpoints failed during this run (proxy-only or filtered network?). That could be a lasting block or a temporary problem: run the check again to see whether it persists.", gv, ProbeDNS)
 		case fail(ProbeInternet) && fail(ProbeDNS):
@@ -480,7 +493,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			// still have answered here, from off the network or from a
 			// middlebox standing in for it, and a sentence generalizing over
 			// both would be contradicted by the run's own evidence.
-			return blame(DiagnosisOffline, ProbeInternet, "Offline: neither the system resolver nor direct TCP to the egress check's reference endpoints is working.", gv, ProbeDNS)
+			return blame(DiagnosisOffline, ProbeInternet, offlineSummary, gv, ProbeDNS)
 		default:
 			return fallback()
 		}
@@ -488,6 +501,10 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 
 	host := t.Host
 	hp := net.JoinHostPort(host, strconv.Itoa(t.Port)) // brackets IPv6 literals
+	neither, works := host+" resolves but neither it nor", "DNS and reference egress work"
+	if t.IP != nil { // nothing was looked up
+		neither, works = "Neither "+host+" nor", "reference egress works"
+	}
 	for _, id := range order {
 		if fail(id) && res[id].Cause == ConnectionCauseLANBinding {
 			return blame(DiagnosisReachabilityUntested, id, "Could not verify the selected LAN binding for "+hp+". Rescan the LAN and select the service again.", VerdictNetwork)
@@ -536,6 +553,13 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// Ahead of the DNS rung: behind a portal every rung below is answering
 		// for the portal, so nothing further down the stack means what it says.
 		return blame(DiagnosisCaptivePortal, ProbeInternet, captivePortalObservationSummary, VerdictNetwork)
+	case fail(ProbeInternet) && fail(ProbeDNS) && !res[ProbeDNS].DNSNotFound && !answeredFromOutside(res) && !outsideResolverMayHaveReplied(res):
+		// As without a target: with no way out, a resolver that does not answer
+		// is a symptom of the outage. "There is no such name" is an answer, from
+		// either lookup, and so is anything that came from outside. Those stay
+		// below.
+		evidence := addEvidence(supportRows(ProbeInternet, ProbeDNS), notEvaluated(ProbeTargetTCP, NotEvaluatedPrerequisite))
+		return withEvidence(DiagnosisOffline, ProbeInternet, offlineSummary, VerdictNetwork, evidence)
 	case fail(ProbeDNS):
 		id := DiagnosisDNSFailure
 		v := "Cannot resolve " + host + ": DNS failure."
@@ -577,7 +601,7 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// the egress rung is not evidence about it either way and none of the
 		// sentences below fit: they explain a failure by a route this target
 		// never takes. What is left is what the connect itself said.
-		if localTarget(t, res) {
+		if LocalTarget(t, res) {
 			switch {
 			case res[ProbeTargetTCP].Cause == ConnectionCauseRefused:
 				// A refusal proves the client received a rejection, not who sent it.
@@ -587,10 +611,12 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				// Reference success does not locate silence on the local
 				// device or distinguish forward-path loss from lost replies.
 				return blame(DiagnosisLocalDeviceUnreachable, ProbeTargetTCP, hp+" did not answer, though reference egress works: the device may be off or moved, or traffic to it or its replies may be lost or filtered.", VerdictService, ProbeInternet)
-			case !has(ProbeInternet):
+			case !tested(ProbeInternet):
 				evidence := addEvidence(supportRows(ProbeTargetTCP),
-					notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
-				return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
+					notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+					notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+					notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
+				return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" did not answer, and this machine's own network was not checked, so a problem here cannot be told apart from one on the device.", VerdictNetwork, evidence)
 			case localPathObserved(res[ProbeInternet].Cause):
 				// The routing tables observed the break, so nothing this
 				// machine sends is arriving anywhere and the device has not
@@ -655,15 +681,17 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 			evidence := addEvidence(supportRows(ProbeTargetTCP, ProbeInternet, ProbeDNS),
 				rulesOut(DiagnosisLocalEgressFailure, ProbeInternet, ObservationStatusPass),
 				rulesOut(DiagnosisDNSFailure, ProbeDNS, ObservationDNSAnswers))
-			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though DNS and reference egress work: filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
+			return withEvidence(DiagnosisTargetUnreachable, ProbeTargetTCP, hp+" is unreachable though "+works+": filtering, target-specific routing, a broken return path, or server silence remain possible.", VerdictService, evidence)
 		}
 		if prx {
 			return blame(DiagnosisProxyOnlyNetwork, ProbeTargetTCP, hp+" was unreachable directly during this run. The environment proxy carried a test connection for "+ConnectivityProbeHost+":443, which does not show that it reaches "+hp+". This may be a proxy-only network, or a temporary problem: run the check again to see whether direct connections still fail. Routing "+hp+" through the proxy is worth trying.", VerdictNetwork, ProbeProxy, ProbeInternet)
 		}
-		if !has(ProbeInternet) {
+		if !tested(ProbeInternet) {
 			evidence := addEvidence(supportRows(ProbeTargetTCP),
-				notEvaluated(ProbeInternet, NotEvaluatedNotSelected))
-			return withEvidence(DiagnosisReachabilityUntested, ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
+				notEvaluated(ProbeInternet, NotEvaluatedNotSelected),
+				notEvaluated(ProbeInternet, NotEvaluatedNotApplicable),
+				notEvaluated(ProbeInternet, NotEvaluatedPrerequisite))
+			return withEvidence(egressNotTested(res), ProbeTargetTCP, hp+" is unreachable, but general internet reachability was not checked, so a local path problem cannot be told apart from a remote service failure.", VerdictNetwork, evidence)
 		}
 		// The egress row, not the target row: both sentences below are about
 		// this machine's path off the network, and the target connect is what
@@ -671,9 +699,9 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		// run has earned is decided by whether anything observed where the
 		// break is; two destinations going silent together does not.
 		if localPathObserved(res[ProbeInternet].Cause) {
-			return blame(DiagnosisLocalEgressFailure, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+			return blame(DiagnosisLocalEgressFailure, ProbeInternet, neither+" the egress check's reference endpoints are reachable, and this machine's own routing state says why: local egress problem.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 		}
-		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, host+" resolves but neither it nor the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
+		return blame(DiagnosisReachabilityUnlocalized, ProbeInternet, neither+" the egress check's reference endpoints answered, and nothing this run observed says where the path breaks.", VerdictNetwork, ProbeTargetTCP, ProbeDNS)
 	case warn(ProbePMTU) && len(stalled) > 0 && !certRejected:
 		// A protocol timeout and a separate bulk-write stall are correlated
 		// evidence for a path problem. Immediate failures such as a bad
@@ -754,6 +782,13 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 		return blame(DiagnosisServiceBannerFailure, bannerRow(res, fail), hp+" accepts TCP but the service banner check failed.", VerdictService, ProbeTargetTCP)
 	case (has(ProbeSSH) && warn(ProbeSSH)) || (has(ProbeSMTP) && warn(ProbeSMTP)):
 		return blame(DiagnosisServiceBannerMissing, bannerRow(res, warn), hp+" accepts TCP but sent no service banner.", VerdictDegraded, ProbeTargetTCP)
+	case targetOK && prxDown && directOK():
+		// Over QUIC and encrypted DNS, for the same reason as the generic arm.
+		works := "The target and direct egress work"
+		if warn(ProbeInternet) {
+			works = "The target works and direct egress works (degraded)"
+		}
+		return blame(DiagnosisProxyFailure, ProbeProxy, works+", but the configured environment proxy check failed, so apps that use the proxy may fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && has(ProbeQUIC) && fail(ProbeQUIC) && directOK() && quicFamilyUnreferenced():
 		// The same comparison as the generic arm, and the working target does
 		// not change it: the QUIC row dials its own endpoint.
@@ -787,8 +822,6 @@ func interpret(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Diagnosi
 				VerdictDegraded, evidence)
 		}
 		return blame(DiagnosisDirectEgressBlocked, ProbeInternet, "The target works, but direct TCP connections to the egress check's reference endpoints failed during this run. That could be a lasting block (proxy-only or filtered network?) or a temporary problem: run the check again to see whether it persists.", VerdictDegraded, endpoint...)
-	case targetOK && prxDown && directOK():
-		return blame(DiagnosisProxyFailure, ProbeProxy, "The target and direct egress work, but the configured environment proxy check failed, so apps that use the proxy will fail (see the proxy row).", VerdictDegraded, ProbeInternet)
 	case targetOK && warn(ProbeInternet):
 		// The same split as the generic arm, for the same reason: the recorded
 		// cause is the run saying the reference dials all worked and one
@@ -875,7 +908,7 @@ func endedHow(cause string) string {
 // observable from a client, and neither is whatever a browser did next about it.
 const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchange during this run, though plain DNS resolved in the same run. The resolver may be unavailable, the network may block or interfere with DoH/DoT, or the path may have been slow or briefly interrupted while that check ran: run the check again to see whether it persists."
 
-// localTarget reports whether the endpoint under test sits on a local network
+// LocalTarget reports whether the endpoint under test sits on a local network
 // rather than out on the internet. That distinction is what decides whether
 // the direct-egress rung is evidence about reaching it at all: a printer down
 // the hall is reached over the same link whether or not anything past the
@@ -884,7 +917,7 @@ const encryptedDNSSummary = "Encrypted DNS could not complete a verified exchang
 // A literal settles it on its own. A name settles it only when every address
 // it resolved to is local, so a name that also has a public address keeps the
 // ordinary internet-facing reading.
-func localTarget(t *Target, res map[ProbeID]ProbeResult) bool {
+func LocalTarget(t *Target, res map[ProbeID]ProbeResult) bool {
 	if t == nil {
 		return false
 	}
@@ -1027,6 +1060,28 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 	return ok && functional(r.Status) && !r.downgraded
 }
 
+// answeredFromOutside reports whether something beyond this network answered
+// although the egress check got nowhere. WARN counts as well: reconcileDNS puts
+// it on a public answer that differs from the system's. A public reply that
+// resolved nothing leaves its row N/A and is still a reply.
+func answeredFromOutside(res map[ProbeID]ProbeResult) bool {
+	return res[ProbeDNSPublic].Cause == DNSCauseReplyUnresolved || slices.ContainsFunc([]ProbeID{ProbeQUIC, ProbeDNSPublic, ProbeDNSEncrypted}, func(id ProbeID) bool {
+		r, ok := res[id]
+		return ok && functional(r.Status)
+	})
+}
+
+// outsideResolverMayHaveReplied reports whether the system lookup may have heard
+// from beyond this network. Its row records no reply, so this is a failure other
+// than a timeout, from resolvers that are all outside it, with no fault seen in
+// this machine's own way out.
+func outsideResolverMayHaveReplied(res map[ProbeID]ProbeResult) bool {
+	system := res[ProbeDNS]
+	ips := resolverTargetIPs(system.ResolverTargets)
+	return system.Cause == DNSCauseTemporaryFailure && !localPathObserved(res[ProbeInternet].Cause) &&
+		len(ips) > 0 && len(ips) == len(system.ResolverTargets) && !slices.ContainsFunc(ips, localIP)
+}
+
 // The egress row is a sample, not an oracle. It dials a fixed pair of anycast
 // reference addresses, so what a failure there observes is that those
 // addresses did not answer. Two other things in a run bear on how far that
@@ -1046,12 +1101,36 @@ func directEgressOK(res map[ProbeID]ProbeResult) bool {
 // in shared address space; a name that resolves to both a local address and a
 // public one was reached at whichever of them accepted the connection, so
 // reading the name rather than the socket would credit a LAN answer to the
-// public internet. An endpoint row that carries no address is no evidence
-// either: production sets it on every connect that succeeded, so its absence
-// means the run cannot say where the traffic went.
+// public internet. A connection whose two ends are the same address never left
+// this machine, which is what a server sees when it checks its own public
+// address. An endpoint row that carries no address is no evidence either:
+// production sets it on every connect that succeeded, so its absence means the
+// run cannot say where the traffic went.
 func publicTargetReachedDirectly(res map[ProbeID]ProbeResult) bool {
 	r, ok := res[ProbeTargetTCP]
-	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP)
+	return ok && functional(r.Status) && r.SelectedIP != nil && !localIP(r.SelectedIP) &&
+		!r.SelectedIP.Equal(r.Source) && leavesNetwork(res, r)
+}
+
+// leavesNetwork reports whether the recorded route to the address that answered
+// leads off the attached network: through a next hop, or without one through a
+// tunnel that carries general traffic as well. A server next door is reached with
+// neither, public address or not, and an Ethernet link can have a route for all
+// addresses and no next hop.
+//
+// An answer is only that answer, and shows nothing about the internet, where the
+// evidence has a gap or does not agree: no route or an unreachable one, no name
+// for the interface, no address the connection came from, or another one than the
+// route has. The next hop is read rather than Reason, which can name a host route
+// instead and which a replay drops.
+func leavesNetwork(res map[ProbeID]ProbeResult, r ProbeResult) bool {
+	path, ok := routeFor(r.Routes, r.SelectedIP)
+	if !ok || path.Unreachable || path.Iface == "" || r.Source == nil || path.Source != nil && !path.Source.Equal(r.Source) {
+		return false
+	}
+	return path.Gateway != nil || path.Tunnel == TunnelKnown && slices.ContainsFunc(res[ProbeIface].Routes, func(general RouteDecision) bool {
+		return general.Family == path.Family && general.Iface == path.Iface && general.Gateway == nil && !general.Unreachable
+	})
 }
 
 // familyWithoutReference names the one address family every attempt on a
@@ -1613,7 +1692,9 @@ func reconcileDNS(res map[ProbeID]ProbeResult) {
 	switch {
 	case system.DNSNotFound && public.DNSNotFound:
 		system.Detail += "; public DNS agrees there are no A/AAAA records"
-		system.Fix = "check the hostname or publish the missing DNS record"
+		if !system.testName {
+			system.Fix = "check the hostname or publish the missing DNS record"
+		}
 	case system.Status == StatusPass && public.DNSNotFound:
 		public.Status = StatusWarn
 		public.Detail = "system DNS resolves the name, but " + public.resolver + " reports no records; split DNS or filtering may be intentional"
@@ -1776,3 +1857,5 @@ func dnsComparisonHasNoPublicAddress(res map[ProbeID]ProbeResult) bool {
 
 // Summary is reused in reports and recorded snapshots. Advice belongs in Remediate.
 const captivePortalObservationSummary = "A reference check received a sign-in-style response."
+
+const offlineSummary = "Offline: neither the system resolver nor direct TCP to the egress check's reference endpoints is working."

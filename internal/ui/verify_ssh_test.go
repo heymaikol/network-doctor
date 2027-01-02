@@ -192,6 +192,7 @@ func TestClosingThePanelCancelsItsConfigurationRead(t *testing.T) {
 		}
 		go cmd()
 		read := <-started
+		m.frame = nil // no message opened it
 		u, _ := m.Update(keyPress("esc"))
 		m = asModel(t, u)
 		select {

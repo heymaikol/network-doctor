@@ -168,6 +168,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.answerComparison": {category: interpreted, why: "what reconcileDNS concluded when it " +
 		"compared two resolvers' answers. The document publishes the conclusion as the dns_disagreement finding " +
 		"and its counterfactual, and both rows' addrs are already there for a consumer that wants to compare them."},
+	"diagnostic.ProbeResult.testName": {category: interpreted, why: "whether the name was Network Doctor's own. It chooses the advice, " +
+		"and the document publishes that advice as the remediation and the row's fix."},
 	"diagnostic.ProbeResult.timedOut": {category: interpreted, why: "a private timeout observation Interpret uses for the path-MTU correlation. " +
 		"It means the probe's exchange began on its own connection and then timed out: the handshake for TLS, the request or its TLS handshake for HTTP/HTTPS. " +
 		"The document publishes the interpreted result as the probable_path_mtu_problem finding."},
@@ -179,6 +181,8 @@ var reportProjection = map[string]decision{
 	"diagnostic.ProbeResult.ifaceAmbiguous": {category: interpreted, why: "the source address having resolved to " +
 		"more than one interface. Iface carries the display text for that case and is published; the flag exists " +
 		"so the warning path is not triggered by a real interface whose name happens to match that text."},
+	"diagnostic.ProbeResult.slowDial": {category: transient, why: "the connect time when high latency was the row's " +
+		"only warning, read by the plain answer on screen. The document carries the same observation inside detail."},
 	"diagnostic.ProbeResult.alternateDefaults": {category: transient, why: "reference-path selection state. " +
 		"reconcilePreferredPath consumes it inside Finalize, before any report is built, and what it concluded is " +
 		"published as the direct-egress row's cause."},

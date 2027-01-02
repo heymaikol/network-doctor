@@ -89,6 +89,9 @@ var evidenceProjection = map[string]decision{
 	"diagnostic.ProbeResult.clockOffset":      {category: replayed},
 	"diagnostic.ProbeResult.resolver":         {category: replayed},
 	"diagnostic.ProbeResult.ifaceAmbiguous":   {category: replayed},
+	"diagnostic.ProbeResult.slowDial": {category: transient, why: "the connect time when high latency was the row's " +
+		"only warning, read by the plain answer on a live run. The format has no field for it and no diagnosis rule " +
+		"reads it, so a replayed row keeps the general sentence."},
 	"diagnostic.ProbeResult.alternateDefaults": {category: transient, why: "reference-path selection state. " +
 		"reconcilePreferredPath consumes it inside Finalize, which runs before any snapshot is built, and what it " +
 		"concluded is persisted as the direct-egress row's cause. Restoring it would mean storing the routing table " +
@@ -103,8 +106,9 @@ var evidenceProjection = map[string]decision{
 	"diagnostic.ProbeResult.Dur": {category: persisted, why: "wall time. It is written as duration_ms and as ran, " +
 		"which is how a reader tells a probe that finished in under a millisecond from one that never executed. No " +
 		"diagnosis rule reads it, and restoring it would let a snapshot rebuilt from a replay claim a probe body ran."},
-	"diagnostic.ProbeResult.Detail": {category: prose, why: "a derived sentence the format documents as never parsed back"},
-	"diagnostic.ProbeResult.Fix":    {category: prose, why: "a derived sentence the format documents as never parsed back"},
+	"diagnostic.ProbeResult.Detail":   {category: prose, why: "a derived sentence the format documents as never parsed back"},
+	"diagnostic.ProbeResult.Fix":      {category: prose, why: "a derived sentence the format documents as never parsed back"},
+	"diagnostic.ProbeResult.testName": {category: transient, why: "chooses the live advice for a name nobody typed; no diagnosis reads it"},
 	"diagnostic.ProbeResult.DetailKey": {category: transient, why: "the HTTP status a responding row answered with, " +
 		"which the TUI retest diff compares for equality. The same number is already in Detail's sentence, and the format " +
 		"never parses that back, so the key is neither written nor rebuilt. Replay leaves it empty, which is right: no " +
@@ -354,6 +358,8 @@ func maximalResult() ProbeResult {
 		clockOffset:      90 * time.Second,
 		resolver:         "192.0.2.53",
 		ifaceAmbiguous:   true,
+		testName:         true,
+		slowDial:         900 * time.Millisecond,
 	}
 }
 

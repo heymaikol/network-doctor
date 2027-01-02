@@ -155,6 +155,10 @@ const (
 	QUICCauseHandshake = "quic_handshake_failure"
 )
 
+// DNSCauseReplyUnresolved marks the independent DNS row that is N/A although the
+// resolver replied: an error code, or only part of an answer.
+const DNSCauseReplyUnresolved = "dns_reply_unresolved"
+
 // answerComparison is the outcome of one DNS answer-set comparison. The zero
 // value is deliberately "not recorded" rather than either result, so a run
 // that compared nothing can never be read as one whose answers agreed.
@@ -191,6 +195,9 @@ type ProbeResult struct {
 	Addrs            []net.IP              // DNS publishes all A records here
 	DNSNameScope     snapshot.DNSNameScope // public lookup input scope; empty is unknown
 	DNSNotFound      bool                  // the resolver found no A/AAAA records
+	// testName says that the name looked up was Network Doctor's own, which
+	// exists and which nobody typed.
+	testName bool
 	// ResolverTargets are DNS service addresses recorded as passed to the Go
 	// resolver's Dial hook. They prove where a lookup was attempted, not which
 	// target answered or supplied any returned address.
@@ -261,6 +268,10 @@ type ProbeResult struct {
 	// Iface. The live producer leaves Iface empty when ownership is not proved;
 	// older snapshots may still carry presentation text alongside this flag.
 	ifaceAmbiguous bool
+	// slowDial is the connect time when high latency is the row's only warning,
+	// so the plain answer can say "slow" without reading Detail. It is never
+	// written to a snapshot: a replayed row keeps the general sentence.
+	slowDial time.Duration
 }
 
 // SetProtocolTimeout records a protocol exchange timing out after it began on
@@ -276,6 +287,14 @@ func (r *ProbeResult) SetProtocolTimeout(timedOut bool) { r.timedOut = timedOut 
 func (r ProbeResult) ReusedFrom() (time.Time, bool) {
 	return r.reusedFrom, !r.reusedFrom.IsZero()
 }
+
+// Downgraded reports whether this check failed and only counts as a warning
+// because another path carried traffic. What it observed is still a failure.
+func (r ProbeResult) Downgraded() bool { return r.downgraded }
+
+// NotConnected reports whether every interface was seen without a link. No other
+// failure of the interface check shows that.
+func (r ProbeResult) NotConnected() bool { return r.Cause == ifaceNoUsableLink }
 
 // FreshHTTPResponseCode returns only a response observed on this pass.
 // Reused checks and historical results without this field cannot supply it.
@@ -332,6 +351,10 @@ const (
 	// the next address starts this long after the previous one, or immediately
 	// once the previous attempt fails.
 	attemptDelay = 250 * time.Millisecond
+	// familyHeadStart is the shortest lead RFC 8305 lets a client give the
+	// first family. A smaller difference is noise: deciding by it would name
+	// another address from one run of a healthy network to the next.
+	familyHeadStart = 10 * time.Millisecond
 	// maxAttempts bounds the recorded/attempted addresses per probe.
 	maxAttempts = 16
 	// warnRTT is the connect latency above which a successful dial is reported
@@ -399,6 +422,11 @@ const tlsRecordHeader = "\x16\x03\x01\x40\x00"
 // ConnectivityProbeHost is the host used by the generic (no-target) DNS and
 // connectivity probes.
 const ConnectivityProbeHost = "connectivitycheck.gstatic.com"
+
+// ConnectivityProbeName is that host as an absolute name. The final dot keeps
+// this machine's search suffixes out of the question, so the answers of the
+// system and of the public resolver are about one name and can be compared.
+const ConnectivityProbeName = ConnectivityProbeHost + "."
 
 // quicProbePort is separate from the target port: this Internet-health probe
 // always asks the fixed connectivity endpoint whether QUIC works on UDP/443.
@@ -566,6 +594,9 @@ type netops struct {
 	// routeCause classifies a failed direct path from OS route/neighbor state.
 	// Nil keeps deterministic probe unit tests independent of the host.
 	routeCause func(net.IP) string
+	// routeCovered reports a route more specific than a default, where the route
+	// lookup does not say so itself.
+	routeCovered func(net.IP) bool
 	// routeFor asks the operating system which route one destination takes,
 	// from the local source address this pass's probes dial with, or from nil
 	// where the run binds nothing. Nil, or a false second return, means this
@@ -659,6 +690,7 @@ var defaultOps = &netops{
 		return portalCheckWithDial(ctx, ep, new(net.Dialer).DialContext)
 	},
 	routeCause:    routeFailureCause,
+	routeCovered:  routeCovered,
 	routeFor:      lookupRouteDecision,
 	routeForZone:  lookupScopedRouteDecision,
 	passRoutes:    newPassRouteLookups,
@@ -804,10 +836,10 @@ func (o *netops) buildProbeGraph(t *Target, publicDNS string, publicDNSAuto bool
 	if t == nil {
 		// Egress, proxy egress, system DNS, and public DNS are siblings: each
 		// depends only on the interface, so one failure never hides another.
-		dns := Probe{ID: ProbeDNS, Name: "DNS", Deps: []ProbeID{ProbeIface}, Run: o.dnsProbe(ConnectivityProbeHost, nil)}
+		dns := Probe{ID: ProbeDNS, Name: "DNS", Deps: []ProbeID{ProbeIface}, Run: o.testNameProbe()}
 		probes := []Probe{iface, internet, quicProbe, proxy, dns}
 		if len(publicDNSResolvers) > 0 {
-			probes = append(probes, Probe{ID: ProbeDNSPublic, Name: publicDNSRowName(publicDNS, publicDNSAuto), Deps: []ProbeID{ProbeIface}, Run: o.publicDNSProbe(ConnectivityProbeHost, nil, publicDNSResolvers)})
+			probes = append(probes, Probe{ID: ProbeDNSPublic, Name: publicDNSRowName(publicDNS, publicDNSAuto), Deps: []ProbeID{ProbeIface}, Run: o.publicDNSProbe(ConnectivityProbeName, nil, publicDNSResolvers)})
 		}
 		probes = append(probes, encryptedDNS)
 		return append(probes, network)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"sync/atomic"
 	"syscall"
@@ -331,11 +332,32 @@ func TestTargetAttemptCoverageDiagnosis(t *testing.T) {
 					t.Fatalf("incomplete evidence must keep a broad network verdict: %+v", d)
 				}
 				assertNoOverclaim(t, d.Summary)
-				if e := Explain(target, order, res); e.Headline != "Target reachability is unknown" {
+				if e := Explain(target, order, res); e.Headline != "Result unclear" {
 					t.Fatalf("incomplete failure was misrepresented: %+v", e)
 				}
 			}
 		})
+	}
+}
+
+// lateContext is past its deadline, and its own timer has not fired yet.
+type lateContext struct{ context.Context }
+
+func (lateContext) Deadline() (time.Time, bool) { return time.Now(), true }
+
+// The kernel gives up on a silent address at the probe's deadline, in half the
+// runs a moment before the context does. That moment must not decide who ended
+// the attempt.
+func TestDialThatTimesOutBeforeItsContext(t *testing.T) {
+	o := &netops{dialContext: func(context.Context, string, string) (net.Conn, error) { return nil, os.ErrDeadlineExceeded }}
+	for _, tc := range []struct {
+		ctx  context.Context
+		want bool
+	}{{lateContext{t.Context()}, true}, {t.Context(), false}} {
+		_, _, attempts, _ := o.dialIPs(tc.ctx, []net.IP{net.ParseIP("192.0.2.1")}, 80)
+		if len(attempts) != 1 || attempts[0].Aborted != tc.want || attempts[0].Cause != ConnectionCauseTimeout {
+			t.Errorf("attempts = %+v, want one timeout with aborted %v", attempts, tc.want)
+		}
 	}
 }
 

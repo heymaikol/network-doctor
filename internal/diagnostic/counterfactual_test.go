@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -178,21 +179,35 @@ func TestTargetTCPProbeObservesBothFamiliesIndependently(t *testing.T) {
 
 func TestTargetTCPProbeSelectsTheFasterWorkingFamily(t *testing.T) {
 	v4, v6 := net.ParseIP("192.0.2.1"), net.ParseIP("2001:db8::1")
-	ops := &netops{
-		dialContext: func(_ context.Context, network, _ string) (net.Conn, error) {
-			if network == "tcp6" {
-				time.Sleep(20 * time.Millisecond)
-			}
-			return fakeConn{local: &net.TCPAddr{IP: net.ParseIP("192.0.2.20")}}, nil
-		},
-		interfaces: func() ([]net.Interface, error) { return nil, nil },
-	}
-	r := ops.targetTCPProbe(443, nil)(context.Background(), map[ProbeID]ProbeResult{
-		ProbeDNS: {Addrs: []net.IP{v4, v6}},
-	})
-	if r.Status != StatusPass || !r.SelectedIP.Equal(v4) || r.Families == nil ||
-		r.Families.IPv4 != FamilyReachable || r.Families.IPv6 != FamilyReachable {
-		t.Fatalf("result = %+v, want faster IPv4 selected and both families reachable", r)
+	for _, tt := range []struct {
+		name string
+		lag  time.Duration
+		want net.IP
+	}{
+		{"both together", 0, v6},
+		{"a lag every client waits for", 10 * time.Millisecond, v6},
+		{"IPv6 measurably slower", 20 * time.Millisecond, v4},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ops := &netops{
+					dialContext: func(_ context.Context, network, _ string) (net.Conn, error) {
+						if network == "tcp6" {
+							time.Sleep(tt.lag)
+						}
+						return fakeConn{local: &net.TCPAddr{IP: net.ParseIP("192.0.2.20")}}, nil
+					},
+					interfaces: func() ([]net.Interface, error) { return nil, nil },
+				}
+				r := ops.targetTCPProbe(443, nil)(t.Context(), map[ProbeID]ProbeResult{
+					ProbeDNS: {Addrs: []net.IP{v4, v6}},
+				})
+				if r.Status != StatusPass || !r.SelectedIP.Equal(tt.want) || r.Families == nil ||
+					r.Families.IPv4 != FamilyReachable || r.Families.IPv6 != FamilyReachable {
+					t.Fatalf("result = %+v, want %s selected and both families reachable", r, tt.want)
+				}
+			})
+		})
 	}
 }
 

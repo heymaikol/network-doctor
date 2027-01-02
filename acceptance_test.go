@@ -56,12 +56,14 @@ const (
 // destination covered by a PRCLONING route. It is provenance, not shape: a host
 // route someone configured looks identical without it, and the two are
 // different facts about the host. Windows clones nothing and never sets it.
+// ClonedFrom is that wider entry, read from the routing table.
 type hostRoute struct {
-	Iface     string
-	Gateway   netip.Addr
-	Source    netip.Addr
-	Prefix    netip.Prefix
-	WasCloned bool
+	Iface      string
+	Gateway    netip.Addr
+	Source     netip.Addr
+	Prefix     netip.Prefix
+	WasCloned  bool
+	ClonedFrom netip.Prefix
 }
 
 type hostRouteObservation struct {
@@ -378,8 +380,12 @@ func TestNativeRouteEvidenceMatchesTheHostRouteTool(t *testing.T) {
 			if !host.Route.Prefix.IsValid() {
 				t.Fatalf("%s returned no matched prefix for reachable destination %s", hostRouteTool, dst)
 			}
-			if got := mustPrefix(t, r.Prefix); got != host.Route.Prefix {
-				t.Errorf("%s matched route entry %v for %s, netdoc reported %q", hostRouteTool, host.Route.Prefix, dst, r.Prefix)
+			want := host.Route.Prefix
+			if host.Route.WasCloned {
+				want = host.Route.ClonedFrom
+			}
+			if got := mustPrefix(t, r.Prefix); got != want {
+				t.Errorf("%s matched route entry %v for %s (%+v), netdoc reported %q", hostRouteTool, want, dst, host.Route, r.Prefix)
 			}
 		})
 	}
@@ -505,7 +511,7 @@ func assertRouteSurvivedRun(t *testing.T, dst netip.Addr, qualified hostRoute, g
 		return
 	}
 	cloned := qualified
-	cloned.Prefix, cloned.WasCloned = netip.PrefixFrom(dst, dst.BitLen()), true
+	cloned.Prefix, cloned.WasCloned, cloned.ClonedFrom = netip.PrefixFrom(dst, dst.BitLen()), true, qualified.Prefix
 	if got.Route != cloned {
 		t.Fatalf("%s matched %+v for %s after the netdoc run, want the entry qualified before it (%+v) or a host route cloned from that entry (%+v)",
 			hostRouteTool, got.Route, dst, qualified, cloned)

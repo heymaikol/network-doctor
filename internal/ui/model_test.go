@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -36,6 +37,7 @@ func newModel(t *diagnostic.Target, toolbox bool) model {
 	m := NewWithSelection(t, nil, toolbox, false, "", "test", diagnostic.DefaultPublicDNS, true, diagnostic.ProbeSelection{}).(model)
 	// Synthetic fixtures below write inputs directly instead of using Update.
 	m.analysisReady = false
+	m.height = 200 // nothing opens while the size of the window is unknown
 	return m
 }
 
@@ -1016,8 +1018,8 @@ func TestCtrlCNoticeVisibleInOverlays(t *testing.T) {
 	cases := []struct {
 		name string
 		open func(m *model)
-		// footer is a word from the overlay's own footer, which must be back
-		// once the notice clears.
+		// footer is a word from the overlay's own footer, which works all the
+		// time and so stays on screen.
 		footer string
 	}{
 		{"theme picker", func(m *model) { m.theming = true }, "preview"},
@@ -1044,8 +1046,9 @@ func TestCtrlCNoticeVisibleInOverlays(t *testing.T) {
 				t.Errorf("armed quit is invisible: View() lacks %q", ctrlCNotice)
 			}
 
-			// The notice takes the footer's slot rather than sitting under it,
-			// so the overlay's keys come back only once it clears.
+			if !strings.Contains(armed.View(), tc.footer) {
+				t.Errorf("overlay footer %q gave way to the notice", tc.footer)
+			}
 			expired, _ := armed.Update(noticeDoneMsg{deadline: armed.noticeDeadline})
 			cleared := asModel(t, expired)
 			if strings.Contains(cleared.View(), ctrlCNotice) {
@@ -1313,6 +1316,7 @@ func TestCompletionSelectsBlamedRow(t *testing.T) {
 			// finalizes the run and moves the cursor.
 			u, _ := m.Update(probeDoneMsg{id: last.ID, gen: m.generation, res: m.results[last.ID]})
 			done := asModel(t, u)
+			done.reasons = true
 			if got := done.probes[done.selected].ID; got != tt.want {
 				t.Fatalf("selected row = %s, want %s", got, tt.want)
 			}
@@ -1560,6 +1564,28 @@ func TestJobPaneFitsHeight(t *testing.T) {
 	}
 }
 
+// A finished ping says what came back, which takes several rows on a narrow
+// terminal. The pane still keeps to the rows it was given.
+func TestJobPaneKeepsItsRowBudget(t *testing.T) {
+	m := newModel(mustTarget(t, "example.com:443"), false)
+	m.width, m.height = 40, 24
+	m.cur = jobState{name: pingName, status: JobFailed, dur: 3 * time.Second, display: "ping -c 4 host.example", lines: []string{
+		"PING host.example (203.0.113.9) 56(84) bytes of data.",
+		"",
+		"--- host.example ping statistics ---",
+		"4 packets transmitted, 0 received, 100% packet loss, time 3000ms",
+	}}
+	answer := toolAnswer(&m.cur)
+	if answer == "" || lipgloss.Height(m.wrap(m.jobStrip())) < 3 {
+		t.Fatalf("answer %q does not make a tall status, so this proves nothing", answer)
+	}
+	for avail := 5; avail <= 12; avail++ {
+		if rows := strings.Count(m.jobView(avail), "\n"); rows > avail {
+			t.Errorf("%d rows for a budget of %d:\n%s", rows, avail, m.jobView(avail))
+		}
+	}
+}
+
 // The viewer's own header has the same problem the job pane had: a command
 // line wider than the terminal costs display rows the viewport height never
 // budgeted for, so the frame runs off the bottom of the screen.
@@ -1737,6 +1763,7 @@ func TestNetworkMapDetachesOnRepeatedTakeover(t *testing.T) {
 	m := slotMapModel(t)
 	for i := range 3 {
 		m = takeSlot(m, true)
+		m.frame = nil // no message did that
 		if m.networkMap {
 			t.Fatalf("attempt %d left the map open over %q", i+1, m.cur.name)
 		}
@@ -1782,5 +1809,25 @@ func TestWatchPassRebuildsProbes(t *testing.T) {
 	after := &asModel(t, u).probes[0]
 	if after == before {
 		t.Error("watch pass reused the probe graph of the previous pass, so its route caches would answer from that pass")
+	}
+}
+
+// While the second key of a pair is awaited, its hint may cover the last line of
+// the sheet, and the range above it names only the lines that are left.
+func TestHelpRangeNamesTheLinesOnScreen(t *testing.T) {
+	km, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newModel(nil, false)
+	m.keys = km
+	u, _ := m.Update(tea.WindowSizeMsg{Width: 65, Height: 10})
+	for _, key := range []string{"?", "g"} {
+		u, _ = asModel(t, u).Update(keyMsg(key))
+		view := ansi.Strip(asModel(t, u).View())
+		sheet, foot, ok := strings.Cut(view, "\nlines 1-")
+		if last := strings.Count(sheet, "\n") + 1; !ok || !strings.HasPrefix(foot, fmt.Sprintf("%d of ", last)) {
+			t.Errorf("after %s there are %d lines on the screen:\n%s", key, last, view)
+		}
 	}
 }

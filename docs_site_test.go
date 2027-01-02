@@ -682,3 +682,13 @@ func TestNoStaleDocumentationSiteURL(t *testing.T) {
 	t.Errorf("the retired project-page documentation URL is still on %d tracked line(s); the site is %s:\n%s",
 		len(strings.Split(strings.TrimSpace(string(out)), "\n")), docsSite, out)
 }
+
+func TestDownloadLinks(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	out, err := exec.Command("node", "--test", ".github/scripts/test_download.mjs").CombinedOutput()
+	if err != nil {
+		t.Fatalf("download links: %v\n%s", err, out)
+	}
+}

@@ -956,7 +956,7 @@ func hold(ctx context.Context, report *simulation.Report, w io.Writer) {
 	}
 	fmt.Fprintf(w, "\nSimulation %s is still up. Enter a node with:\n", report.ID)
 	for _, n := range report.Topology {
-		fmt.Fprintf(w, "  nsenter -t %d -n -m -- sh   # %s (%s)\n", n.PID, n.Name, n.Address)
+		fmt.Fprintf(w, "  nsenter -U --preserve-credentials -t %d -n -m -- sh   # %s (%s)\n", n.PID, n.Name, n.Address)
 	}
 	fmt.Fprintf(w, "Release it with `netdoc-sim cleanup %s`, or press Ctrl-C here.\n", report.ID)
 	<-ctx.Done()
@@ -1085,7 +1085,7 @@ func inspect(args []string, stdout, stderr io.Writer) int {
 		s.ID, textsafe.Clean(s.Scenario), s.Started.Format(time.RFC3339), s.PID, aliveWord[s.Alive()], s.Workspace)
 	for _, n := range s.Nodes {
 		fmt.Fprintf(stdout, "  %-10s %-14s %s\n", n.Name, n.Address, strings.Join(n.Services, " "))
-		fmt.Fprintf(stdout, "             nsenter -t %d -n -m -- sh\n", n.PID)
+		fmt.Fprintf(stdout, "             nsenter -U --preserve-credentials -t %d -n -m -- sh\n", n.PID)
 	}
 	return exitOK
 }

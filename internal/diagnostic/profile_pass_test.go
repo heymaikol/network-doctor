@@ -141,6 +141,7 @@ func TestProfilePassMatchesIndependentDiagnosis(t *testing.T) {
 					}
 					if id == ProbeTargetTCP {
 						r.SelectedIP = net.ParseIP("140.82.112.3")
+						r.Source, r.Routes = homeIP, outThroughGateway(r.SelectedIP)
 						if component%2 == 1 {
 							r.Status, r.Cause = StatusFail, ConnectionCauseRefused
 						}

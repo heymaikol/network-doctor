@@ -213,11 +213,16 @@ func killRecordedPIDs(scratch, logPath string) {
 // ownedByRun reports whether pid runs with this run's MOCK_LOG in its environment. The
 // fake daemons and their sleeps inherit it, and a process from anywhere else does not.
 func ownedByRun(pid int, logPath string) bool {
+	return slices.Contains(environOf(pid), "MOCK_LOG="+logPath)
+}
+
+// environOf reads the environment pid was started with, or nothing once it is gone.
+func environOf(pid int) []string {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 	if err != nil {
-		return false
+		return nil
 	}
-	return slices.Contains(strings.Split(string(b), "\x00"), "MOCK_LOG="+logPath)
+	return strings.Split(string(b), "\x00")
 }
 
 // pidOf reads the pid a daemon wrote to path.
@@ -259,6 +264,14 @@ func startSacrificial(t *testing.T, env ...string) (int, <-chan struct{}) {
 		_ = cmd.Process.Kill()
 		<-done
 	})
+	// Start returns while the kernel is still loading the program. For up to a
+	// millisecond /proc/<pid>/environ reads as empty, and ownedByRun would take
+	// this process for a foreign one.
+	for deadline := time.Now().Add(5 * time.Second); len(env) > 0 && !slices.Contains(environOf(cmd.Process.Pid), env[0]); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d never showed its environment", cmd.Process.Pid)
+		}
+	}
 	return cmd.Process.Pid, done
 }
 

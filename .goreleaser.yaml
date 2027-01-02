@@ -6,8 +6,10 @@ version: 2
 # Written to the repo root, not dist/: before-hooks run ahead of the step that
 # asserts dist/ is empty, so writing there aborts the build. Untracked, so
 # `git archive` keeps it out of the source tarball.
+# The first hook writes the name, version and icon that netdoc.exe carries.
 before:
   hooks:
+    - go run ./scripts/winres {{ .Version }} scripts/winres/netdoc.ico
     - go mod vendor
     - tar -czf {{ .ProjectName }}-{{ .Version }}-vendor.tar.gz vendor
 
@@ -16,6 +18,14 @@ builds:
     binary: netdoc
     env:
       - CGO_ENABLED=0
+    # Stops the release if a netdoc.exe lacks the details for this version.
+    # GOOS and GOARCH are cleared so the checker is built for this machine.
+    hooks:
+      post:
+        - cmd: go run ./scripts/winres -check {{ .Version }} "{{ .Path }}"
+          env:
+            - GOOS=
+            - GOARCH=
     goos:
       - linux
       - darwin
@@ -52,6 +62,8 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # What the ZIP carries beside netdoc.exe.
+    files: [LICENSE, NOTICE, README.md, THIRD_PARTY_NOTICES]
   - id: netdoc-sim
     ids: [netdoc-sim]
     formats: [binary]
@@ -82,13 +94,26 @@ checksum:
   # optional, attestation-verifiable offline source RPM builds.
   extra_files:
     - glob: ./network-doctor-*-vendor.tar.gz
+    # For the bare binaries, which have no archive to put it in.
+    - glob: ./THIRD_PARTY_NOTICES
 
 release:
+  # The page lists over 30 files, checksums first. Name the right one. The
+  # amd64 ZIP leads because it also runs on Windows 11 for ARM; the arm64 one
+  # does not start on an x64 PC.
+  header: |
+    | Your computer | Get it |
+    | --- | --- |
+    | **Windows** | [Windows x64 (most PCs)](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_amd64.zip) · [Windows ARM64](https://github.com/heymaikol/network-doctor/releases/download/{{ .Tag }}/netdoc_{{ .Version }}_windows_arm64.zip) · [Which one, and how to start it](https://networkdoctor.dev/docs/installation/#windows) |
+    | **Mac** | With Homebrew: `brew install network-doctor` · [How to start it](https://networkdoctor.dev/docs/installation/#macos) |
+    | **Linux** | [Pick your package](https://networkdoctor.dev/docs/installation/#linux) |
+
   footer: |
 
     If Network Doctor saves you time, you can [support its development on GitHub Sponsors](https://github.com/sponsors/heymaikol).
   extra_files:
     - glob: ./network-doctor-*-vendor.tar.gz
+    - glob: ./THIRD_PARTY_NOTICES
 
 # Distro-agnostic packages installed straight off the release page: apt, dnf,
 # apk. These standalone packages do not configure an update repository.
@@ -110,6 +135,10 @@ nfpms:
     contents:
       - src: LICENSE
         dst: /usr/share/doc/network-doctor/LICENSE
+      - src: NOTICE
+        dst: /usr/share/doc/network-doctor/NOTICE
+      - src: THIRD_PARTY_NOTICES
+        dst: /usr/share/doc/network-doctor/THIRD_PARTY_NOTICES
       # Uncompressed: nfpm does not compress, and man reads a plain .1 fine.
       # rpmbuild's brp-compress gzips it during source RPM builds, hence
       # the glob in the spec's %files.

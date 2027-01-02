@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
@@ -272,7 +273,7 @@ func TestThemePickerAndVisibleContentParity(t *testing.T) {
 			recordWatchPass(&bm, start.Add(5*time.Second), true, "wg0")
 			recordWatchPass(&bm, start.Add(10*time.Second), false, "wlan0")
 			bm.openIncidentViewer()
-			return bm.View()
+			return bm.View() + sendKey(t, bm, "e").View()
 		},
 	}
 	for name, render := range views {
@@ -422,5 +423,64 @@ func TestOwnColorsCarriesAStyleAcrossLines(t *testing.T) {
 		if got := ownColors(in); got != want {
 			t.Errorf("%q became\n%q, want\n%q", in, got, want)
 		}
+	}
+}
+
+// TestEachThemeShowsItsStatusColors: a healthy result has no failure to look
+// at, so the picker shows what each theme makes of one, without a step to it.
+func TestEachThemeShowsItsStatusColors(t *testing.T) {
+	withTestRenderer(t, termenv.TrueColor, true)
+	for _, size := range [][2]int{{120, 40}, {80, 24}, {80, 8}, {40, 24}} {
+		m, _ := sized(t, answerScenarios(t)[0].build(t), size[0], size[1])
+		view := typed(t, m, "T").View()
+		for _, theme := range themes {
+			st := newStyles(theme)
+			want := st.pass.Render("✓") + " " + st.warn.Render("!") + " " + st.fail.Render("✗")
+			at := strings.Index(view, theme.Name)
+			if at < 0 {
+				t.Fatalf("%v: %s is not on the screen", size, theme.Name)
+			}
+			row, _, _ := strings.Cut(view[at:], "\n")
+			if !strings.Contains(row, want) {
+				t.Errorf("%v: %s shows %q, want %q in it", size, theme.Name, row, want)
+			}
+		}
+	}
+}
+
+// Enter and the arrows act on a theme only where the window names it.
+func TestThePickerActsOnlyOnWhatItShows(t *testing.T) {
+	kept, refused := 0, 0
+	path := filepath.Join(t.TempDir(), "theme")
+	for width := 4; width <= 60; width += 4 {
+		for height := 1; height <= 30; height++ {
+			m := resolverExplanationModel(t)
+			m.width, m.height, m.themePath = 100, 40, path
+			m = sendKey(t, sendKey(t, m, "T"), "down")
+			next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+			m = asModel(t, next)
+			view := ansi.Strip(m.View())
+			shown := strings.Contains(view, "enter keep") && strings.Contains(view, themes[m.themeSel].Name)
+			if keeps := !sendKey(t, m, "enter").theming; keeps != shown {
+				t.Errorf("%dx%d: enter keeps %v, shown %v:\n%s", width, height, keeps, shown, view)
+			}
+			if saved := os.Remove(path) == nil; saved != shown {
+				t.Errorf("%dx%d: the theme is saved %v, shown %v", width, height, saved, shown)
+			}
+			if moves := sendKey(t, m, "down").themeSel != m.themeSel; moves != shown {
+				t.Errorf("%dx%d: down moves %v, shown %v:\n%s", width, height, moves, shown, view)
+			}
+			if sendKey(t, m, "esc").theming {
+				t.Errorf("%dx%d: esc does not leave", width, height)
+			}
+			if shown {
+				kept++
+			} else {
+				refused++
+			}
+		}
+	}
+	if kept == 0 || refused == 0 {
+		t.Fatalf("kept %d, refused %d: one side was not tried", kept, refused)
 	}
 }

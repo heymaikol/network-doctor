@@ -34,7 +34,7 @@ func TestQUICProbeUsesFixedEndpointAndFamilyDialer(t *testing.T) {
 	}
 
 	r := ops.quicProbe(ConnectivityProbeHost, quicProbePort)(context.Background(), nil)
-	if r.Status != StatusPass || lookedUp != ConnectivityProbeHost || network != "udp4" || address != "192.0.2.44:443" {
+	if r.Status != StatusPass || lookedUp != ConnectivityProbeName || network != "udp4" || address != "192.0.2.44:443" {
 		t.Fatalf("result = %+v, lookup = %q, dial = %s %s", r, lookedUp, network, address)
 	}
 }

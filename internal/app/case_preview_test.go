@@ -27,7 +27,7 @@ func TestCaseWorkbenchPreviewRejectsModesBeforeEffects(t *testing.T) {
 
 func TestCaseWorkbenchPreviewNeedsTerminal(t *testing.T) {
 	var out, err bytes.Buffer
-	if got := run([]string{"--case-preview", "--no-update-check", "--no-history", "example.com.:443"}, &out, &err); got != 2 || out.Len() != 0 || !strings.Contains(err.String(), "stdout is not a terminal") {
+	if got := run([]string{"--case-preview", "--no-update-check", "--no-history", "example.com.:443"}, &out, &err); got != 2 || out.Len() != 0 || !strings.Contains(err.String(), "needs an interactive terminal on stdout") {
 		t.Fatalf("must stop before network initialization: %d %q %q", got, out.String(), err.String())
 	}
 }

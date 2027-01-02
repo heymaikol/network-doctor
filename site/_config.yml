@@ -184,6 +184,7 @@ defaults:
   - scope:
       path: "wiki/VPN-Connected-but-Websites-Wont-Load.md"
     values:
+      title: "VPN Connected but Websites Won’t Load?"
       description: >-
         VPN connected but websites won't load? Diagnose DNS, routing, proxies,
         TLS, and path-MTU problems with practical checks and Network Doctor.
@@ -196,13 +197,15 @@ defaults:
   - scope:
       path: "wiki/WiFi-Connected-but-No-Internet.md"
     values:
+      title: "Wi-Fi Connected, No Internet? Find the Cause"
       description: >-
-        Wi-Fi connected but no internet? Check whether the problem is on one
-        device or the whole network, then diagnose DNS, TCP, TLS, and HTTP
-        with Network Doctor on Linux, macOS, and Windows.
+        Wi-Fi connected but no internet? Try another site and, if possible,
+        another device on the same Wi-Fi. Free steps first, Network Doctor
+        if you're still stuck.
   - scope:
       path: "wiki/DNS-Server-Not-Responding.md"
     values:
+      title: "DNS Server Not Responding? What to Check"
       description: >-
         DNS server not responding? Find out whether the problem is your
         resolver, network connection, VPN, or website with read-only checks
@@ -210,6 +213,7 @@ defaults:
   - scope:
       path: "wiki/Internet-Keeps-Disconnecting.md"
     values:
+      title: "Internet Keeps Disconnecting? What to Check"
       description: >-
         Internet keeps disconnecting? Diagnose intermittent Wi-Fi, DNS,
         routing, VPN, and service failures with Network Doctor's Watch Mode

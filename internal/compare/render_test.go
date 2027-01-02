@@ -63,6 +63,50 @@ func TestTextAnswersWhatChangedAndWhatDidNot(t *testing.T) {
 	}
 }
 
+// The answer stands above the tables: a reader who stops after one line still
+// knows which way the checks moved.
+func TestTextAnswersBeforeTheTables(t *testing.T) {
+	answer := func(before, after snapshot.Snapshot) string {
+		return strings.Split(Snapshots(before, after).Text(), "\n")[2]
+	}
+	set := func(id, status string) snapshot.Snapshot {
+		s := fixture(t)
+		check(t, &s, id).Status = status
+		return s
+	}
+	works, fails := set("dns", snapshot.StatusPass), set("dns", snapshot.StatusFail)
+	skipped := set("dns", snapshot.StatusFail)
+	check(t, &skipped, "iface").Status = snapshot.StatusSkip
+	repaired := set("dns", snapshot.StatusPass)
+	repaired.OK = true
+	moved := set("dns", snapshot.StatusPass)
+	check(t, &moved, "iface").Observed.Interface = "wg0"
+	elsewhere := set("dns", snapshot.StatusFail)
+	elsewhere.Target.Raw, elsewhere.Target.Host = "github.com", "github.com"
+
+	for _, tt := range []struct {
+		name          string
+		before, after snapshot.Snapshot
+		want          string
+	}{
+		{"same", works, works, "Nothing changed."},
+		{"worse", works, fails, "Worse: dns."},
+		{"better", fails, works, "Better: dns."},
+		{"overall", fails, repaired, "Better: overall result, dns."},
+		{"worse and other", works, skipped, "Worse: dns. 1 other check changed."},
+		{"no order", fails, skipped, "Neither better nor worse. 1 check changed."},
+		{"only evidence", works, moved, "Every check has the same result. 1 detail changed."},
+	} {
+		if got := answer(tt.before, tt.after); got != tt.want {
+			t.Errorf("%s: answer = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	// Two endpoints: neither got better or worse, so nothing claims it.
+	if got := answer(works, elsewhere); !strings.HasPrefix(got, "These snapshots observed different targets:") {
+		t.Errorf("different targets: first line = %q", got)
+	}
+}
+
 func TestTextSaysNothingChanged(t *testing.T) {
 	s := fixture(t)
 	text := Snapshots(s, s).Text()

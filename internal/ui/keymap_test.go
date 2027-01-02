@@ -17,7 +17,7 @@ func keyPress(name string) tea.KeyMsg {
 		"up": tea.KeyUp, "down": tea.KeyDown, "enter": tea.KeyEnter,
 		"esc": tea.KeyEsc, "tab": tea.KeyTab, "home": tea.KeyHome,
 		"end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown,
-		"ctrl+b": tea.KeyCtrlB, "ctrl+d": tea.KeyCtrlD,
+		"ctrl+b": tea.KeyCtrlB, "ctrl+c": tea.KeyCtrlC, "ctrl+d": tea.KeyCtrlD,
 		"ctrl+f": tea.KeyCtrlF, "ctrl+u": tea.KeyCtrlU,
 	}
 	if typ, ok := types[name]; ok {

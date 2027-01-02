@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" role="img" aria-label="Right-click the ZIP and choose Extract All. The new folder holds netdoc.exe.">
+<style>text{font:16px system-ui,sans-serif;fill:#f4f8ed}.m{font-family:ui-monospace,Consolas,monospace}.d{fill:#c1d4c9}.a{fill:#bde4c8;font-weight:700}.x{fill:#f8c1a7;font-weight:700}.b{font-weight:700}.l{fill:none;stroke:#42615b;stroke-width:2}.g{fill:none;stroke:#bde4c8;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}</style>
+<rect width="400" height="210" rx="10" fill="#122826"/>
+<path class="l" d="M40 52h52l22 22v86a6 6 0 0 1-6 6H40a6 6 0 0 1-6-6V58a6 6 0 0 1 6-6z"/><path class="l" d="M92 52v22h22" /><path class="l" stroke-dasharray="6 6" d="M64 54v64"/><rect class="l" x="56" y="118" width="16" height="22" rx="3"/><text class="b" x="74" y="192" text-anchor="middle">ZIP</text>
+<text class="a" x="176" y="90" text-anchor="middle">Extract All</text><path class="g" d="M134 112h84m-13-11 13 11-13 11"/>
+<path class="g" d="M248 66a6 6 0 0 1 6-6h34l12 14h62a6 6 0 0 1 6 6v80a6 6 0 0 1-6 6H254a6 6 0 0 1-6-6z"/><text class="m b" x="308" y="126" text-anchor="middle">netdoc.exe</text><text class="b" x="308" y="192" text-anchor="middle">Folder</text>
+</svg>

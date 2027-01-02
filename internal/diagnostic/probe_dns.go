@@ -67,20 +67,85 @@ func (r *resolverTargetRecorder) snapshot() []string {
 func lookupIPWithDial(ctx context.Context, host string, dial func(context.Context, string, string) (net.Conn, error)) ([]net.IP, []string, error) {
 	var targets resolverTargetRecorder
 	var responses dnsResponses
-	r := net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			targets.add(addr)
-			return responses.observe(dial(ctx, network, addr))
-		},
-	}
-	ips, err := r.LookupIP(ctx, "ip", host)
+	lookupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	local := func() bool { return answeredWithoutDNSCheck(ctx, host) }
+	ips, err := pastSilentResolvers(targets.snapshot, local, func(silent []string) ([]net.IP, error) {
+		r := net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if slices.Contains(silent, addr) {
+					return nil, errSilentResolver
+				}
+				targets.add(addr)
+				return responses.observe(dial(ctx, network, addr))
+			},
+		}
+		return r.LookupIP(lookupCtx, "ip", host)
+	})
 	if err != nil {
 		if kept := responses.replay(ctx, host); len(kept) > 0 {
 			ips, err = kept, nil
 		}
 	}
 	return ips, targets.snapshot(), err
+}
+
+// silentResolverWait is how long a name server may be silent before the next
+// configured one is asked too. Windows waits about as long. Go waits five
+// seconds, which is more than a probe has, so a dead first server would make
+// this machine look as if it could not resolve names at all.
+const silentResolverWait = DefaultProbeTimeout / 4
+
+// maxFurtherResolvers is how many servers past the first fit into a probe.
+const maxFurtherResolvers = 3
+
+var errSilentResolver = errors.New("an earlier query is still waiting for this name server")
+
+// pastSilentResolvers runs lookup, and while that waits, runs it again without
+// the servers that were asked and have not answered. The first lookup keeps its
+// full time, so a slow server is still heard. With a single server the further
+// lookups have nobody to ask.
+//
+// Only an address ends the wait early. "No such name" from a later server may
+// just mean that the first one, slow but alive, is the one that knows the name.
+// Nor does an address end it where local reports that this machine has one
+// without DNS: under "hosts: dns files" a further lookup that gets no reply
+// succeeds from the hosts file. What a further server did answer is kept among
+// the responses, which the caller replays.
+func pastSilentResolvers(asked func() []string, local func() bool, lookup func(silent []string) ([]net.IP, error)) ([]net.IP, error) {
+	first := make(chan dnsAnswer, 1)
+	further := make(chan dnsAnswer, maxFurtherResolvers)
+	ask := func(answers chan<- dnsAnswer, silent []string) {
+		ips, err := lookup(silent)
+		answers <- dnsAnswer{ips: ips, err: err}
+	}
+	go ask(first, nil)
+	next := time.NewTicker(silentResolverWait)
+	defer next.Stop()
+	var conclusive error
+	for started := 0; ; {
+		select {
+		case <-next.C:
+			if started < maxFurtherResolvers {
+				started++
+				go ask(further, asked())
+			}
+		case answer := <-further:
+			if answer.err == nil {
+				if !local() {
+					return answer.ips, nil
+				}
+			} else if !retryableDNS(answer.err) {
+				conclusive = answer.err
+			}
+		case answer := <-first:
+			if conclusive != nil && retryableDNS(answer.err) {
+				return nil, conclusive
+			}
+			return answer.ips, answer.err
+		}
+	}
 }
 
 // errNoDNSAllowed refuses every dial answeredWithoutDNS makes, which is how
@@ -546,6 +611,20 @@ func (o *netops) dnsProbe(host string, litIP net.IP) func(context.Context, map[P
 	}
 }
 
+// testNameProbe looks up Network Doctor's own name. Only the check without a
+// target uses it: the same name typed as a target is the reader's.
+func (o *netops) testNameProbe() func(context.Context, map[ProbeID]ProbeResult) ProbeResult {
+	lookup := o.dnsProbe(ConnectivityProbeName, nil)
+	return func(ctx context.Context, res map[ProbeID]ProbeResult) ProbeResult {
+		r := lookup(ctx, res)
+		r.testName = true
+		if r.Status == StatusFail {
+			r.Fix = dnsFix(runtime.GOOS)
+		}
+		return r
+	}
+}
+
 // publicDNSProbe asks for the intended absolute name without system search
 // suffixes. resolvers is the one address the user named, or the
 // automatic candidates, which are tried in order and only moved along when a
@@ -638,7 +717,7 @@ func (o *netops) publicDNSAttempt(ctx context.Context, host, publicDNSIP string)
 	}
 	var answered *publicDNSAnsweredError
 	if errors.As(err, &answered) {
-		return ProbeResult{Status: StatusNA, ResolverTargets: targets, resolver: publicDNSIP,
+		return ProbeResult{Status: StatusNA, Cause: DNSCauseReplyUnresolved, ResolverTargets: targets, resolver: publicDNSIP,
 			Detail: "public DNS " + publicDNSIP + " answered, but could not resolve " + host + ": " + answered.Error(),
 			Fix:    "the resolver answered but did not complete the lookup: retry later or check resolver policy"}, nil
 	}

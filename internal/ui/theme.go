@@ -391,6 +391,29 @@ func (s *styles) renderStatusBold(st diagnostic.Status, text string) string {
 	return s.status[st].Bold(true).Render(text)
 }
 
+// writeEdge writes the parts as one span: a failure or a warning bold in its
+// colour and everything else faint, so the eye goes to what went wrong.
+func (s *styles) writeEdge(dst *strings.Builder, st diagnostic.Status, parts ...string) {
+	loud := st == diagnostic.StatusFail || st == diagnostic.StatusWarn
+	if !s.matchesRenderer() {
+		style := s.faint
+		if loud {
+			style = s.status[st].Bold(true)
+		}
+		dst.WriteString(style.Render(strings.Join(parts, "")))
+		return
+	}
+	span := s.faintSpan
+	if loud {
+		span = s.statusBoldSpan[st]
+	}
+	dst.WriteString(span.prefix)
+	for _, p := range parts {
+		dst.WriteString(p)
+	}
+	dst.WriteString(span.suffix)
+}
+
 func (s *styles) renderStatusGlyph(st diagnostic.Status) string {
 	if st < diagnostic.StatusPass || st > diagnostic.StatusNA {
 		return "?"

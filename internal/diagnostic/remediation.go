@@ -126,9 +126,10 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 	// A cause refines the advice only where the table has an entry for it.
 	// Anything else keeps the conclusion's general answer, which is what stops
 	// an unrecognized cause from silently losing the remediation.
-	r, ok := remedies[remedyKey{id: f.ID, cause: res[f.Focus].Cause}]
+	id := wordsFor(f)
+	r, ok := remedies[remedyKey{id: id, cause: res[f.Focus].Cause}]
 	if !ok {
-		if r, ok = remedies[remedyKey{id: f.ID}]; !ok {
+		if r, ok = remedies[remedyKey{id: id}]; !ok {
 			return Remediation{}, false
 		}
 	}
@@ -140,6 +141,9 @@ func Remediate(d Diagnosis, res map[ProbeID]ProbeResult, goos string) (Remediati
 		case DiagnosisInvalidHTTPResponse:
 			r.why = "The HTTPS check received a reply that could not be read as HTTP. This does not show whether the service or an intermediary sent it."
 		}
+	}
+	if res[ProbeDNS].testName && (f.ID == DiagnosisDNSFailure || f.ID == DiagnosisDNSNameNotFound) {
+		r = testNameNotFound
 	}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		r.action = "Keep required VPN and DNS settings"
@@ -211,6 +215,12 @@ var (
 		"darwin":  {"netstat", "-rn"},
 		"windows": {"route", "print", "-4"},
 	}
+	// The table above holds no IPv6 route on Linux and Windows.
+	showIPv6Routes = map[string][]string{
+		"":        {"ip", "-6", "route"},
+		"darwin":  {"netstat", "-rn", "-f", "inet6"},
+		"windows": {"route", "print", "-6"},
+	}
 	showNeighbors = map[string][]string{
 		"":        {"ip", "neigh"},
 		"darwin":  {"arp", "-an"},
@@ -222,9 +232,11 @@ var (
 		"windows": {"ipconfig", "/all"},
 	}
 	showClock = map[string][]string{
-		"":        {"timedatectl", "status"},
-		"darwin":  {"date"},
-		"windows": {"w32tm", "/query", "/status"},
+		"":       {"timedatectl", "status"},
+		"darwin": {"date"},
+		// Not "w32tm /query /status": it fails while the time service is stopped.
+		// Without the profile: that is a script of the user's, and could do anything.
+		"windows": {"powershell", "-NoProfile", "Get-Date"},
 	}
 	showMTU = map[string][]string{
 		"":        {"ip", "link"},
@@ -279,6 +291,17 @@ var (
 		},
 		command: showRoutes,
 		expect:  "A measured comparison showing whether either route carries traffic.",
+	}
+	testNameNotFound = remedy{
+		id:     RemedyCheckResolution,
+		action: "Check name resolution on this machine",
+		why:    "The name is Network Doctor's own test name, which normally exists. The configured resolver may be failing, or name lookups may be filtered on this network.",
+		steps: []string{
+			"Check which resolvers are configured, and whether they answer anything at all.",
+			"Keep required VPN and DNS settings. If other names fail too, ask the network administrator.",
+		},
+		command: showResolvers,
+		expect:  "An address for names that normally work on this network.",
 	}
 	noHTTPSResponse = remedy{
 		id:     RemedyCheckApplication,
@@ -399,7 +422,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisReachabilityUnlocalized}: {
 		id:     RemedyCheckLocalPath,
 		action: "Check this machine's own path off the network",
-		why:    "Every destination this run tried was silent, and nothing it observed says where the path breaks. This machine's own path is the cheapest half to rule out, which is why it comes first, not because the run located the fault there.",
+		why:    "Neither the target nor the reference endpoints answered a connection, and nothing this run observed says where the path breaks. This machine's own path is the cheapest half to rule out, which is why it comes first, not because the run located the fault there.",
 		steps: []string{
 			"Confirm the link is up and this machine has an address from DHCP.",
 			"Check whether another device on the same network reaches the same destinations, which is what separates this machine from the network around it.",
@@ -467,7 +490,7 @@ var remedies = map[remedyKey]remedy{
 			"Check whether this machine has a global IPv6 address and a default route for it.",
 			"Check whether a VPN, tunnel, or firewall is dropping IPv6 while leaving IPv4 alone.",
 		},
-		command: showRoutes,
+		command: showIPv6Routes,
 		expect:  "Both families reachable, or a network that is IPv4-only on purpose.",
 	},
 
@@ -603,7 +626,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisTargetUnreachable}: {
 		id:     RemedyTracePath,
 		action: "Work out where the packets stop",
-		why:    "DNS and the general internet both work from here, so this machine's path is fine and the silence is specific to that endpoint. A closed port, a firewall that drops, and VPN routing all look the same from a client.",
+		why:    "The general internet works from here, so this machine's path is fine and the silence is specific to that endpoint. A closed port, a firewall that drops, and VPN routing all look the same from a client.",
 		steps: []string{
 			"Trace the path to see how far the packets get before they stop.",
 			"Check whether the endpoint needs a VPN, and whether it is up for anyone else.",
@@ -710,7 +733,7 @@ var remedies = map[remedyKey]remedy{
 	{id: DiagnosisTLSHostnameMismatch}: {
 		id:     RemedyMatchCertName,
 		action: "Connect with the name the certificate is for",
-		why:    "The certificate is valid but issued for a different name, so either this connection reached a different service than intended, or the server needs the right SNI to answer with the right certificate.",
+		why:    "The certificate was issued for a different name, so either this connection reached a different service than intended, or the server needs the right SNI to answer with the right certificate.",
 		steps: []string{
 			"Compare the names on the TLS row with the name you asked for.",
 			"Check whether the address belongs to a shared host or CDN serving several names.",

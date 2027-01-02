@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -56,7 +57,7 @@ func TestPublicDNSSearchHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, contents := range map[string]string{
-		"/etc/resolv.conf":   "nameserver 192.0.2.53\nsearch corp.example\noptions ndots:" + ndots + " attempts:1 timeout:1\n",
+		"/etc/resolv.conf":   "nameserver 192.0.2.53\nnameserver 192.0.2.54\nsearch corp.example\noptions ndots:" + ndots + " attempts:1\n",
 		"/etc/nsswitch.conf": "hosts: " + os.Getenv("NETDOC_DNS_HOSTS_ORDER") + "\n",
 		"/etc/hosts":         "198.51.100.77 localprinter local.internal xn--bcher-kva.internal\n",
 	} {
@@ -161,6 +162,21 @@ func TestPublicDNSSearchHelper(t *testing.T) {
 	})
 	if !strings.Contains(strings.Join(names, ","), "system.internal.corp.example.") {
 		t.Fatalf("system search disabled: %v", names)
+	}
+
+	// The first name server is dead. The system would ask the second one.
+	ctx, cancel := context.WithTimeout(context.Background(), DefaultProbeTimeout)
+	defer cancel()
+	ips, targets, err := lookupIPWithDial(ctx, "server.internal", func(ctx context.Context, _, addr string) (net.Conn, error) {
+		conn := &publicDNSFixtureConn{splitDNSConn: &splitDNSConn{fixture: &splitDNSFixture{}}}
+		if addr == "192.0.2.53:53" {
+			conn.mutate = func([]byte) []byte { return nil }
+			return lostDNSConn{conn, ctx}, nil
+		}
+		return conn, nil
+	})
+	if err != nil || len(ips) == 0 || !slices.Equal(targets, []string{"192.0.2.53:53", "192.0.2.54:53"}) {
+		t.Errorf("second name server not heard: %v %v, asked %v", ips, err, targets)
 	}
 }
 

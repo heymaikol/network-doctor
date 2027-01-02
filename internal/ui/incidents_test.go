@@ -1115,7 +1115,8 @@ func TestIncidentRecordStaysAsItIsWhereItIsNotOffered(t *testing.T) {
 	own := clonePreset(defaultPreset)
 	own[ctxList][actRestart] = []string{"e"} // the outage view keeps its own keys
 	for preset, km := range map[string]Keymap{"default": {}, "vim": vim, "own": newKeymap(own)} {
-		m := newModel(mustTarget(t, "example.com:443"), false)
+		// A host named like the record is not an offer of it.
+		m := newModel(mustTarget(t, "record.example:443"), false)
 		m.keys = km
 		m.watch, m.width, m.height = true, 100, 30
 		for i := range 3 {
@@ -1133,7 +1134,8 @@ func TestIncidentRecordStaysAsItIsWhereItIsNotOffered(t *testing.T) {
 					before := ansi.Strip(small.View())
 					after := sendKey(t, small, "e")
 					large, _ := sized(t, after, 100, 30)
-					if strings.Contains(before, "record\n") || strings.Contains(before, " record") {
+					said := strings.ReplaceAll(before, "record.example", "")
+					if strings.Contains(said, "record\n") || strings.Contains(said, " record") {
 						offered++
 						if after.incidentRecord == open {
 							t.Errorf("%s, record %v, %dx%d: the key is offered and does nothing:\n%s", preset, open, width, height, before)

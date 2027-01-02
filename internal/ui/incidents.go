@@ -271,12 +271,13 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
 	case "e":
-		// Only where the window names the key or shows the open record: a
-		// short one shows only the way out. A notice over the keys takes
-		// nothing away.
+		// Only where the keys name it or the record's title shows: a short
+		// window shows only the way out. A notice over the keys takes
+		// nothing away. The incident itself may say "record" too.
 		quiet := m
 		quiet.notice = ""
-		if !strings.Contains(ansi.Strip(quiet.incidentView()), "record") {
+		_, keys, _ := quiet.incidentChrome()
+		if !strings.Contains(ansi.Strip(keys), "record") && !strings.Contains(ansi.Strip(quiet.incidentView()), incidentRecordTitle) {
 			return m, nil // too small a window to offer it, so it changes nothing unseen
 		}
 		m.incidentRecord = !m.incidentRecord

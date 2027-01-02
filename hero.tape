@@ -32,7 +32,7 @@ Set Height 1088
 # As large as it can be while the next step stays on one line. That takes 91
 # columns, and the path drawn as boxes takes 82.
 Set FontSize 33
-Set Padding 20
+Set Padding 8
 Set TypingSpeed 70ms
 
 # VHS runs a real xterm-256color pseudo-terminal. Clear policy flags inherited

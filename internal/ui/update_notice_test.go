@@ -117,6 +117,9 @@ func TestUpdateBannerCostsTheAnswerNothing(t *testing.T) {
 						t.Fatalf("%s: lost %q:\n%s\nwithout the notice:\n%s", at, line, view, plain)
 					}
 				}
+				if strings.Contains(plain, " expand)") && !strings.Contains(view, " expand)") {
+					t.Fatalf("%s: lost the count of folded checks:\n%s\nwithout the notice:\n%s", at, view, plain)
+				}
 				if strings.Contains(plain, "Checks") && !strings.Contains(view, "Checks") {
 					t.Fatalf("%s: lost the Checks section:\n%s", at, view)
 				}

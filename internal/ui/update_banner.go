@@ -52,6 +52,11 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	quiet := *m
 	quiet.noNotice = true
 	bare, kept := quiet.layoutRows(elaborate)
+	// The line that counts the folded checks says what the run found, too. Its
+	// end stands for it, since a narrow window wraps it.
+	keeps := func(screen string) bool {
+		return !strings.Contains(bare, " expand)") || strings.Contains(screen, " expand)")
+	}
 	if kept && (m.height <= 0 || m.height >= updateBannerMinRows) {
 		// The row comes out of the budget the copy works with, and a shorter
 		// budget can also shorten the answer itself.
@@ -59,7 +64,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 		if under.height > 0 {
 			under.height--
 		}
-		if rows, ok := under.layoutRows(elaborate); ok && under.answerBlockFor(elaborate) == m.answerBlockFor(elaborate) {
+		if rows, ok := under.layoutRows(elaborate); ok && under.answerBlockFor(elaborate) == m.answerBlockFor(elaborate) && keeps(rows) {
 			return m.updateLabel() + "\n" + rows, true
 		}
 	}
@@ -67,7 +72,7 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	// screen leaves empty.
 	out, ok := m.layoutRows(elaborate)
 	added := m.headerRows() - quiet.headerRows()
-	if ok == kept && (kept || added == 0 || m.height <= 0 || strings.Count(strings.TrimRight(bare, "\n"), "\n")+1+added <= m.height) {
+	if ok == kept && keeps(out) && (kept || added == 0 || m.height <= 0 || strings.Count(strings.TrimRight(bare, "\n"), "\n")+1+added <= m.height) {
 		return out, ok
 	}
 	return bare, kept

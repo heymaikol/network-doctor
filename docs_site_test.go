@@ -689,16 +689,7 @@ func TestDownloadLinks(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
 		t.Skip("Node.js is unavailable locally")
 	}
-	// The page script is TypeScript; build it the way scripts/site-scripts.sh does.
-	script := filepath.Join(t.TempDir(), "download.js")
-	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
-		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
-	if out, err := build.CombinedOutput(); err != nil {
-		if os.Getenv("CI") == "" {
-			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
-		}
-		t.Fatalf("build site/ts/download.ts: %v\n%s", err, out)
-	}
+	script := buildSiteScript(t, "download")
 	test := exec.Command("node", "--test", ".github/scripts/test_download.mjs")
 	test.Env = append(os.Environ(), "DOWNLOAD_JS="+script)
 	out, err := test.CombinedOutput()
@@ -724,5 +715,32 @@ func TestSiteExcludesScriptSources(t *testing.T) {
 		if !slices.Contains(config.Exclude, want) {
 			t.Errorf("site/_config.yml does not exclude %q, so Jekyll would publish it", want)
 		}
+	}
+}
+
+// buildSiteScript builds site/ts/NAME.ts the way scripts/site-scripts.sh does
+// and returns the path of the built script.
+func buildSiteScript(t *testing.T, name string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), name+".js")
+	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/"+name+".ts",
+		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
+	if out, err := build.CombinedOutput(); err != nil {
+		if os.Getenv("CI") == "" {
+			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
+		}
+		t.Fatalf("build site/ts/%s.ts: %v\n%s", name, err, out)
+	}
+	return script
+}
+
+func TestInstallPageOpensTheVisitorsSystem(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	test := exec.Command("node", "--test", ".github/scripts/test_install.mjs")
+	test.Env = append(os.Environ(), "INSTALL_JS="+buildSiteScript(t, "install"))
+	if out, err := test.CombinedOutput(); err != nil {
+		t.Fatalf("install page: %v\n%s", err, out)
 	}
 }

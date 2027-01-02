@@ -73,7 +73,7 @@ jobs:
           # Set Width 1100 / Set Height 640 in hero.tape.
           test "${recording[0]}" = "1100"
           test "${recording[1]}" = "640"
-          # The tape includes a four-second final hold at 25fps. Stay below that
+          # The tape includes a six-second final hold at 25fps. Stay below that
           # exact count so encoder timing cannot make a healthy recording fail,
           # but reject a file that stopped before the finished screen was shown.
           test "${recording[2]}" -ge 100

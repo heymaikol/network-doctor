@@ -24,10 +24,9 @@
 
 Output assets/hero.gif
 
-Set FontSize 16
-# Wide enough that the longest probe name ("Path MTU <host>:<port>") stays on
-# one line in the checks panel; tall enough for all thirteen rows plus the
-# verdict banner and the key bar, with no job pane to leave room for.
+# As large as it can be for a small screen while the path is still drawn as
+# boxes, which takes 82 of the 89 columns this leaves.
+Set FontSize 20
 Set Width 1100
 Set Height 640
 Set Padding 12
@@ -56,6 +55,9 @@ Type "netdoc printer.invalid"
 Sleep 400ms
 Enter
 
-# The live probes settle at their real speed. Hold only the completed result so
-# the diagnosis, Fix, and Next lines can be read before the tape loops.
-Sleep 4s
+# The live probes settle at their real speed. The keys under the answer appear
+# only with a completed result, so a run that never finishes fails the recording.
+# Then hold the result so the diagnosis and the next step can be read before the
+# tape loops.
+Wait+Screen@30s /save a report/
+Sleep 6s

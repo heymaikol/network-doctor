@@ -148,7 +148,7 @@ These are controlled examples, not measurements of your network.
 
 **A name that is not found.** `printer.invalid` does not exist on purpose. [What the result says](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
 
-<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor recording: printer.invalid did not resolve, so checks that needed an address did not run." width="760"></a>
+<a href="https://networkdoctor.dev/assets/hero.mp4"><img src="assets/hero-poster.png" alt="Play the Network Doctor recording: the name lookup for printer.invalid failed, the internet check passed, and the next step is to check the spelling." width="760"></a>
 
 </details>
 

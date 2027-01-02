@@ -325,7 +325,7 @@ func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 		}
 		if step.Name == "Verify the recording" {
 			verified = i
-			for _, check := range []string{"ffprobe", "-count_frames", `test "${recording[0]}" = "1100"`, `test "${recording[1]}" = "640"`, `test "${recording[2]}" -ge 100`} {
+			for _, check := range []string{"ffprobe", "-count_frames", `test "${recording[0]}" = "1870"`, `test "${recording[1]}" = "1088"`, `test "${recording[2]}" -ge 100`} {
 				if !strings.Contains(step.Run, check) {
 					t.Errorf("recording validation lacks %q", check)
 				}

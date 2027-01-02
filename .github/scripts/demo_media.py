@@ -85,7 +85,7 @@ def refresh(assets):
         subprocess.check_call([
             "ffmpeg", "-v", "error", "-xerror", "-i", str(gif), "-an",
             "-c:v", "libx264", "-preset", "slow", "-crf", "21",
-            "-profile:v", "baseline", "-level:v", "3.1", "-pix_fmt", "yuv420p",
+            "-profile:v", "baseline", "-level:v", "4.0", "-pix_fmt", "yuv420p",
             "-fps_mode", "passthrough", "-enc_time_base", "1:100",
             "-video_track_timescale", "100", "-movflags", "+faststart", str(video),
         ])

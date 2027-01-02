@@ -6,9 +6,10 @@ name: demo
 #
 # The recording uses live probes, so latencies and spinner phases make fresh
 # recordings differ byte for byte. Every run verifies the GIF, website video
-# and final-frame poster and uploads them. To refresh tracked media, review the
-# three files from a run at the current main revision and submit them together
-# in a pull request. The recording does not write to the repository.
+# and both copies of the final-frame poster and uploads them. To refresh tracked
+# media, review the four files from a run of the program you want to show, unpack
+# the artifact over the repository so that none is left behind, and submit them
+# together in a pull request. The recording does not write to the repository.
 
 on:
   push:
@@ -42,7 +43,7 @@ jobs:
           CGO_ENABLED: "0"
       # A recorder that creates nothing must not pass using checked-in media.
       - name: Clear checked-in demo outputs
-        run: rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png
+        run: rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png site/assets/hero-poster.webp
       # The action installs its default fonts whatever its install-fonts input
       # says, JetBrains Mono among them, which is the first family in VHS's own
       # default font stack and the one hero.tape records with. install-fonts
@@ -70,9 +71,9 @@ jobs:
             -count_frames -show_entries stream=width,height,nb_read_frames \
             -of default=nw=1:nk=1 assets/hero.gif)
           printf 'assets/hero.gif: %sx%s, %s frames\n' "${recording[@]}"
-          # Set Width 1100 / Set Height 640 in hero.tape.
-          test "${recording[0]}" = "1100"
-          test "${recording[1]}" = "640"
+          # Set Width 1870 / Set Height 1088 in hero.tape.
+          test "${recording[0]}" = "1870"
+          test "${recording[1]}" = "1088"
           # The tape includes a six-second final hold at 25fps. Stay below that
           # exact count so encoder timing cannot make a healthy recording fail,
           # but reject a file that stopped before the finished screen was shown.
@@ -89,4 +90,5 @@ jobs:
             assets/hero.gif
             assets/hero.mp4
             assets/hero-poster.png
+            site/assets/hero-poster.webp
           if-no-files-found: error

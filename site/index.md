@@ -34,6 +34,15 @@ permalink: /
           <li><a href="{{ '/docs/installation/' | relative_url }}">All ways to install, and how to check a download</a></li>
         </ul>
       </details>
+      <script>
+        // Paper needs the whole text, and Firefox before 143 takes no style for it.
+        (() => {
+          const other = document.currentScript.previousElementSibling;
+          let shut = false;
+          addEventListener("beforeprint", () => { shut ||= !other.open; other.open = true; });
+          addEventListener("afterprint", () => { if (shut) other.open = false; shut = false; });
+        })();
+      </script>
     </div>
   </div>
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/heymaikol/network-doctor/v2/internal/compare"
 	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/heymaikol/network-doctor/v2/internal/incident"
@@ -136,7 +137,7 @@ func (m *model) incidentChrome() (string, string, bool) {
 	if selected, ok := m.selectedIncident(); ok {
 		if spans, _ := m.incidentPauses(selected); len(spans) > 0 {
 			// Up here, because a short window scrolls the pause itself out of sight.
-			title += " · with a pause"
+			title += " · unwatched time"
 			if m.width > 0 && textWidth(title) > m.width {
 				title = strings.TrimPrefix(title, "Watch incidents  ")
 			}
@@ -156,6 +157,10 @@ func (m *model) incidentFooter() string {
 	if m.notice != "" {
 		return m.noticeAndExit()
 	}
+	return m.incidentKeys()
+}
+
+func (m *model) incidentKeys() string {
 	record := "technical record"
 	if m.incidentRecord {
 		record = "hide record"
@@ -251,16 +256,29 @@ func (m model) handleIncidentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "up", "k":
 		m.incidentVP.ScrollUp(1)
 	case "down", "j":
+		// A running incident's duration can take a row more than at the last
+		// pass, so the keys that lead to the end count its rows again first.
+		m.refreshIncidentViewport(false)
 		m.incidentVP.ScrollDown(1)
 	case "pgup":
 		m.incidentVP.PageUp()
 	case "pgdown":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.PageDown()
 	case "home":
 		m.incidentVP.GotoTop()
 	case "end":
+		m.refreshIncidentViewport(false)
 		m.incidentVP.GotoBottom()
 	case "e":
+		// Only where the window names the key or shows the open record: a
+		// short one shows only the way out. A notice over the keys takes
+		// nothing away.
+		quiet := m
+		quiet.notice = ""
+		if !strings.Contains(ansi.Strip(quiet.incidentView()), "record") {
+			return m, nil // too small a window to offer it, so it changes nothing unseen
+		}
 		m.incidentRecord = !m.incidentRecord
 		m.refreshIncidentViewport(true)
 		if m.incidentRecord {

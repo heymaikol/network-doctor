@@ -22,14 +22,16 @@ type timelineEvent struct {
 const unwatched = "┊"
 
 // incidentPauses are the pauses an incident reaches into, and where it ends. A
-// stretch without a start or a length stays in the record and off the line.
+// stretch without a start or a length stays in the record and off the line, and
+// so does every stretch when the incident itself has no length to reach into.
 func (m *model) incidentPauses(i incident.Incident) ([]unobservedSpan, time.Time) {
 	end := m.incidentNow()
 	if i.Recovered != nil {
 		end = i.Recovered.At
 	}
+	start := incidentWindowStart(i)
 	return slices.DeleteFunc(m.unobservedSpans(), func(s unobservedSpan) bool {
-		return s.from.IsZero() || !s.to.After(s.from) || !spanOverlapsWindow(s, incidentWindowStart(i), end)
+		return s.from.IsZero() || !s.to.After(s.from) || !end.After(start) || !spanOverlapsWindow(s, start, end)
 	}), end
 }
 

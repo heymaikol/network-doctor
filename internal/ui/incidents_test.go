@@ -564,6 +564,46 @@ func TestIncidentViewerActiveDurationFollowsTheClock(t *testing.T) {
 	}
 }
 
+// In a narrow window the duration of a running incident wraps to one row more
+// between two passes. Every key that leads to the end still reaches the last row,
+// with the record closed and open, and esc leads back from there.
+func TestIncidentViewerReachesTheEndOfARunningIncident(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	for _, open := range []bool{false, true} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 20, 10
+		recordWatchPass(&m, start, false, "wlan0")
+		recordWatchPass(&m, start.Add(5*time.Second), true, "wg0")
+		m.openIncidentViewer()
+		if open {
+			m = sendKey(t, m, "e")
+		}
+		if m.incidentRecord != open {
+			t.Fatalf("the record is open: %v, want %v", m.incidentRecord, open)
+		}
+		before := m.incidentVP.TotalLineCount()
+		m.now = func() time.Time { return start.Add(9 * time.Second) }
+		for _, key := range []string{"end", "pgdown", "down"} {
+			moved := m
+			for range 200 {
+				u, _ := moved.handleIncidentKey(keyPress(key))
+				moved = asModel(t, u)
+			}
+			drawn := moved
+			drawn.refreshIncidentViewport(false)
+			if drawn.incidentVP.TotalLineCount() <= before {
+				t.Fatalf("record open %v: the running duration takes no row more, so this test shows nothing", open)
+			}
+			if !drawn.incidentVP.AtBottom() {
+				t.Errorf("record open %v, %s: row %d of %d is the last one shown", open, key, drawn.incidentVP.YOffset+drawn.incidentVP.Height, drawn.incidentVP.TotalLineCount())
+			}
+			if back := sendKey(t, moved, "esc"); back.incidentViewing {
+				t.Errorf("record open %v, %s: esc does not lead back", open, key)
+			}
+		}
+	}
+}
+
 func TestIncidentViewerRecoveredDurationStaysFixed(t *testing.T) {
 	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
 	m := newModel(mustTarget(t, "example.com:443"), false)
@@ -904,13 +944,63 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 			if got := strings.Contains(m.incidentTimeline(m.incidents.Incidents()[0], 80), "Not watched for"); got != tc.pause {
 				t.Errorf("%s: a pause on the line: %v", tc.name, got)
 			}
-			for _, key := range []string{"home", "end"} {
+			for _, key := range []string{"home", "end", "e", "end"} {
 				m = sendKey(t, m, key)
 				title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
-				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · with a pause") != tc.pause {
+				if !strings.Contains(title, "1 of 1") || strings.Contains(title, " · unwatched time") != tc.pause {
 					t.Errorf("%s, %dx%d, after %s: title %q", tc.name, size[0], size[1], key, title)
 				}
 			}
+		}
+	}
+}
+
+// TestAnIncidentWithoutALengthHasNoPause: a clock that stands still or was set
+// back leaves nothing between the first and the last run of an incident, so no
+// pause reaches into it. The record still names every stretch it is given.
+func TestAnIncidentWithoutALengthHasNoPause(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	for _, tc := range []struct {
+		name          string
+		before        int // -1 for none
+		began, ended  int
+		now           int
+		pause, active bool
+	}{
+		{name: "no length", before: -1, began: 5, ended: 5, now: 20},
+		{name: "backwards", before: -1, began: 5, ended: 3, now: 20},
+		{name: "no length since the last good run", before: 5, began: 5, ended: 5, now: 20},
+		{name: "backwards since the last good run", before: 5, began: 5, ended: 3, now: 20},
+		{name: "no length and still failing", before: -1, began: 5, now: 5, active: true},
+		{name: "backwards and still failing", before: -1, began: 5, now: 3, active: true},
+		{name: "one second", before: -1, began: 5, ended: 6, now: 20, pause: true},
+		{name: "one second and still failing", before: -1, began: 5, now: 6, active: true, pause: true},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, 80, 24
+		if tc.before >= 0 {
+			recordWatchPass(&m, at(tc.before), false, "wlan0")
+		}
+		recordWatchPass(&m, at(tc.began), true, "wlan0")
+		if !tc.active {
+			recordWatchPass(&m, at(tc.ended), false, "wlan0")
+		}
+		m.unobserved = []unobservedSpan{{from: at(1), to: at(15)}}
+		m.now = func() time.Time { return at(tc.now) }
+		m.openIncidentViewer()
+		i := m.incidents.Incidents()[0]
+		title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n")
+		line := strings.Contains(m.incidentTimeline(i, 80), "Not watched for")
+		if head := strings.Contains(title, " · unwatched time"); head != tc.pause || line != tc.pause {
+			t.Errorf("%s: pause in the title %v and on the line %v, want %v", tc.name, head, line, tc.pause)
+		}
+		opened := sendKey(t, m, "e")
+		if head, _, _ := strings.Cut(ansi.Strip(opened.View()), "\n"); !opened.incidentRecord || head != title {
+			t.Errorf("%s: with the record open the title is %q, want %q", tc.name, head, title)
+		}
+		if note := unobservedNote(i, m.now(), m.unobserved); !strings.Contains(note, "Not observed while paused") {
+			t.Errorf("%s: the record lost its note: %q", tc.name, note)
 		}
 	}
 }
@@ -1010,6 +1100,57 @@ func TestIncidentHintsLeaveRoomForTheIncident(t *testing.T) {
 		}
 		if view := ansi.Strip(m.View()); strings.Contains(view, "←/→") != (incidents > 1) || !strings.Contains(view, "w save raw .ndoc") {
 			t.Errorf("%d incidents: a tall window lacks a hint:\n%s", incidents, view)
+		}
+	}
+}
+
+// Where the window is too small to offer the record, its key does nothing: not
+// at that size, and not once there is room again.
+func TestIncidentRecordStaysAsItIsWhereItIsNotOffered(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	vim, err := PresetKeymap("vim")
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := clonePreset(defaultPreset)
+	own[ctxList][actRestart] = []string{"e"} // the outage view keeps its own keys
+	for preset, km := range map[string]Keymap{"default": {}, "vim": vim, "own": newKeymap(own)} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.keys = km
+		m.watch, m.width, m.height = true, 100, 30
+		for i := range 3 {
+			recordWatchPass(&m, start.Add(time.Duration(i)*5*time.Second), i == 1, "wlan0")
+		}
+		m = sendKey(t, m, "i")
+		for _, open := range []bool{false, true} {
+			if open {
+				m = sendKey(t, m, "e")
+			}
+			offered := 0
+			for width := 20; width <= 60; width++ {
+				for height := 3; height <= 9; height++ {
+					small, _ := sized(t, m, width, height)
+					before := ansi.Strip(small.View())
+					after := sendKey(t, small, "e")
+					large, _ := sized(t, after, 100, 30)
+					if strings.Contains(before, "record\n") || strings.Contains(before, " record") {
+						offered++
+						if after.incidentRecord == open {
+							t.Errorf("%s, record %v, %dx%d: the key is offered and does nothing:\n%s", preset, open, width, height, before)
+						}
+						continue
+					}
+					if after.incidentRecord != open || ansi.Strip(after.View()) != before {
+						t.Errorf("%s, record %v, %dx%d: the key changed something unseen:\n%s", preset, open, width, height, before)
+					}
+					if back := sendKey(t, large, "esc"); !large.incidentViewing || back.incidentViewing {
+						t.Errorf("%s, record %v, %dx%d: esc does not lead back after resizing", preset, open, width, height)
+					}
+				}
+			}
+			if offered == 0 {
+				t.Errorf("%s, record %v: no size offered the key", preset, open)
+			}
 		}
 	}
 }

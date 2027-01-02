@@ -122,11 +122,21 @@ Already use Scoop? [Install with Scoop](#already-use-scoop).
    <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
-<summary>Update</summary>
+<summary>Update or remove</summary>
+
+**To update:**
 
 ```sh
 brew upgrade network-doctor
 ```
+
+**To remove:**
+
+```sh
+brew uninstall network-doctor
+```
+
+Your target history, theme and update cache may remain in `~/Library/Application Support/netdoc` (on Linux, `~/.config/netdoc`). Remove that folder only if you want to clear them.
 
 The [Homebrew formula](https://formulae.brew.sh/formula/network-doctor) lists the prebuilt packages (bottles). It works on Linux too, and installs `netdoc` alone.
 
@@ -193,9 +203,23 @@ Homebrew, Arch or Alpine? [Go here](#arch-linux-community-aur). Can’t install 
    <img src="../site/assets/result-dns.svg" width="368" height="150" alt="Example result with four separate checks. This computer and the internet are fine, the name lookup fails, and the website could not be checked.">
 
 <details markdown="1">
-<summary>Update</summary>
+<summary>Update or remove</summary>
 
-`apt` and `dnf` do not find new versions by themselves. Download the newer package and repeat steps 1 to 3 with its name.
+**To update**, download the newer package and repeat steps 1 to 3 with its name. `apt` and `dnf` do not find new versions by themselves.
+
+**To remove**, on Debian, Ubuntu and Mint:
+
+```sh
+sudo apt remove network-doctor
+```
+
+On Fedora, RHEL, Rocky and Alma:
+
+```sh
+sudo dnf remove network-doctor
+```
+
+Your target history, theme and update cache may remain in `~/.config/netdoc`. Remove that folder only if you want to clear them.
 
 On Debian, `dpkg-query -W network-doctor` shows the installed version.
 

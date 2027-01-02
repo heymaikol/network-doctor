@@ -319,6 +319,7 @@
   display: inline-block;
   margin-inline-start: .5rem;
   padding: .1rem .6rem;
+  border: 1px solid var(--doc-accent);
   border-radius: 999px;
   background: var(--doc-wash);
   color: var(--fg);
@@ -328,6 +329,7 @@
   line-height: 1.6;
   vertical-align: .25em;
 }
+.docs-page .prose .this-computer-pause { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .docs-page .prose .install-os ol a.recommended { outline: 3px solid var(--doc-accent); outline-offset: 3px; }
 @media (forced-colors: active) { .docs-page .prose .this-computer { border: 1px solid CanvasText; } }
 /* Beside two direct download buttons, the download page is an ordinary link. */

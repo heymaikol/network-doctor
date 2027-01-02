@@ -1,6 +1,7 @@
 // Run with node --test .github/scripts/test_install.mjs; TestInstallPageOpensTheVisitorsSystem
 // builds site/ts/install.ts and names the built script in INSTALL_JS.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 
@@ -28,14 +29,17 @@ function page() {
     links,
     made,
     document: {
+      querySelector: (selector) => (selector === ".prose details[open]" ? Object.values(parts).find(({ part }) => part.open)?.part ?? null : null),
       getElementById: (id) => parts[id]?.heading ?? null,
       createElement: (tag) => { const node = element(tag); made.push(node); return node; },
     },
   };
 }
 
-async function load(agent, hints, hash = "") {
+async function load(agent, hints, hash = "", opened = "") {
   const site = page();
+  // disclose.js runs first and opens what a link points at.
+  if (opened) site.parts[opened].part.open = true;
   const browser = {
     document: site.document,
     location: { hash },
@@ -74,9 +78,24 @@ test("a phone opens nothing", async () => {
 });
 
 test("a link into the page is left to the page", async () => {
-  const site = await load(windows, undefined, "#verify-your-download");
+  const site = await load(windows, undefined, "#linux", "linux");
   assert.equal(site.parts.windows.part.open, false);
+  assert.equal(site.parts.linux.part.open, true);
   assert.ok(site.parts.windows.heading.children.length > 0);
+});
+
+test("a link that points at nothing still opens the visitor's system", async () => {
+  const site = await load(windows, undefined, "#gone");
+  assert.equal(site.parts.windows.part.open, true);
+});
+
+test("the page has the parts the script looks for", () => {
+  const guide = readFileSync("docs/installation.md", "utf8");
+  for (const system of ["windows", "macos", "linux"]) {
+    assert.match(guide, new RegExp(`<details class="install-os" markdown="1">\\n<summary><h2 id="${system}">`), system);
+  }
+  const windows = guide.slice(guide.indexOf('id="windows"'), guide.indexOf('id="macos"'));
+  for (const arch of ["amd64", "arm64"]) assert.ok(windows.includes(`data-asset="netdoc_{v}_windows_${arch}.zip"`), arch);
 });
 
 test("the ZIP is marked only when the browser reports a 64-bit processor", async () => {
@@ -91,6 +110,7 @@ test("the ZIP is marked only when the browser reports a 64-bit processor", async
     for (const arch of ["amd64", "arm64"]) {
       const link = site.links[`a[data-asset="netdoc_{v}_windows_${arch}.zip"]`];
       assert.equal(link.classes.includes("recommended"), arch === marked, `${JSON.stringify(hints)}: ${arch}`);
+      assert.equal(link.children.some((child) => child.textContent === "Right for this PC"), arch === marked, `${JSON.stringify(hints)}: ${arch} note`);
     }
   }
 });

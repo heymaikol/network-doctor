@@ -9,6 +9,7 @@
     userAgentData?: { getHighEntropyValues(hints: string[]): Promise<Hints> };
   }
 
+  // The same rules as recommend() in download.ts: keep the two in step.
   const agent = navigator.userAgent;
   // A phone or tablet can't run it, so no system is opened for one.
   if (/Android|iPhone|iPad|iPod|Mobile/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) return;
@@ -21,9 +22,14 @@
   const badge = document.createElement("span");
   badge.className = "this-computer";
   badge.textContent = "This computer";
-  heading.append(" ", badge);
-  // A link to a part of the page wins: disclose.js opens what it points at.
-  if (!location.hash) part.open = true;
+  // Heard as "Windows, This computer", with a pause, and seen as a badge.
+  const pause = document.createElement("span");
+  pause.className = "this-computer-pause";
+  pause.textContent = ",";
+  heading.append(pause, " ", badge);
+  // A link to a part of the page wins: disclose.js has already opened what it
+  // points at. A link that points at nothing leaves the visitor's system to open.
+  if (!document.querySelector(".prose details[open]")) part.open = true;
 
   if (system !== "windows") return;
   // The user agent string calls an ARM Windows PC "x64" too, so only the

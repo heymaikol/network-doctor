@@ -77,4 +77,4 @@ jobs:
         with:
           name: site-screenshots
           path: shots
-          retention-days: 30
+          retention-days: 90

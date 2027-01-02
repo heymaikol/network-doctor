@@ -7,7 +7,8 @@ BEFORE_PORT and AFTER_PORT of 127.0.0.1 serve the built site of the base and
 of the pull request. Each page is loaded
 in Chromium with the same window, light colour scheme, reduced motion and no
 network access beyond the two local servers, so the only difference between a
-pair is the change itself. Writes one PNG per build and size, a side by side
+pair is the change itself. Two sizes are repeated in the dark colour scheme,
+which the site follows from the system setting. Writes one PNG per build and size, a side by side
 comparison image, metrics.json and summary.md into ./shots.
 
 The 200 percent zoom case is a 1280x800 window at twice the pixel density: the
@@ -23,12 +24,14 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 SIZES = [
-    ("390-mobile", 390, 844, 1),
-    ("768-tablet", 768, 1024, 1),
-    ("1366-laptop", 1366, 768, 1),
-    ("1920-desktop", 1920, 1080, 1),
-    ("2560-desktop", 2560, 1440, 1),
-    ("1280-zoom-200", 640, 400, 2),
+    ("390-mobile", 390, 844, 1, "light"),
+    ("768-tablet", 768, 1024, 1, "light"),
+    ("1366-laptop", 1366, 768, 1, "light"),
+    ("1920-desktop", 1920, 1080, 1, "light"),
+    ("2560-desktop", 2560, 1440, 1, "light"),
+    ("1280-zoom-200", 640, 400, 2, "light"),
+    ("1920-desktop-dark", 1920, 1080, 1, "dark"),
+    ("2560-desktop-dark", 2560, 1440, 1, "dark"),
 ]
 PAGES = [
     ("home", "/"),
@@ -48,10 +51,19 @@ MEASURE = """() => {
       if (offenders.length >= 5) break;
     }
   }
-  const p = document.querySelector('main .prose > p, #content.home .signal-lane p');
   const video = document.querySelector('.home-demo video');
   const tile = document.querySelector('.home-symptoms li');
-  const paragraph = p ? Math.round(p.getBoundingClientRect().width / (parseFloat(getComputedStyle(p).fontSize) * 0.5)) : null;
+  // Characters per line, averaged over each block of running text that wraps.
+  let widest = 0;
+  for (const el of document.querySelectorAll('main .prose p, main .prose li, #content.home p')) {
+    if (el.closest('pre, table, nav') || !el.offsetParent) continue;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = new Set([...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top)));
+    const text = el.textContent.replace(/\\s+/g, ' ').trim();
+    if (tops.size >= 2) widest = Math.max(widest, Math.round(text.length / tops.size));
+  }
+  const vr = video ? video.getBoundingClientRect() : null;
   return {
     viewport: vw,
     overflow: doc.scrollWidth - vw,
@@ -61,10 +73,12 @@ MEASURE = """() => {
     main: box(document.querySelector('main')),
     heading: box(document.querySelector('main h1')),
     video: box(video),
-    video_scale: video ? Math.round(video.getBoundingClientRect().width / 1100 * 100) / 100 : null,
-    video_fits_window: video ? video.getBoundingClientRect().height <= window.innerHeight : null,
+    video_scale: vr ? Math.round(vr.width / 1100 * 100) / 100 : null,
+    video_fits_window: vr ? vr.height <= window.innerHeight : null,
+    video_top: vr ? Math.round(vr.top + window.scrollY) : null,
+    video_share_of_window_height: vr ? Math.round(vr.height / window.innerHeight * 100) : null,
     tile: box(tile),
-    paragraph_ch_approx: paragraph,
+    widest_line_chars: widest,
   };
 }"""
 
@@ -82,11 +96,11 @@ def main():
     pairs = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        for size, width, height, scale in SIZES:
+        for size, width, height, scale, scheme in SIZES:
             context = browser.new_context(
                 viewport={"width": width, "height": height},
                 device_scale_factor=scale,
-                color_scheme="light",
+                color_scheme=scheme,
                 reduced_motion="reduce",
                 locale="en-US",
                 timezone_id="UTC",
@@ -102,16 +116,19 @@ def main():
                     shot = out / f"{name}-{size}-{label}.png"
                     page.screenshot(path=shot, full_page=(name == "home"))
                     shots[label] = shot
+                    if name == "home" and scale == 1:
+                        # The recording alone, at the size it is drawn, to judge sharpness.
+                        page.locator(".home-demo video").screenshot(path=out / f"video-{size}-{label}.png")
                     results.setdefault(name, {}).setdefault(size, {})[label] = page.evaluate(MEASURE)
-                pairs.append((name, size, width, height, scale, shots))
+                pairs.append((name, size, width, height, scale, scheme, shots))
             context.close()
         # The comparison sheets load only the two images, as data URIs.
         sheet = browser.new_page(viewport={"width": 1400, "height": 900})
-        for name, size, width, height, scale, shots in pairs:
+        for name, size, width, height, scale, scheme, shots in pairs:
             img = lambda f: "data:image/png;base64," + base64.b64encode(f.read_bytes()).decode()
             sheet.set_content(
                 "<body style='margin:0;font:600 20px system-ui;background:#fff;color:#111'>"
-                f"<p style='margin:12px'>Before: main, {width}x{height} CSS px at {scale}x</p><img src='{img(shots['before'])}' style='display:block;max-width:100%;outline:1px solid #999'>"
+                f"<p style='margin:12px'>Before: main, {width}x{height} CSS px at {scale}x, {scheme} scheme</p><img src='{img(shots['before'])}' style='display:block;max-width:100%;outline:1px solid #999'>"
                 f"<p style='margin:12px'>After: this pull request, same window</p><img src='{img(shots['after'])}' style='display:block;max-width:100%;outline:1px solid #999'>"
                 "</body>",
                 wait_until="load",
@@ -120,14 +137,15 @@ def main():
         browser.close()
 
     (out / "metrics.json").write_text(json.dumps(results, indent=2))
-    lines = ["| Page | Size | Overflow before / after (px) | Content width before / after | Video before / after | Video scale after | Brand left / content left (after) |", "|---|---|---|---|---|---|---|"]
+    lines = ["| Page | Size | Overflow before / after (px) | Content width before / after | Video before / after | Video scale after | Video height, % of window (after) | Widest text line, chars before / after | Brand left / content left (after) |", "|---|---|---|---|---|---|---|---|---|"]
     for name, sizes in results.items():
         for size, pair in sizes.items():
             b, a = pair["before"], pair["after"]
             content = lambda m: (m["main"] or {}).get("width")
             video = lambda m: f"{m['video']['width']}x{m['video']['height']}" if m["video"] else "none"
             content_left = (a["heading"] or a["main"] or {}).get("left")
-            lines.append(f"| {name} | {size} | {b['overflow']} / {a['overflow']} | {content(b)} / {content(a)} | {video(b)} / {video(a)} | {a['video_scale'] or ''} | {(a['brand'] or {}).get('left')} / {content_left} |")
+            share = a["video_share_of_window_height"]
+            lines.append(f"| {name} | {size} | {b['overflow']} / {a['overflow']} | {content(b)} / {content(a)} | {video(b)} / {video(a)} | {a['video_scale'] or ''} | {'' if share is None else share} | {b['widest_line_chars']} / {a['widest_line_chars']} | {(a['brand'] or {}).get('left')} / {content_left} |")
     problems = [f"{name} {size} {label}: overflow {m['overflow']}px {m['offenders']}" for name, sizes in results.items() for size, pair in sizes.items() for label, m in pair.items() if m["overflow"] > 0 or m["offenders"]]
     lines += ["", "Horizontal overflow: " + ("none" if not problems else "; ".join(problems))]
     (out / "summary.md").write_text("\n".join(lines) + "\n")

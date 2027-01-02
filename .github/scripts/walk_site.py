@@ -223,8 +223,9 @@ class Browser:
         self.call("Marionette:SetContext", value="chrome")
         self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)
         self.call("Marionette:SetContext", value="content")
-        # A page that left since the stop took the mark with it. The walk says that it left.
-        self.js("const e = document.querySelector('[data-ring]'); if (e) { e.dataset.style = e.getAttribute('style') ?? ''; e.style.setProperty('outline', 'none', 'important'); }")
+        # A page that left since the stop took the mark with it, and so can a script. Then no outline is hidden, and none is seen.
+        if not self.js("const e = document.querySelector('[data-ring]'); if (e) { e.dataset.style = e.getAttribute('style') ?? ''; e.style.setProperty('outline', 'none', 'important'); } return !!e;"):
+            return 0
         self.call("Marionette:SetContext", value="chrome")
         seen = self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)["value"]
         self.call("Marionette:SetContext", value="content")

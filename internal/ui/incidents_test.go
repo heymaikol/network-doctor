@@ -955,6 +955,40 @@ func TestIncidentTitleNamesAPause(t *testing.T) {
 	}
 }
 
+// TestIncidentTitleKeepsThePauseWhole: with less room the title gets shorter
+// words. It never cuts the ones that say nobody watched.
+func TestIncidentTitleKeepsThePauseWhole(t *testing.T) {
+	start := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		incidents, width int
+		want             string
+	}{
+		{1, 80, "Watch incidents  1 of 1 · unwatched time"},
+		{1, 24, "1 of 1 · unwatched time"},
+		{1, 20, "1 of 1 · unwatched"},
+		{10, 80, "Watch incidents  10 of 10 · unwatched time"},
+		{10, 25, "10 of 10 · unwatched time"},
+		{10, 24, "10 of 10 · unwatched"},
+		{10, 20, "10 of 10 · unwatched"},
+	} {
+		m := newModel(mustTarget(t, "example.com:443"), false)
+		m.watch, m.width, m.height = true, tc.width, 5
+		for n := range tc.incidents {
+			recordIncidentCycle(&m, start, n)
+		}
+		last := start.Add(time.Duration(20*(tc.incidents-1)) * time.Second)
+		m.unobserved = []unobservedSpan{{from: last.Add(6 * time.Second), to: last.Add(9 * time.Second)}}
+		m.now = func() time.Time { return last.Add(20 * time.Second) }
+		m.openIncidentViewer()
+		for _, key := range []string{"home", "end"} {
+			m = sendKey(t, m, key)
+			if title, _, _ := strings.Cut(ansi.Strip(m.View()), "\n"); strings.TrimRight(title, " ") != tc.want {
+				t.Errorf("%d incidents in %d columns, after %s: title %q, want %q", tc.incidents, tc.width, key, title, tc.want)
+			}
+		}
+	}
+}
+
 // TestAnIncidentWithoutALengthHasNoPause: a clock that stands still or was set
 // back leaves nothing between the first and the last run of an incident, so no
 // pause reaches into it. The record still names every stretch it is given.

@@ -289,7 +289,7 @@ func diagnosisMatrix() []matrixCase {
 				ProbeIface: ok(StatusPass), ProbeInternet: {Status: StatusWarn, downgraded: true},
 				ProbeProxy: ok(StatusPass), ProbeDNS: ok(StatusFail),
 			},
-			summary: "Direct egress failed during this run and DNS resolution failed too, so only the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.",
+			summary: "Direct egress failed during this run and DNS resolution failed too, but the environment proxy carried traffic. That could be a lasting block or a temporary problem: run the check again to see whether it persists.",
 			verdict: VerdictNetwork, focus: ProbeDNS,
 			id: "dns_failure", evidence: []ProbeID{ProbeDNS, ProbeInternet, ProbeProxy},
 		},

@@ -686,21 +686,28 @@ func TestNoStaleDocumentationSiteURL(t *testing.T) {
 		len(strings.Split(strings.TrimSpace(string(out)), "\n")), docsSite, out)
 }
 
-func TestDownloadLinks(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("Node.js is unavailable locally")
-	}
-	// The page script is TypeScript; build it the way scripts/site-scripts.sh does.
-	script := filepath.Join(t.TempDir(), "download.js")
-	// #nosec G204 -- every argument is fixed here, and script is this test's own temp path.
-	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
+// buildSiteScript builds one page script from its TypeScript the way
+// scripts/site-scripts.sh does, into this test's own temp folder.
+func buildSiteScript(t *testing.T, source string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(source), ".ts")+".js")
+	// #nosec G204 -- source is a fixed path in this file's tests, and script is this test's own temp path.
+	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", source,
 		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
 	if out, err := build.CombinedOutput(); err != nil {
 		if os.Getenv("CI") == "" {
 			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
 		}
-		t.Fatalf("build site/ts/download.ts: %v\n%s", err, out)
+		t.Fatalf("build %s: %v\n%s", source, err, out)
 	}
+	return script
+}
+
+func TestDownloadLinks(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	script := buildSiteScript(t, "site/ts/download.ts")
 	test := exec.Command("node", "--test", ".github/scripts/test_download.mjs")
 	test.Env = append(os.Environ(), "DOWNLOAD_JS="+script)
 	out, err := test.CombinedOutput()
@@ -713,17 +720,7 @@ func TestThemeSwitch(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
 		t.Skip("Node.js is unavailable locally")
 	}
-	// Built the way scripts/site-scripts.sh builds the inlined head scripts.
-	script := filepath.Join(t.TempDir(), "theme.js")
-	// #nosec G204 -- every argument is fixed here, and script is this test's own temp path.
-	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/inline/theme.ts",
-		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
-	if out, err := build.CombinedOutput(); err != nil {
-		if os.Getenv("CI") == "" {
-			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
-		}
-		t.Fatalf("build site/ts/inline/theme.ts: %v\n%s", err, out)
-	}
+	script := buildSiteScript(t, "site/ts/inline/theme.ts")
 	// Jekyll reads the script as a template and the page as HTML, so it must
 	// hold nothing either would take for its own.
 	built, err := os.ReadFile(script) // #nosec G304 -- this test's own temp path.

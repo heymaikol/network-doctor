@@ -59,8 +59,9 @@ function page(stored, readyState = "complete") {
   };
 }
 
-function load(stored, readyState) {
+function load(stored, readyState, storage) {
   const site = page(stored, readyState);
+  if (storage) site.globals.localStorage = storage;
   for (const [name, value] of Object.entries(site.globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
   const script = process.env.THEME_JS;
   delete require.cache[require.resolve(script)];
@@ -143,11 +144,8 @@ test("the switch is added once the page has loaded", () => {
 });
 
 test("a browser that refuses storage still gets a working switch", () => {
-  const site = page();
-  site.globals.localStorage = { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }, removeItem() { throw new Error("denied"); } };
-  for (const [name, value] of Object.entries(site.globals)) Object.defineProperty(globalThis, name, { value, configurable: true });
-  delete require.cache[require.resolve(process.env.THEME_JS)];
-  require(process.env.THEME_JS);
+  const refuse = () => { throw new Error("denied"); };
+  const site = load(undefined, "complete", { getItem: refuse, setItem: refuse, removeItem: refuse });
   assert.equal(shown(site), "Auto");
   button(site).listeners.click();
   assert.equal(shown(site), "Light");

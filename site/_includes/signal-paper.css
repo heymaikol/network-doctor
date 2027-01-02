@@ -255,11 +255,17 @@
   #content.home .hero-start { padding-block-start: .6rem; }
 }
 
-@media(max-width: 23rem) {
+/* With Signal Serif now drawn on first visits, the wordmark is wider than the
+   Georgia fallback was, so the header closes up sooner to keep one row on a
+   common phone. */
+@media(max-width: 26rem) {
   :is(.home-page, .docs-page) .topbar { padding-inline: .75rem; column-gap: .5rem; }
+  :is(.home-page, .docs-page) .topnav { gap: .35rem .5rem; }
   :is(.home-page, .docs-page) .brand { gap: .43rem; }
   :is(.home-page, .docs-page) .brand > span { font-size: 1.09rem; }
   :is(.home-page, .docs-page) .brand img { inline-size: 1.75rem; block-size: 1.75rem; }
+}
+@media(max-width: 23rem) {
   #content.home .install-product-name { display: none; }
   #content.home .signal-v2 .hero-lead { font-size: 1rem; }
 }

@@ -75,7 +75,7 @@ var claims = []struct {
 		func(r claimRun) bool { return r.failed(ProbeDNS) && r.failed(ProbeInternet) },
 	},
 	{
-		`Only the proxy worked|proxy carried a test connection`,
+		`[Tt]he proxy worked|proxy carried a test connection`,
 		"a proxy that worked",
 		func(r claimRun) bool { return r.works(ProbeProxy) },
 	},

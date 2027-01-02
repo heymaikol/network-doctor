@@ -120,7 +120,7 @@ var plainTexts = map[DiagnosisID]plainText{
 		"",
 	},
 	DiagnosisProxyOnlyNetwork: {
-		"Only the proxy worked during this run",
+		"The proxy worked during this run",
 		"Direct connections failed during this run. Apps that use the proxy may work.",
 		"Set failing apps to use the same proxy, then run the check again.",
 	},
@@ -494,7 +494,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and
 			// the proxy carries traffic, so the router is not the suspect.
-			e.Meaning += " Only a proxy got through during this run."
+			e.Meaning += " Direct connections failed, but the proxy worked."
 			e.TryFirst = "At work or school, ask IT. Otherwise, run the check again."
 		}
 	}

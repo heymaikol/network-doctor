@@ -336,9 +336,7 @@
 .docs-page .prose .result[open] { grid-column: 1 / -1; padding-inline: clamp(.6rem, 2.5vw, 1.35rem); }
 .docs-page .prose .result > summary { display: block; padding: 0; }
 .docs-page .prose .result > summary::-webkit-details-marker { display: none; }
-.docs-page .prose .result > summary img { display: block; inline-size: 100%; max-inline-size: 23rem; block-size: auto; margin-block-end: .5rem; }
-/* Dark pictures on a dark page need an edge to read as pictures. */
-@media (prefers-color-scheme: dark) { .docs-page .prose .result > summary img { outline: 1px solid var(--rule); outline-offset: -1px; border-radius: .5rem; } }
+.docs-page .prose .result > summary img { display: block; inline-size: 100%; max-inline-size: 23rem; block-size: auto; margin-block-end: .5rem; border-radius: .5rem; }
 .docs-page .prose .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 0 1.5rem; }
 .docs-page .prose .choices img { inline-size: 9rem; block-size: auto; }
 .docs-page .prose .result h2 { font-size: 1.15rem; }

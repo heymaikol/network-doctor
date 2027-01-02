@@ -18,6 +18,12 @@ dist/
 # committed.
 /_docsite/
 /_site/
+# The page scripts scripts/site-scripts.sh builds from site/ts/*.ts.
+/site/assets/copy.js
+/site/assets/disclose.js
+/site/assets/download.js
+/site/assets/table-scroll.js
+/site/assets/watch-video.js
 
 # Graphify
 graphify-out/

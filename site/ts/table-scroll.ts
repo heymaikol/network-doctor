@@ -1,8 +1,8 @@
 // Everything that scrolls sideways: tables, and code with long lines.
 const boxes = ".table-wrap, .prose pre";
-const tables = document.querySelectorAll(boxes);
-const kind = (box) => box.matches("pre") ? "code" : "table";
-const labels = new Map();
+const tables = document.querySelectorAll<HTMLElement>(boxes);
+const kind = (box: Element) => box.matches("pre") ? "code" : "table";
+const labels = new Map<Element, string>();
 for (const table of tables) {
   const caption = table.querySelector("caption")?.textContent.trim();
   if (caption) {
@@ -16,9 +16,9 @@ for (const table of tables) {
   const section = heading?.textContent.trim();
   if (section) labels.set(table, `${kind(table)}: ${section}`);
 }
-const labelCounts = new Map();
+const labelCounts = new Map<string, number>();
 for (const label of labels.values()) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
-const markScrollable = (table) => {
+const markScrollable = (table: HTMLElement) => {
   // A closed part is narrower than an open one, so its tables wait until it opens.
   if (!table.closest("details:not([open])") && table.scrollWidth > table.clientWidth) {
     table.tabIndex = 0;
@@ -33,13 +33,13 @@ const markScrollable = (table) => {
 };
 if (typeof ResizeObserver === "function") {
   const observer = new ResizeObserver((entries) => {
-    for (const { target } of entries) markScrollable(target);
+    for (const { target } of entries) markScrollable(target as HTMLElement);
   });
   for (const table of tables) {
     markScrollable(table);
     observer.observe(table);
   }
   addEventListener("toggle", (e) => {
-    for (const table of e.target.querySelectorAll?.(boxes) ?? []) markScrollable(table);
+    for (const table of (e.target as Element).querySelectorAll?.<HTMLElement>(boxes) ?? []) markScrollable(table);
   }, true);
 }

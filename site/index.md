@@ -33,19 +33,19 @@ permalink: /
         </ul>
       </details>
     </div>
-    <p class="home-fine">Free and open source, for Windows, macOS and Linux. It runs in a terminal window: you type one word and press Enter.</p>
+    <p class="home-fine">Free and open source, for Windows, macOS and Linux. It runs in a terminal window: you type <code>netdoc</code> and press Enter.</p>
   </div>
-  <figure class="home-answer" aria-labelledby="answer-title">
+  <figure class="home-answer" aria-label="Example result">
     <p class="answer-command"><span><b aria-hidden="true">&gt;</b> netdoc printer.invalid</span><span>Example</span></p>
-    <h2 id="answer-title"><span class="mark" aria-hidden="true">×</span> Name lookup failed</h2>
+    <h2 id="answer-title"><span class="mark" aria-hidden="true">✗</span> Name lookup failed</h2>
+    <p class="answer-next"><b>Next step:</b> Check the spelling, then try another site. Keep required VPN and DNS settings.</p>
     <p>No address was found. The internet works. The cause is unclear.</p>
-    <ul class="answer-checks" aria-label="What was checked">
+    <ul class="answer-checks" role="list" aria-label="What was checked">
       <li class="passed"><span class="mark" aria-hidden="true">✓</span>This computer <small>Passed</small></li>
-      <li class="failed"><span class="mark" aria-hidden="true">×</span>Name lookup <small>Name not found</small></li>
+      <li class="failed"><span class="mark" aria-hidden="true">✗</span>Name lookup <small>Name not found</small></li>
       <li class="skipped"><span class="mark" aria-hidden="true">○</span>printer.invalid <small>Not checked</small></li>
       <li class="passed"><span class="mark" aria-hidden="true">✓</span>Internet check <small>Passed</small></li>
     </ul>
-    <p class="answer-next"><b>Next step:</b> Check the spelling, then try another site. Keep required VPN and DNS settings.</p>
     <figcaption class="answer-source">From the <a href="#see-a-diagnosis">v2.7.0 recording below</a>. The name is invalid on purpose.</figcaption>
   </figure>
 </section>
@@ -53,18 +53,18 @@ permalink: /
 <section class="home-steps home-band" aria-labelledby="how-it-works">
   <div class="section-head">
     <h2 id="how-it-works">How it works</h2>
-    <p>No networking knowledge needed. If you can type one word, you can run it.</p>
+    <p>No networking knowledge needed. If you can type one command, you can run it.</p>
   </div>
-  <ol class="steps">
+  <ol class="steps" role="list">
     <li>
       <h3><span class="step-number" aria-hidden="true">1</span> Download it</h3>
       <img src="{{ '/assets/start-install.svg' | relative_url }}" width="240" height="120" alt="">
       <p>Get the file for your computer from the <a href="{{ '/docs/installation/' | relative_url }}">install guide</a>. On Windows it is a ZIP file: no installer, and no administrator rights needed.</p>
     </li>
     <li>
-      <h3><span class="step-number" aria-hidden="true">2</span> Type one word</h3>
+      <h3><span class="step-number" aria-hidden="true">2</span> Run it</h3>
       <img src="{{ '/assets/start-run.svg' | relative_url }}" width="240" height="120" alt="">
-      <p>Open a terminal, type <code>netdoc</code> and press Enter. From the Windows ZIP, type <code>.\netdoc.exe</code> in PowerShell.</p>
+      <p>Open a terminal, type <code>netdoc</code> and press Enter. With the Windows ZIP, extract it first, then type <code>.\netdoc.exe</code> in PowerShell in that folder.</p>
     </li>
     <li>
       <h3><span class="step-number" aria-hidden="true">3</span> Read the answer</h3>

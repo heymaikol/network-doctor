@@ -48,11 +48,12 @@
   --home-card: #fffdf8;
   --bay-caution: #f1d89a;
 }
-@media (prefers-color-scheme: dark) { #content.home { --home-card: var(--surface); } }
+@media (prefers-color-scheme: dark) { #content.home { --home-card: var(--doc-wash); } }
 #content.home :is(h1, h2) { margin: 0; padding: 0; border: 0; font-family: "Signal Serif", Georgia, serif; font-weight: 700; }
 #content.home h2 { font-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.75rem); line-height: 1.1; letter-spacing: -.025em; }
 #content.home h3 { margin: 0; }
 #content.home .home-band {
+  border-block: 1px solid var(--rule);
   background: var(--surface);
   box-shadow: 0 0 0 100vmax var(--surface);
   clip-path: inset(0 -100vmax);
@@ -63,9 +64,9 @@
   background: var(--bay);
   box-shadow: 0 0 0 100vmax var(--bay);
 }
-#content.home .home-band.bay :is(h2, a) { color: var(--bay-text); }
+#content.home .home-band.bay h2 { color: var(--bay-text); }
 #content.home .home-band.bay a { color: var(--bay-accent); }
-#content.home .section-head { display: grid; gap: .6rem 2rem; margin-block-end: clamp(1.25rem, 3vw, 2rem); }
+#content.home .section-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem 2rem; margin-block-end: clamp(1.25rem, 3vw, 2rem); }
 #content.home .section-head p { max-width: 52ch; margin: 0; color: var(--muted); font-size: 1.1rem; }
 #content.home .home-band.bay .section-head p { color: var(--bay-muted); }
 @media (min-width: 60rem) {
@@ -75,6 +76,7 @@
 /* The promise and Install, beside the answer a run gives. */
 #content.home .home-intro {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(2rem, 4vw, 4rem);
   align-items: center;
   padding-block: clamp(2rem, 5vw, 4.5rem) clamp(2.5rem, 5vw, 5rem);
@@ -116,6 +118,7 @@
   padding: clamp(1.25rem, 2.5vw, 2rem);
   border: 1px solid var(--bay-rule);
   border-radius: 1.25rem;
+  --link: var(--bay-accent);
   background: var(--bay);
   color: var(--bay-text);
 }
@@ -148,7 +151,7 @@
   padding: 0;
   list-style: none;
 }
-@media (min-width: 30rem) { #content.home .answer-checks { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 36rem) { #content.home .answer-checks { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 #content.home .answer-checks li {
   min-width: 0;
   padding: .7rem .5rem;
@@ -178,7 +181,7 @@
 
 /* Three steps, each with its picture. */
 #content.home .home-steps { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
-#content.home .steps { display: grid; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+#content.home .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
 @media (min-width: 52rem) { #content.home .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 #content.home .steps > li {
   display: grid;
@@ -260,9 +263,9 @@
 #content.home .demo-transcript { margin: .6rem 0 0; font-size: .95rem; }
 
 /* Practice or help: two parallel choices. */
-#content.home .home-options { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+#content.home .home-options { display: block; margin-block-start: 0; padding-block: clamp(2.5rem, 5vw, 4.5rem); border: 0; }
 #content.home .home-options > h2 { margin-block-end: clamp(1.25rem, 3vw, 2rem); }
-#content.home .home-lanes { display: grid; gap: 1.25rem; }
+#content.home .home-lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 @media (min-width: 48rem) { #content.home .home-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #content.home .home-lane {
   min-width: 0;

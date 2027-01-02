@@ -221,6 +221,12 @@ pub fn bad() -> Color32 {
 }
 
 pub fn install(ctx: &egui::Context) {
+    // The report text points with "→", which only the monospace font draws.
+    let mut fonts = egui::FontDefinitions::default();
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.push("Hack".to_owned());
+    }
+    ctx.set_fonts(fonts);
     let theme = if pal().light {
         egui::Theme::Light
     } else {
@@ -294,7 +300,7 @@ pub fn toggle(ui: &mut egui::Ui, label: &str, on: &mut bool) -> Response {
         resp.mark_changed();
     }
     resp.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, label)
     });
     if ui.is_rect_visible(rect) {
         let t = ease(ui.ctx(), resp.id, *on, 0.18);
@@ -353,7 +359,7 @@ pub fn button(ui: &mut egui::Ui, text: &str, primary: bool, enabled: bool) -> Re
             Sense::hover()
         },
     );
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     if ui.is_rect_visible(rect) {
         let hover = ease(
             ui.ctx(),
@@ -431,11 +437,11 @@ pub fn tabs(ui: &mut egui::Ui, id: &str, chosen: &mut usize, labels: &[&str]) ->
     let mut focused = vec![false; rects.len()];
     for (i, r) in rects.iter().enumerate() {
         let resp = ui
-            .interact(*r, ui.id().with(id).with(i), Sense::click())
+            .interact(*r, ui.scope_id().with(id).with(i), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         focused[i] = resp.has_focus();
         resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, i == *chosen, labels[i])
+            egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == *chosen, labels[i])
         });
         if resp.clicked() && *chosen != i {
             *chosen = i;
@@ -446,7 +452,7 @@ pub fn tabs(ui: &mut egui::Ui, id: &str, chosen: &mut usize, labels: &[&str]) ->
     let anim = |v: f32, k: &str| {
         if animated() {
             ui.ctx()
-                .animate_value_with_time(ui.id().with(id).with(k), v, 0.2)
+                .animate_value_with_time(ui.scope_id().with(id).with(k), v, 0.2)
         } else {
             v
         }
@@ -502,7 +508,7 @@ fn shadow(lift: f32) -> egui::Shadow {
 /// A card that opens something when clicked; on hover its edge takes the
 /// accent and it lifts.
 pub fn tile(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) -> Response {
-    let id = ui.id().with(label);
+    let id = ui.scope_id().with(label);
     // Whether it was hovered last frame, so the card is drawn to match.
     let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
     let t = ease(ui.ctx(), id.with("hover"), hovered, 0.18);
@@ -529,7 +535,7 @@ pub fn tile(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) -> 
         })
         .inner;
     let resp = ui.interact(rect, id, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -550,9 +556,7 @@ pub fn chip(ui: &mut egui::Ui, text: &str, enabled: bool, clickable: bool) -> Re
             Sense::hover()
         },
     );
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && clickable, text)
-    });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled && clickable, text));
     let hover = enabled && ui.rect_contains_pointer(rect);
     let p = ui.painter();
     p.rect_filled(
@@ -572,12 +576,12 @@ pub fn chip(ui: &mut egui::Ui, text: &str, enabled: bool, clickable: bool) -> Re
 /// How far a card has come in, 0 to 1, set by Home as it draws each card
 /// so the card's bars can grow with it.
 pub fn appear(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp(egui::Id::new("appear")))
+    ctx.data(|d| d.get_temp(egui::Id::unique("appear")))
         .unwrap_or(1.0)
 }
 
 pub fn set_appear(ctx: &egui::Context, t: f32) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("appear"), t));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("appear"), t));
 }
 
 /// 0 to 1 over `secs` from `since` (the input clock), eased; 1 with
@@ -632,11 +636,11 @@ pub fn glide(ctx: &egui::Context, id: egui::Id, to: f32, secs: f32) -> f32 {
 /// A line of detail for what the pointer is over inside a card, shown as
 /// the card's tooltip (the card is on top, so the parts can't show one).
 pub fn set_tip(ctx: &egui::Context, text: String) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("tip"), text));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tip"), text));
 }
 
 pub fn take_tip(ctx: &egui::Context) -> Option<String> {
-    ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("tip")))
+    ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique("tip")))
 }
 
 /// A small uppercase heading, like the cards' titles.

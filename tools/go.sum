@@ -1,7 +1,9 @@
 github.com/fxamacker/cbor/v2 v2.9.0 h1:NpKPmjDBgUfBms6tr6JZkTHtfFGcMKsw3eGcmD/sapM=
 github.com/fxamacker/cbor/v2 v2.9.0/go.mod h1:vM4b+DJCtHn+zz7h3FFp/hDAI9WNWCsZj23V5ytsSxQ=
-github.com/kojah/gohawk v0.5.0 h1:axweYkV/6xvzf+wF5Eki22lcalBrUvL+Y1PEUZN15XE=
-github.com/kojah/gohawk v0.5.0/go.mod h1:hW76M2j/nlA0BI6CoLanQeNyOV8hfi2T3UIpRWkijDw=
+github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
+github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
+github.com/kojah/gohawk v0.8.1 h1:VQyFUsLIzO6h1FUGgF1KpDKsxkwk6TAMwSWLAtGggJA=
+github.com/kojah/gohawk v0.8.1/go.mod h1:hW76M2j/nlA0BI6CoLanQeNyOV8hfi2T3UIpRWkijDw=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
 github.com/x448/float16 v0.8.4/go.mod h1:14CWIYCyZA/cWjXOioeEpHeN/83MdbZDRQHoFcYsOfg=
 golang.org/x/mod v0.40.0 h1:hUv+3cXcdRHz08UmSiOob7sadHig73uo5bkXxQ/tvUs=

@@ -170,6 +170,23 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// Write a saved frame as a PPM file, for `NETDOC_GUI_SCREENSHOT`.
+fn save_ppm(path: &str, image: &egui::ColorImage) {
+    let mut ppm = format!("P6 {} {} 255\n", image.width(), image.height()).into_bytes();
+    for px in image.pixels() {
+        ppm.extend_from_slice(&[px.r(), px.g(), px.b()]);
+    }
+    // Only ever a new file: an environment variable must not be able to overwrite one.
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, &ppm));
+    if let Err(e) = written {
+        eprintln!("screenshot not saved to {path}: {e}");
+    }
+}
+
 fn load_theme() -> usize {
     if let Some(i) = std::env::var("NETDOC_GUI_THEME")
         .ok()
@@ -748,29 +765,7 @@ impl App {
             return;
         };
         if *frames == u32::MAX {
-            let image = ui.input(|i| {
-                i.raw.events.iter().find_map(|ev| match ev {
-                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                    _ => None,
-                })
-            });
-            if let Some(image) = image {
-                let mut ppm = format!("P6 {} {} 255\n", image.size[0], image.size[1]).into_bytes();
-                for px in &image.pixels {
-                    ppm.extend_from_slice(&[px.r(), px.g(), px.b()]);
-                }
-                // Only ever a new file: an environment variable must not be able to overwrite one.
-                let written = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&*path)
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, &ppm));
-                if let Err(e) = written {
-                    eprintln!("screenshot not saved to {path}: {e}");
-                }
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            return;
+            return; // asked for, and saved when it arrives
         }
         *frames += 1;
         ui.ctx().request_repaint();
@@ -778,8 +773,14 @@ impl App {
             && (self.running.is_none() || self.watch && self.history.len() >= 4);
         if (checked && *frames > 40) || *frames > 3600 {
             *frames = u32::MAX;
+            let (path, ctx) = (path.clone(), ui.ctx().clone());
             ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                .send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |image| {
+                        save_ppm(&path, &image);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }),
+                ));
         }
     }
 
@@ -807,7 +808,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
                 let gear = look::button(ui, "⚙", false, true);
-                gear.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Settings"));
+                gear.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Settings"));
                 if gear.on_hover_text("Settings").clicked() {
                     self.show_settings = !self.show_settings;
                     if self.show_settings {
@@ -841,7 +842,7 @@ impl App {
                     let swatch = look::swatch(ui, theme, i == self.theme);
                     swatch.widget_info(|| {
                         egui::WidgetInfo::selected(
-                            egui::WidgetType::RadioButton,
+                            egui::Role::RadioButton,
                             true,
                             i == self.theme,
                             *name,
@@ -1026,10 +1027,14 @@ impl App {
                 .response;
             // The row is one control: a choice among the parts, named after its
             // part and its status, that Enter or Space picks like a click does.
-            let row = ui.interact(resp.rect, ui.id().with(("part", i)), egui::Sense::click());
+            let row = ui.interact(
+                resp.rect,
+                ui.scope_id().with(("part", i)),
+                egui::Sense::click(),
+            );
             row.widget_info(|| {
                 egui::WidgetInfo::selected(
-                    egui::WidgetType::RadioButton,
+                    egui::Role::RadioButton,
                     true,
                     i == part,
                     format!("{}: {}", c.label, c.word()),
@@ -1309,7 +1314,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(&c.title).strong()).widget_info(|| {
                                     egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Label,
+                                        egui::Role::Label,
                                         true,
                                         format!("{}: {}", c.title, report::status_word(&c.status)),
                                     )
@@ -1847,10 +1852,14 @@ mod access {
             netdoc,
             ..Startup::default()
         };
-        Harness::new_ui_state(
+        let harness = Harness::new_ui_state(
             |ui, app: &mut App| app.show(ui),
             App::new(egui::Context::default(), startup),
-        )
+        );
+        // The harness draws on a context of its own; give it the app's style
+        // and fonts, as eframe's context gets them.
+        look::install(&harness.ctx);
+        harness
     }
 
     #[test]

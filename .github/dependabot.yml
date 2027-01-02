@@ -70,6 +70,10 @@ updates:
       timezone: America/Chicago
     open-pull-requests-limit: 10
     groups:
+      egui: # pinned to one version, so an update of one alone does not build
+        patterns:
+          - "egui*"
+          - eframe
       non-breaking:
         patterns:
           - "*"

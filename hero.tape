@@ -24,12 +24,15 @@
 
 Output assets/hero.gif
 
-# As large as it can be for a small screen while the path is still drawn as
-# boxes, which takes 82 of the 89 columns this leaves.
-Set FontSize 20
-Set Width 1100
-Set Height 640
-Set Padding 12
+# The website shows this up to 1650 pixels wide, so record more pixels than that
+# and keep the 55:32 shape the page reserves. Both sides stay within 1920x1088,
+# which phones decode in hardware.
+Set Width 1870
+Set Height 1088
+# As large as it can be while the next step stays on one line. That takes 91
+# columns, and the path drawn as boxes takes 82.
+Set FontSize 33
+Set Padding 8
 Set TypingSpeed 70ms
 
 # VHS runs a real xterm-256color pseudo-terminal. Clear policy flags inherited
@@ -49,10 +52,11 @@ Enter
 Show
 
 # Let the empty terminal breathe so the loop starts cleanly, then type exactly
-# what someone with Network Doctor installed would type.
+# what someone with Network Doctor installed would type. Hold the whole command
+# long enough to read: nothing else on the screen says how the run was started.
 Sleep 800ms
 Type "netdoc printer.invalid"
-Sleep 400ms
+Sleep 1500ms
 Enter
 
 # The live probes settle at their real speed. The keys under the answer appear

@@ -313,7 +313,7 @@ func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 		}
 		if step.Name == "Clear checked-in demo outputs" {
 			cleared = i
-			if step.If != "" || step.ContinueOnError || step.Run != "rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png" {
+			if step.If != "" || step.ContinueOnError || step.Run != "rm -f -- assets/hero.gif assets/hero.mp4 assets/hero-poster.png site/assets/hero-poster.webp" {
 				t.Fatal("recording must remove every old output before starting")
 			}
 		}
@@ -325,7 +325,7 @@ func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 		}
 		if step.Name == "Verify the recording" {
 			verified = i
-			for _, check := range []string{"ffprobe", "-count_frames", `test "${recording[0]}" = "1100"`, `test "${recording[1]}" = "640"`, `test "${recording[2]}" -ge 100`} {
+			for _, check := range []string{"ffprobe", "-count_frames", `test "${recording[0]}" = "1870"`, `test "${recording[1]}" = "1088"`, `test "${recording[2]}" -ge 100`} {
 				if !strings.Contains(step.Run, check) {
 					t.Errorf("recording validation lacks %q", check)
 				}
@@ -339,8 +339,8 @@ func TestDemoWorkflowValidatesDerivativesBeforeUpload(t *testing.T) {
 		}
 		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 			uploaded = i
-			if step.With["name"] != "hero-media" || !slices.Equal(strings.Fields(step.With["path"]), []string{"assets/hero.gif", "assets/hero.mp4", "assets/hero-poster.png"}) || step.With["if-no-files-found"] != "error" {
-				t.Error("artifact must contain exactly all three media files and reject missing files")
+			if step.With["name"] != "hero-media" || !slices.Equal(strings.Fields(step.With["path"]), []string{"assets/hero.gif", "assets/hero.mp4", "assets/hero-poster.png", "site/assets/hero-poster.webp"}) || step.With["if-no-files-found"] != "error" {
+				t.Error("artifact must contain exactly all four media files and reject missing files")
 			}
 		}
 	}

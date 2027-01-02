@@ -5,7 +5,7 @@
 
 <a name="see-a-diagnosis"></a>For example, with a name that does not exist. It says nothing about other websites:
 
-<picture><img src="site/assets/result-dns.svg" width="368" height="150" alt="Example with four separate checks: this computer and the internet check passed, the name lookup failed, the website was not checked."></picture> <picture><img src="assets/readme/first-run-read-excerpt.png" width="324" height="150" alt="Recorded example, shortened: “Website names are not being found. Try first: Check that the name is spelled correctly.” The name was printer.invalid, which does not exist on purpose."></picture>
+<picture><img src="site/assets/result-dns.svg" width="368" height="150" alt="Example with four separate checks: this computer and the internet check passed, the name lookup failed, the website was not checked."></picture> <picture><img src="assets/readme/first-run-read-excerpt.png" width="324" height="150" alt="Recorded example, shortened: “Name lookup failed. Next step: Check the spelling, then try another site.” The name was printer.invalid, which does not exist on purpose."></picture>
 
 **[Install it, step by step](https://networkdoctor.dev/docs/installation/)**
 
@@ -125,15 +125,15 @@ These are controlled examples, not measurements of your network.
 
 **<a name="catch-the-change-with-watch"></a>Watch** recorded two failed checks and the recovery. It cannot see what happens between two checks.
 
-<a href="assets/readme/watch-details-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-details-desktop.svg"><img src="assets/readme/watch-details-mobile.svg" alt="Open the full Watch incident capture: the record lists two failing passes and a recovery." width="660"></picture></a>
+<a href="assets/readme/watch-details-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-details-desktop.svg"><img src="assets/readme/watch-details-mobile.svg" alt="Open the full Watch incident capture: the timeline shows the last full check passed, then name lookup failed for about 14 seconds in two runs, then passed again." width="660"></picture></a>
 
 **<a name="compare-what-the-retest-measured"></a>Compare:** DNS failed, then passed. That does not prove what repaired it.
 
-<a href="assets/readme/retest-result-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/retest-result-desktop.svg"><img src="assets/readme/retest-result-mobile.svg" alt="Open the full Retest capture: the selected DNS check passed after failing in the earlier run." width="660"></picture></a>
+<a href="assets/readme/retest-result-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/retest-result-desktop.svg"><img src="assets/readme/retest-result-mobile.svg" alt="Open the full Retest capture: the DNS check for example.com went from fail to pass." width="660"></picture></a>
 
-**<a name="see-devices-in-a-network-snapshot"></a>Map:** one device answered. The others are only remembered by this computer, and may be off. Scan only networks you are allowed to.
+**<a name="see-devices-in-a-network-snapshot"></a>Map:** two devices answered. The others are only remembered by this computer, and may be off. Scan only networks you are allowed to.
 
-<a href="assets/readme/map-snapshot-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/map-snapshot-desktop.svg"><img src="assets/readme/map-snapshot-mobile.svg" alt="Open the full saved Network Map capture: one host was marked reachable and other entries are cached neighbors." width="660"></picture></a>
+<a href="assets/readme/map-snapshot-desktop.svg"><picture><source media="(min-width: 560px)" srcset="assets/readme/map-snapshot-desktop.svg"><img src="assets/readme/map-snapshot-mobile.svg" alt="Open the full saved Network Map capture: two devices are marked reachable and two are cached neighbors." width="660"></picture></a>
 
 **<a name="practice-on-a-simulated-network"></a><a name="think-you-can-beat-network-doctor"></a><a name="challenge-mode"></a>Challenge Mode** runs on Linux, or in a [Linux container](docs/simulation.md#running-it-in-a-container) on macOS and Windows. Your own network stays as it is. [Examples](docs/simulation.md#challenge-mode)
 
@@ -142,9 +142,9 @@ These are controlled examples, not measurements of your network.
 <details>
 <summary>Watch a recording</summary>
 
-**A connection that drops and comes back,** simulated, 37 seconds. The still is from a separate run. [The same as text](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
+**A connection that drops and comes back,** simulated, 37 seconds. The video shows an earlier version, the still shows the current screen. [The same as text](https://networkdoctor.dev/wiki/Internet-Keeps-Disconnecting/#3-use-watch-mode-to-record-failures-and-recoveries)
 
-<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the selected check shows pass, fail, fail, pass and the last incident recovered."></picture></a>
+<a href="https://www.youtube.com/watch?v=t8G7p20Nuxc"><picture><source media="(min-width: 560px)" srcset="assets/readme/watch-recovery-desktop.svg"><img src="assets/readme/watch-recovery-mobile.svg" width="760" alt="Watch demo link. In this simulated example, the DNS check shows pass, fail, fail, pass and the last incident recovered after 14 seconds."></picture></a>
 
 **A name that is not found.** `printer.invalid` does not exist on purpose. [What the result says](https://networkdoctor.dev/wiki/DNS-Server-Not-Responding/#read-the-homepage-demo)
 

@@ -223,11 +223,12 @@ class Browser:
         self.call("Marionette:SetContext", value="chrome")
         self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)
         self.call("Marionette:SetContext", value="content")
-        self.js("const e = document.querySelector('[data-ring]'); e.dataset.style = e.getAttribute('style') ?? ''; e.style.setProperty('outline', 'none', 'important');")
+        # A page that left since the stop took the mark with it. The walk says that it left.
+        self.js("const e = document.querySelector('[data-ring]'); if (e) { e.dataset.style = e.getAttribute('style') ?? ''; e.style.setProperty('outline', 'none', 'important'); }")
         self.call("Marionette:SetContext", value="chrome")
         seen = self.call("WebDriver:ExecuteAsyncScript", script=PICTURE, args=around)["value"]
         self.call("Marionette:SetContext", value="content")
-        self.js("const e = document.querySelector('[data-ring]'); e.setAttribute('style', e.dataset.style); delete e.dataset.style; delete e.dataset.ring;")
+        self.js("const e = document.querySelector('[data-ring]'); if (e) { e.setAttribute('style', e.dataset.style); delete e.dataset.style; delete e.dataset.ring; }")
         return seen
 
     def chrome(self, code):

@@ -115,3 +115,12 @@ async function recommend(button) {
 
 const main = document.getElementById("install-and-try");
 if (main) recommend(main).catch(console.error);
+
+// Paper needs the whole text, and Firefox before 143 takes no style for it. So
+// the closed part of the home page opens for a print and closes again.
+const other = document.getElementById("home-other");
+if (other) {
+  let shut = false;
+  addEventListener("beforeprint", () => { shut ||= !other.open; other.open = true; });
+  addEventListener("afterprint", () => { if (shut) other.open = false; shut = false; });
+}

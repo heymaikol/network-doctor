@@ -24,7 +24,7 @@ permalink: /
       <p class="home-platforms" id="home-also-macos" hidden><a href="{{ '/docs/installation/' | relative_url }}#macos">Also available on Homebrew</a>: <code>brew install network-doctor</code></p>
       <p class="home-platforms" id="home-also-linux" hidden><a href="{{ '/docs/installation/' | relative_url }}#linux-package-managers">Also available through package managers</a>.</p>
       <p class="home-platforms">Free, open-source app for Windows, macOS, and Linux. One typed command starts it.</p>
-      <details class="home-other">
+      <details class="home-other" id="home-other">
         <summary>Other downloads</summary>
         <ul>
           <li>Windows: <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_amd64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows" aria-label="Windows, Intel or AMD">Intel or AMD</a> · <a href="{{ '/docs/installation/' | relative_url }}#windows" data-asset="netdoc_{v}_windows_arm64.zip" data-next="{{ '/docs/installation/' | relative_url }}#windows" aria-label="Windows, ARM">ARM</a></li>
@@ -34,15 +34,6 @@ permalink: /
           <li><a href="{{ '/docs/installation/' | relative_url }}">All ways to install, and how to check a download</a></li>
         </ul>
       </details>
-      <script>
-        // Paper needs the whole text, and Firefox before 143 takes no style for it.
-        (() => {
-          const other = document.currentScript.previousElementSibling;
-          let shut = false;
-          addEventListener("beforeprint", () => { shut ||= !other.open; other.open = true; });
-          addEventListener("afterprint", () => { if (shut) other.open = false; shut = false; });
-        })();
-      </script>
     </div>
   </div>
 

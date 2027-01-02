@@ -203,15 +203,14 @@ test("every choice on the home page names a published kind of file", () => {
 });
 
 test("the closed part of the home page opens for paper and closes again", () => {
-  const page = readFileSync("site/index.md", "utf8");
-  const script = page.match(/<\/details>\s*<script>([\s\S]*?)<\/script>/)[1];
+  assert.ok(readFileSync("site/index.md", "utf8").includes('<details class="home-other" id="home-other">'));
   for (const open of [false, true]) {
     const part = { open };
     const on = {};
-    new Function("document", "addEventListener", script)(
-      { currentScript: { previousElementSibling: part } },
-      (type, fn) => (on[type] = fn),
-    );
+    load({
+      document: { querySelectorAll: () => [], getElementById: (id) => (id === "home-other" ? part : null) },
+      addEventListener: (type, fn) => (on[type] = fn),
+    });
     // Some browsers announce one print twice.
     on.beforeprint();
     on.beforeprint();

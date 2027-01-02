@@ -1,116 +1,5 @@
 {% include signal-paper-common.css %}.docs-page .sitefoot p + p { max-inline-size: 65ch; }
 
-#content.home { max-width: var(--page-max); padding-inline: var(--page-gutter); }
-#content.home > .home-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: clamp(1.8rem, 4vw, 4rem);
-  padding-top: clamp(2rem, 5vw, 5.25rem);
-  align-items: start;
-}
-#content.home > .home-hero > .hero-copy {
-  display: grid;
-  gap: 1.4rem;
-  margin: 0;
-  padding: 0;
-  max-width: none;
-}
-#content.home .hero-copy h1 {
-  font: 700 clamp(2.55rem, 4.85vw, 4.7rem)/1.03 "Signal Serif", Georgia, serif;
-  letter-spacing: -.038em;
-  text-wrap: balance;
-  margin: 0;
-  max-width: none;
-}
-#content.home .hero-copy .hero-lead {
-  max-width: 36ch;
-  margin: 1.15rem 0 0;
-  color: var(--muted);
-  line-height: 1.53;
-}
-#content.home .hero-copy .home-platforms { max-width: none; margin: .7rem 0 .28rem; }
-#content.home .home-symptoms { min-width: 0; }
-#content.home .home-symptoms :is(h2, p) { display: inline-block; margin: 0; }
-#content.home .home-symptoms h2 { margin-inline-end: .75rem; padding: 0; border: 0; font: 700 1.5rem/1.2 "Signal Serif", Georgia, serif; letter-spacing: -.02em; }
-#content.home .home-symptoms p { color: var(--muted); font-size: .95rem; }
-#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: .75rem 0 0; padding: 0; list-style: none; }
-@media (min-width: 38rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 60rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-#content.home .home-symptoms a { display: block; height: 100%; scroll-margin-block: 1rem; font-weight: 700; line-height: 1.3; text-underline-offset: .22em; overflow-wrap: anywhere; }
-#content.home .home-symptoms img { display: block; width: 100%; height: auto; margin-block-end: .45rem; border-radius: .5rem; }
-/* The dark pictures would melt into a dark page without an edge. */
-@media (prefers-color-scheme: dark) { #content.home .home-symptoms img { outline: 1px solid var(--control-line); outline-offset: -1px; } }
-.home-page .home-button { border-radius: .25rem; }
-.home-page .primary.home-button { padding-inline: 1rem; }
-/* The recording is the demonstration. It takes the section's full width,
-   except where the whole frame, controls included, would no longer fit on the
-   screen, or past 1650px, which keeps the 1870 by 1088 recording at or below
-   its own size so terminal text stays sharp. 36rem keeps it from shrinking on
-   short windows and at high zoom. */
-#content.home .home-demo {
-  width: 100%;
-  max-width: min(100%, 1650px, max(36rem, calc((100vh - 5rem) * 1870 / 1088)));
-  max-width: min(100%, 1650px, max(36rem, calc((100svh - 5rem) * 1870 / 1088)));
-  min-width: 0;
-  margin: 0 auto;
-}
-.home-page .home-demo video {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: auto 1870 / 1088;
-  background: var(--bay);
-  border: 1px solid var(--bay-rule);
-  border-radius: .4rem;
-}
-.home-page video:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
-@media (forced-colors: active) { .home-page video:focus-visible { outline-color: CanvasText; } }
-#content.home .demo-transcript { margin: .35rem 0 0; color: var(--muted); font-size: .9rem; }
-
-#content.home .home-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 1.25rem;
-  margin-top: clamp(1.55rem, 4vw, 3rem);
-  border-top: 1px solid var(--rule);
-  padding-top: 1.05rem;
-}
-#content.home .home-resources {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-  align-content: center;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-#content.home .home-resources a {
-  gap: .7rem;
-  padding: .65rem 0;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  border-radius: 0;
-  font-weight: 700;
-  text-underline-offset: .24em;
-}
-#content.home .home-help {
-  border-radius: .3rem;
-  max-width: none;
-  margin: 0;
-  padding: clamp(1rem, 2.2vw, 1.65rem);
-}
-#content.home .home-help h2 { margin: 0; }
-#content.home .home-help p { max-width: 50ch; color: var(--muted); }
-#content.home .home-help .home-button { justify-self: start; }
-
-@media (min-width: 60rem) {
-  #content.home > .home-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr); align-items: center; }
-  #content.home .home-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1.14fr); }
-  #content.home .home-help { display: flex; }
-}
-
 .docs-page .sidebar { color: var(--muted); }
 .docs-page .sidebar h2 { color: var(--fg); letter-spacing: .07em; }
 .docs-page .sidebar a[aria-current="page"] { border-radius: .22rem; }
@@ -145,77 +34,254 @@
 @media (max-width: 40rem) {
   :is(.home-page, .docs-page) .topbar { padding-inline: 1rem; min-height: 3.65rem; }
   :is(.home-page, .docs-page) .topnav { gap: .45rem .7rem; }
-  #content.home > .home-hero { padding-top: 1.55rem; gap: 1.4rem; }
-  #content.home > .home-hero > .hero-copy { gap: 1rem; }
-  #content.home .hero-copy h1 { font-size: clamp(2.15rem, 9.5vw, 3.25rem); }
-  #content.home .hero-copy .hero-lead { margin-top: .8rem; }
-  #content.home .hero-copy .home-platforms { margin-top: .48rem; }
   .docs-page .guide-sequence ol { column-gap: .85rem; }
   .docs-page .prose details > summary { min-block-size: 2.75rem; }
 }
 
-{% if page.home %}/* The headline, the install action, the symptoms and the recording. */
-#content.home > .signal-v2 { gap: clamp(1.5rem, 3.5vw, 3.45rem); padding-block-start: clamp(1.65rem, 3.5vw, 3.3rem); }
-#content.home > .signal-v2 .hero-copy { gap: clamp(.95rem, 2vw, 1.3rem); }
-#content.home .signal-v2 .hero-copy h1 {
-  font-size: clamp(2.45rem, 4.15vw, 3.95rem);
-  line-height: 1.06;
+{% if page.home %}/* The homepage, top to bottom: the promise and Install beside a real result in
+   plain words, three steps, the symptom guides, the recording, then practice
+   or help. Bands of colour reach the window's edges while their content keeps
+   the page frame. */
+#content.home {
+  max-width: var(--page-max);
+  padding-inline: var(--page-gutter);
+  --home-card: #fffdf8;
+  --bay-caution: #f1d89a;
+}
+@media (prefers-color-scheme: dark) { #content.home { --home-card: var(--doc-wash); } }
+#content.home :is(h1, h2) { margin: 0; padding: 0; border: 0; font-family: "Signal Serif", Georgia, serif; font-weight: 700; }
+#content.home h2 { font-size: clamp(1.75rem, 1.2rem + 1.8vw, 2.75rem); line-height: 1.1; letter-spacing: -.025em; }
+#content.home h3 { margin: 0; }
+#content.home .home-band {
+  border-block: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: 0 0 0 100vmax var(--surface);
+  clip-path: inset(0 -100vmax);
+}
+#content.home .home-band.bay {
+  --link: var(--bay-accent);
+  color: var(--bay-text);
+  background: var(--bay);
+  box-shadow: 0 0 0 100vmax var(--bay);
+}
+#content.home .home-band.bay h2 { color: var(--bay-text); }
+#content.home .home-band.bay a { color: var(--bay-accent); }
+#content.home .section-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem 2rem; margin-block-end: clamp(1.25rem, 3vw, 2rem); }
+#content.home .section-head p { max-width: 52ch; margin: 0; color: var(--muted); font-size: 1.1rem; }
+#content.home .home-band.bay .section-head p { color: var(--bay-muted); }
+@media (min-width: 60rem) {
+  #content.home .section-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
+}
+
+/* The promise and Install, beside the answer a run gives. */
+#content.home .home-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 4rem);
+  align-items: center;
+  padding-block: clamp(2rem, 5vw, 4.5rem) clamp(2.5rem, 5vw, 5rem);
+}
+@media (min-width: 60rem) {
+  #content.home .home-intro { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+#content.home .home-intro h1 {
+  max-width: 16ch;
+  font-size: clamp(2.5rem, 1.6rem + 3.2vw, 4.25rem);
+  line-height: 1.04;
   letter-spacing: -.032em;
+  text-wrap: balance;
 }
-#content.home .signal-v2 .hero-lead { margin-block-start: .8rem; }
-#content.home .signal-v2-options {
-  display: block;
-  margin-block-start: clamp(1.8rem, 4vw, 3.25rem);
-  padding-block-start: clamp(1rem, 2vw, 1.45rem);
+#content.home .home-lead {
+  max-width: 36ch;
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-size: clamp(1.125rem, 1rem + .4vw, 1.3rem);
+  line-height: 1.5;
 }
-#content.home .signal-v2-options > h2 {
-  font: 700 clamp(1.55rem, 3vw, 2.35rem)/1.14 "Signal Serif", Georgia, serif;
-  letter-spacing: -.025em;
-  margin: 0 0 .75rem;
+#content.home .hero-start { margin-block-start: 1.75rem; }
+#content.home .home-run { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+#content.home .home-button.primary {
+  gap: .6rem;
+  min-height: 3.25rem;
+  padding: .8rem 1.35rem;
+  border-radius: .5rem;
+  font-size: 1.08rem;
+}
+#content.home .hero-start .home-platforms { max-width: 60ch; margin: .5rem 0 0; }
+#content.home .hero-start code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+#content.home .home-other { margin-block-start: .5rem; }
+#content.home .home-fine { max-width: 52ch; margin: 1rem 0 0; color: var(--muted); font-size: .95rem; }
+
+#content.home .home-answer {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(1.25rem, 2.5vw, 2rem);
+  border: 1px solid var(--bay-rule);
+  border-radius: 1.25rem;
+  --link: var(--bay-accent);
+  background: var(--bay);
+  color: var(--bay-text);
+}
+#content.home .home-answer p { margin: .6rem 0 0; color: var(--bay-muted); }
+#content.home .home-answer .answer-command {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  margin: 0;
+  font: .92rem/1.4 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+#content.home .answer-command b { color: var(--bay-accent); font-weight: 600; }
+#content.home .home-answer h2 {
+  display: flex;
+  gap: .6rem;
+  align-items: baseline;
+  margin-block-start: 1.1rem;
+  color: var(--bay-text);
+  font: 700 clamp(1.3rem, 1.15rem + .5vw, 1.5rem)/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  letter-spacing: -.01em;
+}
+#content.home .home-answer .mark { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; }
+#content.home .home-answer h2 .mark, #content.home .answer-checks .failed .mark { color: var(--bay-warning); }
+#content.home .answer-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  margin: 1.1rem 0 0;
   padding: 0;
-  border: 0;
+  list-style: none;
 }
-#content.home .signal-next { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-block: 1px solid var(--rule); }
-#content.home .signal-lane { min-width: 0; padding: .9rem 1.4rem .9rem 0; }
-#content.home .signal-lane + .signal-lane { border-inline-start: 1px solid var(--rule); padding-inline: 1.4rem 0; }
-#content.home .signal-lane h3 { display: flex; gap: .5rem; align-items: center; margin: 0; font-size: 1.125rem; }
-#content.home .signal-lane h3 svg { color: var(--doc-accent); flex: 0 0 auto; }
-#content.home .signal-lane p { max-width: 48ch; margin: .35rem 0 .45rem; color: var(--muted); }
-#content.home .signal-lane h3 a { display: inline-flex; gap: .45rem; align-items: center; min-height: 2.75rem; font-weight: 700; }
-@media (min-width: 73rem) {
-  #content.home .signal-v2 .hero-copy h1 span { display: block; }
+@media (min-width: 36rem) { #content.home .answer-checks { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+#content.home .answer-checks li {
+  min-width: 0;
+  padding: .7rem .5rem;
+  border: 1px solid var(--bay-rule);
+  border-radius: .75rem;
+  font-size: .92rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 38rem) {
-  #content.home .signal-next { grid-template-columns: 1fr; }
-  #content.home .signal-lane { padding-inline: 0; }
-  #content.home .signal-lane + .signal-lane { border-inline: 0; border-top: 1px solid var(--rule); padding-inline: 0; }
+#content.home .answer-checks .mark { display: block; margin-block-end: .35rem; font-size: 1.3rem; line-height: 1; }
+#content.home .answer-checks .passed .mark { color: var(--bay-accent); }
+#content.home .answer-checks .failed { border-color: var(--bay-warning); }
+#content.home .answer-checks .skipped .mark { color: var(--bay-caution); }
+#content.home .answer-checks small { display: block; margin-block-start: .2rem; color: var(--bay-muted); font-size: .8rem; font-weight: 500; }
+#content.home .home-answer .answer-next {
+  margin-block-start: 1rem;
+  padding: .9rem 1.1rem;
+  border: 1px solid var(--bay-rule);
+  border-radius: .75rem;
+  color: var(--bay-text);
 }
+#content.home .answer-next b { color: var(--bay-accent); }
+#content.home .answer-source { margin-block-start: .9rem; color: var(--bay-muted); font-size: .85rem; }
+#content.home .answer-source a { color: var(--bay-accent); }
 
-/* The headline and the install action share a row above the recording. */
-@media (min-width: 48rem) {
-  #content.home > .signal-v2 {
-    grid-template-columns: minmax(0,1fr);
-    align-items: start;
-    gap: 1.5rem;
-  }
-  #content.home > .signal-v2 .hero-copy {
-    grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr);
-    gap: clamp(1.5rem, 5vw, 5rem);
-    align-items: center;
-  }
-  #content.home .signal-v2 .hero-copy h1 { font-size: clamp(2.55rem,4.2vw,4.2rem); }
+/* Three steps, each with its picture. */
+#content.home .home-steps { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+#content.home .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 52rem) { #content.home .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#content.home .steps > li {
+  display: grid;
+  align-content: start;
+  gap: .9rem;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 1.25rem;
+  background: var(--home-card);
 }
-
-#content.home > .signal-v2 { padding-block-start: clamp(1.45rem, 3vw, 2.6rem); }
-#content.home > .signal-v2 .hero-copy h1 { font-size: clamp(2.42rem, 4.05vw, 3.98rem); line-height: 1.035; }
-#content.home .signal-v2-options { margin-block-start: clamp(1.35rem, 3vw, 2.35rem); }
-@media(min-width: 48rem) {
-  #content.home > .signal-v2 { gap: 1.25rem; }
+#content.home .steps h3 { display: flex; gap: .75rem; align-items: center; font-size: 1.2rem; }
+#content.home .step-number {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 50%;
+  background: var(--home-accent);
+  color: var(--home-on-accent);
+  font-weight: 800;
 }
+#content.home .steps img { display: block; inline-size: 100%; block-size: auto; border-radius: .75rem; }
+#content.home .steps p { margin: 0; color: var(--muted); }
+#content.home .steps :is(code, kbd) { color: var(--fg); background: var(--surface); }
+#content.home .steps kbd { padding: .05rem .35rem; border: 1px solid var(--control-line); border-radius: .3rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
 
-@media(max-width: 40rem) {
-  #content.home > .signal-v2 { padding-block-start: 1.35rem; }
-  #content.home .signal-v2 .hero-copy h1 { font-size: clamp(2.12rem, 9.4vw, 3.18rem); }
+/* The symptom guides: parallel choices, so each is a card. */
+#content.home .home-symptoms { min-width: 0; padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+#content.home .home-symptoms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 38rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 60rem) { #content.home .home-symptoms ul { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+#content.home .home-symptoms li { min-width: 0; }
+#content.home .home-symptoms a {
+  display: block;
+  height: 100%;
+  padding: .6rem .6rem .8rem;
+  border: 1px solid var(--rule);
+  border-radius: .9rem;
+  background: var(--home-card);
+  font-weight: 700;
+  line-height: 1.3;
+  scroll-margin-block: 1rem;
+  text-underline-offset: .22em;
+  overflow-wrap: anywhere;
+}
+#content.home .home-symptoms a:hover { border-color: var(--control-line); }
+#content.home .home-symptoms img { display: block; width: 100%; height: auto; margin-block-end: .6rem; border-radius: .55rem; }
+/* The dark pictures would melt into a dark page without an edge. */
+@media (prefers-color-scheme: dark) { #content.home .home-symptoms img { outline: 1px solid var(--control-line); outline-offset: -1px; } }
+
+/* The recording, on its own dark band. It takes the section's full width,
+   except where the whole frame, controls included, would no longer fit on the
+   screen, or past 1650px, which keeps the 1870 by 1088 recording at or below
+   its own size so terminal text stays sharp. 36rem keeps it from shrinking on
+   short windows and at high zoom. */
+#content.home .home-watch { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+#content.home .home-demo {
+  width: 100%;
+  max-width: min(100%, 1650px, max(36rem, calc((100vh - 5rem) * 1870 / 1088)));
+  max-width: min(100%, 1650px, max(36rem, calc((100svh - 5rem) * 1870 / 1088)));
+  min-width: 0;
+  margin: 0 auto;
+}
+.home-page .home-demo video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 1870 / 1088;
+  background: var(--bay);
+  border: 1px solid var(--bay-rule);
+  border-radius: .75rem;
+}
+.home-page video:focus-visible { outline: 3px solid var(--bay-accent); outline-offset: 3px; }
+@media (forced-colors: active) { .home-page video:focus-visible { outline-color: CanvasText; } }
+#content.home .demo-transcript { margin: .6rem 0 0; font-size: .95rem; }
+
+/* Practice or help: two parallel choices. */
+#content.home .home-options { display: block; margin-block-start: 0; padding-block: clamp(2.5rem, 5vw, 4.5rem); border: 0; }
+#content.home .home-options > h2 { margin-block-end: clamp(1.25rem, 3vw, 2rem); }
+#content.home .home-lanes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+@media (min-width: 48rem) { #content.home .home-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#content.home .home-lane {
+  min-width: 0;
+  padding: clamp(1.25rem, 2.5vw, 1.75rem);
+  border: 1px solid var(--rule);
+  border-radius: 1.25rem;
+  background: var(--home-card);
+}
+#content.home .home-lane h3 { font-size: 1.2rem; }
+#content.home .home-lane h3 a { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; font-weight: 700; }
+#content.home .home-lane h3 svg { flex: none; color: var(--doc-accent); }
+#content.home .home-lane p { max-width: 52ch; margin: .4rem 0 0; color: var(--muted); }
+
+@media (max-width: 23rem) {
+  #content.home .install-product-name { display: none; }
+  #content.home .home-lead { font-size: 1rem; }
 }{% endif %}
 
 /* A wordmark and wayfinding system shared by the product and field guide. */
@@ -234,25 +300,9 @@
   outline: 2px solid var(--doc-accent);
   outline-offset: .25rem;
 }
-/* The command belongs to the Install action, not to a separate card. */
-#content.home .hero-start {
-  border-block-start: 2px solid var(--rule);
-  padding-block-start: .85rem;
-}
-#content.home .home-run {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .4rem .82rem;
-}
-#content.home .home-run p { margin: 0; color: var(--muted); }
-#content.home .home-run p code { color: var(--fg); background: var(--surface); font-weight: 700; }
-#content.home .hero-start .home-platforms { margin-block: .33rem .17rem; }
-#content.home .hero-start code { display: inline-block; max-width: 100%; }
 @media(max-width: 40rem) {
   :is(.home-page, .docs-page) .brand img { inline-size: 1.85rem; block-size: 1.85rem; }
   :is(.home-page, .docs-page) .brand > span { font-size: 1.18rem; }
-  #content.home .hero-start { padding-block-start: .6rem; }
 }
 
 /* With Signal Serif now drawn on first visits, the wordmark is wider than the
@@ -264,10 +314,6 @@
   :is(.home-page, .docs-page) .brand { gap: .43rem; }
   :is(.home-page, .docs-page) .brand > span { font-size: 1.09rem; }
   :is(.home-page, .docs-page) .brand img { inline-size: 1.75rem; block-size: 1.75rem; }
-}
-@media(max-width: 23rem) {
-  #content.home .install-product-name { display: none; }
-  #content.home .signal-v2 .hero-lead { font-size: 1rem; }
 }
 
 {% if docs_page %}/* Field guide and Reference prototype; the other reading surfaces keep v1. */

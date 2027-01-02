@@ -81,6 +81,9 @@ func (m *model) watchObservationSwitchboard() (string, bool) {
 			status = m.st.renderWarn("Warning")
 		case diagnostic.VerdictOK:
 			status = m.st.renderPass("Passed")
+			if m.answerStatus(verdict) == diagnostic.StatusWarn {
+				status = m.st.renderWarn("Warning")
+			}
 		default:
 			return "", false
 		}

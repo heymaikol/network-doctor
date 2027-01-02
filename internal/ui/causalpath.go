@@ -406,14 +406,20 @@ func (m *model) pathBoxes() string {
 		if site && id != beside {
 			last := &boxes[len(boxes)-1]
 			last.busy = last.busy || !done
-			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || r.Status == diagnostic.StatusWarn) {
-				last.status, last.root = r.Status, id == root
+			if last.status != diagnostic.StatusFail && (r.Status == diagnostic.StatusFail || m.shownStatus(id) == diagnostic.StatusWarn) {
+				last.status, last.root = m.shownStatus(id), id == root
 				last.note = strings.ToLower(m.pathLabel(id)) + " problem"
+				// A reply says less than a failed check: see the answer's words.
+				if r.HTTPStatusCode == 511 {
+					last.note = "may need sign-in"
+				} else if httpWarns(r.HTTPStatusCode) {
+					last.note = "error reply"
+				}
 			}
 			continue
 		}
 		site = site || id == diagnostic.ProbeTargetTCP
-		b := pathBox{label: truncateText(m.pathLabel(id), pathHostWidth, "…"), status: r.Status, root: id == root, apart: id == beside, waiting: !done, busy: !done}
+		b := pathBox{label: truncateText(m.pathLabel(id), pathHostWidth, "…"), status: m.shownStatus(id), root: id == root, apart: id == beside, waiting: !done, busy: !done}
 		if r.Status == diagnostic.StatusFail || r.Downgraded() {
 			b.note = pathNote(r)
 			if b.silent = b.note == ""; b.silent {

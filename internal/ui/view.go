@@ -592,14 +592,14 @@ func (m *model) account() techAccount {
 }
 
 func (m *model) glyph(id diagnostic.ProbeID) string {
-	r, ok := m.results[id]
+	_, ok := m.results[id]
 	if !ok {
 		if !m.started[id] {
 			return m.st.renderFaint("·")
 		}
 		return m.spinner.View()
 	}
-	return m.st.renderStatusGlyph(r.Status)
+	return m.st.renderStatusGlyph(m.shownStatus(id))
 }
 
 func probeGlyph(s diagnostic.Status) string {
@@ -1861,7 +1861,7 @@ func (m *model) detailRows(deferred bool, width int) []string {
 		// diagnosis focuses, clipped to a single line; that is a pointer into
 		// this section rather than a second copy of it, and the remedy it
 		// carries is still never repeated here.
-		appendRow(m.outcomeLine(r))
+		appendRow(m.outcomeLine(probe.ID, r))
 		// Then what the row cannot say about itself: a failure the diagnosis
 		// has already accounted for under another row is not a second problem,
 		// and a row that prints only its own error reads like one. The causal
@@ -1970,8 +1970,9 @@ const observedTitle = "Observed"
 // status word stands alone when a probe recorded no prose, which is what a
 // replayed or synthetic result can look like; "PASS:" with nothing after the
 // colon is a line that promises a sentence it does not have.
-func (m *model) outcomeLine(r diagnostic.ProbeResult) string {
-	line := m.st.renderStatus(r.Status, r.Status.String())
+func (m *model) outcomeLine(id diagnostic.ProbeID, r diagnostic.ProbeResult) string {
+	st := m.shownStatus(id)
+	line := m.st.renderStatus(st, st.String())
 	if r.Detail == "" {
 		return line
 	}
@@ -4358,9 +4359,21 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 	}
 	if label, code, reused := m.httpAnswer(verdict); code != 0 {
 		plain.Headline = fmt.Sprintf("%s answered with status %d", label, code)
-		plain.Meaning = "This HEAD request reached a responder. It did not test whether the app works."
-		if code >= 500 {
-			plain.TryFirst = "Compare the app's error or an approved service log."
+		plain.Meaning = "Something answered. This did not test whether the app works."
+		switch {
+		case code == 511:
+			plain.Headline = "This network may need you to sign in (511)"
+			plain.Meaning = "The network may have answered instead of the site."
+			plain.TryFirst = "Open a web page in your browser to check for a sign-in. Sign in only if you know this network."
+		case code >= 500:
+			// A gateway can send 502 or 504 for a site it never reached, so
+			// name the error and not who is at fault.
+			plain.Headline = fmt.Sprintf("Connected, but got an error (%d)", code)
+			if label == "HTTP on port 80" { // HTTPS was not checked
+				plain.Headline = fmt.Sprintf("Connected, but port 80 answered with an error (%d)", code)
+			}
+			plain.Meaning = "Your connection reached a server, which answered with an error."
+			plain.TryFirst = "Open it in your browser. If you see an error there too, try again later."
 		}
 		summary = fmt.Sprintf("HEAD / received %s %d; application health was not tested.", label, code)
 		switch {
@@ -4384,7 +4397,7 @@ func (m *model) verdictWords(w watchPause) (plain diagnostic.Explanation, summar
 // can still be running when the verdict is the last pass's.
 func (m *model) verdictBanner(elaborate bool, w watchPause, keys string, account techAccount) string {
 	verdict := m.currentAnalysis().diagnosis.Verdict
-	st := verdictStatus(verdict)
+	st := m.answerStatus(verdict)
 	plain, summary, portal := m.verdictWords(w)
 	// Bold as well as coloured: the panel titles under this sentence are bold,
 	// and the answer must not be the lighter of the two. A terminal that
@@ -4739,7 +4752,7 @@ func (m *model) compactRows() (shown []int, hidden hiddenRows) {
 			shown = append(shown, i)
 			continue
 		}
-		switch status := m.results[probe.ID].Status; {
+		switch status := m.shownStatus(probe.ID); {
 		case status == diagnostic.StatusPass:
 			hidden.pass++
 		case status == diagnostic.StatusNA:

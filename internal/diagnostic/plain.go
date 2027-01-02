@@ -175,8 +175,8 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisLocalDeviceUnreachable: {
 		"{host} did not answer",
-		"The device may be off, asleep or using a new address.",
-		"Check that it is on and connected to the same network.",
+		"The device may be off or moved, or it may be blocking this connection.",
+		"Check that it is on and that nothing blocks the port ({port}).",
 	},
 	DiagnosisReachabilityUntested: {
 		"{host} did not answer",
@@ -461,6 +461,15 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 			// the proxy carries traffic, so the router is not the suspect.
 			e.Meaning += " Only a proxy got through during this run."
 			e.TryFirst = "At work or school, ask IT. Otherwise, run the check again."
+		}
+	}
+	// A lookup that got no usable answer says nothing about the spelling.
+	cause := res[ProbeDNS].Cause
+	unanswered := cause == DNSCauseTimeout || cause == DNSCauseTemporaryFailure
+	if f.ID == DiagnosisDNSFailure && e.TryFirst == plainTryDNSName && unanswered {
+		e.TryFirst = "Try again in a minute. If it still fails, check your VPN and DNS settings."
+		if cause == DNSCauseTimeout {
+			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
 	}
 	switch f.Confidence {

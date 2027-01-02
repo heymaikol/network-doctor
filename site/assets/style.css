@@ -445,11 +445,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   }
 }
 
-@media (min-width: 90rem) {
-  #content.home { max-width: 86rem; }
-  .home-page:has(> #content.home) .topbar { padding-inline: max(2.5rem, calc((100% - 81rem) / 2)); }
-}
-
 @media (min-width: 60rem) and (max-height: 48rem) {
   #content.home > .home-hero { padding-top: 1.25rem; }
   #content.home .home-demo figcaption { padding: 0.45rem 0.75rem; line-height: 1.4; }

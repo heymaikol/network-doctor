@@ -22,7 +22,6 @@
 
 .docs-page .topbar {
   justify-content: space-between;
-  padding-inline: max(1rem, calc((100% - 75rem) / 2));
   background: var(--bg);
 }
 
@@ -32,11 +31,8 @@
 .docs-page .page {
   grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
   gap: clamp(1.75rem, 4vw, 4rem);
-  max-width: 77rem;
-  padding: clamp(1.5rem, 3vw, 2.75rem) 1rem 3.25rem;
+  padding-block: clamp(1.5rem, 3vw, 2.75rem) 3.25rem;
 }
-
-.docs-page .page main { max-width: 53rem; }
 
 .docs-page .sidebar {
   margin: 0;

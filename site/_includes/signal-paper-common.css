@@ -7,6 +7,12 @@
 }
 
 :is(.home-page, .docs-page, .service-page) {
+  /* One page frame for every surface: content runs edge to edge inside a
+     modest gutter, and only text keeps a reading measure. The cap is a
+     2560px (1440p) screen; wider screens centre that frame. */
+  --page-gutter: clamp(1rem, 2.5vw, 3rem);
+  --page-max: 160rem;
+  --page-inline: max(var(--page-gutter), calc((100% - var(--page-max)) / 2 + var(--page-gutter)));
   --bg: #f8f5ed;
   --fg: #182a2c;
   --muted: #405251;
@@ -49,7 +55,7 @@
 :is(.home-page, .docs-page, .service-page) ::selection { color: var(--fg); background: var(--doc-wash); }
 :is(.home-page, .docs-page, .service-page) .topbar,
 body.home-page:has(> #content.home) .topbar {
-  padding-inline: max(clamp(1rem, 4vw, 2.5rem), calc((100% - 77rem) / 2));
+  padding-inline: var(--page-inline);
   min-height: 4.25rem;
   background: var(--bg);
   border-block-start: 4px solid var(--home-accent);
@@ -58,9 +64,19 @@ body.home-page:has(> #content.home) .topbar {
 :is(.home-page, .docs-page, .service-page) .topnav a { color: var(--fg); text-underline-offset: .25em; }
 :is(.home-page, .docs-page, .service-page) .sitefoot {
   background: var(--bg);
-  padding-inline: max(1rem, calc((100% - 77rem) / 2));
+  padding-inline: var(--page-inline);
 }
 :is(.home-page, .docs-page, .service-page) .sitefoot p { margin-inline: 0; }
+:is(.docs-page, .service-page) .page {
+  max-width: var(--page-max);
+  padding-inline: var(--page-gutter);
+}
+/* The reading column sits beside the navigation and gives tables, code and
+   panels more room; running text keeps its 65ch measure wherever it sits. */
+:is(.docs-page, .service-page) .page main { max-width: 64rem; }
+@media (width > 52rem) {
+  :is(.docs-page, .service-page) .prose :is(p, li, dd):not(:has(pre, table, img, video)) { max-inline-size: 65ch; }
+}
 
 .home-page :is(.home-button, #common-symptoms) {
   max-inline-size: 100%;

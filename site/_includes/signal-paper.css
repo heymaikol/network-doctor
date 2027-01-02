@@ -1,6 +1,6 @@
 {% include signal-paper-common.css %}.docs-page .sitefoot p + p { max-inline-size: 65ch; }
 
-#content.home { max-width: 82rem; padding-inline: clamp(1rem, 4vw, 2.5rem); }
+#content.home { max-width: var(--page-max); padding-inline: var(--page-gutter); }
 #content.home > .home-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -128,7 +128,6 @@
   #content.home .home-help { display: flex; }
 }
 
-.docs-page .page { max-width: 82rem; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 .docs-page .sidebar { color: var(--muted); }
 .docs-page .sidebar h2 { color: var(--fg); letter-spacing: .07em; }
 .docs-page .sidebar a[aria-current="page"] { border-radius: .22rem; }

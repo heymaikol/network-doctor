@@ -1132,6 +1132,7 @@ func TestEmptyHistoryPathNeitherLoadsNorWrites(t *testing.T) {
 	if got := strings.Join(m.history, ","); got != "one.test" {
 		t.Fatalf("history = %q, want the launch target alone", got)
 	}
+	m.height = 40
 	u, _ := m.Update(keyMsg("r"))
 	m = asModel(t, u)
 	m.input.SetValue("two.test")

@@ -414,9 +414,10 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if h := m.headerView(); h != "" {
 		header = h + "\n"
 	}
-	path := ""
+	path, strip := "", ""
 	if p := m.pathView(); p != "" {
 		path = p + "\n"
+		strip = path
 	}
 	help := m.renderHelpView(deferred)
 	if m.entering {
@@ -446,6 +447,12 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.actionsOpen {
 		help = m.actionsView(m.height - strings.Count(answer+gap+header+path+inline, "\n"))
 	}
+	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if ordinaryHelp && inline == "" && m.height > 0 && !m.networkMap && !m.watch && !m.hasJob() {
+		if boxes := m.pathBoxes(); boxes != "" {
+			path = "\n" + boxes + "\n"
+		}
+	}
 	bodyBlock := func() string {
 		if body == "" {
 			return ""
@@ -464,7 +471,14 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
 		tail = m.promptView(false) + "\n"
 	}
-	ordinaryHelp := !m.entering && m.confirmTool == nil && !m.theming && !m.verifying && !m.actionsOpen
+	if path != strip && avail() < minAvail {
+		shown, hidden := m.compactRows()
+		var plan bodyLayout
+		plan.init(m, deferred, shown, hidden)
+		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
+			path = strip
+		}
+	}
 	if m.height > 0 && ordinaryHelp && avail() < minAvail {
 		if short := m.compactHelpView(deferred) + "\n"; lipgloss.Height(short) < lipgloss.Height(tail) {
 			tail = short
@@ -509,10 +523,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		job = ""
 	}
 	out := answer + gap + header + path + inline + bodyBlock() + job + tail
-	if m.height > 0 {
-		out = clipLines(out, m.height)
-	}
-	return out, bodyKept
+	return m.clipLayout(out, tail), bodyKept
 }
 
 func parityChecksModel(t *testing.T, rows int) model {

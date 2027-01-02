@@ -230,6 +230,7 @@ func blackHoleModel(t *testing.T) model {
 		r.ID = p.ID
 		m.results[p.ID] = r
 	}
+	m.reasons = true // the tests on it read the technical account
 	return m
 }
 
@@ -256,17 +257,17 @@ func TestRefusedConnectionLeadsWithOneStep(t *testing.T) {
 				base := m.View()
 				if lineWith(lines, "refused") != 0 || lineWith(lines, "Next step:") != 1 ||
 					!strings.Contains(reflowed(ansi.Strip(base)), "which device refused") ||
-					lineWith(lines, "example.com:443") < 0 || lineWith(lines, "[a] checks and advice") < 0 ||
+					lineWith(lines, "example.com:443") < 0 || lineWith(lines, "[e] why  ·  [R] retest") < 0 ||
 					lineWith(lines, "Technical:") >= 0 || lineWith(lines, "Next: press") >= 0 {
 					t.Fatal(base)
 				}
-				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9) {
+				if size[1] >= 24 && (firstBodyLine(lines) < 0 || firstBodyLine(lines) > 9+4) { // four rows are the path picture
 					t.Fatal("checks displaced by repeated advice", lines)
 				}
 				details := openCheckDetails(t, m)
 				rem, _ := m.remediation()
 				content := reflowed(ansi.Strip(details.detailsContent()))
-				if strings.Contains(ansi.Strip(base), "Fix:") || !strings.Contains(content, rem.Why) || !strings.Contains(content, "192.0.2.17") ||
+				if strings.Contains(ansi.Strip(base), "Fix:") || strings.Contains(base, "192.0.2.17") || !strings.Contains(content, rem.Why) || !strings.Contains(content, "192.0.2.17") ||
 					!strings.Contains(content, m.results[diagnostic.ProbeTargetTCP].Fix) {
 					t.Fatal("advice must be available in Details", content)
 				}
@@ -293,8 +294,11 @@ func TestRefusedConnectionKeepsFullAnswerWithoutDisclosureKeys(t *testing.T) {
 		keys := clonePreset(defaultPreset)
 		delete(keys[ctxList], act)
 		m.keys = newKeymap(keys)
-		if text := ansi.Strip(m.View()); !strings.Contains(text, "Technical:") || strings.Contains(text, "checks and advice") {
+		if text := ansi.Strip(m.View()); !strings.Contains(text, "[e] why") {
 			t.Fatal(text)
+		}
+		if text := ansi.Strip(press(t, m, "e").View()); !strings.Contains(text, "Technical:") {
+			t.Fatal("the explain key did not open the technical answer", text)
 		}
 	}
 }
@@ -324,6 +328,7 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 	for _, s := range answerScenarios(t) {
 		t.Run(s.name, func(t *testing.T) {
 			m := s.build(t)
+			m.reasons = true
 			summary, verdict := m.diagnose()
 			if verdict != s.verdict {
 				t.Fatalf("verdict = %q, want %q (%q)", verdict, s.verdict, summary)
@@ -334,15 +339,16 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 			if panel < 0 {
 				t.Fatalf("no Checks section on screen:\n%s", v)
 			}
-			// Refusals put the full technical answer behind Expand.
-			full := v
-			if s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
-				full = press(t, nm, "a").View()
+			// Refusals and good results put the full technical answer behind Expand.
+			full, shown := v, m
+			if s.blamed == "" || s.blamed == diagnostic.ProbeTargetTCP && s.over[s.blamed].Cause == diagnostic.ConnectionCauseRefused {
+				shown = press(t, nm, "a")
+				full = shown.View()
 				lines = viewLines(full)
 				panel = firstBodyLine(lines)
 			}
 			// Every full banner line reaches the screen in order above Checks.
-			banner := ansi.Strip(m.banner())
+			banner := ansi.Strip(shown.banner())
 			prev := -1
 			for _, bl := range strings.Split(banner, "\n") {
 				if bl == "" {
@@ -368,7 +374,8 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				if i >= 0 || strings.Contains(banner, "Fix:") || strings.Contains(banner, "Evidence:") {
 					t.Fatalf("healthy run blamed=%d or leaked guidance:\n%s", i, banner)
 				}
-				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7 {
+				panel := firstBodyLine(viewLines(v))                                                   // before Expand
+				if collapsedRow(v) == "" || len(strings.Split(m.banner(), "\n")) != 3 || panel > 7+3 { // three rows are the path picture
 					t.Errorf("healthy completion not concise (panel=%d)", panel)
 				}
 			} else {
@@ -399,16 +406,27 @@ func TestAnswerHierarchySingleRemedyAndCollapsing(t *testing.T) {
 				}
 			}
 
-			// Findings/skips stay visible while routine PASS/N/A collapse; 'a' expands all rows.
+			// Findings stay visible while routine PASS/N/A collapse. So does a check that
+			// another failure stopped, which the failure's own row explains and the
+			// summary counts. 'a' expands all rows.
+			stopped := 0
 			for _, p := range rowProbes(nm) {
 				st := nm.results[p.ID].Status
 				shown := hasRow(v, p.Name)
 				if (st == diagnostic.StatusPass || st == diagnostic.StatusNA) && shown && nm.probes[nm.selected].ID != p.ID {
 					t.Errorf("routine %s row not collapsed", p.ID)
 				}
-				if st != diagnostic.StatusPass && st != diagnostic.StatusNA && !shown {
+				needs := slices.IndexFunc(p.Deps, func(id diagnostic.ProbeID) bool {
+					return nm.results[id].Status == diagnostic.StatusFail || nm.results[id].Status == diagnostic.StatusSkip
+				})
+				if st == diagnostic.StatusSkip && needs >= 0 && !shown {
+					stopped++
+				} else if st != diagnostic.StatusPass && st != diagnostic.StatusNA && !shown {
 					t.Errorf("finding %s (%s) hidden", p.ID, st)
 				}
+			}
+			if stopped > 0 && !strings.Contains(collapsedRow(v), fmt.Sprintf("· %d skipped", stopped)) && !strings.Contains(collapsedRow(v), fmt.Sprintf("· %d other checks skipped", stopped)) {
+				t.Errorf("%d checks could not run, and the summary does not say so: %q", stopped, collapsedRow(v))
 			}
 			_, expView := renderAt(t, press(t, nm, "a"))
 			for _, p := range rowProbes(nm) {
@@ -483,6 +501,13 @@ func TestAnswerVerdictSeverityAndBlamedRowFocus(t *testing.T) {
 		if verdict != tc.wantVerdict || m.verdictLine() != tc.wantPrefix+summary || ExitCode(m) != tc.wantExit {
 			t.Errorf("%s: verdict=%q line=%q exit=%d", tc.name, verdict, m.verdictLine(), ExitCode(m))
 		}
+		m.reasons = true
+		if tc.wantVerdict == diagnostic.VerdictOK {
+			if strings.Contains(m.banner(), summary) {
+				t.Errorf("%s: a good result says it twice before Expand:\n%s", tc.name, m.banner())
+			}
+			m.expanded = true
+		}
 		banner := m.banner()
 		if !strings.HasPrefix(banner, tc.wantGlyph+" "+plainHeadline(m)) || !strings.Contains(banner, "\n  Technical: "+summary) {
 			t.Errorf("%s banner format wrong:\n%s", tc.name, banner)
@@ -516,8 +541,14 @@ func TestAnswerRemediationSplitAndTextReport(t *testing.T) {
 			t.Errorf("answer missing %q:\n%s", want, answer)
 		}
 	}
+	beside := ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n"))
+	m.detailsViewing = true
 	details := ansi.Strip(strings.Join(m.detailRows(false, max(m.width, 1)), "\n"))
+	m.detailsViewing = false
 	for _, want := range []string{rem.Why, rem.Steps[0], rem.Expect} {
+		if strings.Contains(beside, want) {
+			t.Errorf("the closed technical account shows beside the checks: %q", want)
+		}
 		if !strings.Contains(details, want) {
 			t.Errorf("Details missing %q", want)
 		}
@@ -568,9 +599,8 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		_, v := renderAt(t, m)
 		lines := viewLines(v)
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
-		summary, _ := m.diagnose()
 		prev := -1
-		for _, w := range []string{"✗ " + plain.Headline, answerLead(plain.Meaning), "Try first: ", "Press R to retest, or w to save a report", "Technical: " + answerLead(summary)} {
+		for _, w := range []string{"✗ " + plain.Headline, "Next step: ", answerLead(plain.Meaning), "[e] why  ·  [R] retest  ·  [w] save a report", "│ This computer "} {
 			at := lineWith(lines, w)
 			if at < 0 || at <= prev || at >= firstBodyLine(lines) {
 				t.Errorf("plain answer line %q at %d (prev=%d body=%d)", w, at, prev, firstBodyLine(lines))
@@ -582,7 +612,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		_, hv := renderAt(t, answerScenarios(t)[0].build(t))
 		htext := ansi.Strip(hv)
 		if !strings.Contains(htext, "✓ No obvious problem found") || !strings.Contains(htext, "does not guarantee") ||
-			strings.Contains(htext, "Try first:") || strings.Contains(htext, "save a report") {
+			strings.Contains(htext, "Next step:") || strings.Contains(htext, "save a report") {
 			t.Errorf("healthy plain answer unexpected:\n%s", htext)
 		}
 
@@ -638,19 +668,22 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 	})
 
 	t.Run("elaboration yields before checks, answer survives short terminals and job output", func(t *testing.T) {
-		m := answerScenarios(t)[1].build(t)
+		// Nothing on the way to the site failed, so no picture stands in for the meaning.
+		m := pathRun(t, "example.com:443", map[diagnostic.ProbeID]diagnostic.Status{diagnostic.ProbeQUIC: diagnostic.StatusFail})
 		plain := diagnostic.Explain(m.target, m.probeOrder(), m.results)
-		summary, _ := m.diagnose()
+		if m.pathView() != "" || plain.TryFirst == "" {
+			t.Fatalf("not a failure without a picture: %+v", plain)
+		}
 		sawYield := false
-		for _, h := range []int{40, 20, 14, 12, 10, 8} {
+		for h := 40; h >= 8; h-- {
 			sm, lines := sized(t, m, 100, h)
 			if len(lines) > h || lineWith(lines, plain.Headline) != 0 {
 				t.Errorf("100x%d: len=%d headlineRow=%d", h, len(lines), lineWith(lines, plain.Headline))
 			}
-			if lineWith(lines, "Try first:") < 0 && firstBodyLine(lines) >= 0 {
+			if lineWith(lines, answerLead(plain.Meaning)) < 0 && firstBodyLine(lines) >= 0 {
 				sawYield = true
-				if lineWith(lines, answerLead("Technical: "+summary)) < 0 {
-					t.Errorf("100x%d: technical verdict dropped with elaboration", h)
+				if lineWith(lines, "Next step:") < 0 || lineWith(lines, "Technical:") >= 0 {
+					t.Errorf("100x%d: the first step did not outlast the meaning", h)
 				}
 				full, _ := sm.layout(true)
 				if len(viewLines(full)) <= h && firstBodyLine(viewLines(full)) >= 0 {
@@ -693,7 +726,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 		if !strings.Contains(rplain, "Checking your connection") || running.answerRow() >= 0 {
 			t.Error("unfinished run missing progress or blamed a row")
 		}
-		for _, bad := range []string{"Fix:", "Next: press", "Evidence:", "Try first:", "Technical:", "Need help?"} {
+		for _, bad := range []string{"Fix:", "Next: press", "Evidence:", "Next step:", "Technical:", "Need help?"} {
 			if strings.Contains(rplain, bad) {
 				t.Errorf("unfinished run leaked %q", bad)
 			}
@@ -714,7 +747,7 @@ func TestAnswerPlainLanguageWrapYieldAndModes(t *testing.T) {
 
 		// Watch recovery pass clears prior failing answer.
 		w := s.build(t)
-		w.watch = true
+		w.watch, w.reasons = true, true // the open technical account has the remedy
 		for _, p := range w.probes {
 			w.runHistory[p.ID] = []diagnostic.Status{w.results[p.ID].Status}
 		}

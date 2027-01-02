@@ -10,6 +10,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 	"runtime"
 	"runtime/debug"
@@ -17,6 +18,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/heymaikol/network-doctor/v2/internal/diagnostic"
 	"github.com/muesli/termenv"
 )
 
@@ -163,6 +166,9 @@ func assertScalingBytes(t *testing.T, label string, smallBytes, largeBytes, maxD
 	}
 }
 
+// TestRenderAllocBudgets bounds the cost of a frame. The smaller size of each
+// scaling pair already fills the 40 rows of the screen, so both sizes show as
+// many rows and only the cost of what is not shown can differ.
 func TestRenderAllocBudgets(t *testing.T) {
 	withTestRenderer(t, termenv.TrueColor, true)
 
@@ -188,12 +194,50 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 	})
 
+	// Without a site the path strip gives way on a short screen. Then it must
+	// not have been drawn either: that takes 5 allocations or more. A frame takes
+	// the same number each time, so the limit stays below what a frame with a strip
+	// drawn in vain takes. A race build takes up to 8 percent more: it keeps fewer
+	// values on the stack, and its sync.Pool drops one printer in four. There the
+	// limit is a tenth more, and only the normal build notices a single strip.
+	for _, tc := range []struct {
+		name                  string
+		failed                diagnostic.ProbeID
+		width, height, allocs int
+	}{
+		{"InternetFails", diagnostic.ProbeInternet, 80, 24, 81},
+		{"InternetFails", diagnostic.ProbeInternet, 40, 12, 147},
+		{"NamesFail", diagnostic.ProbeDNS, 80, 24, 81},
+		{"NamesFail", diagnostic.ProbeDNS, 40, 12, 149},
+	} {
+		t.Run(fmt.Sprintf("PathThatDoesNotFit/%s/%dx%d", tc.name, tc.width, tc.height), func(t *testing.T) {
+			m := pinBudgetTools(newModel(nil, false))
+			finishedRun(&m, map[diagnostic.ProbeID]diagnostic.Status{tc.failed: diagnostic.StatusFail})
+			m.refreshAnalysis()
+			m.width, m.height = tc.width, tc.height
+			if v := ansi.Strip(m.View()); strings.Contains(v, "→ ") {
+				t.Fatalf("the strip fits, so this measures nothing:\n%s", v)
+			}
+			drawn := testing.AllocsPerRun(50, func() { allocBudgetSink = m.pathView() })
+			planned := testing.AllocsPerRun(50, func() { m.drawPath(nil) })
+			t.Logf("strip drawn %.0f, only planned %.0f", drawn, planned)
+			if planned > 0 {
+				t.Errorf("planning the strip takes %.0f allocations", planned)
+			}
+			budget := float64(tc.allocs + 3)
+			if raceDetectorEnabled {
+				budget = float64(tc.allocs + tc.allocs/10)
+			}
+			measureAllocsAndBytes(t, t.Name(), 50, budget, func() { allocBudgetSink = m.View() })
+		})
+	}
+
 	t.Run("NetworkMapVisibleScaling", func(t *testing.T) {
 		// setLANBenchN exercises both dotted-domain stripping and SSH-alias rows.
-		m24 := pinBudgetTools(renderBenchModel(t))
-		setLANBenchN(&m24, 24)
-		a24, b24 := measureAllocsAndBytes(t, "NetworkMap/24hosts", 50, 160, func() {
-			allocBudgetSink = m24.View()
+		m40 := pinBudgetTools(renderBenchModel(t))
+		setLANBenchN(&m40, 40)
+		a40, b40 := measureAllocsAndBytes(t, "NetworkMap/40hosts", 50, 160, func() {
+			allocBudgetSink = m40.View()
 		})
 
 		m254 := pinBudgetTools(renderBenchModel(t))
@@ -203,11 +247,11 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 10
-		if delta := a254 - a24; delta > maxScalingAllocs {
-			t.Errorf("NetworkMap allocs grew by %.1f from 24 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
-				delta, a24, a254, maxScalingAllocs)
+		if delta := a254 - a40; delta > maxScalingAllocs {
+			t.Errorf("NetworkMap allocs grew by %.1f from 40 hosts (%.1f) to 254 hosts (%.1f), over O(visible) delta %d",
+				delta, a40, a254, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "NetworkMap (24 -> 254 hosts)", b24, b254, 4096)
+		assertScalingBytes(t, "NetworkMap (40 -> 254 hosts)", b40, b254, 4096)
 	})
 
 	t.Run("HelpOverlay", func(t *testing.T) {
@@ -270,8 +314,9 @@ func TestRenderAllocBudgets(t *testing.T) {
 	})
 
 	t.Run("JobPaneVisibleScaling", func(t *testing.T) {
-		mSmall := pinBudgetTools(benchJobPaneModel(t, jobTailLines, true))
-		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/14lines", 50, 200, func() {
+		const smallJob = 40
+		mSmall := pinBudgetTools(benchJobPaneModel(t, smallJob, true))
+		aSmall, bSmall := measureAllocsAndBytes(t, "JobPane/40lines", 50, 200, func() {
 			allocBudgetSink = mSmall.View()
 		})
 
@@ -283,15 +328,15 @@ func TestRenderAllocBudgets(t *testing.T) {
 		const maxScalingAllocs = 15
 		if delta := aStress - aSmall; delta > maxScalingAllocs {
 			t.Errorf("JobPane allocs grew by %.1f from %d lines (%.1f) to %d lines (%.1f), over O(visible) delta %d",
-				delta, jobTailLines, aSmall, maxJobLines, aStress, maxScalingAllocs)
+				delta, smallJob, aSmall, maxJobLines, aStress, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "JobPane (14 -> 5000 lines)", bSmall, bStress, 4096)
+		assertScalingBytes(t, "JobPane (40 -> 5000 lines)", bSmall, bStress, 4096)
 	})
 
 	t.Run("WatchChecksVisibleScaling", func(t *testing.T) {
-		m20 := pinBudgetTools(benchWatchChecksModel(t, 20))
-		a20, b20 := measureAllocsAndBytes(t, "WatchChecks/20rows", 30, 380, func() {
-			allocBudgetSink = m20.View()
+		m40 := pinBudgetTools(benchWatchChecksModel(t, 40))
+		a40, b40 := measureAllocsAndBytes(t, "WatchChecks/40rows", 30, 380, func() {
+			allocBudgetSink = m40.View()
 		})
 
 		m100 := pinBudgetTools(benchWatchChecksModel(t, 100))
@@ -300,10 +345,10 @@ func TestRenderAllocBudgets(t *testing.T) {
 		})
 
 		const maxScalingAllocs = 20
-		if delta := a100 - a20; delta > maxScalingAllocs {
-			t.Errorf("WatchChecks allocs grew by %.1f from 20 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
-				delta, a20, a100, maxScalingAllocs)
+		if delta := a100 - a40; delta > maxScalingAllocs {
+			t.Errorf("WatchChecks allocs grew by %.1f from 40 rows (%.1f) to 100 rows (%.1f), over O(visible) delta %d",
+				delta, a40, a100, maxScalingAllocs)
 		}
-		assertScalingBytes(t, "WatchChecks (20 -> 100 rows)", b20, b100, 8192)
+		assertScalingBytes(t, "WatchChecks (40 -> 100 rows)", b40, b100, 8192)
 	})
 }

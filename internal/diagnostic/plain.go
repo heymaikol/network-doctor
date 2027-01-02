@@ -2,6 +2,7 @@ package diagnostic
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -31,204 +32,207 @@ type Explanation struct {
 	Unexplained int
 }
 
-// plainText is one row of the table below. {host} is replaced with the target
-// host, which is only ever used by identities a targeted run can produce.
+// plainText is one row of the table below. {host} and {port} are replaced with
+// the target's.
+//
+// A row is read at a glance, so each part is one short line: what happened, what
+// it means or what the run cannot tell, and one step. The words for the places on
+// the way are the ones the path picture uses.
 type plainText struct{ headline, meaning, try string }
 
 // Shared rows, for identities that differ only in the technical detail a
 // beginner cannot act on.
 var (
 	plainOffline = plainText{
-		"This computer cannot reach the internet",
-		"It is on a network, but nothing Network Doctor tried outside that network answered.",
+		"Can't reach the internet",
+		"Nothing tried outside this network answered.",
 		plainTryOffline,
 	}
 	plainTLS = plainText{
-		"The secure connection to {host} failed",
-		"Network Doctor reached {host}, but setting up the encrypted connection that websites and apps use did not complete. The site, a filter on this network, or security software on this computer could each cause this.",
-		"Try {host} from a different network, such as a phone hotspot, to see whether the problem follows the site or this network.",
+		"Secure connection failed",
+		"{host} was reached, but setting up encryption did not finish.",
+		"Try {host} on another network, such as a phone hotspot.",
 	}
-	plainCertDistrust = "Do not click past security warnings for {host}. Try it from a different network, such as a phone hotspot, to see whether the problem follows the site or this network."
+	plainCertDistrust = "Don't click past security warnings. Try another network."
 	plainNoReply      = plainText{
-		"{host} connected but did not reply",
-		"The connection worked, but the service at {host} did not send back an answer. That points to the service itself, or to a filter between you and it, rather than to your internet connection.",
-		"Try again in a few minutes, and check whether {host} is down for other people too.",
+		"Connected, but no reply",
+		"The connection to {host} worked, but the service did not answer.",
+		"Try again in a few minutes. Ask if it is down for others too.",
 	}
 	plainSelected = plainText{
 		"A check you selected failed",
-		"The checks that ran did not show why it failed.",
-		"Keep your DNS and network limits. Add only checks relevant to the problem that are allowed on this network.",
+		"The checks that ran don't show why.",
+		"Keep your DNS and network limits. Add only checks that are allowed.",
 	}
 )
 
 const (
-	plainTryOffline = "Check whether other devices on this network can get online. If they cannot either, restarting the router or modem is a reasonable first step."
-	plainDNSMeaning = "This computer's name lookup service (DNS), which turns names like example.com into the addresses computers connect to, could not find an address for {host}."
-	plainTryDNSName = "Check that the name is spelled correctly. Try opening another site that normally works on this network. Keep any required VPN and DNS settings in place."
-	plainTryWorks   = "If {host} works well for you, you do not need to change anything."
-	plainTryFine    = "If websites and apps work well for you, you do not need to change anything."
-	plainTryDNS     = "Try opening a site that normally works on this network. Keep any required VPN and DNS settings in place."
+	plainTryOffline = "Are other devices offline too? If so, restart the router or modem."
+	plainTryDNSName = "Check the spelling, then try another site. Keep required VPN and DNS settings."
+	plainTryWorks   = "If {host} works for you, change nothing."
+	plainTryFine    = "If websites and apps work for you, change nothing."
+	plainTryDNS     = "Try another site. Keep required VPN and DNS settings."
 )
 
 // plainTexts is the whole table, one entry per diagnosis identity.
 // TestEveryDiagnosisIDHasAnExplanation keeps it total.
 var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisNoUsableInterface: {
-		"No usable interface was observed",
-		"The checked interface or interfaces were not reported up and running. The checks that depend on them did not run.",
-		"Check the interface state shown by the operating system.",
+		"Network connection not ready",
+		"The checked connection was not reported up and running.",
+		"Check it in this computer's network settings.",
 	},
 	DiagnosisInterfaceStateUnknown: {
-		"The interface state could not be verified",
-		"The interface check did not establish whether the link was up or down.",
-		"Read the Interface check's detail before changing the connection.",
+		"Network connection state unknown",
+		"This test can't tell whether the connection was up.",
+		"Read the Interface check's details before you change anything.",
 	},
 	DiagnosisInterfaceSourceUnassigned: {
-		"The selected source addresses did not match",
-		"No interface in the inspected scope matched the selected addresses. That does not establish whether a link is down.",
-		"Check the addresses assigned to the intended interface and the --iface selection.",
+		"Selected address not found",
+		"No checked connection uses that address. That does not mean one is down.",
+		"Check this computer's addresses and the --iface value.",
 	},
 	DiagnosisCaptivePortal: {
-		"This network may require sign-in",
-		"That reference reply does not identify who sent it or show whether a website works.",
-		"If you recognize and trust this network, look for your device's network sign-in prompt. If unsure, confirm the network with its operator first.",
+		"This network may need sign-in",
+		"This test can't tell who sent the reply or whether websites work.",
+		"If you trust this network, look for its sign-in prompt. If unsure, ask who runs it.",
 	},
 	DiagnosisOffline:                 plainOffline,
 	DiagnosisReachabilityUnlocalized: plainOffline,
 	DiagnosisLocalEgressFailure: {
-		"This computer cannot reach the internet",
-		"Nothing outside this network answered, and this computer's own network settings show a problem with its route out.",
-		"Disconnect and reconnect this computer's Wi-Fi or cable. If a VPN is on, reconnect it or turn it off briefly.",
+		"Can't reach the internet",
+		"This computer's network settings show a problem with its way out.",
+		"Reconnect the Wi-Fi or cable. If a VPN is on, reconnect it too.",
 	},
 	DiagnosisDirectEgressBlocked: {
-		"Direct internet connections failed during this check",
-		"Website names can be looked up, but Network Doctor's test connections to the internet did not get through during this check. Some work and school networks restrict direct internet access, using a proxy (a go-between server) or a filter.",
-		"If this is a work or school network, ask its IT staff whether internet access needs a proxy.",
+		"Direct internet connections failed",
+		"Test connections to the internet did not get through.",
+		"At work or school, ask IT whether internet access needs a proxy.",
 	},
 	DiagnosisDirectEgressDegraded: {
-		"The internet connection works, with a warning",
-		"Connections get through, but one of Network Doctor's internet tests reported a problem, such as slowness or one of the two kinds of internet address (IPv4 and IPv6) not working. It matters only if it matches what you are experiencing.",
+		"Internet works, with a warning",
+		"One internet test reported a problem. It matters only if you notice one too.",
 		"",
 	},
 	DiagnosisReferenceEgressUnreachable: {
-		"The internet works, but Network Doctor's own test sites did not answer",
-		"What you asked Network Doctor to test was reachable, so your connection works. Only the fixed test sites it uses for its general internet check did not answer, which may be a filter on this network.",
+		"Internet works, but the test sites did not answer",
+		"What you asked to test was reachable. A filter here may block the test sites.",
 		"",
 	},
 	DiagnosisProxyOnlyNetwork: {
-		"Direct connections failed during this run, but the proxy carried traffic",
-		"A proxy is a go-between server that some work and school networks use. Direct connections failed during this run, but the proxy this computer is set to use carried traffic, so apps that use it may work.",
-		"If an app cannot connect, check that it is set to use the system's proxy settings. Run the check again to see whether direct connections still fail.",
+		"Only the proxy worked during this run",
+		"Direct connections failed during this run. Apps that use the proxy may work.",
+		"Set failing apps to use the same proxy, then run the check again.",
 	},
 	DiagnosisProbablePathMTU: {
-		"Larger transfers are getting stuck on the way to {host}",
-		"Network Doctor can connect, but bigger pieces of data stall, which makes pages and downloads hang. A VPN or a router setting (the packet size, called MTU) is a common cause.",
-		"If a VPN is on, disconnect it briefly and see whether the problem goes away.",
+		"Large transfers to {host} get stuck",
+		"Small messages get through. A VPN or router setting often causes this.",
+		"If a VPN is on, disconnect it briefly and test again.",
 	},
 
 	DiagnosisSystemDNSFailure: {
-		"Website names are not being found",
-		"This computer could not look up the tested name. A separate lookup found an address, but the comparison cannot tell why the first one failed.",
-		"Check the name and the network you expect to use. Keep required VPN and DNS settings.",
+		"Name lookup failed",
+		"Another lookup worked. This test can't tell why.",
+		"Check the name and the network. Keep required VPN and DNS settings.",
 	},
-	DiagnosisDNSFailure:             {"Website names are not being found", plainDNSMeaning, plainTryDNSName},
+	DiagnosisDNSFailure:             {"Name lookup failed", "No address was found.", plainTryDNSName},
 	DiagnosisSelectedDNSCheckFailed: plainSelected,
 	DiagnosisDNSNameNotFound: {
 		"That name does not exist",
-		"Both this computer's name lookup service and a public one say there is no such name, so the name itself is the problem, not your connection.",
-		"Check the spelling of the name.",
+		"Two separate lookups say there is no such name.",
+		"Check the spelling.",
 	},
 	DiagnosisDNSDisagreement: {
-		"Name lookups give different answers",
-		"This computer's name lookup service and a public one returned different addresses for the same name. That is normal on some work networks and VPNs, but lookups can also be filtered or redirected.",
-		"If you are not on a VPN or a work network, try the same site from a different network, such as a phone hotspot.",
+		"Name lookups disagree",
+		"Two lookups gave different addresses. Work networks and VPNs can do that.",
+		"If you are not on a VPN or work network, try a phone hotspot.",
 	},
 	DiagnosisEncryptedDNSUnavailable: {
-		"Private name lookups did not work during this check",
-		"Ordinary name lookups worked during this check. The encrypted kind, which some browsers and apps prefer for privacy, could not be completed, and those apps normally fall back to the ordinary kind on their own. A slow or briefly interrupted connection can cause this too.",
+		"Private name lookups failed during this check",
+		"Ordinary lookups worked during this check, and apps normally fall back to them. A slow or briefly interrupted connection can cause this.",
 		"Run the check again to see whether it keeps happening.",
 	},
 	DiagnosisQUICUnavailable: {
-		"A faster connection method did not work",
-		"Normal connections work. A newer method that some browsers and apps prefer (QUIC) did not work during this check. They fall back to the older one, which may feel a little slower.",
+		"A faster connection method failed",
+		"Apps fall back to normal connections, which work but may be a little slower.",
 		plainTryFine,
 	},
 	DiagnosisProxyFailure: {
-		"The proxy this computer is set to use is not working",
-		"Direct connections work, but the proxy (a go-between server) configured on this computer failed, so apps that send their traffic through it may not connect.",
-		"If you do not know why a proxy is set, ask whoever set up this computer. At work or school, ask IT.",
+		"The proxy is not working",
+		"Direct connections work, but apps that use the proxy may not connect.",
+		"Ask whoever set up this computer, or IT at work or school.",
 	},
 
 	DiagnosisTCPConnectionRefused: {
-		"A connection to {host} was refused",
-		"The service may not be listening on that port, or a firewall or another device may be rejecting the connection. This check cannot tell which sent the refusal.",
-		"Check the port and, if you manage the service, check its listener and any firewalls that may be rejecting connections.",
+		"Connection refused",
+		"This test can't tell which device refused the connection.",
+		"Check the address and port number ({port}).",
 	},
 	DiagnosisTargetUnreachable: {
 		"{host} did not answer",
-		"Your internet connection works and the name was found, but {host} did not respond. The problem may be on its side or somewhere along the way.",
-		"Try again in a few minutes, and check whether {host} is down for other people too.",
+		"{host} or the way to it may be down.",
+		"Try again in a few minutes. Ask if it is down for others too.",
 	},
 	DiagnosisLocalDeviceUnreachable: {
-		"The device at {host} did not answer",
-		"Your internet connection works, but this device on your local network did not respond. It may be off, asleep, disconnected, or now using a different address.",
-		"Check that the device is turned on and connected to the same network as this computer.",
+		"{host} did not answer",
+		"The device may be off, asleep or using a new address.",
+		"Check that it is on and connected to the same network.",
 	},
 	DiagnosisReachabilityUntested: {
 		"{host} did not answer",
-		"This run did not check general internet reachability. Even a successful check to a reference address would not tell us where the connection to {host} failed.",
-		"Check the route and the network or VPN this target needs. If you retry, keep your current lookup and connection restrictions.",
+		"This run can't tell where the connection failed.",
+		"Check the network or VPN it needs before you test again.",
 	},
 	DiagnosisIPv4TargetUnreachable: {
-		"{host} can be reached, but one kind of connection to it fails",
-		"Computers connect using two kinds of internet address, the older IPv4 and the newer IPv6. {host} answered over IPv6 but not over IPv4. Most apps switch to the working kind on their own, though some may connect slowly.",
+		"{host} answers only one way",
+		"IPv6 worked and IPv4 did not. Most apps switch on their own.",
 		plainTryWorks,
 	},
 	DiagnosisIPv6TargetUnreachable: {
-		"{host} can be reached, but one kind of connection to it fails",
-		"Computers connect using two kinds of internet address, the older IPv4 and the newer IPv6. {host} answered over IPv4 but not over IPv6. Most apps switch to the working kind on their own, though some may connect slowly.",
+		"{host} answers only one way",
+		"IPv4 worked and IPv6 did not. Most apps switch on their own.",
 		plainTryWorks,
 	},
 	DiagnosisPartialReachability: {
 		"{host} only partly answered",
-		"Some of the addresses behind this name answered and others did not. Apps usually try another address, but connections may be slow or fail now and then.",
-		"If {host} keeps failing now and then, tell whoever runs it that some of its addresses did not answer.",
+		"Some addresses did not answer. Connections may be slow or fail at times.",
+		"If it keeps failing, tell whoever runs {host}.",
 	},
 	DiagnosisFamilyReachabilityUnlocalized: {
 		"{host} did not answer",
-		"Computers connect using two kinds of internet address, the older IPv4 and the newer IPv6. Network Doctor could try {host} over only one kind, and its own test connections of that kind did not get through from this network either. The problem may be on this side or on {host}'s side.",
-		"Try {host} from a different network, such as a phone's mobile data.",
+		"This network may have a problem with one kind of address.",
+		"Try {host} on another network, such as a phone's mobile data.",
 	},
 	DiagnosisUncorroboratedEndpointFailure: {
-		"The addresses this computer was given did not answer",
-		"This computer's name lookup service gave addresses that did not answer, while a public lookup service gave different ones that this run did not try.",
-		"Try {host} from a different network, such as a phone hotspot, to see whether the problem follows the site or this network.",
+		"The addresses found for {host} did not answer",
+		"A public lookup found other addresses, not tried here.",
+		"Try {host} on another network, such as a phone hotspot.",
 	},
 
 	DiagnosisTLSCertificateExpired: {
-		"{host}'s security certificate looks expired",
-		"A certificate is how a site proves it is genuine. This computer judged this one to be expired according to its current date and time. If this computer's clock is correct, the certificate needs to be renewed by whoever runs {host}.",
-		"Check that this computer's date and time are correct. If they are, do not click past security warnings for {host}, and let whoever runs it know its certificate has expired.",
+		"Security certificate looks expired",
+		"By this computer's clock, the site's proof of identity is out of date.",
+		"Don't click past security warnings. Check this computer's clock.",
 	},
 	DiagnosisTLSCertificateNotYetValid: {
-		"{host}'s security certificate is not valid yet",
-		"A certificate is how a site proves it is genuine. This one is dated in the future, which usually means a setup mistake on {host}, or a wrong clock on this computer.",
-		"Check that this computer's date and time are correct.",
+		"Security certificate not valid yet",
+		"It starts in the future. The site or this computer's clock may be wrong.",
+		"Check this computer's date and time.",
 	},
 	DiagnosisTLSHostnameMismatch: {
-		"{host}'s security certificate is for a different name",
-		"A certificate is how a site proves it is genuine. This one belongs to a different name, so this computer cannot confirm it is talking to the real {host}. That can be a setup mistake on the site, or something on this network intercepting the connection.",
+		"Security certificate is for another name",
+		"This computer can't confirm that it reached the real {host}.",
 		plainCertDistrust,
 	},
 	DiagnosisTLSUntrustedIssuer: {
-		"This computer does not trust {host}'s security certificate",
-		"A certificate is how a site proves it is genuine. This one was not issued by anyone this computer trusts. Some work networks inspect secure traffic this way, but it can also mean the connection is being intercepted.",
+		"Security certificate not trusted",
+		"Its issuer is not trusted. The connection may be inspected or intercepted.",
 		plainCertDistrust,
 	},
 	DiagnosisTLSClockSkew: {
 		"This computer's clock is wrong",
-		"Secure connections check the date, and this computer's clock is far enough off that the secure connection to {host} fails.",
-		"Set this computer's date and time to update automatically, then try again.",
+		"Secure connections check the date, so the one to {host} fails.",
+		"Set the date and time to update automatically, then test again.",
 	},
 	DiagnosisTLSTimeout:          plainTLS,
 	DiagnosisTLSConnectionClosed: plainTLS,
@@ -236,20 +240,20 @@ var plainTexts = map[DiagnosisID]plainText{
 	DiagnosisTLSHandshakeFailure: plainTLS,
 
 	DiagnosisHTTPSNoResponse: {
-		"The secure web check for {host} got no reply",
-		"The separate TLS check does not tell you where the secure web attempt stopped.",
-		"Check the exact address and read the HTTPS check's details before changing settings.",
+		"No reply to the secure web check",
+		"This run can't tell where the attempt stopped.",
+		"Check the exact address, then read the HTTPS check's details.",
 	},
 	DiagnosisHTTPNoResponse: plainNoReply,
 	DiagnosisHTTPConnectionClosed: {
 		"{host} hung up without replying",
-		"The connection worked, but the service at {host} ended it before sending a web response. That points to the service itself, or to something in front of it, rather than to your internet connection.",
-		"Check that the address and port are the right ones for this website.",
+		"The connection worked, but ended before a web response came.",
+		"Check the address and port number ({port}).",
 	},
 	DiagnosisInvalidHTTPResponse: {
-		"{host} replied, but not in a form this computer understands",
-		"The connection worked and the service at {host} sent something back, but it was not a proper web response. That points to the service itself, or to something in front of it, rather than to your internet connection.",
-		"Check that the address and port are the right ones for this website.",
+		"{host} sent an unreadable reply",
+		"The connection worked, but the reply was not a web response.",
+		"Check the address and port number ({port}).",
 	},
 	DiagnosisServiceBannerFailure:       plainNoReply,
 	DiagnosisServiceBannerMissing:       plainNoReply,
@@ -280,6 +284,40 @@ func noWayOut(r ProbeResult) bool {
 		})
 }
 
+// saysNothingAnswered reports whether the sentence for a finding says that
+// nothing outside this network answered. The finding itself rests on the test
+// connections alone.
+func saysNothingAnswered(id DiagnosisID) bool {
+	return id == DiagnosisOffline || id == DiagnosisLocalEgressFailure || id == DiagnosisReachabilityUnlocalized
+}
+
+// egressNotTested names a silent target beside an internet check without a
+// result. Scripts already tell a check that was left out from one that could not
+// run, so each keeps its name. The words for both are those of the first.
+func egressNotTested(res map[ProbeID]ProbeResult) DiagnosisID {
+	if _, ran := res[ProbeInternet]; ran {
+		return DiagnosisReachabilityUnlocalized
+	}
+	return DiagnosisReachabilityUntested
+}
+
+// wordsFor is the finding whose sentences describe f.
+func wordsFor(f DiagnosisFinding) DiagnosisID {
+	if f.ID == DiagnosisReachabilityUnlocalized && f.Focus == ProbeTargetTCP {
+		return DiagnosisReachabilityUntested
+	}
+	return f.ID
+}
+
+// otherInternetTestAnswered reports whether a test that runs beside the test
+// connections got an answer.
+func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
+	return slices.ContainsFunc([]ProbeID{ProbeDNSPublic, ProbeDNSEncrypted, ProbeQUIC, ProbeProxy}, func(id ProbeID) bool {
+		r, ran := res[id]
+		return ran && functional(r.Status)
+	})
+}
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -292,42 +330,55 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case VerdictDegraded:
 			return Explanation{
 				Headline: "Working, with some warnings",
-				Meaning:  "Nothing failed, but some checks reported a problem. It matters only if it matches what you are experiencing.",
+				Meaning:  "Nothing failed. The warnings matter only if you notice a problem.",
 			}
 		case VerdictNetwork:
 			return Explanation{
-				Headline: "Target reachability is unknown",
-				Meaning:  "The connection check failed, but some addresses for this target were not tested. This run cannot tell whether the target can be reached.",
+				Headline: "Result unclear",
+				Meaning:  "The connection check failed, but some of the target's addresses were not tested.",
 			}
 		}
 		// No failure, warning or unfinished check remains.
 		return Explanation{
 			Headline: "No obvious problem found",
-			Meaning:  "Network Doctor did not find a problem with this connection. That does not guarantee every app or website will work.",
+			Meaning:  "That does not guarantee that every app or website works.",
 		}
 	}
 	f := d.Findings[0]
-	text := plainTexts[f.ID]
+	text := plainTexts[wordsFor(f)]
 	// Without a way out of this network the router is not the first suspect.
 	noRoute := noWayOut(res[ProbeInternet])
 	if noRoute && f.ID == DiagnosisOffline {
 		text = plainTexts[DiagnosisLocalEgressFailure]
 	}
 	e := Explanation{Headline: text.headline, Meaning: text.meaning, TryFirst: text.try}
+	if f.Focus == ProbeInternet {
+		switch {
+		case res[ProbeInternet].Status == StatusNA:
+			e = Explanation{
+				Headline: "The internet could not be tested",
+				Meaning:  "The selected interface has no address to test from.",
+				TryFirst: plainTexts[DiagnosisInterfaceSourceUnassigned].try,
+			}
+		case saysNothingAnswered(f.ID) && otherInternetTestAnswered(res):
+			e.Headline = "Internet connections failed"
+			e.Meaning = "Test connections failed, but another internet test got an answer. Part of the traffic may be blocked."
+		}
+	}
 	if f.ID == DiagnosisDNSDisagreement && dnsComparisonHasNoPublicAddress(res) {
 		e = Explanation{
 			Headline: "The separate name lookup found no address",
-			Meaning:  "This computer's usual lookup found an address. The separate lookup for the same name found none. That can be intentional on work networks or VPNs.",
-			TryFirst: "Keep required VPN and DNS settings. For a work site, check which lookup your IT team expects.",
+			Meaning:  "This computer's own lookup did. That can be intentional on work networks or VPNs.",
+			TryFirst: "Keep required VPN and DNS settings. For a work site, ask IT which lookup to expect.",
 		}
 	}
 	// Every link was listed and none was up. The same finding about a selected
 	// interface says nothing about the others.
 	if f.ID == DiagnosisNoUsableInterface && res[ProbeIface].Cause == ifaceNoUsableLink {
 		e = Explanation{
-			Headline: "This computer is not connected to a network",
-			Meaning:  "No Wi-Fi, cable, or other network connection is active, so this computer cannot reach the internet or other devices.",
-			TryFirst: "Turn Wi-Fi on and join your network, or check that the network cable is plugged in at both ends.",
+			Headline: "Not connected to a network",
+			Meaning:  "No Wi-Fi, cable or other connection is active.",
+			TryFirst: "Turn on Wi-Fi and join your network, or check the cable.",
 		}
 	}
 	// Uncorroborated findings about the QUIC row are about a sibling path,
@@ -335,7 +386,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	if f.ID == DiagnosisUncorroboratedEndpointFailure && f.Focus == ProbeQUIC {
 		e = Explanation{
 			Headline: "A faster connection method may be blocked",
-			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but only against addresses this computer's name lookup service gave, not the different ones a public lookup service gave.",
+			Meaning:  "Normal connections work. Not every address was tried.",
 			TryFirst: plainTryFine,
 		}
 	}
@@ -344,7 +395,7 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 	if f.ID == DiagnosisFamilyReachabilityUnlocalized && f.Focus == ProbeQUIC {
 		e = Explanation{
 			Headline: "A faster connection method could not be tested fairly",
-			Meaning:  "Normal connections work. A newer method some apps prefer (QUIC) failed, but Network Doctor could try it over only one of the two kinds of internet address (IPv4 and IPv6), and its own test connections of that kind did not get through from this network either. The problem may be that kind of address here and not QUIC.",
+			Meaning:  "Normal connections work. This network may have a problem with one kind of address.",
 			TryFirst: plainTryFine,
 		}
 	}
@@ -354,27 +405,30 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		switch f.ID {
 		case DiagnosisHTTPConnectionClosed:
 			e.Headline = "The secure web connection to {host} ended"
-			e.Meaning = "The connection closed or was reset before a web response arrived."
+			e.Meaning = "The connection closed or was reset before a web response came."
 		case DiagnosisInvalidHTTPResponse:
-			e.Headline = "The secure web check for {host} got an unreadable reply"
-			e.Meaning = "Something answered the secure web check, but the reply could not be read as a web response. This run does not identify the responder or the cause."
+			e.Headline = "Unreadable reply to the secure web check"
+			e.Meaning = "Something answered, but not with a web response. The sender is unknown."
 		}
 	}
-	// Plain HTTP failing beside working HTTPS is the old address alone. A run
-	// for an http:// address has no HTTPS check and knows nothing about HTTPS.
-	if https, ran := res[ProbeHTTPS]; f.ID == DiagnosisHTTPNoResponse && ran && https.Status == StatusPass {
-		e = Explanation{
-			Headline: "{host} works, but its unencrypted web address does not reply",
-			Meaning:  "Secure (https://) connections to {host} work. Only the older, unencrypted http:// address did not reply, which matters only for links or apps that still use it.",
-			TryFirst: "Use the https:// address.",
+	// Plain HTTP failing beside working HTTPS is the old address alone.
+	// That check always asks port 80, whatever port the reader named.
+	if https, ran := res[ProbeHTTPS]; f.Focus == ProbeHTTP && ran && https.Status == StatusPass {
+		switch f.ID {
+		case DiagnosisHTTPNoResponse, DiagnosisHTTPConnectionClosed, DiagnosisInvalidHTTPResponse:
+			e = Explanation{
+				Headline: "{host} works, but not its http:// address",
+				Meaning:  "Secure connections work. Only the older, unencrypted address gave no web response.",
+				TryFirst: "Use the https:// address.",
+			}
 		}
 	}
 	// Without a target the name is Network Doctor's own test name, which the
 	// reader neither typed nor can respell.
 	if f.ID == DiagnosisDNSNameNotFound && t == nil {
 		e = Explanation{
-			Headline: "Name lookups are not finding a name that should exist",
-			Meaning:  "Both this computer's name lookup service and a public one say Network Doctor's test name does not exist. Lookups may be filtered on this network.",
+			Headline: "Name lookups miss a name that should exist",
+			Meaning:  "Two separate lookups could not find it. This network may filter lookups.",
 		}
 	}
 	if f.ID == DiagnosisSystemDNSFailure && t == nil {
@@ -390,12 +444,12 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		switch r, ok := res[ProbeInternet]; {
 		case directEgressOK(res):
 			if f.ID == DiagnosisSystemDNSFailure {
-				e.Meaning += " Separate internet test destinations responded."
+				e.Meaning += " Internet tests got through."
 			} else if f.ID != DiagnosisDNSNameNotFound {
-				e.Meaning += " Your internet connection itself works."
+				e.Meaning += " The internet works."
 			}
 		case ok && r.Status == StatusFail:
-			e.Meaning += " Network Doctor's test connections to the internet failed too, so the connection itself may be down."
+			e.Meaning += " The connection may be down."
 			if f.ID != DiagnosisSystemDNSFailure {
 				e.TryFirst = plainTryOffline
 				if noRoute {
@@ -405,26 +459,27 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case ok && r.downgraded:
 			// A proxy-only network: the direct path is closed by design and
 			// the proxy carries traffic, so the router is not the suspect.
-			e.Meaning += " Direct connections failed during this run, and only a proxy (a go-between server) carried traffic."
-			e.TryFirst = "If this is a work or school network, ask its IT staff. Run the check again to see whether direct connections still fail."
+			e.Meaning += " Only a proxy got through during this run."
+			e.TryFirst = "At work or school, ask IT. Otherwise, run the check again."
 		}
 	}
 	switch f.Confidence {
 	case ConfidenceLow:
-		e.Meaning += " Network Doctor could not pin down the exact cause."
+		e.Meaning += " The cause is unclear."
 	case ConfidenceInsufficientEvidence:
-		e.Meaning += " Network Doctor does not have enough evidence to say why."
+		e.Meaning += " The cause is unknown."
 	}
 	// Without a target the only name looked up is Network Doctor's own test
 	// name, so there is nothing for the reader to respell either.
-	host := "the name it tested"
+	host, port := "the test name", " ({port})"
 	if t != nil {
 		host = t.Host
+		e.TryFirst = strings.ReplaceAll(e.TryFirst, "{port}", strconv.Itoa(t.Port))
 	} else if e.TryFirst == plainTryDNSName {
 		e.TryFirst = plainTryDNS
 	}
 	for _, s := range []*string{&e.Headline, &e.Meaning, &e.TryFirst} {
-		*s = strings.ReplaceAll(*s, "{host}", host)
+		*s = strings.ReplaceAll(strings.ReplaceAll(*s, port, ""), "{host}", host)
 	}
 	collateral := d.Collateral(order, res)
 	explained := f.EvidenceRows()

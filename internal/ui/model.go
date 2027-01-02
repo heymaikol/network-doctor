@@ -278,6 +278,7 @@ type model struct {
 	// answer pinned while this viewport is the explicit route to evidence that
 	// cannot share a short terminal with it.
 	detailsViewing bool
+	why            *whyReturn // set while it shows the reasons for want of room
 	bluetooth      *bluetoothView
 	detailsVP      textViewport
 
@@ -343,9 +344,14 @@ type model struct {
 	// collapses the passing checks behind one summary line, and the expand
 	// action toggles that. No probe, diagnosis, or report path reads it.
 	expanded bool
+	frame    *keptFrame
 	// explaining swaps the focused Details panel to the diagnosis's typed
 	// causal evidence. It changes no result, diagnosis, or report.
 	explaining bool
+	// reasons keeps the technical account open under the plain first step. The
+	// explain action opens and closes it. It outlives the cursor and the run: a
+	// reader who wants the account wants it for every result.
+	reasons bool
 
 	toolbox bool // --toolbox: chain deferred until 'r'
 	watch   bool
@@ -402,6 +408,7 @@ type model struct {
 	// Incident inspection is a small read-only viewer alongside the existing
 	// job-output viewer. The timeline itself remains owned by Update.
 	incidentViewing  bool
+	incidentRecord   bool // the technical record below the timeline is open
 	incidentSelected int
 	incidentVP       textViewport
 	now              func() time.Time
@@ -717,6 +724,19 @@ func (m model) spinnerActive() bool {
 // flight, which is the one thing on the map with nothing else to animate it.
 func (m model) svcPending() bool { return m.svc.host != "" && !m.svc.done }
 
+// refitView gives an open view the rows that its keys and a message leave.
+func (m *model) refitView() {
+	if m.viewing {
+		m.refreshViewport()
+	}
+	if m.retestView != nil {
+		m.refreshRetestCompare()
+	}
+	if m.detailsViewing {
+		m.fitDetailsViewport()
+	}
+}
+
 // setNotice shows one-line feedback and schedules its expiry. The expiry tick
 // carries the deadline it was armed with, so a leftover tick from an earlier
 // notice can't blank a newer one, since equality is the identity check.
@@ -728,12 +748,7 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 	m.notice, m.noticeOK = textsafe.Clean(msg), ok
 	m.noticeDeadline = time.Now().Add(window)
 	deadline := m.noticeDeadline
-	if m.viewing {
-		m.refreshViewport()
-	}
-	if m.retestView != nil {
-		m.refreshRetestCompare()
-	}
+	m.refitView()
 	return tea.Tick(window, func(time.Time) tea.Msg { return noticeDoneMsg{deadline: deadline} })
 }
 
@@ -742,6 +757,10 @@ func (m *model) setNotice(msg string, ok bool) tea.Cmd {
 // were born in, so a restart doesn't have to chase them down; it just bumps
 // the counter and lets the stale ones bounce off.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyMsg); ok {
+		return m.handleKeyMsg(key)
+	}
+	m.frame = nil
 	switch msg := msg.(type) {
 
 	case tea.WindowSizeMsg:
@@ -769,65 +788,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyMsg:
-		if m.helping {
-			return m.handleHelpKey(msg)
-		}
-		// Runes read from stdin in one batch arrive as a single KeyMsg ("jjj"), which
-		// matches no binding; replay them one at a time, so a fast chord and a
-		// slow chord behave identically.
-		if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
-			var cmds []tea.Cmd
-			cur := tea.Model(m)
-			for _, r := range msg.Runes {
-				var cmd tea.Cmd
-				cur, cmd = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-				cmds = append(cmds, cmd)
-			}
-			return cur, tea.Batch(cmds...)
-		}
-		// Ctrl+C while the confirm gate is up cancels the gate, not the app.
-		if msg.Type == tea.KeyCtrlC && m.confirmTool != nil {
-			return m.handleConfirmKey(msg)
-		}
-		if msg.Type == tea.KeyCtrlC {
-			// Ctrl+C reaches quit directly rather than through the quit
-			// binding: it is the terminal's own way out, and rebinding quit
-			// must not take it away.
-			if m.notice == ctrlCNotice && time.Now().Before(m.noticeDeadline) {
-				return m.quit()
-			}
-			return m, m.setNotice(ctrlCNotice, false)
-		}
-		if m.confirmTool != nil {
-			return m.handleConfirmKey(msg)
-		}
-		if m.verifying {
-			return m.handleVerifyKey(msg)
-		}
-		if m.theming {
-			return m.handleThemeKey(msg)
-		}
-		if m.entering {
-			return m.handlePromptKey(msg)
-		}
-		if m.incidentViewing {
-			return m.handleIncidentKey(msg)
-		}
-		if m.retestView != nil {
-			return m.handleRetestViewKey(msg)
-		}
-		if m.detailsViewing {
-			return m.handleDetailsKey(msg)
-		}
-		if m.viewing {
-			return m.handleViewKey(msg)
-		}
-		if m.actionsOpen {
-			return m.handleActionsKey(msg)
-		}
-		return m.handleKey(msg)
-
 	case verifyResolvedMsg, verifyResultMsg, verifyKeysMsg:
 		next, cmd, _ := m.handleVerifyMsg(msg)
 		return next, cmd
@@ -848,12 +808,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.deadline.Equal(m.noticeDeadline) {
 			m.noticeDeadline = time.Time{}
 			m.notice = ""
-			if m.viewing {
-				m.refreshViewport()
-			}
-			if m.retestView != nil {
-				m.refreshRetestCompare()
-			}
+			m.refitView()
 		}
 		return m, nil
 
@@ -905,9 +860,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.restartRun()
 		if m.viewing {
 			m.refreshViewport()
-		}
-		if m.detailsViewing {
-			m.refreshDetailsViewport(false)
 		}
 		return m, cmd
 
@@ -979,9 +931,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// After the record: a pass may open the incident that now keeps a span.
 				m.pruneUnobservedSpans()
 			}
-			if !m.selMoved && !m.viewing && !m.detailsViewing && m.retestView == nil {
+			if !m.selMoved && !m.viewing && m.retestView == nil {
 				if i := m.focusTarget(); i >= 0 {
-					m.selected = i
+					switch {
+					case !m.detailsViewing:
+						m.selected = i
+					case m.why != nil && m.explaining:
+						// The result behind the reasons moves on, and the
+						// reasons on the screen stay where they are.
+						m.why = &whyReturn{i, m.why.explaining}
+					}
 				}
 			}
 		}

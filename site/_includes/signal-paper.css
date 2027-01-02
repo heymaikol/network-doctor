@@ -112,10 +112,12 @@
 .docs-page .sidebar { color: var(--muted); }
 .docs-page .sidebar h2 { color: var(--fg); letter-spacing: .07em; }
 .docs-page .sidebar a[aria-current="page"] { border-radius: .22rem; }
+/* Big enough to name the page at a glance, small enough that a long guide
+   title leaves the first step on the first screen. */
 .docs-page .prose h1 {
-  font: 700 clamp(2.45rem, 4.25vw, 4.5rem)/1.08 "Signal Serif", Georgia, serif;
+  font: 700 clamp(2.2rem, 1.5rem + 2.4vw, 3.4rem)/1.08 "Signal Serif", Georgia, serif;
   letter-spacing: -.03em;
-  max-width: 21ch;
+  max-width: 24ch;
   overflow-wrap: anywhere;
 }
 .docs-page .prose h2 { max-width: 67ch; }

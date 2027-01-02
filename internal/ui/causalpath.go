@@ -59,10 +59,7 @@ func (m *model) pathLabel(id diagnostic.ProbeID) string {
 // pathMaxRows is how far the strip may wrap before it stops being something to
 // take in at a glance. Past it the line is dropped: the Checks panel below is
 // still saying all of this, at length.
-const pathMaxRows = len(pathBlankRows)
-
-// pathBlankRows holds the strip's place in a layout until it is drawn.
-const pathBlankRows = "\n\n\n"
+const pathMaxRows = 3
 
 // servicePath is the chain this run has to walk to reach the target's service:
 // the longest dependency chain ending at one of pathTips, root first. It is
@@ -185,13 +182,18 @@ func pathImpaired(res map[diagnostic.ProbeID]diagnostic.ProbeResult, path []diag
 // way. The internet check connects to a server of its own, so it is never drawn
 // as a step toward the site. It is there to tell "only this site" from "the
 // whole internet", so a site that was reached, or that is on this network, does
-// without it.
+// without it. Skipped behind a failed check it found nothing out, and is left to
+// the Checks list as well.
 //
 // A run without a site has no way to draw. Its two questions, the internet and
 // names, are asked separately: the one in trouble follows this computer, and
 // the other one stands beside it. They keep their places until the run is over.
 func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID, beside diagnostic.ProbeID) {
-	internet, checked := m.results[diagnostic.ProbeInternet]
+	asked := func(id diagnostic.ProbeID) bool {
+		r, ok := m.results[id]
+		return ok && r.Status != diagnostic.StatusSkip
+	}
+	internet := m.results[diagnostic.ProbeInternet]
 	planned := func(id diagnostic.ProbeID) bool {
 		return slices.ContainsFunc(m.probes, func(p diagnostic.Probe) bool { return p.ID == id })
 	}
@@ -202,7 +204,8 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	}
 	if m.target == nil {
 		first, second := diagnostic.ProbeInternet, diagnostic.ProbeDNS
-		if !planned(first) || m.allDone() && pathImpaired(m.results, []diagnostic.ProbeID{second}) && !pathImpaired(m.results, []diagnostic.ProbeID{first}) {
+		if !planned(first) || m.allDone() && m.results[second].Status != diagnostic.StatusSkip &&
+			pathImpaired(m.results, []diagnostic.ProbeID{second}) && !pathImpaired(m.results, []diagnostic.ProbeID{first}) {
 			first, second = second, first
 		}
 		for _, id := range [...]diagnostic.ProbeID{diagnostic.ProbeIface, first} {
@@ -222,15 +225,15 @@ func (m *model) pathStops(chain []diagnostic.ProbeID) (way []diagnostic.ProbeID,
 	for len(chain) > site+1 && m.results[chain[len(chain)-1]].Status == diagnostic.StatusSkip {
 		chain = chain[:len(chain)-1]
 	}
-	if connect := m.results[diagnostic.ProbeTargetTCP].Status; checked && !local &&
+	if connect := m.results[diagnostic.ProbeTargetTCP].Status; asked(diagnostic.ProbeInternet) && !local &&
 		(connect == diagnostic.StatusFail || connect == diagnostic.StatusSkip) {
 		beside = diagnostic.ProbeInternet
 	}
 	return chain, beside
 }
 
-// pathRungs is what the strip and the boxes have to draw, from left to right, or
-// nil when they stay away.
+// pathRungs is what the strip has to draw, from left to right, or nil when it
+// stays away.
 func (m *model) pathRungs(buf []diagnostic.ProbeID) (path []diagnostic.ProbeID, beside diagnostic.ProbeID) {
 	if !m.allDone() {
 		return nil, "" // the strip explains the answer, and there is no answer yet
@@ -242,6 +245,17 @@ func (m *model) pathRungs(buf []diagnostic.ProbeID) (path []diagnostic.ProbeID, 
 		chain = buf[:0]
 	}
 	path, beside = m.pathStops(chain)
+	if m.target == nil {
+		// Its two questions stand alone, so one that was never asked is no part
+		// of the line. The boxes keep their places and show it as not run.
+		unasked := func(id diagnostic.ProbeID) bool {
+			return id != diagnostic.ProbeIface && m.results[id].Status == diagnostic.StatusSkip
+		}
+		path = slices.DeleteFunc(path, unasked)
+		if unasked(beside) {
+			beside = ""
+		}
+	}
 	if len(path) < 2 {
 		return nil, ""
 	}

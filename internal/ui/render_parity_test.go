@@ -415,7 +415,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		header = h + "\n"
 	}
 	path, strip := "", ""
-	if p := m.pathView(); p != "" {
+	if p := m.pathView(); p != "" && (m.target != nil || m.height <= 0) {
 		path = p + "\n"
 		strip = path
 	}
@@ -468,6 +468,13 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 	if m.entering && m.hasJob() {
 		minAvail = 5
 	}
+	// Without a site the path takes only rows that everything else leaves free.
+	leftover := func() {
+		if p := m.pathView(); path == "" && p != "" && m.target == nil && m.height > 0 && avail()-lipgloss.Height(p) >= minAvail {
+			path = p + "\n"
+		}
+	}
+	leftover()
 	if m.height > 0 && m.entering && m.confirmTool == nil && avail() < minAvail {
 		tail = m.promptView(false) + "\n"
 	}
@@ -477,6 +484,7 @@ func referenceEagerLayout(m *model, elaborate bool) (string, bool) {
 		plan.init(m, deferred, shown, hidden)
 		if !plan.readable(m, avail()+lipgloss.Height(body)-minAvail) {
 			path = strip
+			leftover()
 		}
 	}
 	if m.height > 0 && ordinaryHelp && avail() < minAvail {
@@ -603,10 +611,27 @@ func TestLayoutDegradationParity(t *testing.T) {
 	actionsModel := parityChecksModel(t, 20)
 	actionsModel.actionsOpen = true
 
+	// Without a site a failure has a path too, and it is the first to give way.
+	offline := newModel(nil, false)
+	finishedRun(&offline, map[diagnostic.ProbeID]diagnostic.Status{
+		diagnostic.ProbeInternet: diagnostic.StatusFail, diagnostic.ProbeProxy: diagnostic.StatusFail, diagnostic.ProbeDNS: diagnostic.StatusFail,
+	})
+	offline.refreshAnalysis()
+	offlineRetest := offline
+	offlineRetest.retestResult = &retestPair{gen: offline.generation, rows: retestModel.retestResult.rows}
+	offlineActions := offline
+	offlineActions.actionsOpen = true
+	offlinePrompt := offline
+	offlinePrompt.entering = true
+
 	models := []struct {
 		name string
 		m    model
 	}{
+		{"offline_no_site", offline},
+		{"offline_no_site_retest", offlineRetest},
+		{"offline_no_site_actions", offlineActions},
+		{"offline_no_site_prompt", offlinePrompt},
 		{"checks_compact", checksCompact},
 		{"checks_expanded_100", checksExpanded},
 		{"checks_empty", checksEmpty},
@@ -621,7 +646,7 @@ func TestLayoutDegradationParity(t *testing.T) {
 	}
 
 	widths := []int{20, 40, 60, 79, 80, 100, 120, 200}
-	heights := []int{0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 20, 24, 40}
+	heights := []int{0, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 28, 32, 40}
 
 	for _, tc := range models {
 		for _, w := range widths {

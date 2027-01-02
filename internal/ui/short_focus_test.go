@@ -463,7 +463,8 @@ func TestAToolShowsItsOutputByItself(t *testing.T) {
 		m.tools = []Tool{{Key: "z", Name: "slow tool", Bin: os.Args[0], Available: true,
 			Build: func(*diagnostic.Target, net.IP) ([]string, []string, string) {
 				return []string{"-test.run=TestHelperProcess"},
-					append(os.Environ(), "GO_HELPER=1", "GO_HELPER_MODE=lines", "GO_HELPER_N=2"), "slow"
+					// A race build otherwise waits a second on its way out, at each of some two hundred starts.
+					append(os.Environ(), "GO_HELPER=1", "GO_HELPER_MODE=lines", "GO_HELPER_N=2", "GORACE=atexit_sleep_ms=0"), "slow"
 			}}}
 		m = sendKey(t, m, "z")
 		lines, done := drain(t, m.cur.active.ch)

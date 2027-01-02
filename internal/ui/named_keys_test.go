@@ -59,10 +59,21 @@ func TestADialogNamesTheKeyThatActs(t *testing.T) {
 	}
 }
 
+// skipSweepUnderRace skips a test that draws at many sizes on one goroutine.
+// The race detector has nothing to find there and multiplies its time, which
+// counts against the package's limit. The runs without it keep the test.
+func skipSweepUnderRace(t *testing.T) {
+	t.Helper()
+	if raceDetectorEnabled {
+		t.Skip("one goroutine at many sizes: runs without -race")
+	}
+}
+
 // TestAStartedKeyHidesNothing: the first key of two is on screen while it
 // waits, in every view and size that takes it, and pushes no way out away. A
 // message that was there first does not take its place.
 func TestAStartedKeyHidesNothing(t *testing.T) {
+	skipSweepUnderRace(t)
 	withTestRenderer(t, termenv.Ascii, true)
 	for _, tc := range []struct{ first, notice string }{
 		{"z", ""}, {"ctrl+f", ""}, {"ctrl+f z ctrl+f z ctrl+f", ""},
@@ -214,6 +225,7 @@ func TestAMessageHidesNoLineOfAView(t *testing.T) {
 // "lines 4-9 of 60". The last of them has to be there, whatever the row of keys
 // was about before: an applied filter, a message, a started key.
 func TestAViewShowsEveryLineItCounts(t *testing.T) {
+	skipSweepUnderRace(t)
 	withTestRenderer(t, termenv.Ascii, true)
 	counts := regexp.MustCompile(`lines (\d+)[–-](\d+) of (\d+)`)
 	owners := keyboardOwners(t)

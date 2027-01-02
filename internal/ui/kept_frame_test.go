@@ -147,6 +147,7 @@ func differ(a, b reflect.Value, depth int) string {
 // TestAKeptScreenIsTheFreshOne holds that keeping the last drawing changes
 // nothing: neither what is shown nor what a key did.
 func TestAKeptScreenIsTheFreshOne(t *testing.T) {
+	skipSweepUnderRace(t)
 	withTestRenderer(t, termenv.TrueColor, true)
 	vimmed := func() model {
 		m := answerScenarios(t)[1].build(t)

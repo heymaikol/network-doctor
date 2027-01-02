@@ -71,7 +71,7 @@ jobs:
           python3 -m http.server 8101 --bind 127.0.0.1 --directory _site-before >/dev/null 2>&1 &
           python3 -m http.server 8102 --bind 127.0.0.1 --directory _site-after >/dev/null 2>&1 &
           sleep 2
-          python3 after/.github/scripts/site_screenshots.py http://127.0.0.1:8101 http://127.0.0.1:8102
+          python3 after/.github/scripts/site_screenshots.py 8101 8102
           cat shots/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

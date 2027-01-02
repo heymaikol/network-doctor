@@ -32,6 +32,9 @@ SIZES = [
     ("1280-zoom-200", 640, 400, 2, "light"),
     ("1920-desktop-dark", 1920, 1080, 1, "dark"),
     ("2560-desktop-dark", 2560, 1440, 1, "dark"),
+    # A theme picked with the header's switch, against the computer's setting.
+    ("1366-picked-dark", 1366, 768, 1, "light"),
+    ("1366-picked-light", 1366, 768, 1, "dark"),
 ]
 PAGES = [
     ("home", "/"),
@@ -109,6 +112,8 @@ def main():
                 locale="en-US",
                 timezone_id="UTC",
             )
+            if "-picked-" in size:
+                context.add_init_script(f"localStorage.setItem('netdoc-theme', '{size.rsplit('-', 1)[1]}')")
             context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(allowed) else route.abort())
             page = context.new_page()
             for name, path in PAGES:

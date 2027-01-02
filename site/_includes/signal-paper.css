@@ -42,9 +42,9 @@
 .home-page .primary.home-button { padding-inline: 1rem; }
 /* The recording is the demonstration. It takes the section's full width,
    except where the whole frame, controls included, would no longer fit on the
-   screen, or where the 1100 by 640 recording would be enlarged past one and a
-   half times its size (1650px). 36rem keeps it from shrinking on short
-   windows and at high zoom. */
+   screen, or past 1650px, which keeps the 1870 by 1088 recording at or below
+   its own size so terminal text stays sharp. 36rem keeps it from shrinking on
+   short windows and at high zoom. */
 #content.home .home-demo {
   width: 100%;
   max-width: min(100%, 103.125rem, max(36rem, calc((100vh - 5rem) * 1100 / 640)));

@@ -59,9 +59,10 @@ permalink: /
   <figure class="home-demo" id="see-a-diagnosis">
     <video controls playsinline preload="none" width="1100" height="640"
       poster="{{ '/assets/hero-poster.webp' | relative_url }}"
-      tabindex="0" aria-label="Network Doctor diagnosis demo">
+      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-description">
       <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
     </video>
+    <p id="demo-description" hidden>The recording runs netdoc printer.invalid. The internet is reachable, but the name is not found. Next step: check the spelling, then try another site.</p>
     <figcaption><a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read this demo as text</a></figcaption>
   </figure>
 </section>

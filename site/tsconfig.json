@@ -5,8 +5,8 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "target": "es2022",
-    "lib": ["dom", "dom.iterable", "es2022"],
+    "target": "es2020",
+    "lib": ["dom", "dom.iterable", "es2020"],
     "moduleDetection": "force",
     "noUnusedLocals": true,
     "noFallthroughCasesInSwitch": true,

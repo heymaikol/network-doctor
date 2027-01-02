@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -693,6 +694,9 @@ func TestDownloadLinks(t *testing.T) {
 	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
 		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
 	if out, err := build.CombinedOutput(); err != nil {
+		if os.Getenv("CI") == "" {
+			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
+		}
 		t.Fatalf("build site/ts/download.ts: %v\n%s", err, out)
 	}
 	test := exec.Command("node", "--test", ".github/scripts/test_download.mjs")
@@ -700,5 +704,25 @@ func TestDownloadLinks(t *testing.T) {
 	out, err := test.CombinedOutput()
 	if err != nil {
 		t.Fatalf("download links: %v\n%s", err, out)
+	}
+}
+
+// The page scripts' TypeScript sources sit in site/ and are copied into the
+// staging tree with the rest of it; Jekyll must not publish them as pages.
+func TestSiteExcludesScriptSources(t *testing.T) {
+	data, err := os.ReadFile("site/_config.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Exclude []string `yaml:"exclude"`
+	}
+	if err := yaml.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ts", "tsconfig.json"} {
+		if !slices.Contains(config.Exclude, want) {
+			t.Errorf("site/_config.yml does not exclude %q, so Jekyll would publish it", want)
+		}
 	}
 }

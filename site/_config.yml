@@ -35,6 +35,12 @@ plugins:
   - jekyll-seo-tag
   - jekyll-sitemap
 
+# The TypeScript sources of the page scripts are built into assets/*.js before
+# staging (scripts/site-scripts.sh); the sources themselves are not pages.
+exclude:
+  - ts
+  - tsconfig.json
+
 # docs/reference.md is served at /docs/reference/, which is also the URL the
 # staged links and the navigation are written against.
 permalink: pretty

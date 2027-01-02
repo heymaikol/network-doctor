@@ -24,9 +24,9 @@
 
 Output assets/hero.gif
 
-# As large as it can be for a small screen while the next step stays on one line.
-# It also leaves the 82 columns that the path drawn as boxes needs.
-Set FontSize 19
+# As large as it can be for a small screen while the path is still drawn as
+# boxes, which takes 82 of the 89 columns this leaves.
+Set FontSize 20
 Set Width 1100
 Set Height 640
 Set Padding 12

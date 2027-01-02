@@ -34,15 +34,11 @@
   if (system !== "windows") return;
   // The user agent string calls an ARM Windows PC "x64" too, so only the
   // browser's processor report can pick the ZIP.
-  (async () => {
-    let hints: Hints | undefined;
-    try {
-      hints = await (navigator as NavigatorWithHints).userAgentData?.getHighEntropyValues(["architecture", "bitness"]);
-    } catch {
-      return;
-    }
-    if (hints?.bitness !== "64") return;
-    const processor = ({ x86: "amd64", arm: "arm64" } as Record<string, string | undefined>)[hints.architecture ?? ""];
+  const agentData = (navigator as NavigatorWithHints).userAgentData;
+  if (!agentData) return;
+  agentData.getHighEntropyValues(["architecture", "bitness"]).then(({ architecture, bitness }) => {
+    if (bitness !== "64") return;
+    const processor = ({ x86: "amd64", arm: "arm64" } as Record<string, string | undefined>)[architecture ?? ""];
     const link = processor && part.querySelector<HTMLAnchorElement>(`a[data-asset="netdoc_{v}_windows_${processor}.zip"]`);
     if (!link) return;
     link.classList.add("recommended");
@@ -50,5 +46,7 @@
     note.className = "this-computer";
     note.textContent = "Right for this PC";
     link.after(" ", note);
-  })();
+  }, () => {
+    // A browser that won't say leaves both ZIPs as they are.
+  });
 })();

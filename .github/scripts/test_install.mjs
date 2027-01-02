@@ -94,8 +94,8 @@ test("the page has the parts the script looks for", () => {
   for (const system of ["windows", "macos", "linux"]) {
     assert.match(guide, new RegExp(`<details class="install-os" markdown="1">\\n<summary><h2 id="${system}">`), system);
   }
-  const windows = guide.slice(guide.indexOf('id="windows"'), guide.indexOf('id="macos"'));
-  for (const arch of ["amd64", "arm64"]) assert.ok(windows.includes(`data-asset="netdoc_{v}_windows_${arch}.zip"`), arch);
+  const windowsPart = guide.slice(guide.indexOf('id="windows"'), guide.indexOf('id="macos"'));
+  for (const arch of ["amd64", "arm64"]) assert.ok(windowsPart.includes(`data-asset="netdoc_{v}_windows_${arch}.zip"`), arch);
 });
 
 test("the ZIP is marked only when the browser reports a 64-bit processor", async () => {

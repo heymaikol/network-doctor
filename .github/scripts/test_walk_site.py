@@ -183,6 +183,12 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(found.pop("while-walked").count("went to another page during the walk"), 2)
         self.assertEqual(found, dict.fromkeys(("at-once", "later", "script"), ["sends the reader on to another page"] * 2))
 
+    def test_mark_gone_before_its_picture(self):
+        """A page can leave between a stop and its picture, which must not end the walk of the site."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+            with walk_site.Browser(profile, "http://127.0.0.1/") as browser:
+                self.assertEqual(browser.outline_seen([0, 0, 40, 40]), 0)
+
     def test_nothing_from_outside(self):
         asked = []
 

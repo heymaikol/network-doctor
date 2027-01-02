@@ -147,10 +147,18 @@ func (m model) report() string {
 			b.WriteString("  expect: " + rem.Expect + "\n")
 		}
 	}
+	// An error reply has no remediation of its own, so carry the screen's step.
+	// A reused or paused answer has none.
+	_, verdict := m.diagnose()
+	if _, code, _ := m.httpAnswer(verdict); httpWarns(code) {
+		if plain, _, _ := m.verdictWords(m.watchPauseState()); plain.TryFirst != "" {
+			fmt.Fprintf(&b, "next action: %s\n", plain.TryFirst)
+		}
+	}
 	b.WriteString("\nchecks:\n")
 	for _, p := range m.probes {
 		r := m.results[p.ID]
-		fmt.Fprintf(&b, "  [%s] %s: %s\n", r.Status, p.Name, r.Detail)
+		fmt.Fprintf(&b, "  [%s] %s: %s\n", m.shownStatus(p.ID), p.Name, r.Detail)
 		sampled, reused := r.ReusedFrom()
 		if reused {
 			fmt.Fprintf(&b, "        reused: measured %s on an earlier pass\n", sampled.UTC().Format(time.RFC3339))
@@ -207,5 +215,9 @@ func (m model) report() string {
 // diagnosis summary, off the same verdict the banner reads.
 func (m model) verdictLine() string {
 	summary, verdict := m.diagnose()
-	return verdictStatus(verdict).String() + ": " + summary
+	if _, code, _ := m.httpAnswer(verdict); httpWarns(code) {
+		plain, technical, _ := m.verdictWords(m.watchPauseState())
+		summary = plain.Headline + ". " + technical
+	}
+	return m.answerStatus(verdict).String() + ": " + summary
 }

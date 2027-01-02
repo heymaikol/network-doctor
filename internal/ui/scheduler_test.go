@@ -120,6 +120,7 @@ func TestCompletedRunSelectsFirstFailure(t *testing.T) {
 	}
 	// The row the run blames is the row the answer block quotes, so the
 	// evidence for it is above the panels rather than inside one.
+	nm.reasons = true
 	if !strings.Contains(nm.banner(), "connection refused") {
 		t.Error("the answer block must quote the selected failure")
 	}

@@ -110,7 +110,7 @@ func assert530Claim(t *testing.T, d Diagnosis, cause string, notLink bool) {
 		e := d.Explain(nil, []ProbeID{ProbeIface}, nil)
 		for _, part := range []string{d.Summary, e.Headline, e.Meaning, e.TryFirst} {
 			text := strings.ToLower(part)
-			for _, forbidden := range []string{"the link is down", "no network connection is active", "turn wi-fi on", "nothing can reach", " is not connected to a network"} {
+			for _, forbidden := range []string{"the link is down", "no network connection is active", "connection is active", "turn wi-fi on", "turn on wi-fi", "nothing can reach", "not connected to a network"} {
 				if strings.Contains(text, forbidden) {
 					t.Errorf("unsupported inference/advice %q in %q", forbidden, part)
 				}

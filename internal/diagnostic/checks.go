@@ -268,6 +268,10 @@ type ProbeResult struct {
 	// Iface. The live producer leaves Iface empty when ownership is not proved;
 	// older snapshots may still carry presentation text alongside this flag.
 	ifaceAmbiguous bool
+	// slowDial is the connect time when high latency is the row's only warning,
+	// so the plain answer can say "slow" without reading Detail. It is never
+	// written to a snapshot: a replayed row keeps the general sentence.
+	slowDial time.Duration
 }
 
 // SetProtocolTimeout records a protocol exchange timing out after it began on
@@ -283,6 +287,14 @@ func (r *ProbeResult) SetProtocolTimeout(timedOut bool) { r.timedOut = timedOut 
 func (r ProbeResult) ReusedFrom() (time.Time, bool) {
 	return r.reusedFrom, !r.reusedFrom.IsZero()
 }
+
+// Downgraded reports whether this check failed and only counts as a warning
+// because another path carried traffic. What it observed is still a failure.
+func (r ProbeResult) Downgraded() bool { return r.downgraded }
+
+// NotConnected reports whether every interface was seen without a link. No other
+// failure of the interface check shows that.
+func (r ProbeResult) NotConnected() bool { return r.Cause == ifaceNoUsableLink }
 
 // FreshHTTPResponseCode returns only a response observed on this pass.
 // Reused checks and historical results without this field cannot supply it.

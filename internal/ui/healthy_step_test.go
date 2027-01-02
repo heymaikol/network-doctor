@@ -12,7 +12,7 @@ import (
 // no target names the key that asks for one, only while that key works, and
 // that no other result does.
 func TestAHealthyGeneralRunSaysHowToCheckOneSite(t *testing.T) {
-	const offer = "\n  Is one website not working? Press r to check it.\n"
+	const offer = "\n  [r] check one website  ·  [R] retest"
 	m := (answerScenario{}).build(t)
 	if got := ansi.Strip(m.answerBlock()); !strings.Contains(got, offer) {
 		t.Fatalf("no way on from a healthy result:\n%s", got)
@@ -31,7 +31,7 @@ func TestAHealthyGeneralRunSaysHowToCheckOneSite(t *testing.T) {
 		"target": (answerScenario{target: "example.com:443"}).build(t),
 		"failed": (answerScenario{over: map[diagnostic.ProbeID]diagnostic.ProbeResult{diagnostic.ProbeDNS: {Status: diagnostic.StatusFail}}}).build(t),
 	} {
-		if got := ansi.Strip(other.answerBlockFor(name != "short")); strings.Contains(got, "one website") {
+		if got := ansi.Strip(other.answerBlockFor(name != "short")); strings.Contains(got, "one website") || name != "target" && strings.Contains(got, "[r]") {
 			t.Errorf("%s: offered as well:\n%s", name, got)
 		}
 	}

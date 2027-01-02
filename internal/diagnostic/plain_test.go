@@ -8,6 +8,7 @@
 package diagnostic
 
 import (
+	"errors"
 	"go/ast"
 	"maps"
 	"net"
@@ -15,12 +16,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
 	healthyHeadline = "No obvious problem found"
-	lowSentence     = "Network Doctor could not pin down the exact cause."
-	unknownSentence = "Network Doctor does not have enough evidence to say why."
+	lowSentence     = "The cause is unclear."
+	unknownSentence = "The cause is unknown."
 )
 
 // TestEveryDiagnosisIDHasAnExplanation keeps the table total, so a new
@@ -74,7 +76,7 @@ func TestExplanationFollowsTheDiagnosis(t *testing.T) {
 			}
 			// rune 0x2014 is the em dash, built at run time because a literal
 			// one fails TestNoEmDashInTrackedTextFiles.
-			for _, bad := range []string{"{host}", string(rune(0x2014)), "Oops", "Don't worry", "perfect"} {
+			for _, bad := range []string{"{host}", "{port}", string(rune(0x2014)), "Oops", "Don't worry", "perfect"} {
 				if strings.Contains(all, bad) {
 					t.Errorf("explanation contains %q: %+v", bad, e)
 				}
@@ -107,9 +109,9 @@ func TestExplanationFollowsTheDiagnosis(t *testing.T) {
 			if got, want := strings.Contains(e.Meaning, unknownSentence), conf == ConfidenceInsufficientEvidence; got != want {
 				t.Errorf("confidence %q, insufficient-evidence sentence present = %v: %q", conf, got, e.Meaning)
 			}
-			// "Your internet connection works" is a claim about the egress
+			// "The internet works" is a claim about the egress
 			// row, and only the diagnosis's own test for it may license it.
-			if strings.Contains(e.Meaning, "internet connection itself works") && !directEgressOK(c.res) {
+			if strings.Contains(e.Meaning, " The internet works.") && !directEgressOK(c.res) {
 				t.Errorf("claims a working connection the egress row does not show: %q", e.Meaning)
 			}
 			// Restarting the router is advice about a dead connection, not a failed lookup alone.
@@ -120,7 +122,7 @@ func TestExplanationFollowsTheDiagnosis(t *testing.T) {
 					t.Errorf("%s advises the router: %q", d.Findings[0].ID, e.TryFirst)
 				}
 			}
-			if d.Verdict == VerdictDegraded && strings.Contains(e.Headline, "cannot reach") {
+			if d.Verdict == VerdictDegraded && strings.Contains(e.Headline, "Can't reach") {
 				t.Errorf("a degraded run is headlined as unreachable: %q", e.Headline)
 			}
 		})
@@ -133,20 +135,20 @@ func TestExplanationFollowsTheDiagnosis(t *testing.T) {
 func TestNameLookupFailureDependsOnThePathUnderIt(t *testing.T) {
 	working := matrixCaseNamed(t, "targeted DNS failure with working egress")
 	e := Explain(working.target, working.order, working.res)
-	if !strings.Contains(e.Meaning, "Your internet connection itself works.") {
+	if !strings.Contains(e.Meaning, "The internet works.") {
 		t.Errorf("a lookup failure over working egress does not say the connection works: %q", e.Meaning)
 	}
-	if !strings.HasPrefix(e.TryFirst, "Check that the name is spelled correctly.") {
+	if !strings.HasPrefix(e.TryFirst, "Check the spelling") {
 		t.Errorf("a lookup failure that may be a misspelled name does not start with the spelling: %q", e.TryFirst)
 	}
 
-	if strings.Contains(e.TryFirst, "router") || !strings.Contains(e.TryFirst, "another site that normally works") {
+	if strings.Contains(e.TryFirst, "router") || !strings.Contains(e.TryFirst, "another site") {
 		t.Errorf("a failed lookup alone should suggest a comparison, not a restart: %q", e.TryFirst)
 	}
 
 	dead := matrixCaseNamed(t, "targeted name that does not exist without egress")
 	e = Explain(dead.target, dead.order, dead.res)
-	if strings.Contains(e.Meaning, "itself works") {
+	if strings.Contains(e.Meaning, "internet works") {
 		t.Errorf("a lookup failure beside failed egress claims the connection works: %q", e.Meaning)
 	}
 	if !strings.Contains(e.Meaning, "may be down") || e.TryFirst != plainTryOffline {
@@ -155,7 +157,7 @@ func TestNameLookupFailureDependsOnThePathUnderIt(t *testing.T) {
 
 	generic := matrixCaseNamed(t, "generic egress works, DNS broken")
 	e = Explain(generic.target, generic.order, generic.res)
-	if strings.Contains(e.TryFirst, "spelled") || !strings.Contains(e.TryFirst, "a site that normally works") || !strings.Contains(e.TryFirst, "Keep any required VPN and DNS settings") {
+	if strings.Contains(e.TryFirst, "spelling") || !strings.Contains(e.TryFirst, "another site") || !strings.Contains(e.TryFirst, "Keep required VPN and DNS settings") {
 		t.Errorf("a run with no target should suggest a known site without changing network settings: %q", e.TryFirst)
 	}
 }
@@ -204,27 +206,32 @@ func TestSpecificExplanations(t *testing.T) {
 	cases := []struct {
 		name, headline, try string
 	}{
-		{"link down", "not connected to a network", "Turn Wi-Fi on"},
-		{"unavailable interface inventory", "could not be verified", "Interface check"},
-		{"source absent from observed inventory", "source addresses did not match", "--iface"},
-		{"generic offline", "cannot reach the internet", "other devices"},
-		{"target unreachable and the routing table names the break", "cannot reach the internet", "reconnect"},
-		{"generic captive portal", "may require sign-in", "network with its operator"},
-		{"generic proxy failed", "proxy", "ask"},
-		{"generic proxy-only network with broken DNS", "names", "IT staff"},
-		{"target reachable over IPv4 only", "one kind of connection to it fails", "do not need to change anything"},
-		{"target reachable over IPv6 only", "one kind of connection to it fails", "do not need to change anything"},
+		{"link down", "Not connected to a network", "Turn on Wi-Fi"},
+		{"unavailable interface inventory", "state unknown", "Interface check"},
+		{"source absent from observed inventory", "address not found", "--iface"},
+		{"generic offline", "Can't reach the internet", "other devices"},
+		{"target unreachable and the routing table names the break", "Can't reach the internet", "reconnect"},
+		{"generic captive portal", "may need sign-in", "If you trust this network"},
+		{"generic proxy failed", "proxy", "Ask whoever"},
+		// The check reads the proxy from the environment, not from the system's settings.
+		{"generic proxy-only network", "The proxy worked", "the same proxy"},
+		{"generic proxy-only network with broken DNS", "Name lookup failed", "ask IT"},
+		{"target reachable over IPv4 only", "answers only one way", "change nothing"},
+		{"target reachable over IPv6 only", "answers only one way", "change nothing"},
 		{"TLS expiry explained by a fast clock", "clock is wrong", "date and time"},
-		{"TLS expiry with the clock ruled out", "expired", "do not click past"},
-		{"TLS untrusted issuer", "does not trust", "Do not click past"},
-		{"path MTU black hole", "Larger transfers", "VPN"},
-		{"no plain HTTP response beside working HTTPS", "unencrypted web address", "https://"},
-		{"no HTTP response", "connected but did not reply", "Try again"}, // no HTTPS check ran
-		{"target refuses the connection", "was refused", "check its listener"},
+		{"TLS expiry with the clock ruled out", "expired", "Don't click past"},
+		{"TLS untrusted issuer", "not trusted", "Don't click past"},
+		{"path MTU black hole", "Large transfers", "VPN"},
+		{"no plain HTTP response beside working HTTPS", "not its http:// address", "https://"},
+		{"plain HTTP connection closed beside working HTTPS", "not its http:// address", "https://"},
+		{"invalid plain HTTP response beside working HTTPS", "not its http:// address", "https://"},
+		{"HTTP connection closed before a response", "hung up", "port number (80)"},
+		{"no HTTP response", "no reply", "Try again"},
+		{"target refuses the connection", "Connection refused", "address and port number (443)"},
 		{"targeted name has no records", "does not exist", "spelling"},
-		{"generic QUIC blocked", "faster connection method did not work", "do not need to change anything"},
-		{"target silent only at uncorroborated addresses", "did not answer", "different network"},
-		{"generic QUIC failed only on uncorroborated addresses", "faster connection method", "do not need to change anything"},
+		{"generic QUIC blocked", "faster connection method failed", "change nothing"},
+		{"target silent only at uncorroborated addresses", "did not answer", "another network"},
+		{"generic QUIC failed only on uncorroborated addresses", "faster connection method", "change nothing"},
 	}
 	for _, tc := range cases {
 		c := matrixCaseNamed(t, tc.name)
@@ -238,11 +245,11 @@ func TestSpecificExplanations(t *testing.T) {
 	}
 	// IPv6 and IPv4 are not interchangeable in the sentence that names them.
 	v4 := matrixCaseNamed(t, "target reachable over IPv4 only")
-	if e := Explain(v4.target, v4.order, v4.res); !strings.Contains(e.Meaning, "answered over IPv4 but not over IPv6") {
+	if e := Explain(v4.target, v4.order, v4.res); !strings.Contains(e.Meaning, "IPv4 worked and IPv6 did not") {
 		t.Errorf("IPv4-only reachability explained as %q", e.Meaning)
 	}
 	v6 := matrixCaseNamed(t, "target reachable over IPv6 only")
-	if e := Explain(v6.target, v6.order, v6.res); !strings.Contains(e.Meaning, "answered over IPv6 but not over IPv4") {
+	if e := Explain(v6.target, v6.order, v6.res); !strings.Contains(e.Meaning, "IPv6 worked and IPv4 did not") {
 		t.Errorf("IPv6-only reachability explained as %q", e.Meaning)
 	}
 }
@@ -289,7 +296,7 @@ func TestOnlyAFullInterfaceListSaysTheComputerIsDisconnected(t *testing.T) {
 	for cause, whole := range map[string]bool{ifaceNoUsableLink: true, ifaceBoundLinkDown: false} {
 		order, res := []ProbeID{ProbeIface}, map[ProbeID]ProbeResult{ProbeIface: {Status: StatusFail, Cause: cause}}
 		e := Explain(nil, order, res)
-		if got := strings.Contains(e.Headline, "This computer is not connected"); got != whole {
+		if got := e.Headline == "Not connected to a network"; got != whole {
 			t.Errorf("%s: headline %q", cause, e.Headline)
 		}
 	}
@@ -307,11 +314,10 @@ func TestExpiredCertificateExplanationDefersToTheClock(t *testing.T) {
 		t.Fatalf("without a clock reading the findings are %+v, want %s", d.Findings, DiagnosisTLSCertificateExpired)
 	}
 	e := Explain(c.target, c.order, res)
-	if !strings.Contains(e.Meaning, "according to its current date and time") ||
-		!strings.Contains(e.Meaning, "If this computer's clock is correct") {
+	if !strings.Contains(e.Meaning, "By this computer's clock") {
 		t.Errorf("meaning %q states the expiry as fact instead of as this computer's judgement", e.Meaning)
 	}
-	if !strings.HasPrefix(e.TryFirst, "Check that this computer's date and time are correct.") {
+	if !strings.Contains(e.TryFirst, "Check this computer's clock.") || strings.Contains(e.TryFirst, "example.com") {
 		t.Errorf("first step %q does not check the clock before blaming the site", e.TryFirst)
 	}
 	if strings.Contains(e.Headline, "has expired") {
@@ -339,6 +345,129 @@ func TestComparedTestNameIsNotTheReadersName(t *testing.T) {
 		}
 		if e := d.Explain(nil, order, res); strings.Contains(e.TryFirst, "Check the name") || strings.Contains(e.TryFirst, "same site") {
 			t.Errorf("%s speaks of a name the reader never typed: %q", want, e.TryFirst)
+		}
+	}
+}
+
+// A silent port is not proof that the device is off.
+func TestPlainSilentPortAllowsBlocking(t *testing.T) {
+	e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisLocalDeviceUnreachable}}}.Explain(&Target{Host: "example.test", Port: 443},
+		[]ProbeID{ProbeTargetTCP}, map[ProbeID]ProbeResult{ProbeTargetTCP: {Status: StatusFail}})
+	if !strings.Contains(e.Meaning, "blocking") || !strings.Contains(e.TryFirst, "(443)") {
+		t.Errorf("silent port: %q / %q, want it to allow blocking and name the port", e.Meaning, e.TryFirst)
+	}
+}
+
+// A silent or failing name server is not a spelling mistake.
+func TestPlainSpellingAdviceNeedsAnAnswer(t *testing.T) {
+	for cause, wantSpelling := range map[string]bool{"": true, DNSCauseTimeout: false, DNSCauseTemporaryFailure: false} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDNSFailure}}}.Explain(&Target{Host: "example.test", Port: 443},
+			[]ProbeID{ProbeDNS}, map[ProbeID]ProbeResult{ProbeDNS: {Status: StatusFail, Cause: cause}})
+		if got := strings.Contains(e.TryFirst, "spelling"); got != wantSpelling {
+			t.Errorf("cause %q: next step %q, spelling advice = %v, want %v", cause, e.TryFirst, got, wantSpelling)
+		}
+	}
+}
+
+// Delay alone is named as slowness, from the warning list and not from Detail.
+func TestPlainSlowLinkSaysSlow(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		rtt    time.Duration
+		extra  []string
+		failed bool
+		slow   bool
+	}{
+		{name: "below the threshold", rtt: warnRTT - time.Millisecond},
+		{name: "at the threshold", rtt: warnRTT, slow: true},
+		{name: "slow and another note", rtt: warnRTT, extra: []string{"no IPv4 egress"}},
+		{name: "slow and a failed address", rtt: warnRTT, failed: true},
+		{name: "another note alone", rtt: time.Millisecond, extra: []string{"warning: high latency (900ms)"}},
+	} {
+		r := ProbeResult{Status: StatusPass}
+		if c.failed {
+			r.Attempts = []Attempt{{IP: net.ParseIP("192.0.2.1"), Err: errors.New("refused")}}
+		}
+		applyDialWarnings(&r, c.rtt, c.extra...)
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: r})
+		if got := strings.Contains(e.Headline, "slow"); got != c.slow {
+			t.Errorf("%s: headline %q, says slow = %v, want %v", c.name, e.Headline, got, c.slow)
+		}
+		// Required VPN and router settings are not this advice's to change.
+		if c.slow && (!strings.Contains(e.Meaning, "500 milliseconds") || strings.Contains(e.TryFirst, "VPN") || e.TryFirst == "") {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+	}
+}
+
+// Slow connections are counted, never hide another warning, and name lost
+// packets as one possibility whatever the wait was.
+func TestPlainSlowConnections(t *testing.T) {
+	slow := func(rtt time.Duration) ProbeResult {
+		r := ProbeResult{Status: StatusPass}
+		applyDialWarnings(&r, rtt)
+		return r
+	}
+	other := ProbeResult{Status: StatusWarn}
+	const general = "Working, with some warnings"
+	for _, c := range []struct {
+		name           string
+		first, second  ProbeResult
+		headline, wait string
+	}{
+		{"one", slow(600 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 600 milliseconds"},
+		{"one long", slow(1040 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 1040 milliseconds"},
+		{"two", slow(600 * time.Millisecond), slow(1040 * time.Millisecond),
+			"Working, but several test connections were slow to open", "The slowest took 1040 milliseconds"},
+		{"another warning after", slow(600 * time.Millisecond), other, general, ""},
+		{"another warning before", other, slow(600 * time.Millisecond), general, ""},
+	} {
+		e := Diagnosis{Verdict: VerdictDegraded}.Explain(nil, []ProbeID{ProbeTargetTCP, ProbeProxy},
+			map[ProbeID]ProbeResult{ProbeTargetTCP: c.first, ProbeProxy: c.second})
+		if e.Headline != c.headline || !strings.Contains(e.Meaning, c.wait) {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+		if c.wait != "" && (!strings.Contains(e.Meaning, "lost packets are possible reasons") ||
+			!strings.Contains(e.Meaning, "cannot tell which") || strings.Contains(e.TryFirst, "ping")) {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+	}
+	// The egress finding counts them the same way.
+	e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+		[]ProbeID{ProbeInternet, ProbeProxy}, map[ProbeID]ProbeResult{
+			ProbeInternet: slow(600 * time.Millisecond), ProbeProxy: slow(1040 * time.Millisecond)})
+	if e.Headline != "Internet works, but several test connections were slow" || !strings.Contains(e.Meaning, "The slowest took 1040") {
+		t.Errorf("egress: %+v", e)
+	}
+}
+
+// Losing IPv4 alone is named with a step to take; losing IPv6 alone is not raised.
+func TestPlainBrokenIPv4IsNamed(t *testing.T) {
+	for cause, named := range map[string]bool{FamilyCauseIPv4Unreachable: true, FamilyCauseIPv6Unreachable: false} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Cause: cause}})
+		if got := strings.Contains(e.Headline, "IPv4 tests failed") && e.TryFirst != ""; got != named {
+			t.Errorf("%s: %+v, named = %v, want %v", cause, e, got, named)
+		}
+	}
+}
+
+// Blocked private lookups say what may cause it, what this run cannot know and
+// whom to ask. A managed user is not sent to another network.
+func TestPlainPrivateLookupsGiveAWayForward(t *testing.T) {
+	text := plainTexts[DiagnosisEncryptedDNSUnavailable]
+	words := text.meaning + " " + text.try
+	for _, want := range []string{"may block", "can't tell how your apps", "whether private lookups are allowed"} {
+		if !strings.Contains(words, want) {
+			t.Errorf("words lack %q: %+v", want, text)
+		}
+	}
+	for _, claim := range []string{"can see", "another network"} {
+		if strings.Contains(words, claim) {
+			t.Errorf("words say %q: %+v", claim, text)
 		}
 	}
 }

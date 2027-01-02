@@ -348,6 +348,7 @@ func TestAllFiveViewportsScrollAndResize(t *testing.T) {
 		}
 		m.now = func() time.Time { return start.Add(2 * time.Minute) }
 		m.openIncidentViewer()
+		m = sendKey(t, sendKey(t, m, "e"), "home")
 		m.incidentVP.ScrollDown(2)
 		if m.incidentVP.TotalLineCount() > m.incidentVP.Height && m.incidentVP.YOffset == 0 {
 			t.Fatalf("incident ScrollDown did not advance YOffset")

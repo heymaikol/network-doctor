@@ -50,7 +50,7 @@ func (m model) resolveKey(ctx keyContext, key string) (keyAction, []string) {
 // tool that owns it (ping on p), exactly as it did before the binding existed.
 func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 	act, ok := m.keys.lookup(ctx, seq)
-	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
+	if act == actPause && !m.watch || (act == actBluetooth || act == actUpdate) && !m.actionAvailable(act) {
 		return actNone, false
 	}
 	return act, ok
@@ -58,7 +58,7 @@ func (m *model) lookupKey(ctx keyContext, seq []string) (keyAction, bool) {
 
 func (m *model) lookupSeq(ctx keyContext, seq string) (keyAction, bool) {
 	act, ok := m.keys.lookupSeq(ctx, seq)
-	if act == actPause && !m.watch || act == actBluetooth && !m.actionAvailable(act) {
+	if act == actPause && !m.watch || (act == actBluetooth || act == actUpdate) && !m.actionAvailable(act) {
 		return actNone, false
 	}
 	return act, ok
@@ -265,6 +265,10 @@ func (m model) runAction(act keyAction) (tea.Model, tea.Cmd) {
 			text, _ := diagnostic.Bluetooth(ctx, nil)
 			return bluetoothMsg{view, text}
 		}
+	case actUpdate:
+		m.updateHelp = true
+		m.openDetailsViewer()
+		return m, nil
 	case actCheckDetails:
 		if !m.actionAvailable(actCheckDetails) {
 			no := "no check details are available here"
@@ -693,7 +697,7 @@ func (m *model) explainsWith(key string) bool {
 func (m *model) explainSeqs() []string { return m.keys.resolved().keys[ctxList][actExplain] }
 
 func (m *model) canBrowseDetails() bool {
-	if m.bluetooth != nil || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
+	if m.bluetooth != nil || m.updateHelp || m.toolbox && !m.chainRan() || len(m.pendingKeys) > 0 {
 		return false
 	}
 	if m.why != nil && (m.explainsWith("left") || m.explainsWith("right")) {
@@ -801,7 +805,9 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	}
 	shown := false
 	if next.reasons && !m.reasons {
-		shown = strings.HasPrefix(next.screen(), next.answerBlockFor(true)+"\n")
+		// The update notice may have a row of its own above the answer.
+		screen := strings.TrimPrefix(next.screen(), next.updateLabel()+"\n")
+		shown = strings.HasPrefix(screen, next.answerBlockFor(true)+"\n")
 	} else {
 		// A cursor that only moved to the row is not an answer to the key.
 		still := m
@@ -823,14 +829,17 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 
 // showsWholeReasons says whether the reasons beside the checks, where they stand
 // there, end on the screen. The column is cut at the bottom without a word.
-func (m *model) showsWholeReasons() bool {
+func (m *model) showsWholeReasons() bool { return m.wholeReasonsOn(m.View()) }
+
+// wholeReasonsOn is showsWholeReasons for a screen already drawn.
+func (m *model) wholeReasonsOn(screen string) bool {
 	if m.whyRows() == nil {
 		return true
 	}
 	var plan bodyLayout
 	shown, hidden := m.compactRows()
 	plan.init(m, false, shown, hidden)
-	view := strings.Split(ansi.Strip(m.View()), "\n")
+	view := strings.Split(ansi.Strip(screen), "\n")
 	at := -1
 	for _, line := range plan.fitRightLines(0) {
 		line = strings.TrimSpace(ansi.Strip(line))
@@ -855,6 +864,7 @@ func (m *model) closeDetailsViewer() {
 		m.bluetooth.cancel()
 		m.bluetooth = nil
 	}
+	m.updateHelp = false
 	m.detailsViewing = false
 }
 

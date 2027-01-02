@@ -45,6 +45,7 @@ const (
 	actActions
 	actTheme
 	actVerifySSH
+	actUpdate
 	actHelp
 	actQuit
 	numKeyActions
@@ -137,6 +138,7 @@ var actionDefs = []actionDef{
 	{actActions, "actions", "", groupSession, map[keyContext]actionHelp{ctxList: {"actions", "menu of what you can do now"}}},
 	{actVerifySSH, "verify-ssh", "Verify SSH credentials", groupNetwork, map[keyContext]actionHelp{ctxList: {"verify SSH", "test an SSH login, no shell"}}},
 	{actTheme, "theme", "Theme", groupSession, map[keyContext]actionHelp{ctxList: {"theme", "pick a colour theme"}}},
+	{actUpdate, "update-help", "How to update", groupSession, map[keyContext]actionHelp{ctxList: {"update", "how to get the new release"}}},
 	{actHelp, "help", "Help", groupSession, map[keyContext]actionHelp{ctxList: {"help", "this list of keys"}}},
 	{actQuit, "quit", "Quit", groupSession, map[keyContext]actionHelp{ctxList: {"quit", "quit"}}},
 }
@@ -186,6 +188,7 @@ var defaultPreset = keyPreset{
 		actActions:      {" "},
 		actTheme:        {"T"},
 		actVerifySSH:    {"S"},
+		actUpdate:       {"U"},
 		actHelp:         {"?"},
 		actQuit:         {"q"},
 	},

@@ -117,6 +117,8 @@ func rendered(prose string) string {
 		b.WriteString(prose[:at[0]])
 		end := -1
 		if open == "<!--" {
+			// A comment left open hides the rest of the page.
+			end = len(rest)
 			if i := strings.Index(rest, "-->"); i >= 0 {
 				end = i + len("-->")
 			}
@@ -294,7 +296,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 	}
 
 	write("LICENSE", "")
-	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n\n<summary><h3 id=\"closed-part\">Closed</h3></summary>\n")
+	write("docs/other.md", "# Other page\n\n## Deep dive\n\n## Deep dive\n\n<summary><h3 id=\"closed-part\">Closed</h3></summary>\n\n<!--\n<span id=\"never-shown\"></span>\n")
 	write("docs/page.md", strings.Join([]string{
 		"# Page",
 		"",
@@ -336,7 +338,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"",
 		`<span id="after-stray"></span> ` + "`code`",
 		"",
-		"[d](#over-lines) [e](#after-stray)",
+		"[d](#over-lines) [e](#after-stray) [f](other.md#never-shown)",
 		"",
 		"```sh",
 		"# Fenced heading",
@@ -359,6 +361,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		`docs/page.md:33: link "#in-double" wants anchor "in-double"`,
 		`docs/page.md:33: link "#in-comment" wants anchor "in-comment"`,
 		`docs/page.md:41: link "#over-lines" wants anchor "over-lines"`,
+		`docs/page.md:41: link "other.md#never-shown" wants anchor "never-shown"`,
 		`docs/page.md:23: link "../../gone.md" escapes the repository`,
 		`docs/page.md:24: reference-style link definitions are out of this guard's contract`,
 		`docs/open-fence.md: a fenced code block is never closed`,

@@ -383,7 +383,7 @@ func TestFedoraInstallationDocsUsePrebuiltRPM(t *testing.T) {
 		"uname on Debian":             {"`dpkg --print-architecture` on Debian, Ubuntu and Mint, `uname -m` on the others", "`uname -m`"},
 		"uname on Alpine":             {"`apk --print-arch` prints", "`uname -m` prints"},
 		"no sudo":                     {"sudo dnf install", "dnf install"},
-		"the command only in Update":  {command, "", "<summary>Update</summary>\n", "<summary>Update</summary>\n\n" + command},
+		"the command only in Update":  {command, "", "<summary>Update or remove</summary>\n", "<summary>Update or remove</summary>\n\n" + command},
 		"no word on .sbom.json":       {" and does not end in `.sbom.json`", ""},
 		"no word on an administrator": {" `sudo` asks for your password: you need to be an administrator.", ""},
 		"COPR":                        {"**Installed from COPR before?**", "`sudo dnf copr enable x/y` **Installed from COPR before?**"},

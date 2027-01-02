@@ -691,6 +691,7 @@ func TestDownloadLinks(t *testing.T) {
 	}
 	// The page script is TypeScript; build it the way scripts/site-scripts.sh does.
 	script := filepath.Join(t.TempDir(), "download.js")
+	// #nosec G204 -- every argument is fixed here, and script is this test's own temp path.
 	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
 		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
 	if out, err := build.CombinedOutput(); err != nil {

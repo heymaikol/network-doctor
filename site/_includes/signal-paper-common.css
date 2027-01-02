@@ -17,6 +17,8 @@
   --fg: #182a2c;
   --muted: #405251;
   --rule: #c6cbc0;
+  /* Outlines that mark something to click keep 3:1 against the page. */
+  --control-line: #7f8f89;
   --surface: #efeee4;
   --link: #11554f;
   --home-accent: #185c55;
@@ -39,13 +41,15 @@
     --fg: #f1f3e9;
     --muted: #b2c5bd;
     --rule: #415653;
-    --surface: #1d2e2b;
+    --control-line: #6e8a83;
+    /* Raised enough to read as a separate surface at night. */
+    --surface: #213833;
     --link: #9bdec4;
     --home-accent: #a1dbc6;
     --home-on-accent: #122826;
     --home-wash: #203632;
     --doc-accent: #a1dbc6;
-    --doc-wash: #213934;
+    --doc-wash: #2a4540;
     --doc-code-keyword: #dbc7f4;
     --doc-code-string: #a3ddc2;
     --bay: #162d29;

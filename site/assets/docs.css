@@ -313,6 +313,25 @@
 }
 .docs-page .prose .install-os ol a[href$="/releases/latest"]:hover { text-decoration: underline; }
 @media (forced-colors: active) { .docs-page .prose .install-os ol a[href$="/releases/latest"] { border: 2px solid LinkText; } }
+/* The install page names the visitor's own system and, on a Windows PC that
+   reports its processor, the ZIP to get (site/ts/install.ts). */
+.docs-page .prose .this-computer {
+  display: inline-block;
+  margin-inline-start: .5rem;
+  padding: .1rem .6rem;
+  border: 1px solid var(--doc-accent);
+  border-radius: 999px;
+  background: var(--doc-wash);
+  color: var(--fg);
+  font-size: .8rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.6;
+  vertical-align: .25em;
+}
+.docs-page .prose .this-computer-pause { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.docs-page .prose .install-os ol a.recommended { outline: 3px solid var(--doc-accent); outline-offset: 3px; }
+@media (forced-colors: active) { .docs-page .prose .this-computer { border: 1px solid CanvasText; } }
 /* Beside two direct download buttons, the download page is an ordinary link. */
 .docs-page .prose .install-os ol li:has(a[data-asset]) a[href$="/releases/latest"]:not([data-asset]) {
   padding: 0;

@@ -70,6 +70,7 @@ const modified = (event: MouseEvent) => event.button || event.ctrlKey || event.m
 // user agent string calls an ARM Windows PC "x64" too. Without that report the
 // visitor picks between two files in place. A Mac gets the steps, because macOS
 // is likely to block a bare downloaded program.
+// install.ts uses the same rules to open the visitor's system: keep the two in step.
 async function recommend(button: HTMLAnchorElement) {
   const agent = navigator.userAgent;
   const phone = /Android|iPhone|iPad|iPod|Mobile/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);

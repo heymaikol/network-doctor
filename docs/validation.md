@@ -137,7 +137,8 @@ documentation site the way [the pages workflow](../.github/workflows/pages.yml)
 does. It needs the wiki checkout and the same container image GitHub Pages
 builds with, which is why it is not in the gate above. `scripts/site-scripts.sh`
 builds the page scripts from `site/ts/*.ts`; to check their types as CI does,
-run `npx --yes --package typescript@7.1.2 -- tsc -p site/tsconfig.json`. The
+install `typescript@7.1.2` outside the checkout (`npm install --no-save --ignore-scripts
+--prefix /tmp/tsc typescript@7.1.2`) and run `/tmp/tsc/node_modules/.bin/tsc -p site/tsconfig.json`. The
 keyboard-walk tests read the built scripts, so run it before them too:
 
 ```sh

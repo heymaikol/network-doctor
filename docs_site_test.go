@@ -723,6 +723,7 @@ func TestSiteExcludesScriptSources(t *testing.T) {
 func buildSiteScript(t *testing.T, name string) string {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), name+".js")
+	// #nosec G204 -- name comes from this file's own callers, and script is this test's own temp path.
 	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/"+name+".ts",
 		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
 	if out, err := build.CombinedOutput(); err != nil {

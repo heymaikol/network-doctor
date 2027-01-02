@@ -268,6 +268,10 @@ type ProbeResult struct {
 	// Iface. The live producer leaves Iface empty when ownership is not proved;
 	// older snapshots may still carry presentation text alongside this flag.
 	ifaceAmbiguous bool
+	// slowDial is the connect time when high latency is the row's only warning,
+	// so the plain answer can say "slow" without reading Detail. It is never
+	// written to a snapshot: a replayed row keeps the general sentence.
+	slowDial time.Duration
 }
 
 // SetProtocolTimeout records a protocol exchange timing out after it began on

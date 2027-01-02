@@ -8,6 +8,7 @@
 package diagnostic
 
 import (
+	"errors"
 	"go/ast"
 	"maps"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -363,6 +365,109 @@ func TestPlainSpellingAdviceNeedsAnAnswer(t *testing.T) {
 			[]ProbeID{ProbeDNS}, map[ProbeID]ProbeResult{ProbeDNS: {Status: StatusFail, Cause: cause}})
 		if got := strings.Contains(e.TryFirst, "spelling"); got != wantSpelling {
 			t.Errorf("cause %q: next step %q, spelling advice = %v, want %v", cause, e.TryFirst, got, wantSpelling)
+		}
+	}
+}
+
+// Delay alone is named as slowness, from the warning list and not from Detail.
+func TestPlainSlowLinkSaysSlow(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		rtt    time.Duration
+		extra  []string
+		failed bool
+		slow   bool
+	}{
+		{name: "below the threshold", rtt: warnRTT - time.Millisecond},
+		{name: "at the threshold", rtt: warnRTT, slow: true},
+		{name: "slow and another note", rtt: warnRTT, extra: []string{"no IPv4 egress"}},
+		{name: "slow and a failed address", rtt: warnRTT, failed: true},
+		{name: "another note alone", rtt: time.Millisecond, extra: []string{"warning: high latency (900ms)"}},
+	} {
+		r := ProbeResult{Status: StatusPass}
+		if c.failed {
+			r.Attempts = []Attempt{{IP: net.ParseIP("192.0.2.1"), Err: errors.New("refused")}}
+		}
+		applyDialWarnings(&r, c.rtt, c.extra...)
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: r})
+		if got := strings.Contains(e.Headline, "slow"); got != c.slow {
+			t.Errorf("%s: headline %q, says slow = %v, want %v", c.name, e.Headline, got, c.slow)
+		}
+		// Required VPN and router settings are not this advice's to change.
+		if c.slow && (!strings.Contains(e.Meaning, "500 milliseconds") || strings.Contains(e.TryFirst, "VPN") || e.TryFirst == "") {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+	}
+}
+
+// Slow connections are counted, never hide another warning, and name lost
+// packets as one possibility whatever the wait was.
+func TestPlainSlowConnections(t *testing.T) {
+	slow := func(rtt time.Duration) ProbeResult {
+		r := ProbeResult{Status: StatusPass}
+		applyDialWarnings(&r, rtt)
+		return r
+	}
+	other := ProbeResult{Status: StatusWarn}
+	const general = "Working, with some warnings"
+	for _, c := range []struct {
+		name           string
+		first, second  ProbeResult
+		headline, wait string
+	}{
+		{"one", slow(600 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 600 milliseconds"},
+		{"one long", slow(1040 * time.Millisecond), ProbeResult{Status: StatusPass},
+			"Working, but one test connection was slow to open", "It took 1040 milliseconds"},
+		{"two", slow(600 * time.Millisecond), slow(1040 * time.Millisecond),
+			"Working, but several test connections were slow to open", "The slowest took 1040 milliseconds"},
+		{"another warning after", slow(600 * time.Millisecond), other, general, ""},
+		{"another warning before", other, slow(600 * time.Millisecond), general, ""},
+	} {
+		e := Diagnosis{Verdict: VerdictDegraded}.Explain(nil, []ProbeID{ProbeTargetTCP, ProbeProxy},
+			map[ProbeID]ProbeResult{ProbeTargetTCP: c.first, ProbeProxy: c.second})
+		if e.Headline != c.headline || !strings.Contains(e.Meaning, c.wait) {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+		if c.wait != "" && (!strings.Contains(e.Meaning, "lost packets are possible reasons") ||
+			!strings.Contains(e.Meaning, "cannot tell which") || strings.Contains(e.TryFirst, "ping")) {
+			t.Errorf("%s: %+v", c.name, e)
+		}
+	}
+	// The egress finding counts them the same way.
+	e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+		[]ProbeID{ProbeInternet, ProbeProxy}, map[ProbeID]ProbeResult{
+			ProbeInternet: slow(600 * time.Millisecond), ProbeProxy: slow(1040 * time.Millisecond)})
+	if e.Headline != "Internet works, but several test connections were slow" || !strings.Contains(e.Meaning, "The slowest took 1040") {
+		t.Errorf("egress: %+v", e)
+	}
+}
+
+// Losing IPv4 alone is named with a step to take; losing IPv6 alone is not raised.
+func TestPlainBrokenIPv4IsNamed(t *testing.T) {
+	for cause, named := range map[string]bool{FamilyCauseIPv4Unreachable: true, FamilyCauseIPv6Unreachable: false} {
+		e := Diagnosis{Findings: []DiagnosisFinding{{ID: DiagnosisDirectEgressDegraded}}}.Explain(nil,
+			[]ProbeID{ProbeInternet}, map[ProbeID]ProbeResult{ProbeInternet: {Status: StatusWarn, Cause: cause}})
+		if got := strings.Contains(e.Headline, "IPv4 tests failed") && e.TryFirst != ""; got != named {
+			t.Errorf("%s: %+v, named = %v, want %v", cause, e, got, named)
+		}
+	}
+}
+
+// Blocked private lookups say what may cause it, what this run cannot know and
+// whom to ask. A managed user is not sent to another network.
+func TestPlainPrivateLookupsGiveAWayForward(t *testing.T) {
+	text := plainTexts[DiagnosisEncryptedDNSUnavailable]
+	words := text.meaning + " " + text.try
+	for _, want := range []string{"may block", "can't tell how your apps", "whether private lookups are allowed"} {
+		if !strings.Contains(words, want) {
+			t.Errorf("words lack %q: %+v", want, text)
+		}
+	}
+	for _, claim := range []string{"can see", "another network"} {
+		if strings.Contains(words, claim) {
+			t.Errorf("words say %q: %+v", claim, text)
 		}
 	}
 }

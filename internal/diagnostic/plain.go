@@ -149,8 +149,8 @@ var plainTexts = map[DiagnosisID]plainText{
 	},
 	DiagnosisEncryptedDNSUnavailable: {
 		"Private name lookups failed during this check",
-		"Ordinary lookups worked during this check, and apps normally fall back to them. A slow or briefly interrupted connection can cause this.",
-		"Run the check again to see whether it keeps happening.",
+		"The regular lookup worked during this check. The network may block private ones, or the connection was slow or briefly interrupted. This test can't tell how your apps look up names.",
+		"Run the check again. If it keeps failing, ask who runs this network whether private lookups are allowed.",
 	},
 	DiagnosisQUICUnavailable: {
 		"A faster connection method failed",
@@ -318,6 +318,32 @@ func otherInternetTestAnswered(res map[ProbeID]ProbeResult) bool {
 	})
 }
 
+// slowRows counts the connections whose only complaint is delay, reports the
+// longest wait among them, and says whether nothing else is wrong.
+func slowRows(order []ProbeID, res map[ProbeID]ProbeResult) (n int, ms int64, only bool) {
+	only = true
+	for _, id := range order {
+		switch r := res[id]; {
+		case r.slowDial > 0:
+			n++
+			ms = max(ms, r.slowDial.Milliseconds())
+		case r.Status == StatusWarn || r.Status == StatusFail:
+			only = false
+		}
+	}
+	return n, ms, only
+}
+
+// plainSlow words n slow connections. Elapsed time alone does not show why, so
+// lost packets are one possibility among others. Nothing here counts them.
+func plainSlow(n int, ms int64) (connections, meaning string) {
+	connections, meaning = "one test connection was slow", "It"
+	if n > 1 {
+		connections, meaning = "several test connections were slow", "The slowest"
+	}
+	return connections, meaning + " took " + strconv.FormatInt(ms, 10) + " milliseconds to open. Distance, a busy network or server, or lost packets are possible reasons. This check cannot tell which."
+}
+
 // Explain retells this diagnosis without interpreting the same inputs again.
 func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResult) Explanation {
 	if len(order) == 0 {
@@ -328,6 +354,15 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		case VerdictIncomplete:
 			return Explanation{Headline: "The checks have not finished"}
 		case VerdictDegraded:
+			// Only when delay is all there is, so no other warning is hidden.
+			if n, ms, only := slowRows(order, res); n > 0 && only {
+				connections, meaning := plainSlow(n, ms)
+				return Explanation{
+					Headline: "Working, but " + connections + " to open",
+					Meaning:  meaning,
+					TryFirst: "Try again. If the delay repeats, check whether another site is slow too.",
+				}
+			}
 			return Explanation{
 				Headline: "Working, with some warnings",
 				Meaning:  "Nothing failed. The warnings matter only if you notice a problem.",
@@ -471,6 +506,22 @@ func (d Diagnosis) Explain(t *Target, order []ProbeID, res map[ProbeID]ProbeResu
 		if cause == DNSCauseTimeout {
 			e.Meaning = strings.Replace(e.Meaning, "No address was found.", "The name server did not answer.", 1)
 		}
+	}
+	// Delay alone is named as slowness, and no more than the timed connections
+	// show. A mixed warning on the egress row keeps the general sentence.
+	if res[ProbeInternet].slowDial > 0 && f.ID == DiagnosisDirectEgressDegraded {
+		n, ms, _ := slowRows(order, res)
+		connections, meaning := plainSlow(n, ms)
+		e.Headline = "Internet works, but " + connections
+		e.Meaning = meaning
+		e.TryFirst = "Wait for any large download to finish, then test again."
+	}
+	// Much of the web is still IPv4 only, so losing it matters before anyone
+	// notices. The reverse, IPv6 alone failing, keeps the general words.
+	if f.ID == DiagnosisDirectEgressDegraded && res[ProbeInternet].Cause == FamilyCauseIPv4Unreachable {
+		e.Headline = "IPv6 tests worked, but IPv4 tests failed"
+		e.Meaning = "Sites and apps that only use IPv4 may not load."
+		e.TryFirst = "Try again. If it keeps happening, tell IT or your provider that IPv4 checks failed."
 	}
 	switch f.Confidence {
 	case ConfidenceLow:

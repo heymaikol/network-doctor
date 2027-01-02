@@ -398,6 +398,14 @@ func TestWatchFingerprintNilEmptyAndBoundarySemantics(t *testing.T) {
 	}
 }
 
+// A row that is slow twice measured the same thing, however long each took.
+func TestWatchFingerprintIgnoresTheSlowConnectTime(t *testing.T) {
+	if fingerprint(ProbeResult{Status: StatusWarn, slowDial: 600 * time.Millisecond}) !=
+		fingerprint(ProbeResult{Status: StatusWarn, slowDial: 900 * time.Millisecond}) {
+		t.Error("connect time changed the fingerprint")
+	}
+}
+
 // TestWatchFingerprintCoversAllStructFields fails if a field is added to
 // ProbeResult or its fingerprinted nested structs without deciding whether
 // fingerprint should encode or deliberately omit it.
@@ -427,6 +435,9 @@ func TestWatchFingerprintCoversAllStructFields(t *testing.T) {
 		"ID", "answerComparison", "DNSNameScope", "testName",
 		"acquisition", "Dur", "reusedFrom",
 		"Detail", "DetailKey", "HTTPStatusCode", "Fix", "clockOffset", "Medium",
+		// A connect time, like Dur: it moves on every pass, and no dependent
+		// row or diagnosis rule reads it.
+		"slowDial",
 	}
 	check(reflect.TypeOf(ProbeResult{}), append(slices.Clone(fingerprintedProbeResult), omittedProbeResult...))
 	check(reflect.TypeOf(RouteDecision{}), []string{

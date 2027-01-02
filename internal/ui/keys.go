@@ -805,7 +805,9 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 	}
 	shown := false
 	if next.reasons && !m.reasons {
-		shown = strings.HasPrefix(next.screen(), next.answerBlockFor(true)+"\n")
+		// The update notice may have a row of its own above the answer.
+		screen := strings.TrimPrefix(next.screen(), next.updateLabel()+"\n")
+		shown = strings.HasPrefix(screen, next.answerBlockFor(true)+"\n")
 	} else {
 		// A cursor that only moved to the row is not an answer to the key.
 		still := m
@@ -827,14 +829,17 @@ func (m model) explainWhy() (tea.Model, tea.Cmd) {
 
 // showsWholeReasons says whether the reasons beside the checks, where they stand
 // there, end on the screen. The column is cut at the bottom without a word.
-func (m *model) showsWholeReasons() bool {
+func (m *model) showsWholeReasons() bool { return m.wholeReasonsOn(m.View()) }
+
+// wholeReasonsOn is showsWholeReasons for a screen already drawn.
+func (m *model) wholeReasonsOn(screen string) bool {
 	if m.whyRows() == nil {
 		return true
 	}
 	var plan bodyLayout
 	shown, hidden := m.compactRows()
 	plan.init(m, false, shown, hidden)
-	view := strings.Split(ansi.Strip(m.View()), "\n")
+	view := strings.Split(ansi.Strip(screen), "\n")
 	at := -1
 	for _, line := range plan.fitRightLines(0) {
 		line = strings.TrimSpace(ansi.Strip(line))

@@ -53,9 +53,14 @@ func (m *model) layout(elaborate bool) (string, bool) {
 	quiet.noNotice = true
 	bare, kept := quiet.layoutRows(elaborate)
 	// The line that counts the folded checks says what the run found, too. Its
-	// end stands for it, since a narrow window wraps it.
+	// end stands for it, since a narrow window wraps it. Reasons that stand
+	// whole without the notice stay whole with it.
+	whole := quiet.wholeReasonsOn(bare)
 	keeps := func(screen string) bool {
-		return !strings.Contains(bare, " expand)") || strings.Contains(screen, " expand)")
+		if strings.Contains(bare, " expand)") && !strings.Contains(screen, " expand)") {
+			return false
+		}
+		return !whole || quiet.wholeReasonsOn(screen)
 	}
 	if kept && (m.height <= 0 || m.height >= updateBannerMinRows) {
 		// The row comes out of the budget the copy works with, and a shorter

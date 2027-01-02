@@ -136,6 +136,35 @@ func TestUpdateBannerCostsTheAnswerNothing(t *testing.T) {
 	}
 }
 
+// A waiting update does not send the reasons to Check details where they fit
+// beside the answer without it, and its arrival does not cut open ones short.
+func TestUpdateBannerLeavesTheReasonsInPlace(t *testing.T) {
+	const long = "edge-router-observability-control-plane.documentation.example:8443"
+	why := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")}
+	news := updateMsg{res: update.Result{Status: update.UpdateAvailable, Latest: "v2.3.0"}}
+	for _, target := range []string{"example.com:443", long} {
+		base := offlineRun(t, mustTarget(t, target))
+		for _, width := range []int{24, 40, 80, 120} {
+			for height := 20; height <= 60; height++ {
+				sized, _ := base.Update(tea.WindowSizeMsg{Width: width, Height: height})
+				told, _ := sized.(model).Update(news)
+				plain, _ := sized.(model).Update(why)
+				if plain.(model).detailsViewing {
+					continue // no room for them with or without the notice
+				}
+				at := fmt.Sprintf("%s %dx%d", target, width, height)
+				if pressed, _ := told.(model).Update(why); pressed.(model).detailsViewing {
+					t.Fatalf("%s: the notice sent the reasons to Check details", at)
+				}
+				later, _ := plain.(model).Update(news)
+				if m := later.(model); !m.showsWholeReasons() {
+					t.Fatalf("%s: the notice cut the reasons short:\n%s", at, ansi.Strip(m.View()))
+				}
+			}
+		}
+	}
+}
+
 // Init starts no request itself. The check runs only when its command runs.
 func TestInitStartsNoRequestItself(t *testing.T) {
 	m, calls := updateView(t, update.Result{Status: update.UpToDate})

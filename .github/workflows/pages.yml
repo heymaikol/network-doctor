@@ -89,6 +89,15 @@ jobs:
       - run: go test ./cmd/docsite/...
       - name: Test preview capture with public fixtures
         run: python3 .github/scripts/test_capture_pages_preview.py
+      # The page scripts are written in TypeScript under site/ts and built into
+      # site/assets by esbuild, pinned in tools/go.mod, so the build needs Go only.
+      - name: Build the page scripts
+        run: ./scripts/site-scripts.sh
+      # Type checking needs Node, and only here: the site itself never does.
+      # The compiler is pinned to an exact version; the repository keeps no
+      # package.json on purpose.
+      - name: Check the website's TypeScript
+        run: npx --yes --package typescript@7.1.2 -- tsc -p site/tsconfig.json
       - name: Stage the Jekyll source from docs/ and the wiki
         run: go run ./cmd/docsite -wiki wiki -out _docsite
       - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13

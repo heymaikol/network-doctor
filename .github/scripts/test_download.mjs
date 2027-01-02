@@ -8,8 +8,10 @@ import test from "node:test";
 const require = createRequire(import.meta.url);
 function load(browser) {
   for (const [name, value] of Object.entries(browser)) Object.defineProperty(globalThis, name, { value, configurable: true });
-  delete require.cache[require.resolve("../../site/assets/download.js")];
-  require("../../site/assets/download.js");
+  // TestDownloadLinks builds the script from site/ts/download.ts and names it here.
+  const script = process.env.DOWNLOAD_JS ?? "../../site/assets/download.js";
+  delete require.cache[require.resolve(script)];
+  require(script);
 }
 
 test("Windows ZIP links resolve only matching published assets on click", async () => {

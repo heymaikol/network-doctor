@@ -1,7 +1,9 @@
 (() => {
   "use strict";
 
-  function installVideo({ root, id, name, detail }) {
+  interface Video { root: string; id: string; name: string; detail: string }
+
+  function installVideo({ root, id, name, detail }: Video) {
     const link = document.querySelector(
       `${root} a[href="https://youtu.be/${id}"]`
     );

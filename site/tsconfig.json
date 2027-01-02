@@ -1,0 +1,16 @@
+{
+  // Type checking only: esbuild turns site/ts/*.ts into site/assets/*.js
+  // (scripts/site-scripts.sh). Each file is a classic page script, so each is
+  // checked on its own, with the browser's DOM and nothing else.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "moduleDetection": "force",
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": []
+  },
+  "include": ["ts/*.ts"]
+}

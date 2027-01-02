@@ -135,10 +135,13 @@ NETDOC_CONTAINER_IMAGE=netdoc-sim:test go test -tags container -count=1 -v .
 If the change touched `docs/`, `site/`, or `cmd/docsite`, also build the
 documentation site the way [the pages workflow](../.github/workflows/pages.yml)
 does. It needs the wiki checkout and the same container image GitHub Pages
-builds with, which is why it is not in the gate above:
+builds with, which is why it is not in the gate above. `scripts/site-scripts.sh`
+builds the page scripts from `site/ts/*.ts`; to check their types as CI does,
+run `npx --yes --package typescript@7.1.2 -- tsc -p site/tsconfig.json`:
 
 ```sh
 git clone --depth 1 https://github.com/heymaikol/network-doctor.wiki.git ../network-doctor.wiki
+./scripts/site-scripts.sh
 go run ./cmd/docsite -wiki ../network-doctor.wiki -out _docsite
 docker run --rm -v "$PWD":/gh -e GITHUB_WORKSPACE=/gh \
   -e INPUT_SOURCE=_docsite -e INPUT_DESTINATION=_site \

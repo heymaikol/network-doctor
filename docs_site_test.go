@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -687,7 +688,16 @@ func TestDownloadLinks(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
 		t.Skip("Node.js is unavailable locally")
 	}
-	out, err := exec.Command("node", "--test", ".github/scripts/test_download.mjs").CombinedOutput()
+	// The page script is TypeScript; build it the way scripts/site-scripts.sh does.
+	script := filepath.Join(t.TempDir(), "download.js")
+	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
+		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build site/ts/download.ts: %v\n%s", err, out)
+	}
+	test := exec.Command("node", "--test", ".github/scripts/test_download.mjs")
+	test.Env = append(os.Environ(), "DOWNLOAD_JS="+script)
+	out, err := test.CombinedOutput()
 	if err != nil {
 		t.Fatalf("download links: %v\n%s", err, out)
 	}

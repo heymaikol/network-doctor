@@ -6,40 +6,42 @@
     const heard = document.createElement(title.localName);
     heard.className = "heard";
     heard.textContent = title.textContent;
-    title.closest("details").before(heard);
+    title.closest("details")!.before(heard);
     title.setAttribute("role", "presentation");
   }
   const target = () => {
     const id = location.hash.slice(1);
     let plain = id;
     try { plain = decodeURIComponent(id); } catch { /* a lone % stands for itself */ }
-    let el = document.getElementById(id) ?? document.getElementById(plain);
+    let el: Element | null = document.getElementById(id) ?? document.getElementById(plain);
     if (!el) return;
+    const found: Element = el;
     // An old address stands empty in front of its title, so in the part before it.
-    if (!el.textContent.trim() && !el.closest("summary")) {
-      const title = [...document.querySelectorAll(".prose summary")].find((s) => el.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!found.textContent!.trim() && !found.closest("summary")) {
+      const title = [...document.querySelectorAll(".prose summary")].find((s) => found.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
       const between = document.createRange();
-      between.setStartAfter(el);
-      const heard = title?.parentElement.previousElementSibling;
+      between.setStartAfter(found);
+      const heard = title?.parentElement!.previousElementSibling;
       if (title) between.setEndBefore(heard?.matches(".heard") ? heard : title);
-      if (title && !/\S/.test(between) && !between.cloneContents().querySelector("img, table, video, input, button")) el = title;
+      if (title && !/\S/.test(between.toString()) && !between.cloneContents().querySelector("img, table, video, input, button")) el = title;
     }
-    for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    const at: Element = el;
+    for (let d = at.closest("details"); d; d = d.parentElement!.closest("details")) d.open = true;
     // The next Tab continues from here, not from the top of the page.
-    if (!el.closest("summary, a[href], button")) el.tabIndex = -1;
-    (el.closest("summary, a[href], button") ?? el).focus({ preventScroll: true });
-    el.scrollIntoView();
+    if (!at.closest("summary, a[href], button")) (at as HTMLElement).tabIndex = -1;
+    ((at.closest("summary, a[href], button") ?? at) as HTMLElement).focus({ preventScroll: true });
+    at.scrollIntoView();
   };
   addEventListener("hashchange", target);
   // A second click on the same link changes no address.
   addEventListener("click", (e) => {
-    const a = e.target.closest?.('a[href^="#"]');
+    const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="#"]');
     if (a && a.hash === location.hash) target();
   });
-  const parts = [...document.querySelectorAll(".prose details")];
-  const all = (state) => { for (const d of parts) d.open = state; };
+  const parts = [...document.querySelectorAll<HTMLDetailsElement>(".prose details")];
+  const all = (state: boolean) => { for (const d of parts) d.open = state; };
   // Paper needs the whole text. What was closed closes again, printed or not.
-  const opened = [];
+  const opened: HTMLDetailsElement[] = [];
   addEventListener("beforeprint", () => { opened.push(...parts.filter((d) => !d.open)); all(true); });
   addEventListener("afterprint", () => { for (const d of opened.splice(0)) d.open = false; });
   const list = document.querySelector(".parts");
@@ -55,7 +57,8 @@
   }
   // Firefox stops scrolling as soon as a part of a control shows.
   addEventListener("focusin", (e) => {
-    if (e.target.matches(":focus-visible")) e.target.scrollIntoView({ block: "nearest" });
+    const el = e.target as Element;
+    if (el.matches(":focus-visible")) el.scrollIntoView({ block: "nearest" });
   });
   target();
 })();

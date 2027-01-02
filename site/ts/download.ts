@@ -1,21 +1,27 @@
 // Release file names carry the version, so GitHub is asked once, and only after a
 // click. Every link also works without JavaScript. Nothing is stored or sent
 // anywhere else.
+// What this file reads of GitHub's answer, and of the browser's processor report.
+interface Release { tag_name: string; assets: { name: string; browser_download_url: string }[]; draft: boolean; prerelease: boolean }
+interface NavigatorWithHints extends Navigator {
+  userAgentData?: { getHighEntropyValues(hints: string[]): Promise<{ architecture?: string; bitness?: string }> };
+}
+
 const repo = "heymaikol/network-doctor";
 const status = document.getElementById("download-status");
 
-function say(text, linkText, href) {
+function say(text: string, linkText?: string, href?: string) {
   if (!status) return;
   status.textContent = text + " ";
   if (!href) return;
   const link = document.createElement("a");
   link.href = href;
-  link.textContent = linkText;
+  link.textContent = linkText ?? "";
   status.append(link);
 }
 
 // The URL of this file in the latest stable release, or nothing.
-async function latest(pattern) {
+async function latest(pattern: string): Promise<{ name: string; url: string } | undefined> {
   try {
     const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       credentials: "omit",
@@ -23,7 +29,7 @@ async function latest(pattern) {
       signal: AbortSignal.timeout(4000),
     });
     if (!response.ok) return;
-    const { tag_name: tag, assets, draft, prerelease } = await response.json();
+    const { tag_name: tag, assets, draft, prerelease }: Release = await response.json();
     if (draft || prerelease || !/^v\d+\.\d+\.\d+$/.test(tag)) return;
     const name = pattern.replace("{v}", tag.slice(1));
     const url = `https://github.com/${repo}/releases/download/${tag}/${name}`;
@@ -34,10 +40,10 @@ async function latest(pattern) {
 }
 
 // The link clicked last. An older lookup that answers late must not act.
-let chosen;
+let chosen: HTMLAnchorElement | undefined;
 
-async function download(event) {
-  const link = event.currentTarget;
+async function download(event: MouseEvent) {
+  const link = event.currentTarget as HTMLAnchorElement;
   if (!link.dataset.asset || modified(event)) return;
   event.preventDefault();
   chosen = link;
@@ -55,20 +61,20 @@ async function download(event) {
   location.assign(file.url);
 }
 
-for (const link of document.querySelectorAll("a[data-asset]")) link.addEventListener("click", download);
+for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-asset]")) link.addEventListener("click", download);
 
-const modified = (event) => event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+const modified = (event: MouseEvent) => event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
 
 // The main button on the home page follows the visitor's device. It downloads a
 // file only for Windows, and only when the browser reports the processor: the
 // user agent string calls an ARM Windows PC "x64" too. Without that report the
 // visitor picks between two files in place. A Mac gets the steps, because macOS
 // is likely to block a bare downloaded program.
-async function recommend(button) {
+async function recommend(button: HTMLAnchorElement) {
   const agent = navigator.userAgent;
   const phone = /Android|iPhone|iPad|iPod|Mobile/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-  const show = (text) => {
-    button.querySelector("[data-label]").textContent = text;
+  const show = (text: string) => {
+    button.querySelector("[data-label]")!.textContent = text;
     button.removeAttribute("aria-label");
   };
   if (phone) {
@@ -79,10 +85,10 @@ async function recommend(button) {
   const system = /Windows NT/.test(agent) ? "windows" : /Macintosh/.test(agent) ? "macos" : /X11;.*Linux/.test(agent) ? "linux" : "";
   if (!system) return;
   const guide = `${button.getAttribute("href")}#${system}`;
-  let hints;
+  let hints: { architecture?: string; bitness?: string } | undefined;
   if (system === "windows") {
     try {
-      hints = await navigator.userAgentData?.getHighEntropyValues(["architecture", "bitness"]);
+      hints = await (navigator as NavigatorWithHints).userAgentData?.getHighEntropyValues(["architecture", "bitness"]);
     } catch {
       // The browser declined to say.
     }
@@ -93,7 +99,7 @@ async function recommend(button) {
   if (also) also.hidden = false;
   // A 32-bit PC runs neither file, so it gets the steps, which say so.
   if (system !== "windows" || hints?.bitness === "32") return;
-  const processor = hints?.bitness === "64" && { x86: "amd64", arm: "arm64" }[hints.architecture];
+  const processor = hints?.bitness === "64" && ({ x86: "amd64", arm: "arm64" } as Record<string, string | undefined>)[hints.architecture ?? ""];
   if (processor) {
     button.dataset.next = guide;
     button.dataset.asset = `netdoc_{v}_windows_${processor}.zip`;
@@ -109,16 +115,16 @@ async function recommend(button) {
     event.preventDefault();
     choose.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    choose.querySelector("a").focus();
+    choose.querySelector("a")!.focus();
   });
 }
 
-const main = document.getElementById("install-and-try");
+const main = document.getElementById("install-and-try") as HTMLAnchorElement | null;
 if (main) recommend(main).catch(console.error);
 
 // Paper needs the whole text, and Firefox before 143 takes no style for it. So
 // the closed part of the home page opens for a print and closes again.
-const other = document.getElementById("home-other");
+const other = document.getElementById("home-other") as HTMLDetailsElement | null;
 if (other) {
   let shut = false;
   addEventListener("beforeprint", () => { shut ||= !other.open; other.open = true; });

@@ -57,9 +57,11 @@ var (
 	htmlRef = regexp.MustCompile(`(?:href|src)="([^"]+)"`)
 	// htmlID matches the anchor an HTML element defines.
 	htmlID = regexp.MustCompile(`<[a-z][^>]*\sid="([^"]+)"`)
-	// unrendered matches what a page shows as text or not at all, a comment or a
-	// code span, so an id inside it defines no anchor.
-	unrendered = regexp.MustCompile("<!--(?s:.*?)-->|``.*?``|`[^`\n]*`")
+	// opener starts what a page shows as text or not at all: a comment or a code
+	// span.
+	opener    = regexp.MustCompile("<!--|`+")
+	backticks = regexp.MustCompile("`+")
+	blankLine = regexp.MustCompile(`\n[ \t]*\n`)
 	// refDef matches a reference-style link definition, which this guard
 	// rejects rather than resolving.
 	refDef = regexp.MustCompile(`^\[[^\]]+\]:\s`)
@@ -101,6 +103,44 @@ func headingSlug(text string) string {
 	return b.String()
 }
 
+// rendered drops comments and code spans, so an id inside one defines no
+// anchor. As in Markdown, a run of backticks is closed only by a run as long,
+// on the same line or a later one of the same paragraph.
+func rendered(prose string) string {
+	var b strings.Builder
+	for {
+		at := opener.FindStringIndex(prose)
+		if at == nil {
+			return b.String() + prose
+		}
+		open, rest := prose[at[0]:at[1]], prose[at[1]:]
+		b.WriteString(prose[:at[0]])
+		end := -1
+		if open == "<!--" {
+			if i := strings.Index(rest, "-->"); i >= 0 {
+				end = i + len("-->")
+			}
+		} else {
+			paragraph := rest
+			if gap := blankLine.FindStringIndex(rest); gap != nil {
+				paragraph = rest[:gap[0]]
+			}
+			for _, run := range backticks.FindAllStringIndex(paragraph, -1) {
+				if run[1]-run[0] == len(open) {
+					end = run[1]
+					break
+				}
+			}
+		}
+		if end < 0 {
+			// Nothing closes it, so the page shows it as it is written.
+			b.WriteString(open)
+			end = 0
+		}
+		prose = rest[end:]
+	}
+}
+
 // markdownAnchors returns every anchor a document offers.
 func markdownAnchors(src string) map[string]bool {
 	anchors := map[string]bool{}
@@ -130,7 +170,7 @@ func markdownAnchors(src string) map[string]bool {
 		}
 		seen[slug]++
 	}
-	for _, m := range htmlID.FindAllStringSubmatch(unrendered.ReplaceAllString(prose.String(), ""), -1) {
+	for _, m := range htmlID.FindAllStringSubmatch(rendered(prose.String()), -1) {
 		anchors[m[1]] = true
 	}
 	return anchors
@@ -290,6 +330,14 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		"-->",
 		"[a](#in-code) [b](#in-double) [c](#in-comment)",
 		"",
+		"Text `example",
+		`<span id="over-lines">`,
+		"example` and one ` that nothing closes.",
+		"",
+		`<span id="after-stray"></span> ` + "`code`",
+		"",
+		"[d](#over-lines) [e](#after-stray)",
+		"",
 		"```sh",
 		"# Fenced heading",
 		"netdoc --help  # see [docs](fenced-gone.md)",
@@ -310,6 +358,7 @@ func TestCheckMarkdownLinksCatchesBrokenLinksAndAnchors(t *testing.T) {
 		`docs/page.md:33: link "#in-code" wants anchor "in-code"`,
 		`docs/page.md:33: link "#in-double" wants anchor "in-double"`,
 		`docs/page.md:33: link "#in-comment" wants anchor "in-comment"`,
+		`docs/page.md:41: link "#over-lines" wants anchor "over-lines"`,
 		`docs/page.md:23: link "../../gone.md" escapes the repository`,
 		`docs/page.md:24: reference-style link definitions are out of this guard's contract`,
 		`docs/open-fence.md: a fenced code block is never closed`,

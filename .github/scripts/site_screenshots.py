@@ -1,13 +1,14 @@
 """Photograph two builds of the site at the same sizes, for review.
 
-    python3 .github/scripts/site_screenshots.py BEFORE_URL AFTER_URL OUT_DIR
+    python3 .github/scripts/site_screenshots.py BEFORE_URL AFTER_URL
 
 Temporary, for the full-width layout pull request. BEFORE_URL and AFTER_URL
 serve the built site of the base and of the pull request. Each page is loaded
 in Chromium with the same window, light colour scheme, reduced motion and no
 network access beyond the two local servers, so the only difference between a
 pair is the change itself. Writes one PNG per build and size, a side by side
-comparison image, metrics.json and summary.md.
+comparison image, metrics.json and summary.md into ./shots. Both addresses
+must be local servers, http://127.0.0.1:PORT.
 
 The 200 percent zoom case is a 1280x800 window at twice the pixel density: the
 page lays out in 640x400 CSS pixels, as it does at 200 percent browser zoom.
@@ -15,6 +16,7 @@ page lays out in 640x400 CSS pixels, as it does at 200 percent browser zoom.
 
 import base64
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -68,8 +70,12 @@ MEASURE = """() => {
 
 
 def main():
-    before, after, out = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/"), Path(sys.argv[3])
-    out.mkdir(parents=True, exist_ok=True)
+    local = re.compile(r"http://127\.0\.0\.1:[0-9]{2,5}")
+    before, after = (arg.rstrip("/") for arg in (sys.argv[1:] + ["", ""])[:2])
+    if len(sys.argv) != 3 or not (local.fullmatch(before) and local.fullmatch(after)):
+        sys.exit("usage: site_screenshots.py http://127.0.0.1:PORT http://127.0.0.1:PORT")
+    out = Path.cwd() / "shots"
+    out.mkdir(exist_ok=True)
     allowed = (before, after)
     results = {}
     pairs = []

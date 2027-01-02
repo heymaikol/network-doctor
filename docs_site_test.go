@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -685,26 +686,116 @@ func TestNoStaleDocumentationSiteURL(t *testing.T) {
 		len(strings.Split(strings.TrimSpace(string(out)), "\n")), docsSite, out)
 }
 
-func TestDownloadLinks(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
-		t.Skip("Node.js is unavailable locally")
-	}
-	// The page script is TypeScript; build it the way scripts/site-scripts.sh does.
-	script := filepath.Join(t.TempDir(), "download.js")
-	// #nosec G204 -- every argument is fixed here, and script is this test's own temp path.
-	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", "site/ts/download.ts",
+// buildSiteScript builds one page script from its TypeScript the way
+// scripts/site-scripts.sh does, into this test's own temp folder.
+func buildSiteScript(t *testing.T, source string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(source), ".ts")+".js")
+	// #nosec G204 -- source is a fixed path in this file's tests, and script is this test's own temp path.
+	build := exec.Command("go", "tool", "-modfile=tools/go.mod", "esbuild", source,
 		"--outfile="+script, "--target=es2020", "--charset=utf8", "--log-level=warning")
 	if out, err := build.CombinedOutput(); err != nil {
 		if os.Getenv("CI") == "" {
 			t.Skipf("esbuild from tools/go.mod is unavailable locally: %v\n%s", err, out)
 		}
-		t.Fatalf("build site/ts/download.ts: %v\n%s", err, out)
+		t.Fatalf("build %s: %v\n%s", source, err, out)
 	}
+	return script
+}
+
+func TestDownloadLinks(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	script := buildSiteScript(t, "site/ts/download.ts")
 	test := exec.Command("node", "--test", ".github/scripts/test_download.mjs")
 	test.Env = append(os.Environ(), "DOWNLOAD_JS="+script)
 	out, err := test.CombinedOutput()
 	if err != nil {
 		t.Fatalf("download links: %v\n%s", err, out)
+	}
+}
+
+func TestThemeSwitch(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("Node.js is unavailable locally")
+	}
+	script := buildSiteScript(t, "site/ts/inline/theme.ts")
+	// Jekyll reads the script as a template and the page as HTML, so it must
+	// hold nothing either would take for its own.
+	built, err := os.ReadFile(script) // #nosec G304 -- this test's own temp path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"{{", "{%", "</script", "<!--"} {
+		if strings.Contains(string(built), token) {
+			t.Errorf("the built theme script contains %q, which would break the page it is inlined in", token)
+		}
+	}
+	test := exec.Command("node", "--test", ".github/scripts/test_theme.mjs")
+	test.Env = append(os.Environ(), "THEME_JS="+script)
+	if out, err := test.CombinedOutput(); err != nil {
+		t.Fatalf("theme switch: %v\n%s", err, out)
+	}
+}
+
+// The theme switch turns dark colours on and off by rewriting each
+// "@media (prefers-color-scheme: dark)" rule. A dark rule in another form, or
+// one joined to another condition, would keep following the computer.
+func TestDarkRulesFollowTheThemeSwitch(t *testing.T) {
+	media := regexp.MustCompile(`@media\s*([^{]*prefers-color-scheme[^{]*)\{`)
+	// A media attribute (on <link>, <source> or <style>) can't be reached by the switch at all.
+	attribute := regexp.MustCompile(`(?i)\bmedia\s*=\s*["'][^"']*prefers-color-scheme`)
+	repo := os.DirFS(".")
+	for _, root := range []string{"site", "docs"} {
+		err := fs.WalkDir(repo, root, func(name string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			switch filepath.Ext(name) {
+			case ".css", ".html", ".md", ".scss":
+			default:
+				return nil
+			}
+			data, err := fs.ReadFile(repo, name)
+			if err != nil {
+				return err
+			}
+			for _, match := range media.FindAllStringSubmatch(string(data), -1) {
+				if got := strings.Join(strings.Fields(match[1]), ""); got != "(prefers-color-scheme:dark)" {
+					t.Errorf("%s: @media %s: write dark colours under a plain (prefers-color-scheme: dark) rule", name, strings.TrimSpace(match[1]))
+				}
+			}
+			if attribute.Match(data) {
+				t.Errorf("%s: a media attribute names the colour scheme, which the theme switch can't change; use an @media rule", name)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A theme chosen on this site holds on every page, the missing-page page too.
+	for _, name := range []string{"site/_layouts/default.html", "site/404.html"} {
+		data, err := fs.ReadFile(repo, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(data)
+		at := strings.Index(page, "{% include theme.js %}")
+		if at < 0 {
+			t.Errorf("%s does not inline theme.js", name)
+			continue
+		}
+		// After every stylesheet, so that it can reach their rules before the page is drawn.
+		for _, sheet := range []string{"/assets/style.css", "/assets/docs.css", "signal-paper.css %}", "signal-paper-common.css %}"} {
+			if i := strings.LastIndex(page, sheet); i > at {
+				t.Errorf("%s inlines theme.js before %s", name, sheet)
+			}
+		}
+		if end := strings.Index(page, "</head>"); end < at {
+			t.Errorf("%s inlines theme.js outside the <head>", name)
+		}
 	}
 }
 

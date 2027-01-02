@@ -24,6 +24,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 SIZES = [
+    ("320-mobile", 320, 700, 1, "light"),
     ("390-mobile", 390, 844, 1, "light"),
     ("768-tablet", 768, 1024, 1, "light"),
     ("1366-laptop", 1366, 768, 1, "light"),
@@ -32,6 +33,9 @@ SIZES = [
     ("1280-zoom-200", 640, 400, 2, "light"),
     ("1920-desktop-dark", 1920, 1080, 1, "dark"),
     ("2560-desktop-dark", 2560, 1440, 1, "dark"),
+    # A theme picked with the header's switch, against the computer's setting.
+    ("1366-picked-dark", 1366, 768, 1, "light"),
+    ("1366-picked-light", 1366, 768, 1, "dark"),
 ]
 PAGES = [
     ("home", "/"),
@@ -83,6 +87,8 @@ MEASURE = """() => {
     tile: box(tile),
     widest_line_chars: widest,
     heading_font_loaded: document.fonts.check('700 16px "Signal Serif"'),
+    page_background: getComputedStyle(document.body).backgroundColor,
+    header_height: Math.round(document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0),
   };
 }"""
 
@@ -109,6 +115,8 @@ def main():
                 locale="en-US",
                 timezone_id="UTC",
             )
+            if "-picked-" in size:
+                context.add_init_script(f"localStorage.setItem('netdoc-theme', '{size.rsplit('-', 1)[1]}')")
             context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(allowed) else route.abort())
             page = context.new_page()
             for name, path in PAGES:
@@ -158,7 +166,7 @@ def main():
         cells = []
         for size, pair in sizes.items():
             b, a = pair["before"], pair["after"]
-            cells.append(f"{size}: overflow {b['overflow']}/{a['overflow']}, heading font {b['heading_font_loaded']}/{a['heading_font_loaded']}")
+            cells.append(f"{size}: overflow {b['overflow']}/{a['overflow']}, heading font {b['heading_font_loaded']}/{a['heading_font_loaded']}, header {b.get('header_height')}/{a.get('header_height')}px, page {b.get('page_background')}/{a.get('page_background')}")
         print(f"::notice title=screenshots {name} (before/after)::" + "; ".join(cells))
     if problems:
         print("::warning title=horizontal overflow::" + "; ".join(problems)[:900])

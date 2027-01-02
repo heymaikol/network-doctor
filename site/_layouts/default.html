@@ -23,6 +23,13 @@
   <meta property="og:image:alt" content="{{ social_preview_alt | escape }}" />
   <meta name="twitter:image:alt" content="{{ social_preview_alt | escape }}" />
   {%- endif %}
+  {%- if page.home or docs_page or page.url == '/personal-network-diagnosis/' %}
+  {%- comment -%}
+  The headings' own typeface, fetched with the page rather than after the
+  styles, so a first visit shows Signal Serif and not the Georgia fallback.
+  {%- endcomment %}
+  <link rel="preload" href="{{ '/assets/signal-serif.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+  {%- endif %}
   <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
   {%- if docs_page %}
   <link rel="stylesheet" href="{{ '/assets/docs.css' | relative_url }}">
@@ -42,6 +49,11 @@
     }
   </style>
   {%- endif %}
+  {%- comment -%}
+  After every stylesheet, so a colour theme chosen on this site applies before
+  the page is drawn (site/ts/inline/theme.ts).
+  {%- endcomment %}
+  <script>{% include theme.js %}</script>
   <link rel="icon" type="image/x-icon" href="{{ '/assets/favicon.ico' | relative_url }}">
   <link rel="icon" type="image/png" sizes="32x32" href="{{ '/assets/network-doctor-logo-32.png' | relative_url }}">
 </head>
@@ -61,6 +73,7 @@
       <a{% if page.home %} id="where-the-documentation-lives"{% elsif page.url == '/wiki/Getting-Started/' %} aria-current="page"{% elsif docs_page and page.url != '/docs/installation/' %} aria-current="location"{% endif %} href="{{ '/wiki/Getting-Started/' | relative_url }}">Docs</a>
       <a href="https://github.com/heymaikol/network-doctor">GitHub</a>
     </nav>
+    <script>window.netdocThemeSwitch?.()</script>
   </header>
 
   {% if page.home %}

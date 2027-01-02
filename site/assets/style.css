@@ -223,7 +223,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 
 .home-page .topbar {
   justify-content: space-between;
-  padding: 0.45rem max(1rem, calc((100% - 70rem) / 2));
+  padding: 0.45rem 1rem;
   background: var(--bg);
 }
 
@@ -233,7 +233,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-page .sitefoot p { max-width: 55rem; }
 
 .home {
-  max-width: 74rem;
   margin: auto;
   padding: 0 clamp(1rem, 4vw, 2.5rem) clamp(2rem, 6vw, 5rem);
   line-height: 1.55;
@@ -289,7 +288,7 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   max-width: 57ch;
   margin: .65rem 0 0;
 }
-.home-platforms, .home-demo figcaption { color: var(--muted); font-size: 0.9rem; }
+.home-platforms { color: var(--muted); font-size: 0.9rem; }
 .home-other summary { color: var(--muted); font-size: 0.9rem; padding-block: 0.2rem; }
 .home-hero > .hero-copy .home-platforms { margin: .35rem 0 0; max-width: 24ch; }
 .terminal-transcript { display: inline-flex; min-height: 2rem; align-items: center; margin-top: .12rem; }
@@ -313,29 +312,14 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 .home-button.primary { background: var(--home-accent); color: var(--home-on-accent); }
 .home-button:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 
-.home-demo { max-width: 49rem; margin: 0 auto; }
+.home-demo { margin: 0 auto; }
 .home-demo video {
   display: block;
   width: 100%;
   border: 1px solid var(--rule);
-  border-radius: 0 0 .5rem .5rem;
+  border-radius: .5rem;
   background: #0b1620;
 }
-.home-demo figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.3rem 1rem;
-  margin: 0;
-  padding: .65rem .9rem;
-  background: var(--home-wash);
-  border: 1px solid var(--rule);
-  border-radius: .5rem .5rem 0 0;
-}
-.home-demo figcaption p { margin: 0; }
-.recording-rail span { color: var(--home-accent); font-weight: 700; margin-right: .3rem; }
-.recording-next { color: var(--fg); flex-basis: 100%; }
 
 .home-resources {
   display: flex;
@@ -382,11 +366,9 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 @media (max-width: 40rem) {
   .hero-copy { text-align: left; }
   .home h1, .hero-lead { margin-inline: 0; }
-  .home-demo figcaption { gap: 0.45rem; }
 }
 @media (max-width: 600px) {
   .home section.home-hero { padding-top: 1.6rem; }
-  .home-demo figcaption { padding: .5rem .6rem; }
 }
 
 /* Keep the hero's reading order when there isn't room for both columns. */
@@ -401,12 +383,6 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   #content.home > .home-hero > .hero-copy {
     display: grid;
     gap: 1.25rem;
-    margin: 0;
-  }
-
-  #content.home .home-demo {
-    width: 100%;
-    min-width: 0;
     margin: 0;
   }
 
@@ -445,14 +421,8 @@ hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
   }
 }
 
-@media (min-width: 90rem) {
-  #content.home { max-width: 86rem; }
-  .home-page:has(> #content.home) .topbar { padding-inline: max(2.5rem, calc((100% - 81rem) / 2)); }
-}
-
 @media (min-width: 60rem) and (max-height: 48rem) {
   #content.home > .home-hero { padding-top: 1.25rem; }
-  #content.home .home-demo figcaption { padding: 0.45rem 0.75rem; line-height: 1.4; }
   #content.home .home-options { margin-top: 0.95rem; }
 }
 

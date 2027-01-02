@@ -57,21 +57,13 @@ permalink: /
   </script>
 
   <figure class="home-demo" id="see-a-diagnosis">
-    <figcaption class="recording-rail" id="demo-caption">
-      <div class="signal-label"><span aria-hidden="true"></span> Recorded diagnosis</div>
-      <p><span>Example</span> <code>netdoc printer.invalid</code></p>
-      <dl class="recording-observations" aria-label="Observations from this recording">
-        <div><dt>Internet</dt><dd><span aria-hidden="true">✓</span> Reachable</dd></div>
-        <div><dt>Name lookup</dt><dd><span aria-hidden="true">×</span> Name not found</dd></div>
-      </dl>
-      <p class="recording-context">The example uses a deliberately invalid name. <a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read the demo</a></p>
-    </figcaption>
-    <p class="recording-next" id="demo-next"><strong>Next step:</strong> Check the spelling, then try another site.</p>
-    <video controls playsinline preload="none" width="1100" height="640"
+    <video controls playsinline preload="none" width="1870" height="1088"
       poster="{{ '/assets/hero-poster.webp' | relative_url }}"
-      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-caption demo-next">
+      tabindex="0" aria-label="Network Doctor diagnosis demo" aria-describedby="demo-description">
       <source src="{{ '/assets/hero.mp4' | relative_url }}" type="video/mp4">
     </video>
+    <p id="demo-description" hidden>The recording runs netdoc printer.invalid, a name that is invalid on purpose. The internet is reachable, but the name is not found. Next step: check the spelling, then try another site.</p>
+    <p class="demo-transcript"><a class="terminal-transcript" href="{{ '/wiki/DNS-Server-Not-Responding/' | relative_url }}#read-the-homepage-demo">Read this demo as text</a></p>
   </figure>
 </section>
 

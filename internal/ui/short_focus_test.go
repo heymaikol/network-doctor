@@ -292,6 +292,20 @@ func TestATooSmallWindowSaysNo(t *testing.T) {
 	}
 }
 
+// A one-row window told that ctrl+c quits names both keys in that row.
+func TestAnArmedQuitKeepsToOneRow(t *testing.T) {
+	withTestRenderer(t, termenv.Ascii, true)
+	themes := typed(t, keyboardOwners(t)["result: with output"].m, "T")
+	for _, width := range []int{20, 40} {
+		u, _ := themes.Update(tea.WindowSizeMsg{Width: width, Height: 1})
+		u, _ = asModel(t, u).Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+		view := ansi.Strip(asModel(t, u).View())
+		if strings.Contains(view, "\n") || !strings.HasPrefix(view, "esc") || !strings.Contains(view, "ctrl+c quit") {
+			t.Errorf("%d columns: %q", width, view)
+		}
+	}
+}
+
 // TestWhatAKeyDidIsSaid holds the cases in which a small window stays the same
 // although the key did something, or was refused.
 func TestWhatAKeyDidIsSaid(t *testing.T) {

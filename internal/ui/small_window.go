@@ -385,7 +385,11 @@ func (m *model) smallView() string {
 	}
 	rows = rows[max(len(rows)-max(m.height, 1), 0):] // the way out is the last to go
 	if m.height == 1 && armed {
-		rows[0] = renderHelpKeys(&m.st, 0, exit, does, "ctrl+c", "quit")
+		quit := renderHelpKeys(&m.st, 0, "ctrl+c", "quit")
+		rows[0] = renderHelpKeys(&m.st, 0, exit, does) + "  " + quit
+		if textWidth(rows[0]) > max(m.width, 1) {
+			rows[0] = m.st.renderKey(exit) + "  " + quit
+		}
 	}
 	for i := range rows {
 		rows[i] = truncateText(rows[i], max(m.width, 1), "…")
